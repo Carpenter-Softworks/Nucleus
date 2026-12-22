@@ -602,7 +602,7 @@ unpublish.
 
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-22
 
 Context: an immutable coordinate must keep its bytes across eviction and
