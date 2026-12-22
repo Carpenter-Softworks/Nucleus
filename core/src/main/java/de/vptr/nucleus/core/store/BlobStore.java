@@ -1,0 +1,79 @@
+package de.vptr.nucleus.core.store;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
+
+/**
+ * Cached content on disk, one file per distinct content however many resources share it. A complete, verified file is
+ * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code tmp/<random UUID>}. Safe for
+ * concurrent use.
+ *
+ * <p>
+ * The store never deletes a blob, not even after a failed publication, because another resource may refer to it. A
+ * crash can leave files in {@code tmp} and blobs without an index entry; both stay until recovery (#6) handles them.
+ */
+public final class BlobStore {
+
+    private static final int SHARDS = 256;
+
+    private final Path staging;
+    private final Path blobs;
+    private final CacheIndex index;
+    private final FileOps files;
+
+    private BlobStore(final Path root, final CacheIndex index, final FileOps files) {
+        this.staging = root.resolve("tmp");
+        this.blobs = root.resolve("blobs");
+        this.index = index;
+        this.files = files;
+    }
+
+    /** Opens the store under a directory, creating what is missing. Both subdirectories must be on one file system. */
+    public static BlobStore open(final Path root, final CacheIndex index) throws IOException {
+        return open(root, index, new FileOps());
+    }
+
+    static BlobStore open(final Path root, final CacheIndex index, final FileOps files) throws IOException {
+        final var store = new BlobStore(root, index, files);
+        Files.createDirectories(store.staging);
+        for (var shard = 0; shard < SHARDS; shard++) {
+            Files.createDirectories(store.blobs.resolve(HexFormat.of().toHexDigits((byte) shard)));
+        }
+        files.syncDirectory(store.blobs);
+        files.syncDirectory(root);
+        return store;
+    }
+
+    /**
+     * Finds the content published under exactly this key; empty if its file is missing, so that it is fetched again.
+     */
+    public Optional<StoredBlob> find(final ResourceKey key) throws IOException {
+        return this.index.find(key)
+                .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex())))
+                .filter(blob -> Files.exists(blob.file()));
+    }
+
+    /**
+     * Starts a new piece of content for the resource, to be checked against the digests its upstream advertised.
+     *
+     * @throws UntrustedContentException
+     *             if those digests cannot reach the resource's minimum level; no file is created then
+     */
+    public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
+        final var staged = this.staging.resolve(UUID.randomUUID().toString());
+        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised);
+    }
+
+    /** The directory holding the blob with this digest. */
+    static Path shard(final Path blobs, final Digest sha256) {
+        return blobs.resolve(sha256.hex().substring(0, 2));
+    }
+}
