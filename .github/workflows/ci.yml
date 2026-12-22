@@ -5,8 +5,7 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  pull_request: # any base, so that a PR stacked on another branch runs too
 
 permissions:
   contents: read
