@@ -65,7 +65,9 @@ endpoint.
   Checkstyle, SpotBugs, and the rest of devkit's set).
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage.
   It skips integration tests (`*IT`); only `make coverage` runs them, and CI
-  runs `make test`.
+  runs `make test`. It needs a running Docker daemon: `app`'s tests start
+  PostgreSQL through Quarkus Dev Services. The image digest is in
+  `app/src/main/resources/application.properties`; no gate reports it stale.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

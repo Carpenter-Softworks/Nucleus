@@ -1,3 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Required: the parent POM runs SpotBugs with ${project.basedir}/spotbugs-exclude.xml. -->
-<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0" />
+<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0">
+  <!-- The data source is a shared service, handed over to be used; there is no copy to take. -->
+  <Match>
+    <Class name="de.vptr.nucleus.app.store.JdbcCacheIndex" />
+    <Method name="&lt;init&gt;" />
+    <Bug pattern="EI_EXPOSE_REP2" />
+  </Match>
+  <!-- The private method's SQL is always one of the class's constants, and every value is bound as a
+       parameter. find-sec-bugs does not follow the constant from the callers. -->
+  <Match>
+    <Class name="de.vptr.nucleus.app.store.JdbcCacheIndex" />
+    <Method name="query" />
+    <Bug pattern="SQL_INJECTION_JDBC" />
+  </Match>
+</FindBugsFilter>

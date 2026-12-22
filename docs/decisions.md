@@ -28,9 +28,10 @@ Checkstyle, JaCoCo branch coverage, a license allowlist, plugin checksums)
 already exist and apply as they are, with one limit: the checksums cover only
 the artifacts devkit lists at its pinned versions (`quarkus-maven-plugin` and
 the Quarkus BOM among them), not the rest of the project's dependency graph.
-The deployment modules of a Quarkus extension devkit does not list (today
-`quarkus-rest`'s) run in Maven's JVM during the Quarkus build unverified and
-could defeat even that
+The deployment modules of a Quarkus extension devkit does not list (today those
+of `quarkus-rest`, `quarkus-agroal`, `quarkus-jdbc-postgresql`, `quarkus-flyway`
+and `quarkus-flyway-postgresql`) run in Maven's JVM during the Quarkus build
+unverified and could defeat even that
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
@@ -522,8 +523,10 @@ were `core` 77% mutations killed (85% test strength) and one `app` test class
 Context: devkit's plugin checksums cover only the artifacts devkit lists at its
 pinned versions, `quarkus-maven-plugin` and the Quarkus BOM among them, not the
 rest of the project's dependency graph. The deployment modules of
-an extension devkit does not list (today `quarkus-rest`'s) run in Maven's JVM
-during the Quarkus build without verification
+an extension devkit does not list (today those of `quarkus-rest`,
+`quarkus-agroal`, `quarkus-jdbc-postgresql`, `quarkus-flyway` and
+`quarkus-flyway-postgresql`) run in Maven's JVM during the Quarkus build without
+verification
 ([ADR-1](#adr-1-java-25-on-the-jvm-with-quarkus)).
 
 Decision: the dependency closure and build extensions are pinned by version
@@ -596,3 +599,29 @@ content is served only after every upstream asked has failed. A fallback's 404 o
 410 counts as such a failure, though it ends the search: the client gets the stale
 copy if there is one, otherwise that answer, which is not cached and is not an
 unpublish.
+
+## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
+
+**Status:** Proposed
+**Date:** 2026-12-22
+
+Context: an immutable coordinate must keep its bytes across eviction and
+restarts. Cache mappings are keyed by repository and upstream identity (#13)
+and stop applying when an upstream's routing or credentials change.
+
+Decision: the history is keyed by repository and path; the upstream is
+recorded, not part of the key. It has no foreign key to the blob table. A fill
+commits its claim after verification and before the file is renamed into place:
+verify, claim, fsync the file, rename, fsync the directory, commit the entry.
+
+Rejected:
+
+- **The cache mapping's key.** Rotating a credential would erase the history,
+  and the next fetch would be a new first use.
+- **The claim in the entry's transaction.** A refused file would already be in
+  the blob directory, and deleting it could remove a blob that another
+  publication had just renamed and not yet committed.
+
+Consequences: pointing a repository at an upstream with different bytes is
+refused until the operator approves each path. A crash after the claim leaves a
+history row without a cached file, which is correct.
