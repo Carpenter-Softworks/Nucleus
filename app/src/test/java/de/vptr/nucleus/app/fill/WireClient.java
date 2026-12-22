@@ -1,0 +1,72 @@
+package de.vptr.nucleus.app.fill;
+
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
+import java.io.EOFException;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** A client on a plain socket, because an HTTP client hides what is on the wire. Every read has a timeout. */
+final class WireClient implements Closeable {
+
+    private static final int TIMEOUT_MILLIS = 5000;
+
+    private final Socket socket;
+    private final ByteArrayOutputStream received = new ByteArrayOutputStream();
+
+    WireClient(final int port) throws IOException {
+        this.socket = new Socket(InetAddress.getLoopbackAddress(), port);
+        this.socket.setSoTimeout(TIMEOUT_MILLIS);
+    }
+
+    /** Requests paths without waiting for a response. The requests travel together, so the server has all or none. */
+    void get(final String... paths) throws IOException {
+        this.socket.getOutputStream()
+                .write(Stream.of(paths).map("GET %s HTTP/1.1\r\nHost: npm.example.org\r\n\r\n"::formatted)
+                        .collect(Collectors.joining()).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Receives the head of the next response and nothing after it. */
+    Capture head() throws IOException {
+        this.received.reset();
+        while (!this.capture().raw().endsWith(Capture.BLANK_LINE)) {
+            final var next = this.socket.getInputStream().read();
+            if (next < 0) {
+                throw new EOFException("No response, only: " + this.capture());
+            }
+            this.received.write(next);
+        }
+        return this.capture();
+    }
+
+    /** Receives what follows the head, as much as it declares. */
+    Capture rest() throws IOException {
+        this.received.write(this.socket.getInputStream().readNBytes(this.capture().contentLength()));
+        return this.capture();
+    }
+
+    /** Receives the next response, as much as it declares. */
+    Capture response() throws IOException {
+        this.head();
+        return this.rest();
+    }
+
+    /** Receives what follows the head until the server closes the connection, and fails if it does not. */
+    Capture untilClosed() throws IOException {
+        this.socket.getInputStream().transferTo(this.received);
+        return this.capture();
+    }
+
+    private Capture capture() {
+        return new Capture(this.received.toString(StandardCharsets.ISO_8859_1));
+    }
+
+    @Override
+    public void close() throws IOException {
+        this.socket.close();
+    }
+}
