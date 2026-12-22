@@ -12,6 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 import de.vptr.nucleus.core.digest.Verification;
@@ -59,9 +60,10 @@ final class TestCache implements Executor {
         return new FillLimits(fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched);
     }
 
+    /** Parks between two looks, because a virtual thread that spins keeps the others off the only CPU. */
     static void await(final BooleanSupplier condition) {
         while (!condition.getAsBoolean()) {
-            Thread.onSpinWait();
+            LockSupport.parkNanos(1000);
         }
     }
 
