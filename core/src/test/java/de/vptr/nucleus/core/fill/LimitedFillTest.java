@@ -1,0 +1,202 @@
+package de.vptr.nucleus.core.fill;
+
+import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalLong;
+import java.util.concurrent.Executors;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.vptr.nucleus.core.fill.FillException.Reason;
+import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.InMemoryCacheIndex;
+
+/** What the {@link FillLimits} do to requests and fills. */
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class LimitedFillTest {
+
+    private static final byte[] CONTENT = Contents.ofLength(2 * HOLD_BACK + 1000);
+    private static final FedUpstream.Step ONE_BYTE = (buffer, offset) -> 1;
+
+    @TempDir
+    private Path root;
+
+    private static void assertBusy(final TestCache cache, final String path, final Upstream upstream) {
+        assertEquals(Reason.BUSY, assertThrows(FillException.class,
+                () -> cache.fills().open(TestCache.resource(path), "client", upstream)).reason());
+    }
+
+    @Test
+    void pendingRequestsAreLimitedButStoredContentIsNot() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(2, 1, 9, Long.MAX_VALUE));
+        final var small = new byte[1];
+        cache.fills().open(TestCache.resource("stored"), "client", Contents.sending(small, small)).close();
+        final var upstream = new FedUpstream(CONTENT);
+        final var pending = cache.request(upstream);
+        TestCache.await(() -> cache.fills().pendingRequests() == 1);
+        assertBusy(cache, "other", upstream);
+        assertBusy(cache, "a/b.jar", upstream);
+        cache.fills().open(TestCache.resource("stored"), "client", upstream).close();
+        upstream.send(CONTENT);
+        cache.awaitParked(1);
+        cache.open(upstream).close();
+        upstream.end();
+        assertArrayEquals(CONTENT, pending.body());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void everyReaderReturnsItsPermit() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 1, 200, Long.MAX_VALUE));
+        final var upstream = new FedUpstream(CONTENT);
+        final var readers = new ArrayList<BlobReader>();
+        readers.add(cache.open(upstream, () -> upstream.send(CONTENT)));
+        for (final var stored : List.of(false, true)) {
+            while (readers.size() < 200) {
+                readers.add(cache.open(upstream));
+            }
+            assertEquals(200, cache.fills().openReaders());
+            assertBusy(cache, "a/b.jar", upstream);
+            assertEquals(0, cache.fills().pendingRequests());
+            for (final var reader : readers) {
+                reader.close();
+                reader.close();
+            }
+            assertEquals(0, cache.fills().openReaders());
+            readers.clear();
+            if (!stored) {
+                upstream.end();
+                cache.awaitFillsOver();
+            }
+        }
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void fillWithoutPlaceIsBusy() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
+        final var upstream = new FedUpstream(CONTENT);
+        final var running = cache.request(upstream);
+        upstream.send(CONTENT);
+        assertBusy(cache, "other", upstream);
+        cache.fills().open(TestCache.JAR, "another client", upstream).close();
+        upstream.end();
+        assertArrayEquals(CONTENT, running.body());
+        cache.assertNothingLeft();
+        assertEquals(Reason.BUSY, assertInstanceOf(FillException.class, cache.failures().getFirst()).reason());
+        assertEquals(1, cache.failures().size());
+        assertEquals(1, upstream.fetches());
+    }
+
+    @Test
+    void fillIsGivenUpBeyondItsBytesWithoutReader() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, 1000));
+        final var upstream = new FedUpstream(CONTENT);
+        cache.open(upstream, () -> upstream.send(CONTENT, 0, 5000)).close();
+        upstream.send(CONTENT, 5000, 6000);
+        cache.open(upstream).close();
+        upstream.send(CONTENT, 6000, 7000);
+        assertEquals(1, cache.fills().joinableFills());
+        assertEquals(1, upstream.fetches());
+        upstream.feed(ONE_BYTE);
+        cache.assertNothingLeft();
+        assertEquals(List.of("Given up after 1001 bytes that nobody waited for"),
+                cache.failures().stream().map(Throwable::getMessage).toList());
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+    }
+
+    /** A request inside {@code open} counts as interested, however long the content without a length takes. */
+    @Test
+    void pendingRequestKeepsTheFillGoing() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, 0));
+        final var upstream = new FedUpstream(OptionalLong.empty());
+        final var pending = cache.request(upstream);
+        upstream.send(CONTENT);
+        upstream.end();
+        assertArrayEquals(CONTENT, pending.body());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void requestWithoutReaderPermitDoesNotKeepTheFillGoing() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 1, 0));
+        final var upstream = new FedUpstream(CONTENT);
+        final var reader = cache.open(upstream, () -> upstream.send(CONTENT, 0, 1));
+        assertBusy(cache, "a/b.jar", upstream);
+        assertEquals(0, cache.fills().pendingRequests());
+        assertEquals(1, cache.fills().openReaders());
+        upstream.send(CONTENT, 1, 2);
+        reader.close();
+        upstream.feed(ONE_BYTE);
+        cache.assertNothingLeft();
+        assertEquals(1, cache.failures().size());
+    }
+
+    /** The old fill is still closing its response when the new one starts, and must leave that one joinable. */
+    @Test
+    void requestAfterTheFillWasGivenUpStartsNewOne() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(2, 9, 9, 0));
+        final var old = new FedUpstream(CONTENT);
+        final var closing = new Checkpoint();
+        old.onClose(closing);
+        cache.open(old, () -> old.send(CONTENT, 0, 1)).close();
+        old.feed(ONE_BYTE);
+        closing.awaitArrival();
+        final var fresh = new FedUpstream(CONTENT);
+        final var first = cache.request(fresh);
+        fresh.send(CONTENT);
+        closing.open();
+        TestCache.await(() -> cache.failures().size() == 1);
+        final var second = cache.request(fresh);
+        cache.awaitParked(2);
+        fresh.end();
+        assertArrayEquals(CONTENT, first.body());
+        assertArrayEquals(CONTENT, second.body());
+        assertEquals(1, fresh.fetches());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void fillEndsBeyondItsDuration() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
+        final var upstream = new FedUpstream(CONTENT);
+        final var request = cache.request(upstream);
+        upstream.send(CONTENT, 0, 1);
+        cache.passTime(Duration.ofHours(1));
+        upstream.send(CONTENT, 1, 2);
+        cache.passTime(Duration.ofNanos(1));
+        upstream.feed(ONE_BYTE);
+        assertEquals("The fill took longer than PT1H", request.fillFailure(IOException.class).getMessage());
+        cache.assertNothingLeft();
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+    }
+
+    /** The one test on real time: no fill takes no time at all. */
+    @Test
+    void durationIsMeasuredInRealTime() throws Exception {
+        final var store = BlobStore.open(this.root, new InMemoryCacheIndex());
+        final var upstream = Contents.sending(CONTENT, CONTENT);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE);
+            final var hasty = new CacheFills(store, none, (key, cause) -> {
+            }, executor);
+            assertEquals("The fill took longer than PT0S",
+                    new Request(() -> hasty.open(TestCache.JAR, "client", upstream)).fillFailure(IOException.class)
+                            .getMessage());
+            final var patient = new CacheFills(store, FillLimits.defaults(), (key, cause) -> {
+            }, executor);
+            assertArrayEquals(CONTENT, new Request(() -> patient.open(TestCache.JAR, "client", upstream)).body());
+        }
+    }
+}

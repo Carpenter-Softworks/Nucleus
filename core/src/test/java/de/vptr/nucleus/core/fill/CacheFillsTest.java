@@ -1,0 +1,228 @@
+package de.vptr.nucleus.core.fill;
+
+import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousCloseException;
+import java.nio.channels.ClosedByInterruptException;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
+import java.util.List;
+import java.util.OptionalLong;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** What requests get while everything goes well upstream. */
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class CacheFillsTest {
+
+    private static final byte[] CONTENT = Contents.ofLength(3 * HOLD_BACK + 1000);
+    private static final int RELEASED = CONTENT.length - HOLD_BACK;
+
+    @TempDir
+    private Path root;
+
+    @Test
+    void concurrentRequestsShareOneFetch() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        final var requests = Stream.generate(() -> cache.request(upstream)).limit(50).toList();
+        TestCache.await(() -> cache.fills().pendingRequests() == 50);
+        upstream.send(CONTENT);
+        upstream.end();
+        for (final var request : requests) {
+            assertArrayEquals(CONTENT, request.body());
+        }
+        assertEquals(1, upstream.fetches());
+        cache.assertNothingLeft();
+    }
+
+    /**
+     * All of the content is on disk, and later also verified, while the client gets no more than it may. A request that
+     * may have nothing yet is still inside {@code open}.
+     */
+    @ParameterizedTest
+    @CsvSource({ "0, true, 0", "1, true, 0", "65536, true, 0", "65537, true, 1", "200000, true, 134464",
+            "200000, false, 0" })
+    void lastBytesWaitForThePublication(final int length, final boolean declared, final int released) throws Exception {
+        final var content = Contents.ofLength(length);
+        final var cache = new TestCache(this.root);
+        final var publication = new Checkpoint();
+        cache.index().beforePublish(publication);
+        final var upstream = declared ? new FedUpstream(content) : new FedUpstream(OptionalLong.empty());
+        final var request = cache.request(upstream);
+        upstream.send(content);
+        cache.awaitParked(1);
+        assertArrayEquals(Arrays.copyOf(content, released), request.received());
+        assertEquals(released == 0 ? 1 : 0, cache.fills().pendingRequests());
+        upstream.end();
+        publication.awaitArrival();
+        assertEquals(1, cache.fills().waitingThreads());
+        assertEquals(released, request.received().length);
+        publication.open();
+        assertArrayEquals(content, request.body());
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void fillOutlivesTheRequestThatStartedItAndIsNotRepeated() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        try (var reader = cache.open(upstream, () -> upstream.send(CONTENT, 0, 1))) {
+            assertEquals(CONTENT.length, reader.length());
+        }
+        upstream.send(CONTENT, 1, CONTENT.length);
+        upstream.end();
+        cache.awaitFillsOver();
+        assertArrayEquals(CONTENT, cache.request(upstream).body());
+        try (var reader = cache.open(upstream)) {
+            assertEquals(CONTENT.length, reader.length());
+        }
+        assertEquals(1, upstream.fetches());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void stalledReaderDelaysNobody() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        try (var stalled = cache.open(upstream, () -> upstream.send(CONTENT))) {
+            final var other = cache.request(upstream);
+            upstream.end();
+            assertArrayEquals(CONTENT, other.body());
+            assertArrayEquals(CONTENT, new Request(() -> stalled).body());
+        }
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void readFillsTheTargetBetweenPositionAndLimit() throws Exception {
+        final var cache = new TestCache(this.root);
+        try (var reader = cache.open(Contents.sending(new byte[] { 1, 2, 3, 4, 5 }, new byte[] { 1, 2, 3, 4, 5 }))) {
+            final var target = ByteBuffer.wrap(new byte[6]).position(2).limit(4);
+            assertEquals(2, reader.read(target));
+            assertEquals(4, target.position());
+            assertEquals(0, reader.read(target));
+            assertEquals(3, reader.read(target.clear().position(3)));
+            assertArrayEquals(new byte[] { 0, 0, 1, 3, 4, 5 }, target.array());
+            assertEquals(-1, reader.read(target.clear()));
+        }
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void interruptedReaderAffectsNobodyElse() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        final var parked = cache.request(upstream);
+        final var other = cache.request(upstream);
+        upstream.send(CONTENT);
+        cache.awaitParked(2);
+        parked.interrupt();
+        parked.failure(InterruptedIOException.class);
+        try (var reading = cache.open(upstream)) {
+            Thread.currentThread().interrupt();
+            assertThrows(ClosedByInterruptException.class, () -> reading.read(ByteBuffer.allocate(1)));
+            assertTrue(Thread.interrupted());
+        }
+        upstream.end();
+        assertArrayEquals(CONTENT, other.body());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void requestInterruptedBeforeItsFirstByteStaysInterrupted() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        final var other = cache.request(upstream);
+        cache.awaitParked(1);
+        Thread.currentThread().interrupt();
+        assertThrows(InterruptedIOException.class, () -> cache.open(upstream));
+        assertTrue(Thread.interrupted());
+        assertEquals(1, cache.fills().pendingRequests());
+        upstream.send(CONTENT);
+        upstream.end();
+        assertArrayEquals(CONTENT, other.body());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void closingEndsTheReadThatWaitsInAnotherThread() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(CONTENT);
+        final var reader = cache.open(upstream, () -> upstream.send(CONTENT));
+        final var reading = new Request(() -> reader);
+        cache.awaitParked(1);
+        reader.close();
+        reading.failure(AsynchronousCloseException.class);
+        assertEquals(RELEASED, reading.received().length);
+        assertEquals(0, cache.fills().openReaders());
+        final var unread = cache.open(upstream);
+        unread.close();
+        assertThrows(ClosedChannelException.class, () -> unread.read(ByteBuffer.allocate(1)));
+        upstream.end();
+        cache.awaitFillsOver();
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    /**
+     * Someone cuts off the file as soon as it is published: neither an earlier nor a later reader takes that for the
+     * end.
+     */
+    @Test
+    void damagedFileDoesNotEndNormally() throws Exception {
+        final var cache = new TestCache(this.root);
+        cache.index().afterPublish(() -> {
+            try (var file = FileChannel.open(cache.filesIn("blobs").getFirst(), StandardOpenOption.WRITE)) {
+                file.truncate(RELEASED);
+            }
+        });
+        final var upstream = new FedUpstream(CONTENT);
+        final var early = cache.request(upstream);
+        upstream.send(CONTENT);
+        cache.awaitParked(1);
+        upstream.end();
+        early.failure(EOFException.class);
+        final var late = cache.request(upstream).failure(EOFException.class);
+        assertEquals("The file ends after " + RELEASED + " of " + CONTENT.length + " bytes", late.getMessage());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void fileThatVanishesBeforeItIsOpenedIsAnError() throws Exception {
+        final var cache = new TestCache(this.root);
+        cache.index().afterPublish(() -> Files.delete(cache.filesIn("blobs").getFirst()));
+        cache.request(Contents.sending(new byte[1], new byte[1])).failure(NoSuchFileException.class);
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void unreadableIndexIsAnError() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var cause = new IOException("connection refused");
+        cache.index().afterNextFind(() -> {
+            throw cause;
+        });
+        assertEquals(cause, assertThrows(IOException.class, () -> cache.open(new FedUpstream(CONTENT))));
+        cache.assertNothingLeft();
+    }
+}
