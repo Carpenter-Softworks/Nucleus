@@ -557,7 +557,7 @@ on this entry or on ADR-4's relicensing consequence.
 
 ## ADR-16: A repository's upstreams are mirrors, tried in order on transient failure
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-22
 
 Context: one upstream leaves an uncached artifact unavailable during an outage
