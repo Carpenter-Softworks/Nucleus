@@ -45,7 +45,8 @@ model and its checks are in `core`'s `config` package. A key lands with the
 code that acts on it. No error quotes a value from the file. A URL given to a
 client is built from the repository's `publicUrl`, never from the request;
 redirects need an absolute URL, because JAX-RS resolves a relative one against
-the request.
+the request. `RequestBoundaryTest` fences the usual ways to break that, but
+not a `Host` header read by hand.
 
 ## Gates
 

@@ -1,0 +1,31 @@
+package de.vptr.nucleus.app;
+
+import java.util.Optional;
+
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+
+import org.jboss.resteasy.reactive.server.ServerRequestFilter;
+
+import de.vptr.nucleus.core.config.NucleusConfig;
+
+/** Refuses a request that is not addressed to the host of a repository's {@code publicUrl}. */
+public class HostFilter {
+
+    private static final int MISDIRECTED_REQUEST = 421;
+
+    private final NucleusConfig config;
+
+    public HostFilter(final NucleusConfig config) {
+        this.config = config;
+    }
+
+    /** The answer to a refused request, or nothing to let it pass. It never repeats the header. */
+    @ServerRequestFilter(preMatching = true)
+    public Optional<Response> refuseUnknownHost(final HttpHeaders headers) {
+        return this.config.acceptsHost(headers.getRequestHeader(HttpHeaders.HOST)) ? Optional.empty()
+                : Optional.of(Response.status(MISDIRECTED_REQUEST).type(MediaType.TEXT_PLAIN_TYPE)
+                        .entity("The Host of this request matches no publicUrl in the nucleus configuration.").build());
+    }
+}

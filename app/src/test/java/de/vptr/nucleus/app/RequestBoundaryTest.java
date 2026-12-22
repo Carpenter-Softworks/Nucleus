@@ -1,0 +1,67 @@
+package de.vptr.nucleus.app;
+
+import static com.tngtech.archunit.core.domain.JavaAccess.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.PATCH;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.core.UriInfo;
+
+import org.junit.jupiter.api.Test;
+
+import com.tngtech.archunit.lang.ArchRule;
+
+import de.vptr.nucleus.app.fixture.RequestBoundaryFixture;
+import io.vertx.core.http.HttpServerRequest;
+
+/**
+ * No later code may build a link from what the request says about its own address, or serve anything but reads. The
+ * fence does not see a {@code Host} header read by hand.
+ */
+class RequestBoundaryTest {
+
+    private static final String LINKS_ARE_CONFIGURED = "a link is built from publicUrl, never from the request";
+
+    private static final ArchRule NO_URI_INFO =
+            noClasses().should().dependOnClassesThat().areAssignableTo(UriInfo.class).because(LINKS_ARE_CONFIGURED);
+
+    private static final ArchRule NO_REQUEST_AUTHORITY =
+            noClasses().should()
+                    .accessTargetWhere(target(owner(assignableTo(HttpServerRequest.class)))
+                            .and(target(nameMatching("authority|host|absoluteURI|scheme"))))
+                    .because(LINKS_ARE_CONFIGURED);
+
+    private static final ArchRule NO_WRITES = noClasses().should().dependOnClassesThat()
+            .belongToAnyOf(POST.class, PUT.class, PATCH.class, DELETE.class, HttpMethod.class)
+            .because("clients only read");
+
+    @Test
+    void productionCodeKeepsToTheBoundary() {
+        Fence.assertProductionKeeps(NO_URI_INFO);
+        Fence.assertProductionKeeps(NO_REQUEST_AUTHORITY);
+        Fence.assertProductionKeeps(NO_WRITES);
+    }
+
+    @Test
+    void ruleCatchesUriInfo() {
+        Fence.assertCatches(NO_URI_INFO, RequestBoundaryFixture.class, "uriInfo", "uriInfoViaSubtype");
+    }
+
+    @Test
+    void ruleCatchesRequestAuthority() {
+        Fence.assertCatches(NO_REQUEST_AUTHORITY, RequestBoundaryFixture.class, "authority", "host", "absoluteUri",
+                "scheme", "schemeViaSubtype", "schemeViaReference");
+    }
+
+    @Test
+    void ruleCatchesWrites() {
+        Fence.assertCatches(NO_WRITES, RequestBoundaryFixture.class, "post", "put", "patch", "delete");
+        Fence.assertCatches(NO_WRITES, RequestBoundaryFixture.Custom.class);
+    }
+}

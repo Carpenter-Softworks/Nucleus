@@ -1,14 +1,9 @@
 package de.vptr.nucleus.app;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.MutinyViaVarFixture;
@@ -27,16 +22,11 @@ class ThreadingModelTest {
 
     @Test
     void productionCodeUsesNoMutiny() {
-        final var production = new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
-                .importPackages("de.vptr.nucleus");
-        assertDoesNotThrow(() -> NO_MUTINY.check(production));
+        Fence.assertProductionKeeps(NO_MUTINY);
     }
 
     @Test
     void ruleCatchesMutinyReachedWithoutImport() {
-        final var fixture = new ClassFileImporter().importClasses(MutinyViaVarFixture.class);
-        final var violation = assertThrows(AssertionError.class, () -> NO_MUTINY.check(fixture));
-        final var message = String.valueOf(violation.getMessage());
-        assertTrue(message.contains(MutinyViaVarFixture.class.getName() + ".shout()"), message);
+        Fence.assertCatches(NO_MUTINY, MutinyViaVarFixture.class, "shout");
     }
 }

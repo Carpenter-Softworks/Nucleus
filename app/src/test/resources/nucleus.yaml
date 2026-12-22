@@ -1,0 +1,6 @@
+repositories:
+  npm:
+    format: npm
+    publicUrl: https://npm.example.org/
+    upstreams:
+      - url: https://registry.example.net/
