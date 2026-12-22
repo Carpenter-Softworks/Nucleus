@@ -38,6 +38,8 @@ tools. See `.devkit/README.md` (after the first `make` run) for the full list.
 
 - [docs/decisions.md](docs/decisions.md) records the design decisions and the
   reasoning behind them.
+- [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
+  configuration key.
 - Work is tracked in the
   [issue tracker](https://github.com/Carpenter-Softworks/Nucleus/issues).
 - Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.

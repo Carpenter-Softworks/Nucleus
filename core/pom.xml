@@ -13,4 +13,14 @@
   <artifactId>nucleus-core</artifactId>
   <name>nucleus core</name>
   <description>Framework-free domain and cache logic. Declares no Quarkus or Vert.x dependency, so the module graph keeps them out.</description>
+
+  <dependencies>
+    <!-- Parses the configuration file. Its nodes carry line numbers and each scalar's text (`no`
+         stays text), and reading them builds no Java objects. -->
+    <dependency>
+      <groupId>org.snakeyaml</groupId>
+      <artifactId>snakeyaml-engine</artifactId>
+      <version>${snakeyaml-engine.version}</version>
+    </dependency>
+  </dependencies>
 </project>

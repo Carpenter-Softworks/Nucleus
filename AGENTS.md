@@ -37,6 +37,16 @@ The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited (ADR-10).
 
+## Configuration
+
+nucleus reads one file, named by `nucleus.config.file`;
+`docs/nucleus.example.yaml` is its reference and is loaded by a test. The
+model and its checks are in `core`'s `config` package. A key lands with the
+code that acts on it. No error quotes a value from the file. A URL given to a
+client is built from the repository's `publicUrl`, never from the request;
+redirects need an absolute URL, because JAX-RS resolves a relative one against
+the request.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
@@ -57,9 +67,9 @@ behaviour inside a library is: failure and concurrency behaviour needs
 behavioural tests of its own. See the coverage entry in `docs/decisions.md`.
 
 devkit fails the build on a module that has classes but no execution data;
-`package-info` and `module-info` do not count, which is why `core` passes
-today. Every module with production classes needs at least one unit test that
-runs under `make test`: integration tests alone do not count.
+`package-info` and `module-info` do not count. Every module with production
+classes needs at least one unit test that runs under `make test`: integration
+tests alone do not count.
 
 ## Rules
 

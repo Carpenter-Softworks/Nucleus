@@ -1,0 +1,52 @@
+# nucleus configuration. Mount it read-only; changes apply on restart.
+# An unknown, duplicate or invalid key stops the start with its line number.
+repositories:
+  maven:
+    format: maven
+    # Where clients reach this repository. Links are built from it, and its host
+    # is accepted as a Host value, so the proxy must pass Host through unchanged.
+    publicUrl: https://maven.example.org/
+    # Mirrors of the same content, in order. The next is asked only after a
+    # connection error, timeout, 5xx or 429, never after a 404.
+    upstreams:
+      - url: https://repo.maven.apache.org/maven2/
+      - url: https://maven-mirror.example.net/maven2/
+
+  npm:
+    format: npm
+    publicUrl: https://npm.example.org/
+    upstreams:
+      - url: https://registry.npmjs.org/
+
+  pypi:
+    format: pypi
+    publicUrl: https://pypi.example.org/
+    upstreams:
+      - url: https://pypi.org/
+
+  # One OCI host, one repository per upstream. Docker Hub sits at the root; the
+  # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
+  dockerhub:
+    format: oci
+    publicUrl: https://oci.example.org/
+    upstreams:
+      - url: https://registry-1.docker.io/
+        credentials:
+          username: example-user
+          # Or {file: /run/secrets/dockerhub}. Never the secret itself.
+          password: {env: DOCKERHUB_TOKEN}
+  ghcr:
+    format: oci
+    publicUrl: https://oci.example.org/ghcr.io/
+    upstreams:
+      - url: https://ghcr.io/
+  quay:
+    format: oci
+    publicUrl: https://oci.example.org/quay.io/
+    upstreams:
+      - url: https://quay.io/
+  k8s:
+    format: oci
+    publicUrl: https://oci.example.org/registry.k8s.io/
+    upstreams:
+      - url: https://registry.k8s.io/

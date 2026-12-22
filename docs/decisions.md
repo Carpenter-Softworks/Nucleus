@@ -554,3 +554,28 @@ this, because its author's copyright then covers part of every later version.
 contribution came with an inbound grant permitting it (a CLA or equivalent).
 **Guard:** watcher: re-check at the first outside contribution, before relying
 on this entry or on ADR-4's relicensing consequence.
+
+## ADR-16: A repository's upstreams are mirrors, tried in order on transient failure
+
+**Status:** Proposed
+**Date:** 2026-12-22
+
+Context: one upstream leaves an uncached artifact unavailable during an outage
+or a rate limit. A second one helps, but what it is for decides how fetching,
+trust on first use and serving stale behave.
+
+Decision: `upstreams` is an ordered list of mirrors of the same content. The next
+is asked only after a connection error, timeout, 5xx or 429. Any other answer,
+a 404 included, is final.
+
+Rejected:
+
+- **One upstream.** Serving stale covers only what is already cached.
+- **Falling through on 404.** That is a group repository: a name missing from
+  the first upstream could be supplied by the second. It needs namespace routing
+  ([ADR-5](#adr-5-pull-through-only)).
+
+Consequences: the recorded digest belongs to the repository and coordinate, so
+different bytes from another mirror are a security event. Stale content is served
+only after every upstream failed. A fallback's 404 is not cached and is not an
+unpublish.
