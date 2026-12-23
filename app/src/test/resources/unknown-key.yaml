@@ -1,0 +1,7 @@
+repositories:
+  npm:
+    format: npm
+    ttl: 5
+    publicUrl: https://npm.example.org/
+    upstreams:
+      - url: https://registry.example.net/

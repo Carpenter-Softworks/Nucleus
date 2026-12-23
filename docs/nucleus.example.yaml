@@ -1,0 +1,67 @@
+# nucleus configuration. Name this file in the property nucleus.config.file (or
+# the environment variable NUCLEUS_CONFIG_FILE) and mount it read-only; changes
+# apply on restart. An unknown, duplicate or invalid key stops the start with its
+# line number.
+#
+# Everything else, such as the address to listen on, is Quarkus configuration.
+# nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it. No
+# link depends on forwarding headers. If you switch them on in Quarkus, name the
+# proxy in quarkus.http.proxy.trusted-proxies, since Quarkus otherwise believes
+# every client, and have the proxy overwrite them with the public host and port.
+repositories:
+  # The name: letters, digits and hyphens, starting with a letter or digit.
+  maven:
+    # One of: maven, npm, nvd, oci, p2, pypi.
+    format: maven
+    # Where clients reach this repository. Links are built from it. Its host, with
+    # the port unless that is 443, is accepted as a Host value, so the proxy must
+    # pass Host through unchanged. Like the url of an upstream, it is https, with a
+    # plain ASCII path and no user info, query or fragment.
+    publicUrl: https://maven.example.org/
+    # Mirrors of the same content, in order. The next is asked only after a
+    # connection error, timeout, 5xx or 429, never after a 404. Never list a
+    # private registry beside a public one: during an outage of the private one,
+    # the public one would answer for its names.
+    upstreams:
+      - url: https://repo.maven.apache.org/maven2/
+      - url: https://maven-mirror.example.net/maven2/
+
+  npm:
+    format: npm
+    publicUrl: https://npm.example.org/
+    upstreams:
+      - url: https://registry.npmjs.org/
+
+  pypi:
+    format: pypi
+    publicUrl: https://pypi.example.org/
+    upstreams:
+      - url: https://pypi.org/
+
+  # One OCI host, one repository per upstream. Docker Hub sits at the root; the
+  # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
+  dockerhub:
+    format: oci
+    publicUrl: https://oci.example.org/
+    upstreams:
+      - url: https://registry-1.docker.io/
+        credentials:
+          username: example-user
+          # Or {file: /run/secrets/dockerhub}, an absolute path. Never the
+          # secret itself.
+          password: {env: DOCKERHUB_TOKEN}
+  ghcr:
+    format: oci
+    publicUrl: https://oci.example.org/ghcr.io/
+    upstreams:
+      - url: https://ghcr.io/
+  quay:
+    format: oci
+    publicUrl: https://oci.example.org/quay.io/
+    upstreams:
+      - url: https://quay.io/
+  k8s:
+    format: oci
+    publicUrl: https://oci.example.org/registry.k8s.io/
+    upstreams:
+      - url: https://registry.k8s.io/

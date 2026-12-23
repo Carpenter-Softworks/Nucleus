@@ -41,6 +41,7 @@
 
     <!-- Other Dependencies & Plugins -->
     <junit.version>6.1.3</junit.version>
+    <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
   </properties>
 
   <modules>

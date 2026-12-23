@@ -207,7 +207,8 @@ with namespace routing, a security feature rather than an option.
 ## ADR-6: Configuration as a read-only file; PostgreSQL for the cache index
 
 **Status:** Accepted
-**Date:** 2026-10-24
+**Date:** 2026-10-24 (the file's format, `publicUrl` and the trusted proxies:
+2026-12-23)
 
 Context: because everything cached can be re-fetched ([ADR-5](#adr-5-pull-through-only)),
 no durable state needs to be authored through the application.
@@ -230,11 +231,19 @@ Rejected:
   process free of it. Embedded wins only if a single-container deployment
   matters for adoption; that is
   recorded as out of scope (#39), to be measured before it is reopened.
+- **JSON with comments** instead of YAML: it needs a tree reader of its own.
+- **Quarkus's own YAML configuration:** environment variables could override the
+  file.
 
 Consequences: PostgreSQL is a deployment requirement. Eviction queries are
 plain SQL. The trusted reverse proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
-and the public base URL are configuration, never taken from a request.
+and the public base URL are configuration, never taken from a request. The base
+URL is set per repository (`publicUrl`), because each format can have its own
+hostname, and the accepted `Host` values follow from it. Listener and proxy
+settings are the exception to the one file: they stay in Quarkus's configuration,
+trusted proxies in `quarkus.http.proxy.trusted-proxies`, because Quarkus is what
+evaluates forwarding headers, and no link depends on one.
 
 ## ADR-7: Qute and vanilla JavaScript instead of Vaadin
 
@@ -411,7 +420,7 @@ length (the spike answered 502 there).
 
 **Status:** Accepted
 **Date:** 2026-10-24 (the listener reachability rule and the HTTP/2 pump left
-open: 2026-11-26)
+open: 2026-11-26; HTTP/2 off and Quarkus's host validation: 2026-12-23)
 
 Context: Quarkus REST's plain `Path` response handles a single range, but it
 never returns 416 (an unsatisfiable range gets 200 with the full body), sends
@@ -434,6 +443,8 @@ Decision:
 - `PathPart` is not used over HTTP/2: it is about 54 times slower than TLS on
   HTTP/1.1 on a single stream. A plain read/write pump, 369 MiB/s in the
   spike, is the measured alternative, not a decision.
+- HTTP/2 is off (`quarkus.http.http2=false`). The proxy speaks HTTP/1.1, and the
+  check of `Host` against `publicUrl` does not see HTTP/2's `:authority`.
 - Zero-copy sending happens only on cleartext HTTP/1.1. The baseline deployment
   therefore terminates TLS at a reverse proxy in front of nucleus, which talks
   cleartext HTTP/1.1 to it
@@ -447,8 +458,10 @@ observed (strace was unavailable), so it is an inference. Not yet defined, to
 be defined in #5: Range on a miss (the spike answered 200 with the full body),
 and Maven's resume with Range. The cleartext HTTP/1.1 listener of nucleus must be
 reachable only from the TLS proxy (bound to loopback or an internal network);
-trusting the proxy's forwarded headers is not enough on its own. Every
-response carries `Content-Length`
+trusting the proxy's forwarded headers is not enough on its own. Bound to
+loopback, Quarkus would accept only loopback names as `Host`, so that check is
+off in production. nucleus's own check, which sees REST requests only, takes its
+place. Every response carries `Content-Length`
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 Reusing one direct buffer per response cut server CPU by 21% against heap
 buffers.
@@ -554,3 +567,32 @@ this, because its author's copyright then covers part of every later version.
 contribution came with an inbound grant permitting it (a CLA or equivalent).
 **Guard:** watcher: re-check at the first outside contribution, before relying
 on this entry or on ADR-4's relicensing consequence.
+
+## ADR-16: A repository's upstreams are mirrors, tried in order on transient failure
+
+**Status:** Accepted
+**Date:** 2026-12-22 (a fallback's 404 and mixed registries: 2026-12-23)
+
+Context: one upstream leaves an uncached artifact unavailable during an outage
+or a rate limit. A second one helps, but what it is for decides how fetching,
+trust on first use and serving stale behave.
+
+Decision: `upstreams` is an ordered list of mirrors of the same content. The next
+is asked only after a connection error, timeout, 5xx or 429. Any other answer,
+a 404 included, ends the search.
+
+Rejected:
+
+- **One upstream.** Serving stale covers only what is already cached.
+- **Falling through on 404.** That is a group repository: a name missing from
+  the first upstream could be supplied by the second. It needs namespace routing
+  ([ADR-5](#adr-5-pull-through-only)). A private and a public registry in one
+  list carry the same danger, since a timeout is enough for the second to
+  answer, so the example file warns against it.
+
+Consequences: the recorded digest belongs to the repository and the immutable
+coordinate, so different bytes from another mirror are a security event. Stale
+content is served only after every upstream asked has failed. A fallback's 404 or
+410 counts as such a failure, though it ends the search: the client gets the stale
+copy if there is one, otherwise that answer, which is not cached and is not an
+unpublish.
