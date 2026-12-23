@@ -62,8 +62,8 @@ public final class FillLog implements FillListener {
 
     /** An exception that wraps another one often repeats its message, so one that is held back can be in there. */
     private static boolean repeatsHeldBack(final Throwable reason) {
-        return chain(reason).skip(1).anyMatch(cause -> isHeldBack(cause)
-                && String.valueOf(reason.getMessage()).contains(String.valueOf(cause.getMessage())));
+        return chain(reason).dropWhile(cause -> !isHeldBack(cause))
+                .anyMatch(cause -> String.valueOf(reason.getMessage()).contains(String.valueOf(cause.getMessage())));
     }
 
     /** Where nucleus's own code was when the exception was made, if it was there at all. */

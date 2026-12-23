@@ -13,8 +13,8 @@ public interface FillListener {
 
     /**
      * Called once for each fill that failed, whether or not anyone was waiting for its content, after its requests were
-     * told. It is not called for a fill that ended in {@link FillException.Reason#NOT_FOUND}. It can be called from
-     * several threads at once.
+     * told. It is not called for a fill that ended in {@link FillException.Reason#NOT_FOUND}, nor for one that still
+     * waited for a place when nobody waited for it any more. It can be called from several threads at once.
      *
      * @param cause
      *            what went wrong; a {@link FillException} if the {@link FillLimits} had no place for the fill. It may

@@ -48,7 +48,7 @@ final class Fill {
      * Sets up a fill that nobody watches yet.
      *
      * @param unwatched
-     *            runs, without the lock, whenever the last watcher has left
+     *            runs, without the lock, when the last watcher has left while the fill waits for a place
      */
     Fill(final Resource resource, final ReentrantLock lock, final Map<Resource, Fill> joinable,
             final Runnable unwatched) {
@@ -138,7 +138,7 @@ final class Fill {
         }
     }
 
-    /** How many threads are parked until the state changes. The caller holds the lock. */
+    /** For tests: how many threads are parked until the state changes. The caller holds the lock. */
     int waitingThreads() {
         return this.lock.getWaitQueueLength(this.changed);
     }
@@ -196,6 +196,7 @@ final class Fill {
                         case Arriving _ -> {
                             // Nothing new to hand out.
                         }
+                        // Not in one case with the above: the formatter and Checkstyle disagree on its comma.
                         case Waiting _ -> {
                             // Nothing to hand out at all.
                         }
@@ -209,7 +210,7 @@ final class Fill {
                 }
                 throw new AsynchronousCloseException();
             } catch (final InterruptedException e) {
-                throw AdmissionGate.interrupted("Interrupted while waiting for " + Fill.this.key(), e);
+                throw AdmissionGate.interrupted("Interrupted while waiting for a fill", e);
             } finally {
                 Fill.this.lock.unlock();
             }
@@ -262,7 +263,7 @@ final class Fill {
                 if (!this.closed) {
                     this.closed = true;
                     this.held.giveBack();
-                    last = --Fill.this.watchers == 0;
+                    last = --Fill.this.watchers == 0 && Fill.this.state instanceof Waiting;
                     if (this.parked > 0) {
                         // All of them: a single signal could wake another request instead.
                         Fill.this.changed.signalAll();

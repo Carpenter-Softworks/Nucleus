@@ -78,6 +78,15 @@ class FillLogTest {
                 + "caused by IOException: message withheld", log(new IOException("The index", driver)));
     }
 
+    @Test
+    void withholdsMessageThatRepeatsOneFromBelowAnSqlException() {
+        final var root = new IOException(refusedLogin().getMessage());
+        assertEquals(
+                "IOException: message withheld, caused by SQLException: SQL state 08001, "
+                        + "caused by IOException: message withheld",
+                log(new IOException("Index: " + root.getMessage(), new SQLException("The pool", "08001", root))));
+    }
+
     /** The JDK's own frames come first here, and its cause repeats the address. */
     @ParameterizedTest
     @ValueSource(booleans = { true, false })

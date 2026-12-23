@@ -22,13 +22,14 @@ import de.vptr.nucleus.core.store.StoredBlob;
  *
  * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
- * {@link FillLimits#unwatchedBytes}. Only one that still waits for a place when nobody waits for it any more is given
- * up. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
+ * {@link FillLimits#unwatchedBytes}. One that still waits for a place when nobody waits for it any more is given up at
+ * once. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
  * the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
  *
  * <p>
- * Content is verified once it was checked against every digest that the upstream advertised, and is at least at the
- * resource's minimum level. That level can be {@link Verification#UNVERIFIED}, which asks for no digest at all.
+ * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,
+ * and is at least at the resource's minimum level. That level can be {@link Verification#UNVERIFIED}, which asks for no
+ * digest at all.
  */
 public final class CacheFills {
 
@@ -109,8 +110,7 @@ public final class CacheFills {
     /** Stored content is read like that of a fill which is already over, and which nobody else shares. */
     private Watcher watch(final Resource resource, final StoredBlob blob) throws FillException {
         this.readers.take();
-        final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), () -> {
-        });
+        final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), this.fetcher::wakeWaitingFills);
         over.end(new Published(blob));
         return over.watch(this.readers);
     }
@@ -132,7 +132,12 @@ public final class CacheFills {
         try {
             this.executor.execute(() -> this.run(fill, resource, client, source));
         } catch (final RuntimeException | Error e) {
-            this.end(fill, new Failed(new IOException("No thread for the fill", e)));
+            FillState outcome = this.died;
+            try {
+                outcome = new Failed(new IOException("No thread for the fill", e));
+            } finally {
+                this.end(fill, outcome);
+            }
         }
     }
 
@@ -153,9 +158,9 @@ public final class CacheFills {
 
     private void end(final Fill fill, final FillState outcome) {
         fill.end(outcome);
-        // Content that does not exist is an ordinary answer, and a client could fill the log by asking for it.
-        if (outcome instanceof Failed(final var cause)
-                && !(cause instanceof final FillException refusal && refusal.reason() == Reason.NOT_FOUND)) {
+        // A client could fill the log by asking for content that does not exist, or by leaving while a fill waits.
+        if (outcome instanceof Failed(final var cause) && !(cause instanceof GivenUpException
+                || (cause instanceof final FillException refusal && refusal.reason() == Reason.NOT_FOUND))) {
             this.listener.failed(fill.key(), cause);
         }
     }

@@ -31,6 +31,7 @@ final class Quota {
         this.free.release();
     }
 
+    /** For tests. */
     int taken() {
         return this.limit - this.free.availablePermits();
     }

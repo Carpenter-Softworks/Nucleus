@@ -113,8 +113,16 @@ class AdmissionGateTest {
         final var waiter = new Waiter(gate, "other", "upstream", givenUp::get);
         givenUp.set(true);
         gate.leave("client", "upstream");
-        assertEquals(Reason.BUSY, waiter.failure(FillException.class).reason());
+        waiter.failure(GivenUpException.class);
+        assertDoesNotThrow(() -> gate.enter("client", "upstream", AdmissionGateTest::givenUp));
+    }
+
+    /** Whoever gave it up woke the gate before it was there. */
+    @Test
+    void fillGivenUpBeforeItHasToWaitDoesNotWait() throws IOException {
+        final var gate = gate(1, 1, 1, LONG);
         gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        assertThrows(GivenUpException.class, () -> gate.enter("other", "upstream", () -> true));
     }
 
     /** Only a fill that has to wait is given up. */

@@ -29,8 +29,8 @@ public final class FillException extends IOException {
 
     /**
      * For a {@link ContentSource} to throw when the upstream answers that the content does not exist, with 404 or 410:
-     * {@link Reason#NOT_FOUND}. That is an ordinary answer, so no {@link FillListener} hears of such a fill. Nothing is
-     * cached, so the next request fetches again.
+     * {@link Reason#NOT_FOUND}, which does not tell the two apart. That is an ordinary answer, so no
+     * {@link FillListener} hears of such a fill. Nothing is cached, so the next request fetches again.
      */
     public static FillException notFound(final String message) {
         return new FillException(Reason.NOT_FOUND, message);
@@ -50,7 +50,7 @@ public final class FillException extends IOException {
         BUSY,
         /** The upstream says that there is no such content. */
         NOT_FOUND,
-        /** The fill went wrong, as the cause says, which includes reaching its duration or its unread bytes. */
+        /** The fill went wrong, as the cause says, which includes reaching its duration or its unwatched bytes. */
         FAILED
     }
 }

@@ -43,9 +43,8 @@ public final class StagedBlob implements Closeable {
             final Resource resource, final Set<Digest> advertised) throws IOException {
         this.verification = Verification.of(advertised);
         if (this.verification.compareTo(resource.minimum()) < 0) {
-            throw new UntrustedContentException(
-                    "The content must be " + resource.minimum() + " but would be " + this.verification
-                            + ", going by the digests advertised, " + advertised + ", for " + resource.key());
+            throw new UntrustedContentException("The content must be " + resource.minimum() + " but would be "
+                    + this.verification + ", going by the digests advertised, " + advertised);
         }
         this.index = index;
         this.files = files;
@@ -108,7 +107,7 @@ public final class StagedBlob implements Closeable {
         final var recorded = this.resource.immutable() ? this.index.claimFirstUse(key, sha256) : sha256;
         if (!recorded.equals(sha256)) {
             throw new UntrustedContentException("The content on record is " + recorded + ", but " + sha256
-                    + " was now offered, for the immutable " + key);
+                    + " was now offered, for an immutable resource");
         }
         this.files.syncFile(this.channel);
         final var shard = BlobStore.shard(this.blobs, sha256);

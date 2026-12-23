@@ -144,7 +144,7 @@ class BlobStoreTest {
         final var strict = new Resource(KEY, true, Verification.VERIFIED);
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
         assertEquals("The content must be VERIFIED but would be CORRUPTION_CHECKED, going by the digests advertised, ["
-                + sha1 + "], for " + KEY, failure.getMessage());
+                + sha1 + "]", failure.getMessage());
         try (var staged = Files.list(this.root.resolve("tmp"))) {
             assertEquals(0, staged.count());
         }

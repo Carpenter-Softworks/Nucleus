@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -305,6 +306,28 @@ class FillResponderTest {
         this.assertLogged(1);
     }
 
+    /** The interrupt comes while the thread waits for its client, and shows when it reads on from the stored file. */
+    @Test
+    void interruptCutsTheResponseOffAndIsLogged() throws Exception {
+        final var content = randomBytes(16 << 20);
+        final var path = this.serve(this.fills, new PausedUpstream(content).resume());
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertComplete(content);
+            this.awaitHandled();
+            client.get(path);
+            client.head();
+            final var stalled = this.handlings.take();
+            await(() -> takesNoMore(stalled));
+            stalled.thread().interrupt();
+            client.untilClosed().assertCutOffWithin(content);
+            stalled.thread().join();
+        }
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("ClosedByInterruptException"),
+                () -> this.log.entries().toString());
+    }
+
     /** Quarkus can end the response as soon as it has the thread back, so the connection must be closed by then. */
     @Test
     void keepsTheThreadUntilTheConnectionIsClosed() throws Exception {
@@ -324,10 +347,10 @@ class FillResponderTest {
             closing.countDown();
         }, Map.of());
         try (var client = this.connect()) {
-            client.get(path);
-            client.head();
-            closing.await();
             try {
+                client.get(path);
+                client.head();
+                closing.await();
                 final var thread = this.handlings.take().thread();
                 await(() -> thread.getState() == Thread.State.WAITING || !thread.isAlive());
                 assertTrue(thread.isAlive());
@@ -522,7 +545,8 @@ class FillResponderTest {
 
     private static void await(final BooleanSupplier condition) {
         while (!condition.getAsBoolean()) {
-            Thread.onSpinWait();
+            // Not a spin, which would keep the only carrier thread of a small machine from everyone else.
+            LockSupport.parkNanos(1000);
         }
     }
 

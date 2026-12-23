@@ -50,18 +50,16 @@ class QueuedFillTest {
         this.cache.awaitQueued();
         request.close();
         opening.failure(AsynchronousCloseException.class);
-        TestCache.await(() -> this.cache.failures().size() == 1);
-        assertEquals("Given up waiting for a place for a fill, as nobody waited for it any more",
-                this.cache.failures().getFirst().getMessage());
-        assertEquals(FillException.Reason.BUSY, ((FillException) this.cache.failures().getFirst()).reason());
-        assertEquals(0, queued.fetches());
+        TestCache.await(() -> this.cache.fills().joinableFills() == 1);
         final var later = new Request(request(Contents.sending(CONTENT, CONTENT))::open);
         this.cache.awaitParked(2);
         this.running.end();
         assertArrayEquals(CONTENT, this.first.body());
         assertArrayEquals(CONTENT, later.body());
-        assertEquals(0, queued.fetches());
         this.cache.assertNothingLeft();
+        assertEquals(0, queued.fetches());
+        // Or a client could fill the log by coming and going.
+        assertEquals(List.of(), this.cache.failures());
     }
 
     @Test

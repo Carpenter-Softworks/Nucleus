@@ -3,6 +3,7 @@ package de.vptr.nucleus.app.fill;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
+import java.nio.channels.ClosedByInterruptException;
 import java.util.Map;
 
 import jakarta.ws.rs.core.HttpHeaders;
@@ -52,10 +53,11 @@ public final class FillResponder {
     /**
      * Sends the resource and returns when the response is over: a 200 with the content, complete or cut off, or an
      * empty refusal. That is a 405 for any method but GET, before anything is looked up, since Quarkus REST also calls
-     * a GET method for HEAD; a 503 if there is no place for it; a 404 if the upstream has no such content; and a 502 if
-     * there is none for another reason. A stored file that fails at its first read ends without any response, since the
-     * head goes out with the first bytes. A {@code Range} is ignored: the answer is the whole content. Stored content
-     * goes through a buffer like any other; the zero-copy sending of ADR-12 is not built (#5).
+     * a GET method for HEAD; a 503 if there is no place for it; a 404 if the upstream has no such content, also where
+     * it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
+     * without any response, since the head goes out with the first bytes. A {@code Range} is ignored: the answer is the
+     * whole content. Stored content goes through a buffer like any other; the zero-copy sending of ADR-12 is not built
+     * (#5).
      *
      * <p>
      * The caller must not have begun the response and must leave it alone afterwards. Headers it set on the response go
@@ -127,7 +129,9 @@ public final class FillResponder {
 
     /** A failed fill was reported by {@link CacheFills}, and a request that was called off has not failed. */
     private void report(final Resource resource, final IOException failure) {
-        if (!(failure instanceof FillException || failure instanceof AsynchronousCloseException)) {
+        final var calledOff =
+                failure instanceof AsynchronousCloseException && !(failure instanceof ClosedByInterruptException);
+        if (!(failure instanceof FillException || calledOff)) {
             this.listener.failed(resource.key(), failure);
         }
     }

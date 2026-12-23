@@ -28,8 +28,8 @@ import java.util.stream.IntStream;
  * @param fillDuration
  *            how long one fill may run: enough for about 9 GB at 10 Mbit/s
  * @param unwatchedBytes
- *            how much a fill may fetch while nobody reads it, counted anew whenever a request gets a reader: enough for
- *            most files to complete, so that a client that retries finds them
+ *            how much a fill may fetch while nobody waits for it or reads it, counted anew whenever a request gets a
+ *            reader: enough for most files to complete, so that a client that retries finds them
  */
 public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, int pendingRequests, int openReaders,
         Duration admissionWait, Duration fillDuration, long unwatchedBytes) {

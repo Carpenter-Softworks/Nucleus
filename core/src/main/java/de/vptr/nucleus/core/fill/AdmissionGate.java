@@ -46,6 +46,8 @@ final class AdmissionGate {
      *            because nobody waits for it any more. Whoever makes it so calls {@link #wake} afterwards
      * @throws FillException
      *             with {@link FillException.Reason#BUSY} if there was no place within the admission wait
+     * @throws GivenUpException
+     *             if the fill is given up
      * @throws InterruptedIOException
      *             if the thread is interrupted while it waits; it stays interrupted
      */
@@ -107,9 +109,9 @@ final class AdmissionGate {
         return interruption;
     }
 
-    private static void checkWanted(final BooleanSupplier givenUp) throws FillException {
+    private static void checkWanted(final BooleanSupplier givenUp) throws GivenUpException {
         if (givenUp.getAsBoolean()) {
-            throw new FillException("Given up waiting for a place for a fill, as nobody waited for it any more");
+            throw new GivenUpException();
         }
     }
 
