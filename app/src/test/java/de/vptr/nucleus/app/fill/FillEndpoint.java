@@ -11,26 +11,26 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.core.Context;
 
 import io.smallrye.common.annotation.RunOnVirtualThread;
-import io.vertx.core.http.HttpServerRequest;
+import io.vertx.ext.web.RoutingContext;
 
 /** Hosts what a test does with its requests, as the production endpoints will: on a virtual thread. */
 @Path("/fills/{name}")
 @Singleton
 public class FillEndpoint {
 
-    private final Map<String, Consumer<HttpServerRequest>> handlers = new ConcurrentHashMap<>();
+    private final Map<String, Consumer<RoutingContext>> handlers = new ConcurrentHashMap<>();
 
     /**
      * Passes the request to its test. One that a test left behind, on a connection already closed, may come too late.
      */
     @GET
     @RunOnVirtualThread
-    public void get(@PathParam("name") final String name, @Context final HttpServerRequest request) {
+    public void get(@PathParam("name") final String name, @Context final RoutingContext context) {
         this.handlers.getOrDefault(name, late -> {
-        }).accept(request);
+        }).accept(context);
     }
 
-    void handle(final String name, final Consumer<HttpServerRequest> handler) {
+    void handle(final String name, final Consumer<RoutingContext> handler) {
         this.handlers.put(name, handler);
     }
 

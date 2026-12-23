@@ -11,22 +11,37 @@ import de.vptr.nucleus.core.digest.Digester;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 
-/** An upstream that sends the first 64 KiB and then nothing, not even the end, until the test resumes it. */
+/**
+ * An upstream that sends the first 64 KiB, or nothing if it is silent, and then nothing more, not even the end, until
+ * the test resumes it.
+ */
 final class PausedUpstream implements ContentSource {
 
     private final CountDownLatch resumed = new CountDownLatch(1);
     private final AtomicInteger fetches = new AtomicInteger();
-    private final byte[] declared;
     private final byte[] sent;
+    private final byte[] declared;
+    private boolean silent;
+    private boolean declaresLength = true;
 
-    /** Declares the length and digest of one content and sends another. */
-    PausedUpstream(final byte[] declared, final byte[] sent) {
-        this.declared = declared;
+    /** Sends one content and declares the length and digest of another. */
+    PausedUpstream(final byte[] sent, final byte[] declared) {
         this.sent = sent;
+        this.declared = declared;
     }
 
     PausedUpstream(final byte[] content) {
         this(content, content);
+    }
+
+    PausedUpstream silent() {
+        this.silent = true;
+        return this;
+    }
+
+    PausedUpstream withoutLength() {
+        this.declaresLength = false;
+        return this;
     }
 
     PausedUpstream resume() {
@@ -43,7 +58,9 @@ final class PausedUpstream implements ContentSource {
         this.fetches.incrementAndGet();
         final var digester = new Digester(Set.of());
         digester.update(this.declared, 0, this.declared.length);
-        return new UpstreamResponse(new Body(), OptionalLong.of(this.declared.length), Set.of(digester.verify()));
+        return new UpstreamResponse(new Body(),
+                this.declaresLength ? OptionalLong.of(this.declared.length) : OptionalLong.empty(),
+                Set.of(digester.verify()));
     }
 
     private final class Body extends ByteArrayInputStream {
@@ -54,7 +71,7 @@ final class PausedUpstream implements ContentSource {
 
         @Override
         public synchronized int read(final byte[] buffer, final int offset, final int length) {
-            if (this.pos > 0) {
+            if (this.pos > 0 || PausedUpstream.this.silent) {
                 try {
                     PausedUpstream.this.resumed.await();
                 } catch (final InterruptedException e) {

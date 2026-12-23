@@ -12,11 +12,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BooleanSupplier;
@@ -37,6 +42,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
+import de.vptr.nucleus.core.fill.ContentSource;
+import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.store.BlobStore;
@@ -48,9 +55,9 @@ import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplie
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.vertx.core.Context;
-import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerRequest;
+import io.vertx.ext.web.RoutingContext;
 
 /**
  * What clients get on the wire, and what stays behind on the server. Unless a test says otherwise there is room for one
@@ -63,6 +70,9 @@ class FillResponderTest {
     private static final int REPETITIONS = 20;
     private static final byte[] LARGE = randomBytes(1 << 20);
     private static final byte[] SMALL = randomBytes(1024);
+    private static final byte[] STORMED = randomBytes(256 << 10);
+    private static final int CLIENTS = 100;
+    private static final String NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
     private static final String BAD_GATEWAY = "HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n";
     private static final String UNAVAILABLE =
             "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 30\r\ncontent-length: 0\r\n\r\n";
@@ -80,6 +90,7 @@ class FillResponderTest {
     Path root;
 
     private final BlockingQueue<Handling> handlings = new LinkedBlockingQueue<>();
+    private final Queue<Thread> fillThreads = new ConcurrentLinkedQueue<>();
     private CacheFills fills;
     private LogCapture log;
 
@@ -97,8 +108,10 @@ class FillResponderTest {
                 case TRUNCATED -> -1;
                 case OVERLONG -> 1;
             });
-            sent[sent.length - 1]++;
-            return new PausedUpstream(content, sent);
+            if (this == CORRUPT) {
+                sent[sent.length - 1]++;
+            }
+            return new PausedUpstream(sent, content);
         }
     }
 
@@ -123,7 +136,7 @@ class FillResponderTest {
                 client.get(this.serve(this.fills, upstream));
                 client.head();
                 upstream.resume();
-                assertCutOff(LARGE, client.untilClosed());
+                client.untilClosed().assertCutOffWithin(LARGE);
             }
             this.awaitHandled();
         }
@@ -131,17 +144,18 @@ class FillResponderTest {
     }
 
     /** Its response would be taken for the bytes that are missing. */
-    @Test
-    void requestBehindOneCutOffIsNotAnswered() throws Exception {
+    @ParameterizedTest
+    @EnumSource(Fault.class)
+    void requestBehindOneCutOffIsNotAnswered(final Fault fault) throws Exception {
         final var next = this.url.getPath() + "next";
-        this.endpoint.handle("next", request -> request.response().end("next"));
+        this.endpoint.handle("next", context -> context.response().end("next"));
         for (var i = 0; i < REPETITIONS; i++) {
-            final var upstream = Fault.CORRUPT.upstream(LARGE);
+            final var upstream = fault.upstream(LARGE);
             try (var client = this.connect()) {
                 client.get(this.serve(this.fills, upstream), next);
                 client.head();
                 upstream.resume();
-                assertCutOff(LARGE, client.untilClosed());
+                client.untilClosed().assertCutOffWithin(LARGE);
             }
             this.awaitHandled();
         }
@@ -154,7 +168,7 @@ class FillResponderTest {
             client.get(this.serve(this.fills, Fault.CORRUPT.upstream(SMALL).resume()));
             assertEquals(BAD_GATEWAY, client.response().raw());
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
-            assertComplete(SMALL, client.response());
+            client.response().assertComplete(SMALL);
         }
         this.assertLogged(1);
     }
@@ -168,12 +182,78 @@ class FillResponderTest {
         try (var client = this.connect()) {
             for (var i = 0; i < 2; i++) {
                 client.get(path);
-                assertComplete(content, client.response());
+                client.response().assertComplete(content);
                 this.awaitHandled();
             }
         }
         assertEquals(1, upstream.fetches());
         this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void contentWithoutDeclaredLengthIsVerifiedBeforeItIsSent() throws Exception {
+        try (var client = this.connect()) {
+            client.get(this.serve(this.fills, Fault.CORRUPT.upstream(LARGE).withoutLength().resume()));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+            client.get(this.serve(this.fills, new PausedUpstream(LARGE).withoutLength().resume()));
+            client.response().assertComplete(LARGE);
+        }
+        this.assertLogged(1);
+    }
+
+    @Test
+    void contentThatDoesNotExistIsNotFound() throws Exception {
+        try (var client = this.connect()) {
+            client.get(this.serve(this.fills, () -> {
+                throw FillException.notFound("gone");
+            }));
+            assertEquals(NOT_FOUND, client.response().raw());
+            client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
+            client.response().assertComplete(SMALL);
+        }
+        this.assertLogged(0);
+    }
+
+    /** Quarkus REST calls a GET method for HEAD too. */
+    @Test
+    void headIsNotAllowedAndFetchesNothing() throws Exception {
+        final var upstream = new PausedUpstream(SMALL).resume();
+        try (var client = this.connect()) {
+            client.send("HEAD", this.serve(this.fills, upstream));
+            assertEquals("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET\r\n\r\n", client.head().raw());
+            // Were there a body, it would come before this response.
+            client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
+            client.response().assertComplete(SMALL);
+        }
+        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    @Test
+    void headersGoOutWithTheContentOnly() throws Exception {
+        final var headers = Map.of("Content-Type", "text/plain", "Cache-Control", "public", "content-length", "1");
+        final var full = this.fills(this.index, 9, 1, 1, Long.MAX_VALUE);
+        final var upstream = new PausedUpstream(LARGE);
+        try (var first = this.connect(); var second = this.connect()) {
+            first.get(this.serve(full, upstream, headers));
+            final var head = first.head().raw();
+            assertTrue(head.contains("\r\nContent-Type: text/plain\r\n"), head);
+            assertTrue(head.contains("\r\nCache-Control: public\r\n"), head);
+            second.get(this.serve(full, new PausedUpstream(SMALL).resume(), headers));
+            assertEquals(UNAVAILABLE, second.response().raw());
+            second.get(this.serve(this.fills, Fault.CORRUPT.upstream(SMALL).resume(), headers));
+            assertEquals(BAD_GATEWAY, second.response().raw());
+            second.get(this.serve(this.fills, () -> {
+                throw FillException.notFound("gone");
+            }, headers));
+            assertEquals(NOT_FOUND, second.response().raw());
+            upstream.resume();
+            final var whole = first.rest();
+            assertEquals(LARGE.length, whole.contentLength());
+            assertArrayEquals(LARGE, whole.body().getBytes(StandardCharsets.ISO_8859_1));
+        }
+        this.assertLogged(1);
     }
 
     /** A fill that finds no place has failed, which is logged. A request that finds none is only told to come again. */
@@ -189,11 +269,11 @@ class FillResponderTest {
             second.get(refused);
             assertEquals(UNAVAILABLE, second.response().raw());
             upstream.resume();
-            assertComplete(LARGE, first.rest());
+            first.rest().assertComplete(LARGE);
             this.awaitHandled();
             this.awaitHandled();
             second.get(refused);
-            assertComplete(SMALL, second.response());
+            second.response().assertComplete(SMALL);
         }
         this.assertLogged(logged);
     }
@@ -220,7 +300,7 @@ class FillResponderTest {
         try (var client = this.connect()) {
             client.get(path);
             client.head();
-            assertCutOff(LARGE, client.untilClosed());
+            client.untilClosed().assertCutOffWithin(LARGE);
         }
         this.assertLogged(1);
     }
@@ -230,7 +310,7 @@ class FillResponderTest {
     void keepsTheThreadUntilTheConnectionIsClosed() throws Exception {
         final var resource = resource();
         final var upstream = new PausedUpstream(LARGE).resume();
-        this.publishDamaged(this.serve(this.fills, resource, upstream, new FillLog()));
+        this.publishDamaged(this.serve(this.fills, resource, upstream, new FillLog(), Map.of()));
         final var closing = new CountDownLatch(1);
         final var release = new CountDownLatch(1);
         // The responder reports the damage on its own thread, just before it closes the connection.
@@ -242,37 +322,42 @@ class FillResponderTest {
             });
             await(blocked);
             closing.countDown();
-        });
+        }, Map.of());
         try (var client = this.connect()) {
             client.get(path);
             client.head();
             closing.await();
-            final var thread = this.handlings.take().thread();
-            await(() -> thread.getState() == Thread.State.WAITING || !thread.isAlive());
-            final var kept = thread.isAlive();
-            release.countDown();
-            assertTrue(kept);
-            assertCutOff(LARGE, client.untilClosed());
+            try {
+                final var thread = this.handlings.take().thread();
+                await(() -> thread.getState() == Thread.State.WAITING || !thread.isAlive());
+                assertTrue(thread.isAlive());
+            } finally {
+                release.countDown();
+            }
+            client.untilClosed().assertCutOffWithin(LARGE);
         }
     }
 
     /** The defect here is the caller's, which began the response itself. */
     @Test
     void defectCutsTheResponseOffAndClosesTheReader() throws Exception {
-        final var responder = new FillResponder(new FillLog());
+        final var responder = new FillResponder(this.fills, new FillLog());
         final var upstream = new PausedUpstream(SMALL).resume();
         try (var client = this.connect()) {
-            client.get(this.handle(request -> {
-                join(request.response().putHeader("Content-Length", "9").write("begun"));
-                responder.send(request, this.fills, resource(), "client", upstream);
+            client.get(this.handle(context -> {
+                context.response().putHeader("Content-Length", "9").write("begun").toCompletionStage()
+                        .toCompletableFuture().join();
+                responder.send(context, resource(), "client", upstream, Map.of());
             }));
             client.head();
             client.untilClosed().assertCutOff();
         }
         this.awaitHandled();
+        // The end of the request gives back the reader's place too, so only the open file shows a reader left open.
+        OpenFiles.assertNoneIn(this.root);
         try (var client = this.connect()) {
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
-            assertComplete(SMALL, client.response());
+            client.response().assertComplete(SMALL);
         }
     }
 
@@ -288,7 +373,7 @@ class FillResponderTest {
         this.awaitHandled();
         try (var client = this.connect()) {
             client.get(path);
-            assertComplete(LARGE, client.response());
+            client.response().assertComplete(LARGE);
         }
         assertEquals(1, upstream.fetches());
         this.assertLogged(0);
@@ -308,11 +393,120 @@ class FillResponderTest {
         }
         stalled.thread().join();
         assertTrue(stalled.request().response().bytesWritten() < content.length);
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
         try (var client = this.connect()) {
             client.get(path);
-            assertComplete(content, client.response());
+            client.response().assertComplete(content);
         }
         this.assertLogged(0);
+    }
+
+    /** Nothing is read from the upstream while the request waits, so only the disconnect can end that wait. */
+    @Test
+    void clientThatLeavesBeforeTheFirstByteEndsTheWait() throws Exception {
+        final var cache = this.fills(this.index, 9, 1, 1, 0);
+        final var upstream = new PausedUpstream(SMALL).silent().withoutLength();
+        final var path = this.serve(cache, upstream);
+        try (var leaving = this.connect()) {
+            leaving.get(path);
+            await(() -> upstream.fetches() == 1);
+        }
+        this.awaitHandled();
+        upstream.resume();
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("Given up"), () -> this.log.entries().toString());
+        try (var client = this.connect()) {
+            client.get(this.serve(cache, new PausedUpstream(SMALL).resume()));
+            client.response().assertComplete(SMALL);
+        }
+    }
+
+    @Test
+    void requestOnClosedConnectionFetchesNothing() throws Exception {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var entered = new CountDownLatch(1);
+        try (var client = this.connect()) {
+            client.get(this.handle(context -> {
+                entered.countDown();
+                await(() -> context.response().closed());
+                responder.send(context, resource(), "client", upstream, Map.of());
+            }));
+            entered.await();
+        }
+        this.awaitHandled();
+        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    /** Clients leave while they wait for the first byte or for the next one, and none may keep anything. */
+    @Test
+    void stormOfLeavingClientsLeavesNothingBehind() throws Exception {
+        final var cache = this.fills(this.index, 9, CLIENTS, CLIENTS, Long.MAX_VALUE);
+        for (var round = 0; round < 2; round++) {
+            this.storm(cache);
+        }
+        // Every place is free again: for a request that waits for its first byte, and for a reader.
+        this.serveAllAtOnce(cache, new PausedUpstream(STORMED).silent());
+        this.serveAllAtOnce(cache, new PausedUpstream(STORMED));
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** A third leaves before the first byte, a third in the middle of the content, and the rest stays. */
+    private void storm(final CacheFills cache) throws Exception {
+        final var silent = new PausedUpstream(STORMED).silent();
+        final var started = new PausedUpstream(STORMED);
+        final var resource = resource();
+        final var early = this.serve(cache, silent, Map.of());
+        final var late = this.serve(cache, resource, started, new FillLog(), Map.of());
+        final var stay = this.serve(cache, resource, started, new FillLog(), Map.of());
+        final var port = this.url.getPort();
+        try (var leavingEarly = new Crowd(port, CLIENTS / 3, early);
+                var leavingLate = new Crowd(port, CLIENTS / 3, late);
+                var staying = new Crowd(port, CLIENTS / 3, stay)) {
+            final var handled = this.take(CLIENTS / 3 * 3);
+            leavingEarly.leave();
+            leavingLate.heads();
+            leavingLate.leave();
+            // Neither upstream moves, so only the disconnect can end these threads.
+            for (final var handling : handled) {
+                if (!handling.request().path().equals(stay)) {
+                    handling.thread().join();
+                }
+            }
+            silent.resume();
+            started.resume();
+            staying.assertComplete(STORMED);
+            for (final var handling : handled) {
+                handling.thread().join();
+            }
+        }
+    }
+
+    /** As many clients as the limits have places get the content, all of them waiting for the upstream together. */
+    private void serveAllAtOnce(final CacheFills cache, final PausedUpstream upstream) throws Exception {
+        try (var clients = new Crowd(this.url.getPort(), CLIENTS, this.serve(cache, upstream, Map.of()))) {
+            final var handled = this.take(CLIENTS);
+            for (final var handling : handled) {
+                await(() -> handling.thread().getState() == Thread.State.WAITING || !handling.thread().isAlive());
+            }
+            upstream.resume();
+            clients.assertComplete(STORMED);
+            for (final var handling : handled) {
+                handling.thread().join();
+            }
+        }
+    }
+
+    /** The oldest requests not awaited yet, once there are so many. */
+    private List<Handling> take(final int count) throws InterruptedException {
+        final var taken = new ArrayList<Handling>();
+        while (taken.size() < count) {
+            taken.add(this.handlings.take());
+        }
+        return taken;
     }
 
     private static byte[] randomBytes(final int length) {
@@ -340,10 +534,6 @@ class FillResponderTest {
         }
     }
 
-    private static void join(final Future<Void> operation) {
-        operation.toCompletionStage().toCompletableFuture().join();
-    }
-
     /** Whether the kernel refuses to take more bytes. Only the event loop can tell, between two attempts to write. */
     private static boolean takesNoMore(final Handling handling) {
         final var full = new CompletableFuture<Boolean>();
@@ -351,36 +541,31 @@ class FillResponderTest {
         return full.join();
     }
 
-    private static void assertComplete(final byte[] content, final Capture response) {
-        final var head = "HTTP/1.1 200 OK\r\nContent-Length: " + content.length + "\r\n\r\n";
-        assertTrue(response.raw().startsWith(head));
-        assertArrayEquals(content, response.body().getBytes(StandardCharsets.ISO_8859_1));
-    }
-
-    /** Checks also that nothing but content followed the head. */
-    private static void assertCutOff(final byte[] content, final Capture response) {
-        response.assertCutOff();
-        final var body = response.body().getBytes(StandardCharsets.ISO_8859_1);
-        assertArrayEquals(Arrays.copyOf(content, body.length), body);
-    }
-
     /**
-     * Checks, once the server is done with every request, that so many failures were logged, a line each, and no more.
+     * Checks, once the server is done with every request and fill, that so many failures were logged, a line each, and
+     * no more.
      */
     private void assertLogged(final int failures) throws InterruptedException {
         while (!this.handlings.isEmpty()) {
             this.awaitHandled();
         }
-        await(() -> this.log.entries().size() >= failures);
+        for (final var fill : this.fillThreads) {
+            fill.join();
+        }
         assertEquals(failures, this.log.entries().size(), () -> this.log.entries().toString());
         assertTrue(this.log.entries().stream()
                 .allMatch(entry -> entry.startsWith("WARN No content: ") && entry.lines().count() == 1));
     }
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {
+        return this.fills(cacheIndex, places, 9, readers, Long.MAX_VALUE);
+    }
+
+    private CacheFills fills(final CacheIndex cacheIndex, final int places, final int pending, final int readers,
+            final long unwatched) throws IOException {
         return new CacheFills(BlobStore.open(this.root, cacheIndex),
-                new FillLimits(places, places, places, 9, readers, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE),
-                new FillLog(), Thread::startVirtualThread);
+                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
+                new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
 
     private WireClient connect() throws IOException {
@@ -388,23 +573,28 @@ class FillResponderTest {
     }
 
     /** Lets something handle requests, and returns the path to request. */
-    private String handle(final Consumer<HttpServerRequest> handler) {
+    private String handle(final Consumer<RoutingContext> handler) {
         final var name = UUID.randomUUID().toString();
-        this.endpoint.handle(name, request -> {
-            this.handlings.add(new Handling(request, Thread.currentThread(), Vertx.currentContext()));
-            handler.accept(request);
+        this.endpoint.handle(name, context -> {
+            this.handlings.add(new Handling(context.request(), Thread.currentThread(), Vertx.currentContext()));
+            handler.accept(context);
         });
         return this.url.getPath() + name;
     }
 
-    private String serve(final CacheFills cache, final Resource resource, final PausedUpstream upstream,
-            final FillListener listener) {
-        return this.handle(request -> new FillResponder(listener).send(request, cache, resource, "client", upstream));
+    private String serve(final CacheFills cache, final Resource resource, final ContentSource upstream,
+            final FillListener listener, final Map<String, String> headers) {
+        final var responder = new FillResponder(cache, listener);
+        return this.handle(context -> responder.send(context, resource, "client", upstream, headers));
     }
 
     /** Serves a new resource. */
-    private String serve(final CacheFills cache, final PausedUpstream upstream) {
-        return this.serve(cache, resource(), upstream, new FillLog());
+    private String serve(final CacheFills cache, final ContentSource upstream) {
+        return this.serve(cache, upstream, Map.of());
+    }
+
+    private String serve(final CacheFills cache, final ContentSource upstream, final Map<String, String> headers) {
+        return this.serve(cache, resource(), upstream, new FillLog(), headers);
     }
 
     /** Waits until the server is done with the oldest request not awaited yet. */

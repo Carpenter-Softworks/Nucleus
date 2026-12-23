@@ -25,8 +25,17 @@ final class WireClient implements Closeable {
 
     /** Requests paths without waiting for a response. The requests travel together, so the server has all or none. */
     void get(final String... paths) throws IOException {
+        this.send("GET", paths);
+    }
+
+    /**
+     * Like {@link #get}, with another method. The host is that of the {@code publicUrl} in the test configuration,
+     * since {@code HostFilter} refuses any other.
+     */
+    void send(final String method, final String... paths) throws IOException {
         this.socket.getOutputStream()
-                .write(Stream.of(paths).map("GET %s HTTP/1.1\r\nHost: npm.example.org\r\n\r\n"::formatted)
+                .write(Stream.of(paths)
+                        .map(path -> "%s %s HTTP/1.1\r\nHost: npm.example.org\r\n\r\n".formatted(method, path))
                         .collect(Collectors.joining()).getBytes(StandardCharsets.US_ASCII));
     }
 

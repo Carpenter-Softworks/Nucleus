@@ -1,9 +1,12 @@
 package de.vptr.nucleus.app.fill;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -30,6 +33,24 @@ record Capture(String raw) {
 
     int contentLength() {
         return Integer.parseInt(this.header("content-length").getFirst());
+    }
+
+    /** Checks that this is a 200 with the whole content and no other header than its length. */
+    void assertComplete(final byte[] content) {
+        final var head = "HTTP/1.1 200 OK\r\nContent-Length: " + content.length + BLANK_LINE;
+        assertTrue(this.raw.startsWith(head), () -> this.raw.substring(0, Math.min(this.raw.length(), 200)));
+        assertArrayEquals(content, this.body().getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    /**
+     * Checks that this content is cut off, that its declared length was that of the whole, and that nothing but content
+     * followed the head.
+     */
+    void assertCutOffWithin(final byte[] content) {
+        this.assertCutOff();
+        assertEquals(content.length, this.contentLength());
+        final var body = this.body().getBytes(StandardCharsets.ISO_8859_1);
+        assertArrayEquals(Arrays.copyOf(content, body.length), body);
     }
 
     /**
