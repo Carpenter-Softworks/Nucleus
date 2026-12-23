@@ -309,14 +309,16 @@ while several clients read the growing file, each at its own pace, and the
 download continues if the client that started it disconnects.
 
 Decision: blocking code on `@RunOnVirtualThread`. No Mutiny and no reactive
-types in the project's own code, except Vert.x's core API below; Quarkus still
-runs on Vert.x underneath. The fence is `ThreadingModelTest`, an ArchUnit rule
-on bytecode dependencies that fails when project code depends on
+types in the project's own code, except the Vert.x API named below; Quarkus
+still runs on Vert.x underneath. The fence is `ThreadingModelTest`, an ArchUnit
+rule on bytecode dependencies that fails when project code depends on
 `io.smallrye.mutiny` or `io.vertx.mutiny`.
 It is proven by a fixture that reaches Mutiny without an import (a fully
 qualified name and inferred types). An import ban would miss both. Vert.x's
 core API is not banned: where Quarkus REST needs it, it is called from a
-virtual thread and awaited.
+virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
+because only its `addEndHandler` tells beside other users of the response that
+it is over, which is how a client that left is noticed. It defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -675,15 +677,18 @@ a request gets when a bound is reached.
 Decision: running fills are bounded in total, per upstream and per client. A
 fill that finds no place waits for one up to a limit, and then everyone who
 waits for it gets a 503 with `Retry-After`. It is given up earlier if nobody
-waits for it any more; one that is running goes on. The total and an upstream's
-share exceed a client's share. "Client" means the client's own network address
-until [#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13) brings
+waits for it any more; one that is running goes on, within a limit on its time
+and one on the bytes that nobody waited for. Requests that wait for their first
+byte and open readers are bounded in total, and one too many gets the 503 at
+once. By default the total and an upstream's share exceed a client's share.
+"Client" means the client's own network address until
+[#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13) brings
 identities.
 
 Rejected:
 
-- **Refusing at once.** Package clients open many connections in a burst, which
-  a short wait absorbs.
+- **Refusing a fill at once.** Package clients open many connections in a burst,
+  which a short wait absorbs.
 - **Waiting without a limit.** Clients time out before they learn anything, and
   the queue grows.
 
@@ -697,5 +702,10 @@ uses the limits therefore has to take the address from a trusted proxy's header
 ([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)),
 and `docs/nucleus.example.yaml`, which leaves these headers optional, has to
 require them. Clients behind one NAT or CI runner share an address and so a
-share. The numbers are estimates. What else one client can hold is
-[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61).
+share, while one client with IPv6 often has a whole /64 of addresses, so that
+endpoint also has to settle whether a share counts for an address or a prefix.
+A fill is charged to the client that started it, so a client without a free
+place can get a resource refused for everyone who joins its fill. That and what
+else one client can hold is
+[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers
+are estimates.
