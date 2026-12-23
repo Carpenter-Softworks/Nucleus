@@ -8,11 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.sql.SQLException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -40,6 +44,9 @@ import io.quarkus.test.junit.QuarkusTest;
 @Timeout(10)
 class JdbcCacheIndexTest {
 
+    /** Enough that some statements overlap, and fewer than the pool holds. */
+    private static final int RACERS = 16;
+
     @Inject
     CacheIndex index;
 
@@ -49,6 +56,7 @@ class JdbcCacheIndexTest {
     private final String repository = UUID.randomUUID().toString();
     private final ResourceKey key = new ResourceKey(this.repository, "first upstream", "a/b.jar");
     private final ResourceKey sameKeyElsewhere = new ResourceKey(this.repository, "second upstream", "a/b.jar");
+    private final ResourceKey otherPath = new ResourceKey(this.repository, "first upstream", "a/c.jar");
 
     @ParameterizedTest
     @EnumSource(Verification.class)
@@ -58,6 +66,11 @@ class JdbcCacheIndexTest {
         this.index.publish(this.key, entry);
         assertEquals(Optional.of(entry), this.index.find(this.key));
         assertEquals(Optional.empty(), this.index.find(this.sameKeyElsewhere));
+        assertEquals(Optional.empty(), this.index.find(this.otherPath));
+        final var other = new CacheEntry(randomSha256(), 1, verification);
+        this.index.publish(this.otherPath, other);
+        assertEquals(Optional.of(entry), this.index.find(this.key));
+        assertEquals(Optional.of(other), this.index.find(this.otherPath));
     }
 
     @Test
@@ -77,6 +90,9 @@ class JdbcCacheIndexTest {
         assertEquals(first, this.index.claimFirstUse(this.key, first));
         assertEquals(first, this.index.claimFirstUse(this.key, first));
         assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+        final var other = randomSha256();
+        assertEquals(other, this.index.claimFirstUse(this.otherPath, other));
+        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
     }
 
     @RepeatedTest(20)
@@ -92,6 +108,36 @@ class JdbcCacheIndexTest {
             assertTrue(digests.contains(recorded));
             assertEquals(recorded, claims.getLast().get());
         }
+    }
+
+    @RepeatedTest(20)
+    void racingPublicationsOfNewContentAllSucceed() throws Exception {
+        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED);
+        final var keys = IntStream.range(0, RACERS)
+                .mapToObj(i -> new ResourceKey(this.repository, "first upstream", "racer/" + i)).toList();
+        this.publishTogether(keys, Collections.nCopies(RACERS, entry));
+        for (final var each : keys) {
+            assertEquals(Optional.of(entry), this.index.find(each));
+        }
+    }
+
+    @RepeatedTest(20)
+    void racingPublicationsUnderOneKeyLeaveOneOfThem() throws Exception {
+        final var entries =
+                Stream.generate(() -> new CacheEntry(randomSha256(), 1, Verification.VERIFIED)).limit(RACERS).toList();
+        this.publishTogether(Collections.nCopies(RACERS, this.key), entries);
+        assertTrue(entries.contains(this.index.find(this.key).orElseThrow()));
+    }
+
+    /** Random text, so that PostgreSQL cannot compress the key to fit its index. */
+    @Test
+    void longestKeyIsIndexed() throws Exception {
+        final var longest =
+                new ResourceKey(this.repository, randomText(1000), randomText(1000 - this.repository.length()));
+        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED);
+        assertEquals(entry.sha256(), this.index.claimFirstUse(longest, entry.sha256()));
+        this.index.publish(longest, entry);
+        assertEquals(Optional.of(entry), this.index.find(longest));
     }
 
     @Test
@@ -140,11 +186,30 @@ class JdbcCacheIndexTest {
         }
     }
 
+    private void publishTogether(final List<ResourceKey> keys, final List<CacheEntry> entries) throws Exception {
+        final var start = new CyclicBarrier(keys.size());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var publications = IntStream.range(0, keys.size()).mapToObj(i -> executor.submit(() -> {
+                start.await();
+                this.index.publish(keys.get(i), entries.get(i));
+                return null;
+            })).toList();
+            for (final var publication : publications) {
+                publication.get();
+            }
+        }
+    }
+
     private int update(final String sql, final String value) throws SQLException {
         try (var connection = this.dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
             statement.setString(1, value);
             return statement.executeUpdate();
         }
+    }
+
+    private static String randomText(final int length) {
+        return ThreadLocalRandom.current().ints(length, '!', '~' + 1)
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
     }
 
     private static Digest randomSha256() {

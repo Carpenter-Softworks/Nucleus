@@ -277,6 +277,7 @@ class StagedBlobTest {
             Thread.currentThread().interrupt();
             assertThrows(ClosedByInterruptException.class, () -> write(staged, "c"));
             assertTrue(Thread.interrupted());
+            assertEquals(2, staged.size());
             assertThrows(IllegalStateException.class, staged::publish);
         }
         assertEquals(ABC, this.index.claimFirstUse(JAR.key(), ABC));
