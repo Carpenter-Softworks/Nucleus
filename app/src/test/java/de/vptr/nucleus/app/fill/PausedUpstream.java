@@ -8,11 +8,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.vptr.nucleus.core.digest.Digester;
-import de.vptr.nucleus.core.fill.Upstream;
+import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 
 /** An upstream that sends the first 64 KiB and then nothing, not even the end, until the test resumes it. */
-final class PausedUpstream implements Upstream {
+final class PausedUpstream implements ContentSource {
 
     private final CountDownLatch resumed = new CountDownLatch(1);
     private final AtomicInteger fetches = new AtomicInteger();

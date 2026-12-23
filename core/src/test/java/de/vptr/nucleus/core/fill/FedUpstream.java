@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import de.vptr.nucleus.core.digest.Digest;
 
 /** An upstream whose body does nothing until the test feeds it the next step. */
-final class FedUpstream extends InputStream implements Upstream {
+final class FedUpstream extends InputStream implements ContentSource {
 
     private static final int CHUNK = 64 * 1024;
 

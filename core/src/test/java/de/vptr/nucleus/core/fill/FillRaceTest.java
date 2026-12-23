@@ -36,7 +36,7 @@ class FillRaceTest {
     private static final int ROUNDS = 200;
     private static final byte[] CONTENT = Contents.ofLength(HOLD_BACK + 1000);
     private static final byte[] CORRUPTED = Contents.corrupted(CONTENT);
-    private static final Upstream UNUSED = () -> {
+    private static final ContentSource UNUSED = () -> {
         throw new IOException("There must be no second fetch");
     };
 
@@ -201,7 +201,7 @@ class FillRaceTest {
     void nobodyEverCompletesRefusedContent() throws Exception {
         final var cache = new TestCache(this.root, TestCache.limits(2, 6, 6, 0));
         final var fetches = new AtomicInteger();
-        final Upstream everyOtherCorrupt =
+        final ContentSource everyOtherCorrupt =
                 () -> Contents.sending(fetches.incrementAndGet() % 2 == 0 ? CONTENT : CORRUPTED, CONTENT).fetch();
         final var clients = IntStream.range(0, 8).mapToObj(seed -> new FutureTask<>(() -> {
             final var random = new Random(seed);
@@ -229,10 +229,11 @@ class FillRaceTest {
     }
 
     /** Reads at most so many times and returns whether that was enough to reach the end. */
-    private static boolean visit(final TestCache cache, final Upstream upstream, final int reads) throws IOException {
+    private static boolean visit(final TestCache cache, final ContentSource source, final int reads)
+            throws IOException {
         final var received = ByteBuffer.allocate(CONTENT.length);
         var ended = false;
-        try (var reader = cache.open(upstream)) {
+        try (var reader = cache.open(source)) {
             for (var read = 0; read < reads && !ended; read++) {
                 received.limit(Math.min(received.capacity(), received.position() + 10_000));
                 ended = reader.read(received) < 0;

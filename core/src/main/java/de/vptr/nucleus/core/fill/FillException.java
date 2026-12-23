@@ -11,10 +11,14 @@ public final class FillException extends IOException {
 
     private final Reason reason;
 
-    /** Refuses a request because a limit is reached: {@link Reason#BUSY}. */
+    /** Refuses a request because there is no place for it, its reader or its fill: {@link Reason#BUSY}. */
     FillException(final String message) {
+        this(Reason.BUSY, message);
+    }
+
+    private FillException(final Reason reason, final String message) {
         super(message);
-        this.reason = Reason.BUSY;
+        this.reason = reason;
     }
 
     /** Passes the failure of a shared fill on to one of its requests. */
@@ -23,16 +27,30 @@ public final class FillException extends IOException {
         this.reason = reason;
     }
 
-    /** Tells a refusal from a failure. */
+    /**
+     * For a {@link ContentSource} to throw when the upstream answers that the content does not exist, with 404 or 410:
+     * {@link Reason#NOT_FOUND}. That is an ordinary answer, so no {@link FillListener} hears of such a fill. Nothing is
+     * cached, so the next request fetches again.
+     */
+    public static FillException notFound(final String message) {
+        return new FillException(Reason.NOT_FOUND, message);
+    }
+
+    /** Tells a refusal, and content that does not exist, from a failure. */
     public Reason reason() {
         return this.reason;
     }
 
     /** Why there is no content. */
     public enum Reason {
-        /** One of the {@link FillLimits} is reached; the same request can succeed later. */
+        /**
+         * The {@link FillLimits} have no place for the request, its reader or its fill; the same request can succeed
+         * later.
+         */
         BUSY,
-        /** The fill went wrong, as the cause says. */
+        /** The upstream says that there is no such content. */
+        NOT_FOUND,
+        /** The fill went wrong, as the cause says, which includes reaching its duration or its unread bytes. */
         FAILED
     }
 }

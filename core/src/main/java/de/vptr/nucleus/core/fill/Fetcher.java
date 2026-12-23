@@ -30,10 +30,10 @@ final class Fetcher {
      * Returns the published content, fetching it unless it is already there: the request that started this fill may
      * have looked for it just before an earlier fill published it.
      */
-    StoredBlob provide(final Fill fill, final Resource resource, final String client, final Upstream upstream)
+    StoredBlob provide(final Fill fill, final Resource resource, final String client, final ContentSource source)
             throws IOException {
         final var stored = this.store.find(resource);
-        return stored.isPresent() ? stored.get() : this.admit(fill, resource, client, upstream);
+        return stored.isPresent() ? stored.get() : this.admit(fill, resource, client, source);
     }
 
     /** Lets fills that wait for a place see that they are no longer wanted. */
@@ -41,19 +41,23 @@ final class Fetcher {
         this.gate.wake();
     }
 
-    private StoredBlob admit(final Fill fill, final Resource resource, final String client, final Upstream upstream)
+    private StoredBlob admit(final Fill fill, final Resource resource, final String client, final ContentSource source)
             throws IOException {
         this.gate.enter(client, resource.key().upstream(), fill::giveUpIfUnwatched);
         try {
-            return this.fetch(fill, resource, upstream);
+            return this.fetch(fill, resource, source);
         } finally {
             this.gate.leave(client, resource.key().upstream());
         }
     }
 
-    private StoredBlob fetch(final Fill fill, final Resource resource, final Upstream upstream) throws IOException {
+    private StoredBlob fetch(final Fill fill, final Resource resource, final ContentSource source) throws IOException {
         final var start = this.nanoClock.getAsLong();
-        try (var response = upstream.fetch(); var staged = this.store.stage(resource, response.advertised())) {
+        try (var response = source.fetch(); var staged = this.store.stage(resource, response.advertised())) {
+            if (response.length().orElse(0) < 0) {
+                throw new IOException("The upstream declared a length of " + response.length().getAsLong()
+                        + " bytes, which is below zero");
+            }
             response.length().ifPresent(length -> fill.arriving(staged, length));
             this.copy(response, staged, fill, start);
             // Before the publication, so that a body which fails here is still refused.
@@ -70,11 +74,12 @@ final class Fetcher {
             if (count > declared - staged.size()) {
                 throw new IOException("The upstream sent more than the " + declared + " bytes it declared");
             }
-            staged.write(buffer, 0, count);
-            fill.advance(count, this.limits.unwatchedBytes());
+            // Before the content is passed on, so that an overdue fill begins no response that it cuts off at once.
             if (this.nanoClock.getAsLong() - start > TimeUnit.NANOSECONDS.convert(this.limits.fillDuration())) {
                 throw new IOException("The fill took longer than " + this.limits.fillDuration());
             }
+            staged.write(buffer, 0, count);
+            fill.advance(count, this.limits.unwatchedBytes());
         }
         if (response.length().orElse(staged.size()) != staged.size()) {
             throw new IOException("The upstream sent " + staged.size() + " of the " + declared + " bytes it declared");

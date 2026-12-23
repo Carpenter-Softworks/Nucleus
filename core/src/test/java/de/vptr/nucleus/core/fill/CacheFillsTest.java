@@ -59,8 +59,8 @@ class CacheFillsTest {
     }
 
     /**
-     * All of the content is on disk, and later also verified, while the client gets no more than it may. A request that
-     * may have nothing yet is still inside {@code open}.
+     * All of the content is on disk, and in the end checked but not yet published, while the client gets no more than
+     * it may. A request that may have nothing yet is still inside {@code open}.
      */
     @ParameterizedTest
     @CsvSource({ "0, true, 0", "1, true, 0", "65536, true, 0", "65537, true, 1", "200000, true, 134464",

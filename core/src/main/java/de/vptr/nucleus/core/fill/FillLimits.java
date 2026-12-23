@@ -9,24 +9,27 @@ import java.util.stream.IntStream;
  * measurements.
  *
  * @param fills
- *            fills running at once: each holds only a 64 KiB buffer, and the upstream link is the bottleneck
+ *            fills running at once: each holds a thread, a 64 KiB buffer, a connection to the upstream and an open
+ *            file, and the upstream link is the bottleneck
  * @param fillsPerClient
- *            fills running at once that one client triggered: half of all, because clients behind one NAT or CI runner
- *            share an address
+ *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
+ *            take every place there. Clients behind one NAT or CI runner share an address, and so this share
  * @param fillsPerUpstream
  *            fills running at once from one upstream: half of all, so that a slow upstream cannot take every place
  * @param pendingRequests
- *            requests still without a first byte: each costs only a parked virtual thread
+ *            requests still without a first byte, not counting those still searching the index: each costs only a
+ *            parked virtual thread. No client has a share of its own
  * @param openReaders
- *            readers open at once: each holds a file descriptor beside its client's socket
+ *            readers open at once: each holds a file descriptor beside its client's socket. No client has a share of
+ *            its own
  * @param admissionWait
- *            how long a fill waits for a place before it is refused, zero meaning not at all: meant to stay below the
- *            clients' own timeouts
+ *            how long a fill waits for a place before it is refused, zero meaning not at all: below the 15 s that pip
+ *            waits, so that the client gets an answer
  * @param fillDuration
  *            how long one fill may run: enough for about 9 GB at 10 Mbit/s
  * @param unwatchedBytes
- *            how much a fill may fetch while nobody reads it, counted anew after each reader: enough for most files to
- *            complete, so that a client that retries finds them
+ *            how much a fill may fetch while nobody reads it, counted anew whenever a request gets a reader: enough for
+ *            most files to complete, so that a client that retries finds them
  */
 public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, int pendingRequests, int openReaders,
         Duration admissionWait, Duration fillDuration, long unwatchedBytes) {
@@ -42,6 +45,6 @@ public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, in
 
     /** The limits to use where the operator sets none. */
     public static FillLimits defaults() {
-        return new FillLimits(32, 16, 16, 1024, 1024, Duration.ofSeconds(60), Duration.ofHours(2), 1L << 30);
+        return new FillLimits(32, 8, 16, 1024, 1024, Duration.ofSeconds(10), Duration.ofHours(2), 1L << 30);
     }
 }

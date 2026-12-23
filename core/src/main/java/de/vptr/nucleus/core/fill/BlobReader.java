@@ -11,9 +11,9 @@ import java.nio.channels.FileChannel;
  * arrives. One thread reads at a time; {@link #close} can be called from any.
  *
  * <p>
- * The last 64 KiB come only after the content is verified and published. A client that was told {@link #length}
- * therefore notices when content is refused, provided that its response is cut off when {@link #read} throws and never
- * ended normally.
+ * The last 64 KiB come only after the content is {@linkplain CacheFills verified} and published. A client that was told
+ * {@link #length} therefore notices when content is refused, provided that its response is cut off when {@link #read}
+ * throws and never ended normally.
  */
 public final class BlobReader implements Closeable {
 

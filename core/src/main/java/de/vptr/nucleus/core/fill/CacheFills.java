@@ -8,13 +8,15 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
+import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Fill.Watcher;
+import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoredBlob;
 
 /**
- * Serves resources from the {@link BlobStore} and fills it from an {@link Upstream} where they are missing. However
+ * Serves resources from the {@link BlobStore} and fills it from a {@link ContentSource} where they are missing. However
  * many requests miss a resource at once, it is fetched once, and all of them read the one growing file; requests that
  * demand different things of the content share no fill. Safe for concurrent use.
  *
@@ -23,6 +25,10 @@ import de.vptr.nucleus.core.store.StoredBlob;
  * {@link FillLimits#unwatchedBytes}. Only one that still waits for a place when nobody waits for it any more is given
  * up. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
  * the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
+ *
+ * <p>
+ * Content is verified once it was checked against every digest that the upstream advertised, and is at least at the
+ * resource's minimum level. That level can be {@link Verification#UNVERIFIED}, which asks for no digest at all.
  */
 public final class CacheFills {
 
@@ -71,22 +77,22 @@ public final class CacheFills {
      *            whom to charge for the fill if this request starts it: the client's network address without its port,
      *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
      *            everyone who joins shares its refusal if there is no place
-     * @param upstream
+     * @param source
      *            used only if this request starts the fill
      */
-    public BlobRequest request(final Resource resource, final String client, final Upstream upstream) {
-        return new BlobRequest(this, resource, client, upstream);
+    public BlobRequest request(final Resource resource, final String client, final ContentSource source) {
+        return new BlobRequest(this, resource, client, source);
     }
 
     /** Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. */
-    BlobReader serve(final Resource resource, final String client, final Upstream upstream,
+    BlobReader serve(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
         final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource);
         try {
             // Before the request can be called off: a fill that nobody started would keep whoever joins it waiting.
             if (stored.isEmpty() && watcher.isFirst()) {
-                this.start(watcher.fill(), resource, client, upstream);
+                this.start(watcher.fill(), resource, client, source);
             }
             joined.accept(watcher);
             if (stored.isEmpty()) {
@@ -122,23 +128,24 @@ public final class CacheFills {
         }
     }
 
-    private void start(final Fill fill, final Resource resource, final String client, final Upstream upstream) {
+    private void start(final Fill fill, final Resource resource, final String client, final ContentSource source) {
         try {
-            this.executor.execute(() -> this.run(fill, resource, client, upstream));
+            this.executor.execute(() -> this.run(fill, resource, client, source));
         } catch (final RuntimeException | Error e) {
             this.end(fill, new Failed(new IOException("No thread for the fill", e)));
         }
     }
 
     /** The fill has failed until it proves otherwise, so that nothing thrown here leaves its requests waiting. */
-    private void run(final Fill fill, final Resource resource, final String client, final Upstream upstream) {
+    private void run(final Fill fill, final Resource resource, final String client, final ContentSource source) {
         FillState outcome = this.died;
         try {
-            outcome = new Published(this.fetcher.provide(fill, resource, client, upstream));
+            outcome = new Published(this.fetcher.provide(fill, resource, client, source));
         } catch (final IOException e) {
             outcome = new Failed(e);
         } catch (final RuntimeException e) {
-            outcome = new Failed(new IOException(e));
+            // Without the exception's text, which can hold a credential.
+            outcome = new Failed(new IOException("The fill died of a defect", e));
         } finally {
             this.end(fill, outcome);
         }
@@ -146,14 +153,16 @@ public final class CacheFills {
 
     private void end(final Fill fill, final FillState outcome) {
         fill.end(outcome);
-        if (outcome instanceof Failed(final var cause)) {
+        // Content that does not exist is an ordinary answer, and a client could fill the log by asking for it.
+        if (outcome instanceof Failed(final var cause)
+                && !(cause instanceof final FillException refusal && refusal.reason() == Reason.NOT_FOUND)) {
             this.listener.failed(fill.key(), cause);
         }
     }
 
     // For tests:
 
-    /** Requests in {@link BlobRequest#open} that have nothing to read yet. */
+    /** Requests in {@link BlobRequest#open} that found nothing stored and have nothing to read yet. */
     int pendingRequests() {
         return this.pending.taken();
     }

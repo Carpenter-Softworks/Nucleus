@@ -8,10 +8,10 @@ import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.core.fill.BlobReader;
 import de.vptr.nucleus.core.fill.CacheFills;
+import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.fill.FillListener;
-import de.vptr.nucleus.core.fill.Upstream;
 import de.vptr.nucleus.core.store.Resource;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -61,11 +61,11 @@ public final class FillResponder {
      *            whom to charge for a fill, see {@link CacheFills#request}
      */
     public void send(final HttpServerRequest request, final CacheFills fills, final Resource resource,
-            final String client, final Upstream upstream) {
+            final String client, final ContentSource source) {
         final var response = request.response();
         final BlobReader reader;
         try {
-            reader = fills.request(resource, client, upstream).open();
+            reader = fills.request(resource, client, source).open();
         } catch (final IOException e) {
             this.report(resource, e);
             refuse(response, e instanceof final FillException refusal && refusal.reason() == Reason.BUSY);

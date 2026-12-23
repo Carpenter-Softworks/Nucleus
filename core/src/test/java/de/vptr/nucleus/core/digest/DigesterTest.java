@@ -52,14 +52,14 @@ class DigesterTest {
     void strongMismatchIsRefusedDespiteWeakMatch() {
         final var failure = assertThrows(UntrustedContentException.class, afterAbc(ABC_MD5, OTHER_SHA256)::verify);
         assertEquals(
-                "Expected one of [" + OTHER_SHA256 + "], but the content has [" + ABC_MD5 + ", " + ABC_SHA256 + "]",
+                "The content has [" + ABC_MD5 + ", " + ABC_SHA256 + "], but expected one of [" + OTHER_SHA256 + "]",
                 failure.getMessage());
     }
 
     @Test
     void weakMismatchIsRefusedDespiteStrongMatch() {
         final var failure = assertThrows(UntrustedContentException.class, afterAbc(OTHER_MD5, ABC_SHA256)::verify);
-        assertEquals("Expected one of [" + OTHER_MD5 + "], but the content has [" + ABC_MD5 + ", " + ABC_SHA256 + "]",
+        assertEquals("The content has [" + ABC_MD5 + ", " + ABC_SHA256 + "], but expected one of [" + OTHER_MD5 + "]",
                 failure.getMessage());
     }
 }

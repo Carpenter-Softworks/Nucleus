@@ -12,8 +12,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -38,9 +41,9 @@ class LimitedFillTest {
     @TempDir
     private Path root;
 
-    private static void assertBusy(final TestCache cache, final String path, final Upstream upstream) {
+    private static void assertBusy(final TestCache cache, final String path, final ContentSource source) {
         assertEquals(Reason.BUSY, assertThrows(FillException.class,
-                () -> cache.fills().request(TestCache.resource(path), "client", upstream).open()).reason());
+                () -> cache.fills().request(TestCache.resource(path), "client", source).open()).reason());
     }
 
     @Test
@@ -236,7 +239,29 @@ class LimitedFillTest {
         assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
     }
 
-    /** The one test on real time: no fill takes no time at all. */
+    /** The content that arrives too late would be enough to begin a response. */
+    @Test
+    void overdueFillGivesNoReader() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
+        final var upstream = new FedUpstream(CONTENT);
+        final var opening = new FutureTask<>(() -> cache.open(upstream));
+        Thread.ofVirtual().start(opening);
+        cache.awaitParked(1);
+        TestCache.await(() -> upstream.fetches() == 1);
+        final var checking = new Checkpoint();
+        cache.beforeClockRead(checking::run);
+        cache.passTime(Duration.ofHours(1).plusNanos(1));
+        upstream.feedAhead(FedUpstream.part(CONTENT, 0, HOLD_BACK));
+        checking.awaitArrival();
+        assertEquals(1, cache.fills().waitingThreads(), "the request has not been woken");
+        checking.open();
+        final var failure =
+                assertInstanceOf(FillException.class, assertThrows(ExecutionException.class, opening::get).getCause());
+        assertEquals("The fill took longer than PT1H", Objects.requireNonNull(failure.getCause()).getMessage());
+        cache.assertNothingLeft();
+    }
+
+    /** With the real clock, a limit of no time at all ends a fill, and the default limit does not. */
     @Test
     void durationIsMeasuredInRealTime() throws Exception {
         final var store = BlobStore.open(this.root, new InMemoryCacheIndex());

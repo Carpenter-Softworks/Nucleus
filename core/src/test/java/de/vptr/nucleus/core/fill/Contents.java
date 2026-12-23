@@ -43,7 +43,7 @@ final class Contents {
     }
 
     /** Declares the length and digest of one content and sends another. */
-    static Upstream sending(final byte[] sent, final byte[] declared) {
+    static ContentSource sending(final byte[] sent, final byte[] declared) {
         return () -> new UpstreamResponse(new ByteArrayInputStream(sent), OptionalLong.of(declared.length),
                 Set.of(sha256(declared)));
     }

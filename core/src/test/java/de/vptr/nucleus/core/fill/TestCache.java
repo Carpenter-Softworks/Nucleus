@@ -36,6 +36,8 @@ final class TestCache implements Executor {
     };
     private volatile Runnable afterFailure = () -> {
     };
+    private volatile Runnable beforeClockRead = () -> {
+    };
 
     /** Uses limits that no test reaches by accident. */
     TestCache(final Path root) throws IOException {
@@ -47,7 +49,10 @@ final class TestCache implements Executor {
         this.fills = new CacheFills(BlobStore.open(root, this.index), limits, (key, cause) -> {
             this.failures.add(cause);
             this.afterFailure.run();
-        }, this, this.nanos::get);
+        }, this, () -> {
+            this.beforeClockRead.run();
+            return this.nanos.get();
+        });
     }
 
     static Resource resource(final String path) {
@@ -93,6 +98,11 @@ final class TestCache implements Executor {
         this.afterFailure = action;
     }
 
+    /** Acts whenever a fill is about to read the clock. */
+    void beforeClockRead(final Runnable action) {
+        this.beforeClockRead = action;
+    }
+
     CacheFills fills() {
         return this.fills;
     }
@@ -115,20 +125,20 @@ final class TestCache implements Executor {
         this.nanos.addAndGet(time.toNanos());
     }
 
-    BlobReader open(final Upstream upstream) throws IOException {
-        return this.fills.request(JAR, "client", upstream).open();
+    BlobReader open(final ContentSource source) throws IOException {
+        return this.fills.request(JAR, "client", source).open();
     }
 
     /** Opens the resource, which returns only thanks to what is fed meanwhile. */
-    BlobReader open(final Upstream upstream, final Runnable feeding) throws Exception {
-        final var opening = new FutureTask<>(() -> this.open(upstream));
+    BlobReader open(final ContentSource source, final Runnable feeding) throws Exception {
+        final var opening = new FutureTask<>(() -> this.open(source));
         Thread.ofVirtual().start(opening);
         feeding.run();
         return opening.get();
     }
 
-    Request request(final Upstream upstream) {
-        return new Request(() -> this.open(upstream));
+    Request request(final ContentSource source) {
+        return new Request(() -> this.open(source));
     }
 
     /** Waits until exactly so many threads are parked in {@code open} or {@code read}. */

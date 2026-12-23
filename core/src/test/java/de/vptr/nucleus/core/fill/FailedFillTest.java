@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.fill;
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.RejectedExecutionException;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
@@ -50,7 +53,8 @@ class FailedFillTest {
 
     /** Only the corrupt body has a digest to fail: the others must be refused without one. */
     private static Stream<Arguments> bodies() {
-        return Stream.of(body("corrupt", new FedUpstream(CONTENT), Contents.corrupted(CONTENT), END, "Expected one of"),
+        return Stream.of(
+                body("corrupt", new FedUpstream(CONTENT), Contents.corrupted(CONTENT), END, "but expected one of"),
                 body("short", new FedUpstream(LENGTH), Arrays.copyOf(CONTENT, CONTENT.length - 1), END,
                         "sent 132071 of the 132072 bytes it declared"),
                 body("overlong", new FedUpstream(LENGTH), CONTENT, (buffer, offset) -> 1,
@@ -59,7 +63,7 @@ class FailedFillTest {
                     throw new IOException("reset");
                 }, "reset"), body("broken", new FedUpstream(LENGTH), CONTENT, (buffer, offset) -> {
                     throw new IllegalStateException("bug");
-                }, "bug"), body("dying", new FedUpstream(LENGTH), CONTENT, (buffer, offset) -> {
+                }, "died of a defect"), body("dying", new FedUpstream(LENGTH), CONTENT, (buffer, offset) -> {
                     throw new AssertionError("stack overflow");
                 }, "died of an error"));
     }
@@ -121,6 +125,56 @@ class FailedFillTest {
         assertEquals(List.of(error), this.cache.errors());
         assertEquals(1, this.cache.failures().size());
         this.assertNextRequestSucceeds();
+    }
+
+    /** The requests wait for one fill when the upstream answers. */
+    @Test
+    void missingContentIsAnAnswerToEveryRequestAndNoFailure() throws Exception {
+        final var answering = new Checkpoint();
+        final ContentSource missing = () -> {
+            answering.run();
+            throw FillException.notFound("404");
+        };
+        final var requests = Stream.generate(() -> this.cache.request(missing)).limit(3).toList();
+        this.cache.awaitParked(3);
+        answering.open();
+        for (final var request : requests) {
+            assertEquals(Reason.NOT_FOUND, request.failure(FillException.class).reason());
+        }
+        this.cache.awaitFillsOver();
+        assertEquals(List.of(), this.cache.failures());
+        this.assertNextRequestSucceeds();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = { -1, Long.MIN_VALUE })
+    void negativeLengthIsRefusedBeforeAnythingIsRead(final long length) throws Exception {
+        final var upstream = new FedUpstream(OptionalLong.of(length));
+        upstream.feedAhead((buffer, offset) -> {
+            throw new IOException("the body was read");
+        });
+        final var closed = new Checkpoint();
+        closed.open();
+        upstream.onClose(closed);
+        final var failure = this.cache.request(upstream).fillFailure(IOException.class);
+        assertEquals("The upstream declared a length of " + length + " bytes, which is below zero",
+                failure.getMessage());
+        closed.awaitArrival();
+        this.assertNextRequestSucceeds();
+    }
+
+    @Test
+    void defectReachesRequestsAndListenerWithoutItsText() throws Exception {
+        final var defect = new IllegalStateException("password=hunter2");
+        final var failure = this.cache.request(() -> {
+            throw defect;
+        }).failure(FillException.class);
+        final var cause = Objects.requireNonNull(failure.getCause());
+        assertSame(defect, cause.getCause());
+        final var texts = failure.getMessage() + " " + cause.getMessage();
+        assertFalse(texts.contains("hunter2"), texts);
+        this.assertNextRequestSucceeds();
+        assertEquals(List.of(cause), this.cache.failures());
     }
 
     @Test

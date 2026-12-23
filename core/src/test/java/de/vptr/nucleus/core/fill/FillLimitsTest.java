@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.fill;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 
@@ -28,9 +29,10 @@ class FillLimitsTest {
     }
 
     @Test
-    void oneClientOrUpstreamTakesAtMostHalfByDefault() {
+    void defaultsLeaveRoomForOthersAndAnswerInTime() {
         final var defaults = FillLimits.defaults();
-        assertEquals(defaults.fills(), 2 * defaults.fillsPerClient());
+        assertEquals(defaults.fillsPerUpstream(), 2 * defaults.fillsPerClient());
         assertEquals(defaults.fills(), 2 * defaults.fillsPerUpstream());
+        assertTrue(defaults.admissionWait().compareTo(Duration.ofSeconds(15)) < 0, "pip waits 15 s");
     }
 }

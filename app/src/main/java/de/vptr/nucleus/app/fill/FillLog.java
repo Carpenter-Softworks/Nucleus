@@ -8,8 +8,8 @@ import java.util.stream.Stream;
 
 import org.jboss.logging.Logger;
 
+import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
-import de.vptr.nucleus.core.fill.Upstream;
 import de.vptr.nucleus.core.store.ResourceKey;
 
 /**
@@ -19,8 +19,8 @@ import de.vptr.nucleus.core.store.ResourceKey;
  * <p>
  * A reason can quote an upstream, and the path comes from a client, so every character that could break the line or
  * disguise it is replaced. Of an {@link SQLException} only the SQL state is logged, because a database driver's message
- * can name the user. Other messages are logged as they are: {@link Upstream#fetch} has to keep credentials out of its
- * own.
+ * can name the user. Other messages are logged as they are: {@link ContentSource#fetch} has to keep credentials out of
+ * its own.
  */
 public final class FillLog implements FillListener {
 

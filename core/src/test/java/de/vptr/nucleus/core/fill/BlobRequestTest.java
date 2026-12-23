@@ -32,8 +32,8 @@ class BlobRequestTest {
     @TempDir
     private Path root;
 
-    private static BlobRequest request(final TestCache cache, final String path, final Upstream upstream) {
-        return cache.fills().request(TestCache.resource(path), "client", upstream);
+    private static BlobRequest request(final TestCache cache, final String path, final ContentSource source) {
+        return cache.fills().request(TestCache.resource(path), "client", source);
     }
 
     @Test

@@ -37,8 +37,8 @@ class QueuedFillTest {
         this.cache.awaitParked(1);
     }
 
-    private BlobRequest request(final Upstream upstream) {
-        return this.cache.fills().request(TestCache.resource("other"), "client", upstream);
+    private BlobRequest request(final ContentSource source) {
+        return this.cache.fills().request(TestCache.resource("other"), "client", source);
     }
 
     @Test
@@ -66,7 +66,7 @@ class QueuedFillTest {
 
     @Test
     void queuedFillWithRequestLeftGoesOn() throws Exception {
-        final Upstream sending = Contents.sending(CONTENT, CONTENT);
+        final ContentSource sending = Contents.sending(CONTENT, CONTENT);
         final var leaving = request(sending);
         final var left = new Request(leaving::open);
         this.cache.awaitParked(2);
