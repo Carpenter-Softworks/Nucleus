@@ -5,7 +5,7 @@ import java.util.Set;
 
 /** How far an upstream's advertised digests vouch for content, declared from lowest to highest. */
 public enum Verification {
-    /** Nothing was advertised. */
+    /** No digest of a known algorithm was advertised. */
     UNVERIFIED,
     /** Only weak digests (SHA-1, MD5) were advertised: they rule out corruption, not a crafted replacement. */
     CORRUPTION_CHECKED,

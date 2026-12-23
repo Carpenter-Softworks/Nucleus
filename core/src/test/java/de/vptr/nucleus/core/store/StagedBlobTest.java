@@ -149,9 +149,8 @@ class StagedBlobTest {
         final var store = this.open();
         final var first = store(store, JAR, "abc");
         final var failure = assertThrows(UntrustedContentException.class, () -> store(store, MIRRORED_JAR, "abd", ABD));
-        assertEquals(
-                MIRRORED_JAR.key() + " is immutable and on record with " + ABC + ", but its upstream offered " + ABD,
-                failure.getMessage());
+        assertEquals("The content on record is " + ABC + ", but " + ABD + " was now offered, for the immutable "
+                + MIRRORED_JAR.key(), failure.getMessage());
         assertEquals(List.of(first.file()), this.filesIn(""));
         assertEquals(Optional.of(first), store.find(JAR.key()));
         assertEquals(Optional.empty(), store.find(MIRRORED_JAR.key()));

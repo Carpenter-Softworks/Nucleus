@@ -8,8 +8,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Hashes content as it arrives and checks it against every digest the upstream advertised. It serves one piece of
- * content and one thread at a time.
+ * Hashes content as it arrives and checks it against the digests that one source advertised: a second source's value
+ * for the same algorithm would count as an alternative, not as a further check. It serves one piece of content and one
+ * thread at a time.
  */
 public final class Digester {
 

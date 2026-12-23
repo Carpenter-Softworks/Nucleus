@@ -8,7 +8,7 @@ import java.nio.file.Path;
  * @param entry
  *            what the index records about it
  * @param file
- *            the complete, verified content; read-only for callers, since other resources may share it
+ *            the complete content; read-only for callers, since other resources may share it
  */
 public record StoredBlob(CacheEntry entry, Path file) {
 }

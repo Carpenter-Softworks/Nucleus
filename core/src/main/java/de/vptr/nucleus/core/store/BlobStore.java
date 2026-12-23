@@ -12,13 +12,14 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 
 /**
- * Cached content on disk, one file per distinct content however many resources share it. A complete, verified file is
+ * Cached content on disk, one file per distinct content however many resources share it. A complete file is
  * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code tmp/<random UUID>}. Safe for
  * concurrent use.
  *
  * <p>
  * The store never deletes a blob, not even after a failed publication, because another resource may refer to it. A
- * crash can leave files in {@code tmp} and blobs without an index entry; both stay until recovery (#6) handles them.
+ * crash can leave files in {@code tmp}; a crash, a failed commit or replaced content leaves a blob without an index
+ * entry. All of them stay until recovery (#6) and eviction (#7) handle them.
  */
 public final class BlobStore {
 

@@ -11,11 +11,12 @@ import java.util.stream.Stream;
  * @param repository
  *            the repository's name
  * @param upstream
- *            the identity of the repository's first upstream, whichever mirror served the content: a repository's
- *            upstreams are ordered mirrors of the same content, so adding one invalidates nothing. It is stored and
- *            logged, so it must not contain a credential
+ *            the identity the content is cached under, whichever mirror served it. It changes with the upstream's
+ *            routing or credentials, which ends the mapping but not the first-use history. It is stored and logged, so
+ *            it must not contain a credential
  * @param path
- *            the resource's path within the repository
+ *            the resource's canonical path within the repository, never a URL from the upstream's metadata: each
+ *            spelling has a first-use history of its own
  */
 public record ResourceKey(String repository, String upstream, String path) {
 

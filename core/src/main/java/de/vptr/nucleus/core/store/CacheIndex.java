@@ -8,7 +8,7 @@ import de.vptr.nucleus.core.digest.Digest;
 /**
  * The durable record of what is cached and of which bytes an immutable resource had first. Implementations are safe for
  * concurrent use, each method is atomic, and its effect is committed when it returns. A failure to read or write the
- * index throws {@link IOException}.
+ * index throws {@link IOException}, and the effect may then be in place or not.
  */
 public interface CacheIndex {
 

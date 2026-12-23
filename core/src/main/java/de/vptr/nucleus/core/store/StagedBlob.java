@@ -43,8 +43,9 @@ public final class StagedBlob implements Closeable {
             final Resource resource, final Set<Digest> advertised) throws IOException {
         this.verification = Verification.of(advertised);
         if (this.verification.compareTo(resource.minimum()) < 0) {
-            throw new UntrustedContentException(resource.key() + " must be " + resource.minimum()
-                    + ", but the digests advertised, " + advertised + ", make it " + this.verification);
+            throw new UntrustedContentException(
+                    "The content must be " + resource.minimum() + " but would be " + this.verification
+                            + ", going by the digests advertised, " + advertised + ", for " + resource.key());
         }
         this.index = index;
         this.files = files;
@@ -76,7 +77,11 @@ public final class StagedBlob implements Closeable {
     /**
      * Opens the content for reading, before, during or after {@link #publish}. Each call gives a channel of its own,
      * for the caller to close, that keeps working when the content is published or this object is closed. Content
-     * closed without being published can no longer be opened.
+     * closed before it reached the blob directory can no longer be opened.
+     *
+     * <p>
+     * The bytes are unverified until {@link #publish} returns, and refused content stays readable until {@link #close}:
+     * whoever passes them on has to hold back the last ones until then.
      */
     public synchronized FileChannel openReader() throws IOException {
         return FileChannel.open(this.file, StandardOpenOption.READ);
@@ -88,6 +93,10 @@ public final class StagedBlob implements Closeable {
      * durable, commit the index entry. So an entry never refers to a file that a crash can lose, and refused content
      * never reaches the blob directory.
      *
+     * <p>
+     * The caller must have written all of the content: without an advertised digest a truncated download is accepted,
+     * and for an immutable resource it stays on record.
+     *
      * @throws UntrustedContentException
      *             if the content does not match an advertised digest, or the resource is immutable and had other
      *             content before
@@ -98,8 +107,8 @@ public final class StagedBlob implements Closeable {
         final var key = this.resource.key();
         final var recorded = this.resource.immutable() ? this.index.claimFirstUse(key, sha256) : sha256;
         if (!recorded.equals(sha256)) {
-            throw new UntrustedContentException(
-                    key + " is immutable and on record with " + recorded + ", but its upstream offered " + sha256);
+            throw new UntrustedContentException("The content on record is " + recorded + ", but " + sha256
+                    + " was now offered, for the immutable " + key);
         }
         this.files.syncFile(this.channel);
         final var shard = BlobStore.shard(this.blobs, sha256);
