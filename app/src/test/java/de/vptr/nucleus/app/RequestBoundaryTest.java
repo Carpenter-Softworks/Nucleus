@@ -21,8 +21,8 @@ import de.vptr.nucleus.app.fixture.RequestBoundaryFixture;
 import io.vertx.core.http.HttpServerRequest;
 
 /**
- * No later code may build a link from what the request says about its own address, or serve anything but reads. The
- * fence does not see a {@code Host} header read by hand.
+ * No later code may build a link from what the request says about its own address, or serve anything but reads. This
+ * catches the usual ways to do so, not every one: a header read by hand, a relative redirect and a Vert.x route pass.
  */
 class RequestBoundaryTest {
 
@@ -39,7 +39,7 @@ class RequestBoundaryTest {
 
     private static final ArchRule NO_WRITES = noClasses().should().dependOnClassesThat()
             .belongToAnyOf(POST.class, PUT.class, PATCH.class, DELETE.class, HttpMethod.class)
-            .because("clients only read");
+            .because("clients only read (ADR-5); exempt a justified exception by name, in this rule");
 
     @Test
     void productionCodeKeepsToTheBoundary() {

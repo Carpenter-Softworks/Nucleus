@@ -22,7 +22,7 @@ abstract class LinkRequests {
     @TestHTTPResource("link")
     URI endpoint;
 
-    /** Each header a proxy could add, then all of them. */
+    /** Forwarding headers that could change a link, one by one, then all of them. */
     static Stream<String> forgedHeaders() {
         final var headers =
                 List.of("Forwarded: host=" + FORGED_NAME + ":8081;proto=http", "X-Forwarded-Host: " + FORGED_NAME,

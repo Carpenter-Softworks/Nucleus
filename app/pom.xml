@@ -58,7 +58,7 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- Threading-model fence (ThreadingModelTest). Its fixture's Mutiny comes through
+    <!-- The ArchUnit fences. The Mutiny in ThreadingModelTest's fixture comes through
          quarkus-rest: declaring mutiny here at test scope would demote it off the runtime
          classpath. -->
     <dependency>

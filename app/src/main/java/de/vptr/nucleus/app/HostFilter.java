@@ -10,7 +10,10 @@ import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 
 import de.vptr.nucleus.core.config.NucleusConfig;
 
-/** Refuses a request that is not addressed to the host of a repository's {@code publicUrl}. */
+/**
+ * Refuses a REST request whose {@code Host} header names no repository's {@code publicUrl}. Routes outside Quarkus
+ * REST, such as static resources, do not pass through it.
+ */
 public class HostFilter {
 
     private static final int MISDIRECTED_REQUEST = 421;

@@ -36,6 +36,13 @@ class ForwardingEnabledTest extends LinkRequests {
         assertTrue(response.startsWith("HTTP/1.1 421 "), response);
     }
 
+    @Test
+    void answersTrustedProxyWithCorrectHeaders() throws IOException {
+        final var response = this.get(ACCEPTED_HOST, "X-Forwarded-Host: npm.example.org", "X-Forwarded-Proto: https",
+                "X-Forwarded-Port: 443");
+        assertTrue(response.startsWith("HTTP/1.1 200 ") && response.endsWith("\r\n\r\n" + LINK), response);
+    }
+
     /** With no trusted proxy named, Quarkus trusts every peer. */
     public static class EveryForwardingOption implements QuarkusTestProfile {
 
