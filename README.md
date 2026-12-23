@@ -5,7 +5,7 @@ images, NVD data feeds and Eclipse p2 repositories. It is built for operators
 who want one trustworthy cache in front of their build network, without the
 usage caps of a vendor's free tier.
 
-Pull-through only: everything nucleus stores can be fetched again from its
+Pull-through only: everything nucleus caches can be fetched again from its
 upstream, and hosting your own packages is out of scope
 ([ADR-5](docs/decisions.md#adr-5-pull-through-only)).
 

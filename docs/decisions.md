@@ -28,10 +28,8 @@ Checkstyle, JaCoCo branch coverage, a license allowlist, plugin checksums)
 already exist and apply as they are, with one limit: the checksums cover only
 the artifacts devkit lists at its pinned versions (`quarkus-maven-plugin` and
 the Quarkus BOM among them), not the rest of the project's dependency graph.
-The deployment modules of a Quarkus extension devkit does not list (today those
-of `quarkus-rest`, `quarkus-agroal`, `quarkus-jdbc-postgresql`, `quarkus-flyway`
-and `quarkus-flyway-postgresql`) run in Maven's JVM during the Quarkus build
-unverified and could defeat even that
+The deployment modules of a Quarkus extension devkit does not list run in
+Maven's JVM during the Quarkus build unverified and could defeat even that
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
@@ -523,10 +521,8 @@ were `core` 77% mutations killed (85% test strength) and one `app` test class
 Context: devkit's plugin checksums cover only the artifacts devkit lists at its
 pinned versions, `quarkus-maven-plugin` and the Quarkus BOM among them, not the
 rest of the project's dependency graph. The deployment modules of
-an extension devkit does not list (today those of `quarkus-rest`,
-`quarkus-agroal`, `quarkus-jdbc-postgresql`, `quarkus-flyway` and
-`quarkus-flyway-postgresql`) run in Maven's JVM during the Quarkus build without
-verification
+an extension devkit does not list run in Maven's JVM during the Quarkus build
+without verification
 ([ADR-1](#adr-1-java-25-on-the-jvm-with-quarkus)).
 
 Decision: the dependency closure and build extensions are pinned by version
@@ -623,5 +619,30 @@ Rejected:
   publication had just renamed and not yet committed.
 
 Consequences: pointing a repository at an upstream with different bytes is
-refused until the operator approves each path. A crash after the claim leaves a
-history row without a cached file, which is correct.
+refused until the operator approves each path. So is the genuine file after a bad
+first download that no digest vouched for: the history does not record how far
+the first content was verified, and the operator settles it by the digest the
+publisher names ([operations](operations.md)). The history only grows, and a
+renamed repository starts a new one. A crash after the claim leaves a history
+row without a cached file, which is correct.
+
+## ADR-18: A minimum verification level per repository
+
+**Status:** Proposed
+**Date:** 2026-12-23
+
+Context: upstreams advertise digests of different strength, several at once, or
+none. Something has to decide which content a repository may store.
+
+Decision: the digests advertised put content on one of three levels: `VERIFIED`
+with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1 or
+MD5, `UNVERIFIED` with none of a known algorithm. Each repository states the
+lowest level it accepts, and the index records the level of each entry. Every
+advertised algorithm has to match, the weak ones included.
+
+Rejected: a list of accepted algorithms per format. It needs a second rule for a
+missing digest, which the lowest level covers.
+
+Consequences: a repository cannot demand SHA-512, or tell SHA-1 from MD5.
+Content whose digest covers another form, such as NVD's uncompressed JSON (#18),
+is verified by its adapter.
