@@ -33,6 +33,7 @@ class InvalidConfigStartupTest {
      * Names a file with a key that nucleus does not know. The test setup turns the console log off, but the problem is
      * reported there.
      */
+    @SuppressWarnings("PMD.PublicMemberInNonPublicType") // Quarkus needs its public constructor
     public static class UnknownKey implements QuarkusTestProfile {
 
         @Override

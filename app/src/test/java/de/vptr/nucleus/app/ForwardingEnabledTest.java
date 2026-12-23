@@ -44,6 +44,7 @@ class ForwardingEnabledTest extends LinkRequests {
     }
 
     /** With no trusted proxy named, Quarkus trusts every peer. */
+    @SuppressWarnings("PMD.PublicMemberInNonPublicType") // Quarkus needs its public constructor
     public static class ForwardingOptions implements QuarkusTestProfile {
 
         @Override
