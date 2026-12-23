@@ -5,11 +5,11 @@ mirror = "https://github.com/gregor-dietrich/devkit.git"
 version = "v0.15.0"
 commit = "001b52129f886bccde80d365687a1d501633ad1a"
 
-# Methods that no production code calls. `make lint` fails on an entry whose method
-# is called or gone: delete the entry then.
+# Methods that only tests reach. A new entry goes into this array: TOML allows
+# no [[java.unused-methods.accepted]] table beside it.
 [java.unused-methods]
 accepted = [
-  # Waiting for the first endpoint, which answers through FillResponder.send.
+  # Reached once an endpoint answers through FillResponder.send.
   { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
   { method = "de.vptr.nucleus.core.digest.Digest#ofBytes(de.vptr.nucleus.core.digest.DigestAlgorithm,byte[])", reason = "FillResponder.send needs it" },
   { method = "de.vptr.nucleus.core.digest.Digester#update(byte[],int,int)", reason = "FillResponder.send needs it" },
@@ -59,7 +59,7 @@ accepted = [
   { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
   { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex)", reason = "nothing sets up the store yet" },
-  { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex,de.vptr.nucleus.core.store.FileOps)", reason = "nothing sets up the store yet" },
+  { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex,de.vptr.nucleus.core.store.FileOps)", reason = "the two-argument open needs it" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },
