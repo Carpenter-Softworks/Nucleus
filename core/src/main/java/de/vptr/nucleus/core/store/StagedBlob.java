@@ -80,8 +80,8 @@ public final class StagedBlob implements Closeable {
      * closed before it reached the blob directory can no longer be opened.
      *
      * <p>
-     * The bytes are unverified until {@link #publish} returns, and refused content stays readable until {@link #close}:
-     * whoever passes them on has to hold back the last ones until then.
+     * The bytes are unverified, and refused content stays readable until {@link #close}: whoever passes them on has to
+     * hold back the last ones until {@link #publish} has returned without an exception.
      */
     public synchronized FileChannel openReader() throws IOException {
         return FileChannel.open(this.file, StandardOpenOption.READ);

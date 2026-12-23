@@ -194,7 +194,7 @@ chunked push, npm publish, twine upload, Maven deploy and most of the write-side
 authentication surface.
 
 Consequences: clients only send GET and HEAD, and the only writes are cache
-fills the server starts itself. Everything stored can be re-fetched, which is
+fills the server starts itself. Everything cached can be re-fetched, which is
 what allows configuration to be a read-only file
 ([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)).
 Eviction and disk quotas are therefore part of the first version: without a
@@ -637,12 +637,12 @@ none. Something has to decide which content a repository may store.
 Decision: the digests advertised put content on one of three levels: `VERIFIED`
 with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1 or
 MD5, `UNVERIFIED` with none of a known algorithm. Each repository states the
-lowest level it accepts, and the index records the level of each entry. Every
-advertised algorithm has to match, the weak ones included.
+lowest level it accepts, and the index records the level of each entry.
 
 Rejected: a list of accepted algorithms per format. It needs a second rule for a
 missing digest, which the lowest level covers.
 
 Consequences: a repository cannot demand SHA-512, or tell SHA-1 from MD5.
 Content whose digest covers another form, such as NVD's uncompressed JSON (#18),
-is verified by its adapter.
+is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
+digest of the stored form.

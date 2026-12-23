@@ -12,8 +12,8 @@ upstream:
 - It is neither, or there is no answer: stop.
 
 A path can come from anyone, so never paste one into an SQL statement or straight
-into psql. Save this as `accept.sql` and run it with `psql -f accept.sql`: it asks
-for each value and quotes it. Digests are 64 hex digits, without `sha256:`.
+into psql. Save this as `accept.sql` and run it with `psql -X -f accept.sql`: it
+asks for each value and quotes it. Digests are 64 hex digits, without `sha256:`.
 
 ```sql
 \set ON_ERROR_STOP on
@@ -24,7 +24,7 @@ for each value and quotes it. Digests are 64 hex digits, without `sha256:`.
 \prompt 'Date, who and why: ' why
 WITH accepted AS (
     UPDATE first_use
-    SET sha256 = :'published', note = concat_ws('; ', note, :'why' || ', was ' || sha256)
+    SET sha256 = lower(:'published'), note = concat_ws('; ', note, :'why' || ', was ' || sha256)
     WHERE repository = :'repository' AND path = :'path' AND sha256 = :'recorded'
     RETURNING repository, path
 ), dropped AS (
@@ -35,6 +35,6 @@ SELECT count(*) AS accepted FROM accepted;
 ```
 
 It has to report 1. With 0 nothing changed: the repository, the path or the digest
-on record is wrong. The next request fetches the new file.
+on record is wrong.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.

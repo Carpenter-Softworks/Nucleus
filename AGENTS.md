@@ -66,8 +66,7 @@ endpoint.
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage.
   It skips integration tests (`*IT`); only `make coverage` runs them, and CI
   runs `make test`. It needs a running Docker daemon: `app`'s tests start
-  PostgreSQL through Quarkus Dev Services. No gate reports the two pinned image
-  digests stale (#62).
+  PostgreSQL through Quarkus Dev Services.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

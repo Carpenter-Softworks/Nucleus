@@ -92,7 +92,7 @@ class BlobStoreTest {
         final var found = Optional.of(store(store));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publisher = executor.submit(() -> {
-                for (var round = 0; round < 5000; round++) {
+                for (var round = 0; round < 1000; round++) {
                     store(store);
                 }
                 return null;

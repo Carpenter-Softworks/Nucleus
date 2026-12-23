@@ -18,8 +18,8 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  *
  * <p>
  * The store never deletes a blob, not even after a failed publication, because another resource may refer to it. A
- * crash can leave files in {@code tmp}; a crash, a failed commit or replaced content leaves a blob without an index
- * entry. All of them stay until recovery (#6) and eviction (#7) handle them.
+ * crash can leave files in {@code tmp}; a crash, a failed publication or replaced content leaves a blob without an
+ * index entry. All of them stay until recovery (#6) and eviction (#7) handle them.
  */
 public final class BlobStore {
 
