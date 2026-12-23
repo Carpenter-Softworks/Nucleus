@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpClient.Version;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +28,15 @@ class ForgedHeadersTest extends LinkRequests {
         final var clean = this.get(ACCEPTED_HOST);
         assertTrue(clean.startsWith("HTTP/1.1 200 ") && clean.endsWith("\r\n\r\n" + LINK), clean);
         assertEquals(clean, this.get(ACCEPTED_HOST, forged));
+    }
+
+    /** The JDK's client offers an upgrade to HTTP/2, where a request need not carry {@code Host}. */
+    @Test
+    void staysOnHttp11() throws IOException, InterruptedException {
+        try (var client = HttpClient.newHttpClient()) {
+            final var response = client.send(HttpRequest.newBuilder(this.endpoint).build(), BodyHandlers.discarding());
+            assertEquals(Version.HTTP_1_1, response.version());
+        }
     }
 
     @Test

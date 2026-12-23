@@ -18,7 +18,7 @@ import io.quarkus.test.junit.TestProfile;
 
 /** The links hold even where Quarkus is told to believe forwarding headers from everyone. */
 @QuarkusTest
-@TestProfile(ForwardingEnabledTest.EveryForwardingOption.class)
+@TestProfile(ForwardingEnabledTest.ForwardingOptions.class)
 class ForwardingEnabledTest extends LinkRequests {
 
     @ParameterizedTest
@@ -44,7 +44,7 @@ class ForwardingEnabledTest extends LinkRequests {
     }
 
     /** With no trusted proxy named, Quarkus trusts every peer. */
-    public static class EveryForwardingOption implements QuarkusTestProfile {
+    public static class ForwardingOptions implements QuarkusTestProfile {
 
         @Override
         public Map<String, String> getConfigOverrides() {

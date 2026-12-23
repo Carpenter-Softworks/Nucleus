@@ -48,11 +48,12 @@ unknown key, since a misplaced secret can become one.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative
-one against the request. Endpoints answer GET and HEAD only; any other method is
+one against the request. Endpoints only read; one that accepts a write method is
 an exception named and justified in `RequestBoundaryTest`. That test catches the
 usual ways to break these rules, not every one: a header read by hand, a
-relative redirect and a Vert.x route pass. An adapter that rewrites URLs runs
-the cases of `LinkRequests.forgedHeaders` against its own endpoint.
+relative redirect or a Vert.x route, for example, passes. An adapter that
+rewrites URLs runs the cases of `LinkRequests.forgedHeaders` against its own
+endpoint.
 
 ## Gates
 

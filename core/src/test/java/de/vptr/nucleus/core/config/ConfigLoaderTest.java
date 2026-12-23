@@ -125,6 +125,7 @@ class ConfigLoaderTest {
                 // Tags and nulls
                 arguments(with("username: bob", "username: ~"), BAD_USERNAME + BAD_TAG),
                 arguments(with("username: bob", "username: null"), BAD_USERNAME + BAD_TAG),
+                arguments(with("username: bob", "username: Null"), BAD_USERNAME + BAD_TAG),
                 arguments(with("username: bob", "username: NULL"), BAD_USERNAME + BAD_TAG),
                 arguments(with("username: bob", "username: !env NAME"), BAD_USERNAME + BAD_TAG),
                 arguments(with("username: bob", "username: ${NAME}"), BAD_USERNAME + BAD_TAG),
@@ -149,6 +150,8 @@ class ConfigLoaderTest {
 
                 // Secrets
                 arguments(with(PASSWORD, "hunter2"),
+                        BAD_PASSWORD + ": must be {file: …} or {env: …}; a secret is never written in this file"),
+                arguments(with(PASSWORD, "${TOKEN}"),
                         BAD_PASSWORD + ": must be {file: …} or {env: …}; a secret is never written in this file"),
                 arguments(with(PASSWORD, "{vault: x}"), BAD_PASSWORD + ": must have exactly one of: env, file"),
                 arguments(with(PASSWORD, "{env: TOKEN, file: /x}"),
@@ -233,6 +236,8 @@ class ConfigLoaderTest {
     @CsvSource(quoteCharacter = '"', textBlock = """
             no,     no
             5,      5
+            1.5,    1.5
+            true,   true
             '~',    ~
             'null', null
             """)

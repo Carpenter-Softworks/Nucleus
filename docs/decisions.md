@@ -240,9 +240,10 @@ plain SQL. The trusted reverse proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 and the public base URL are configuration, never taken from a request. The base
 URL is set per repository (`publicUrl`), because each format can have its own
-hostname, and the accepted `Host` values follow from it. Trusted proxies are the
-exception to the one file: they stay in `quarkus.http.proxy.trusted-proxies`,
-because Quarkus is what evaluates forwarding headers, and no link depends on one.
+hostname, and the accepted `Host` values follow from it. Listener and proxy
+settings are the exception to the one file: they stay in Quarkus's configuration,
+trusted proxies in `quarkus.http.proxy.trusted-proxies`, because Quarkus is what
+evaluates forwarding headers, and no link depends on one.
 
 ## ADR-7: Qute and vanilla JavaScript instead of Vaadin
 
@@ -591,6 +592,7 @@ Rejected:
 
 Consequences: the recorded digest belongs to the repository and the immutable
 coordinate, so different bytes from another mirror are a security event. Stale
-content is served only after every upstream failed. A fallback's 404 counts as
-such a failure: the client gets the stale copy if there is one, otherwise the
-404. That 404 is not cached and is not an unpublish.
+content is served only after every upstream asked has failed. A fallback's 404 or
+410 counts as such a failure, though it ends the search: the client gets the stale
+copy if there is one, otherwise that answer, which is not cached and is not an
+unpublish.

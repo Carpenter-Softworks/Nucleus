@@ -22,7 +22,8 @@ import io.vertx.core.http.HttpServerRequest;
 
 /**
  * No later code may build a link from what the request says about its own address, or serve anything but reads. This
- * catches the usual ways to do so, not every one: a header read by hand, a relative redirect and a Vert.x route pass.
+ * catches the usual ways to do so, not every one: a header read by hand, a relative redirect or a Vert.x route, for
+ * example, passes.
  */
 class RequestBoundaryTest {
 

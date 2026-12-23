@@ -109,7 +109,7 @@ record YamlNode(Path file, String path, int line, Node node) {
                 lineOf(items.get(index)), items.get(index))).toList();
     }
 
-    /** The scalar as it is written, whatever its YAML type. */
+    /** The scalar as it is written, also a number or a boolean. */
     String text() {
         return this.require(ScalarNode.class, "must be a single value").getValue();
     }
@@ -131,11 +131,11 @@ record YamlNode(Path file, String path, int line, Node node) {
         if (this.isEmpty()) {
             throw this.error("must not be empty");
         }
-        if (this.isNullOrTagged()) {
-            throw this.error("must not be null, carry a tag or use ${…}");
-        }
         if (!kind.isInstance(this.node)) {
             throw this.error(mismatch);
+        }
+        if (this.isNullOrTagged()) {
+            throw this.error("must not be null, carry a tag or use ${…}");
         }
         return kind.cast(this.node);
     }

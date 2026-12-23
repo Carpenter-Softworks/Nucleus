@@ -4,20 +4,19 @@
 # line number.
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
-# nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it. It
-# needs no forwarding headers, so leave quarkus.http.proxy.* alone. If you do
-# switch forwarding on, set quarkus.http.proxy.trusted-proxies, since Quarkus
-# otherwise believes every client, and have the proxy overwrite those headers
-# with the public host and port.
+# nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it. No
+# link depends on forwarding headers. If you switch them on in Quarkus, name the
+# proxy in quarkus.http.proxy.trusted-proxies, since Quarkus otherwise believes
+# every client, and have the proxy overwrite them with the public host and port.
 repositories:
-  # The name: letters, digits and hyphens.
+  # The name: letters, digits and hyphens, starting with a letter or digit.
   maven:
     # One of: maven, npm, nvd, oci, p2, pypi.
     format: maven
-    # Where clients reach this repository: https, with no user info, query or
-    # escaped characters. Links are built from it. Its host, with the port unless
-    # that is 443, is accepted as a Host value, so the proxy must pass Host
-    # through unchanged.
+    # Where clients reach this repository. Links are built from it. Its host, with
+    # the port unless that is 443, is accepted as a Host value, so the proxy must
+    # pass Host through unchanged. Like the url of an upstream, it is https, with a
+    # plain ASCII path and no user info, query or fragment.
     publicUrl: https://maven.example.org/
     # Mirrors of the same content, in order. The next is asked only after a
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
