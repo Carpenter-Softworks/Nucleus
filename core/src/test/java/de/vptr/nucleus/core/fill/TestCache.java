@@ -60,6 +60,12 @@ final class TestCache implements Executor {
         return new FillLimits(fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched);
     }
 
+    /** Limits with an hour of wait for a place, so that only the test ends one, and an hour for each fill. */
+    static FillLimits queueing(final int fills, final int perClient, final int perUpstream) {
+        return new FillLimits(fills, perClient, perUpstream, 99, 99, Duration.ofHours(1), Duration.ofHours(1),
+                Long.MAX_VALUE);
+    }
+
     /** Parks between two looks, because a virtual thread that spins keeps the others off the only CPU. */
     static void await(final BooleanSupplier condition) {
         while (!condition.getAsBoolean()) {
@@ -110,7 +116,7 @@ final class TestCache implements Executor {
     }
 
     BlobReader open(final Upstream upstream) throws IOException {
-        return this.fills.open(JAR, "client", upstream);
+        return this.fills.request(JAR, "client", upstream).open();
     }
 
     /** Opens the resource, which returns only thanks to what is fed meanwhile. */
@@ -128,6 +134,11 @@ final class TestCache implements Executor {
     /** Waits until exactly so many threads are parked in {@code open} or {@code read}. */
     void awaitParked(final int count) {
         await(() -> this.fills.waitingThreads() == count);
+    }
+
+    /** Waits until the fill started last waits for a place, the one thing a fill waits for with a time limit. */
+    void awaitQueued() {
+        await(() -> this.threads.getLast().getState() == Thread.State.TIMED_WAITING);
     }
 
     void awaitFillsOver() {

@@ -36,9 +36,14 @@ final class Fetcher {
         return stored.isPresent() ? stored.get() : this.admit(fill, resource, client, upstream);
     }
 
+    /** Lets fills that wait for a place see that they are no longer wanted. */
+    void wakeWaitingFills() {
+        this.gate.wake();
+    }
+
     private StoredBlob admit(final Fill fill, final Resource resource, final String client, final Upstream upstream)
             throws IOException {
-        this.gate.enter(client, resource.key().upstream());
+        this.gate.enter(client, resource.key().upstream(), fill::giveUpIfUnwatched);
         try {
             return this.fetch(fill, resource, upstream);
         } finally {

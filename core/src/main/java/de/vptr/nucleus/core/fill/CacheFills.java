@@ -5,23 +5,24 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import de.vptr.nucleus.core.fill.Fill.Watcher;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
-import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoredBlob;
 
 /**
  * Serves resources from the {@link BlobStore} and fills it from an {@link Upstream} where they are missing. However
- * many requests miss a resource at once, it is fetched once, and all of them read the one growing file. Safe for
- * concurrent use.
+ * many requests miss a resource at once, it is fetched once, and all of them read the one growing file; requests that
+ * demand different things of the content share no fill. Safe for concurrent use.
  *
  * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
- * {@link FillLimits#unwatchedBytes}. No reader gets the last 64 KiB before the content is verified and published;
- * {@link Content} says why that holds.
+ * {@link FillLimits#unwatchedBytes}. Only one that still waits for a place when nobody waits for it any more is given
+ * up. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
+ * the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
  */
 public final class CacheFills {
 
@@ -31,9 +32,14 @@ public final class CacheFills {
     private final Fetcher fetcher;
     private final Quota pending;
     private final Quota readers;
-    /** Guards every {@link Fill} and {@link #joinable}. Nothing that can block runs under it. */
+    /**
+     * Guards {@link #joinable} and every {@link Fill} in it, or once in it. Nothing that can block runs under it. The
+     * {@link AdmissionGate} takes it while it holds its own lock, so the gate is never called while this one is held.
+     */
     private final ReentrantLock lock = new ReentrantLock();
-    private final Map<ResourceKey, Fill> joinable = new HashMap<>();
+    private final Map<Resource, Fill> joinable = new HashMap<>();
+    /** Made in advance: a fill that dies for want of memory must still tell its requests. */
+    private final Failed died = new Failed(new IOException("The fill died of an error, which its thread reports"));
 
     /**
      * Sets up the fills of one store.
@@ -58,29 +64,32 @@ public final class CacheFills {
     }
 
     /**
-     * Opens a resource, for the caller to close. If it is not stored, this joins the fill that is under way for its key
-     * or starts one, and waits until there is a byte to read or the fill is over. So content of up to 64 KiB, or
-     * without a declared length, is verified by the time this returns, and its failure is thrown here.
+     * Prepares a request for a resource, for the caller to {@link BlobRequest#open} and, to call it off, to close. This
+     * does nothing yet and does not block.
      *
      * @param client
-     *            whom to charge for the fill if this request starts it; joining one is free
+     *            whom to charge for the fill if this request starts it: the client's network address without its port,
+     *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
+     *            everyone who joins shares its refusal if there is no place
      * @param upstream
      *            used only if this request starts the fill
-     * @throws FillException
-     *             with {@link FillException.Reason#BUSY} if a limit is reached, or {@link FillException.Reason#FAILED}
-     *             if the fill failed; the next request tries again. Its message and cause can name a client, an
-     *             upstream or a digest: they are for the log, never for the client
-     * @throws IOException
-     *             if the store cannot be read or the thread is interrupted
      */
-    public BlobReader open(final Resource resource, final String client, final Upstream upstream) throws IOException {
+    public BlobRequest request(final Resource resource, final String client, final Upstream upstream) {
+        return new BlobRequest(this, resource, client, upstream);
+    }
+
+    /** Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. */
+    BlobReader serve(final Resource resource, final String client, final Upstream upstream,
+            final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
-        final var watcher = stored.isPresent() ? this.watch(resource.key(), stored.get()) : this.join(resource.key());
+        final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource);
         try {
+            // Before the request can be called off: a fill that nobody started would keep whoever joins it waiting.
+            if (stored.isEmpty() && watcher.isFirst()) {
+                this.start(watcher.fill(), resource, client, upstream);
+            }
+            joined.accept(watcher);
             if (stored.isEmpty()) {
-                if (watcher.isFirst()) {
-                    this.start(watcher.fill(), resource, client, upstream);
-                }
                 watcher.awaitBeyond(0);
                 watcher.exchange(this.readers);
             }
@@ -91,19 +100,22 @@ public final class CacheFills {
         }
     }
 
-    /** Stored content is read like that of a fill which is already over. */
-    private Watcher watch(final ResourceKey key, final StoredBlob blob) throws FillException {
+    /** Stored content is read like that of a fill which is already over, and which nobody else shares. */
+    private Watcher watch(final Resource resource, final StoredBlob blob) throws FillException {
         this.readers.take();
-        final var over = new Fill(key, this.lock, this.joinable);
+        final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), () -> {
+        });
         over.end(new Published(blob));
         return over.watch(this.readers);
     }
 
-    private Watcher join(final ResourceKey key) throws FillException {
+    private Watcher join(final Resource resource) throws FillException {
         this.lock.lock();
         try {
             this.pending.take();
-            return this.joinable.computeIfAbsent(key, missing -> new Fill(missing, this.lock, this.joinable))
+            return this.joinable
+                    .computeIfAbsent(resource,
+                            missing -> new Fill(missing, this.lock, this.joinable, this.fetcher::wakeWaitingFills))
                     .watch(this.pending);
         } finally {
             this.lock.unlock();
@@ -120,7 +132,7 @@ public final class CacheFills {
 
     /** The fill has failed until it proves otherwise, so that nothing thrown here leaves its requests waiting. */
     private void run(final Fill fill, final Resource resource, final String client, final Upstream upstream) {
-        FillState outcome = new Failed(new IOException("The fill died of an error, which its thread reports"));
+        FillState outcome = this.died;
         try {
             outcome = new Published(this.fetcher.provide(fill, resource, client, upstream));
         } catch (final IOException e) {
@@ -139,7 +151,9 @@ public final class CacheFills {
         }
     }
 
-    /** Requests in {@link #open} that have nothing to read yet. */
+    // For tests:
+
+    /** Requests in {@link BlobRequest#open} that have nothing to read yet. */
     int pendingRequests() {
         return this.pending.taken();
     }
@@ -159,7 +173,7 @@ public final class CacheFills {
         }
     }
 
-    /** Threads parked until a fill moves on, whether in {@link #open} or in {@link BlobReader#read}. */
+    /** Threads parked until a fill moves on, whether in {@link BlobRequest#open} or in {@link BlobReader#read}. */
     int waitingThreads() {
         this.lock.lock();
         try {

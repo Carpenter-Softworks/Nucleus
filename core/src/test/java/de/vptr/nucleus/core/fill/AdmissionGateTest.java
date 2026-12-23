@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.fill;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,6 +11,8 @@ import java.io.InterruptedIOException;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -31,33 +34,41 @@ class AdmissionGateTest {
         return new AdmissionGate(new FillLimits(fills, perClient, perUpstream, 1, 1, wait, Duration.ZERO, 0));
     }
 
+    /** What the gate is told of a fill that somebody waits for. */
+    private static boolean givenUp() {
+        return false;
+    }
+
     @ParameterizedTest
     @CsvSource({ "2, 9, 9, other, other", "9, 2, 9, client, other", "9, 9, 2, other, upstream" })
     void eachLimitRefusesOnItsOwn(final int fills, final int perClient, final int perUpstream, final String client,
             final String upstream) throws IOException {
         final var gate = gate(fills, perClient, perUpstream, Duration.ZERO);
-        gate.enter("client", "upstream");
-        gate.enter("client", "upstream");
-        assertEquals(Reason.BUSY, assertThrows(FillException.class, () -> gate.enter(client, upstream)).reason());
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        assertEquals(Reason.BUSY,
+                assertThrows(FillException.class, () -> gate.enter(client, upstream, AdmissionGateTest::givenUp))
+                        .reason());
         gate.leave("client", "upstream");
-        gate.enter(client, upstream);
-        assertThrows(FillException.class, () -> gate.enter(client, upstream));
+        gate.enter(client, upstream, AdmissionGateTest::givenUp);
+        assertThrows(FillException.class, () -> gate.enter(client, upstream, AdmissionGateTest::givenUp));
     }
 
     @Test
     void refusalNamesWhatIsFull() throws IOException {
         final var gate = gate(3, 2, 9, Duration.ZERO);
-        gate.enter("client", "a");
-        gate.enter("client", "b");
-        gate.enter("other", "b");
+        gate.enter("client", "a", AdmissionGateTest::givenUp);
+        gate.enter("client", "b", AdmissionGateTest::givenUp);
+        gate.enter("other", "b", AdmissionGateTest::givenUp);
         assertEquals("No place for a fill within PT0S: 3 are running, 2 of them for client and 1 from a",
-                assertThrows(FillException.class, () -> gate.enter("client", "a")).getMessage());
+                assertThrows(FillException.class, () -> gate.enter("client", "a", AdmissionGateTest::givenUp))
+                        .getMessage());
     }
 
     @Test
     void placeGoesToTheFirstWaiter() throws Exception {
         final var gate = gate(1, 1, 1, LONG);
-        gate.enter("client", "upstream");
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
         final var first = new Waiter(gate, "first", "upstream");
         final var second = new Waiter(gate, "second", "upstream");
         gate.leave("client", "upstream");
@@ -68,8 +79,8 @@ class AdmissionGateTest {
     @Test
     void waiterWithoutRoomDoesNotHoldUpAnother() throws Exception {
         final var gate = gate(3, 1, 1, LONG);
-        gate.enter("client", "a");
-        gate.enter("other", "b");
+        gate.enter("client", "a", AdmissionGateTest::givenUp);
+        gate.enter("other", "b", AdmissionGateTest::givenUp);
         final var sameClient = new Waiter(gate, "client", "c");
         final var sameUpstream = new Waiter(gate, "another", "b");
         gate.leave("other", "b");
@@ -82,23 +93,44 @@ class AdmissionGateTest {
     void waitEndsAfterItsFullLengthHoweverOftenItIsWoken() throws Exception {
         final var wait = Duration.ofMillis(20);
         final var gate = gate(9, 1, 9, wait);
-        gate.enter("client", "upstream");
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
         final var start = System.nanoTime();
         final var waiter = new Waiter(gate, "client", "upstream");
         while (!waiter.admission.isDone()) {
-            gate.enter("other", "upstream");
+            gate.enter("other", "upstream", AdmissionGateTest::givenUp);
             gate.leave("other", "upstream");
         }
         assertEquals(Reason.BUSY, waiter.failure(FillException.class).reason());
         assertTrue(System.nanoTime() - start >= wait.toNanos());
     }
 
+    /** The place becomes free just as the fill is given up, and before the gate is told to wake it. */
+    @Test
+    void waiterGivenUpTakesNoPlaceThatBecomesFree() throws Exception {
+        final var gate = gate(1, 1, 1, LONG);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        final var givenUp = new AtomicBoolean();
+        final var waiter = new Waiter(gate, "other", "upstream", givenUp::get);
+        givenUp.set(true);
+        gate.leave("client", "upstream");
+        assertEquals(Reason.BUSY, waiter.failure(FillException.class).reason());
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+    }
+
+    /** Only a fill that has to wait is given up. */
+    @Test
+    void fillThatFindsPlaceAtOnceTakesItAlthoughGivenUp() throws IOException {
+        final var gate = gate(1, 1, 1, LONG);
+        assertDoesNotThrow(() -> gate.enter("client", "upstream", () -> true));
+        gate.leave("client", "upstream");
+    }
+
     @Test
     void interruptedWaiterStaysInterruptedAndTakesNoPlace() throws IOException {
         final var gate = gate(1, 1, 1, LONG);
-        gate.enter("client", "upstream");
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
         Thread.currentThread().interrupt();
-        assertThrows(InterruptedIOException.class, () -> gate.enter("other", "upstream"));
+        assertThrows(InterruptedIOException.class, () -> gate.enter("other", "upstream", AdmissionGateTest::givenUp));
         assertTrue(Thread.interrupted());
         assertThrows(IllegalStateException.class, () -> gate.leave("other", "upstream"));
     }
@@ -107,11 +139,11 @@ class AdmissionGateTest {
     @Test
     void leaveNeedsMatchingEnter() throws IOException {
         final var gate = gate(2, 1, 1, Duration.ZERO);
-        gate.enter("a", "x");
-        gate.enter("b", "y");
+        gate.enter("a", "x", AdmissionGateTest::givenUp);
+        gate.enter("b", "y", AdmissionGateTest::givenUp);
         assertThrows(IllegalStateException.class, () -> gate.leave("a", "y"));
         assertThrows(IllegalStateException.class, () -> gate.leave("b", "x"));
-        assertThrows(FillException.class, () -> gate.enter("c", "z"));
+        assertThrows(FillException.class, () -> gate.enter("c", "z", AdmissionGateTest::givenUp));
         gate.leave("a", "x");
         gate.leave("b", "y");
         assertThrows(IllegalStateException.class, () -> gate.leave("a", "x"));
@@ -125,8 +157,12 @@ class AdmissionGateTest {
         private final Thread thread;
 
         Waiter(final AdmissionGate gate, final String client, final String upstream) {
+            this(gate, client, upstream, AdmissionGateTest::givenUp);
+        }
+
+        Waiter(final AdmissionGate gate, final String client, final String upstream, final BooleanSupplier givenUp) {
             this.admission = new FutureTask<>(() -> {
-                gate.enter(client, upstream);
+                gate.enter(client, upstream, givenUp);
                 return true;
             });
             this.thread = Thread.ofVirtual().start(this.admission);

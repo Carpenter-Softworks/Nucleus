@@ -7,7 +7,7 @@ import java.io.IOException;
 public interface Upstream {
 
     /**
-     * Requests the content. It is called at most once per {@link CacheFills#open}, on the fill's thread, and the fill
+     * Requests the content. It is called at most once per {@link BlobRequest#open}, on the fill's thread, and the fill
      * closes the response.
      *
      * <p>

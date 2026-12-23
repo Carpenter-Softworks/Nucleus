@@ -44,7 +44,8 @@ public final class BlobReader implements Closeable {
      *             if the content will not be complete. Its message and cause can name a client, an upstream or a
      *             digest: they are for the log, never for the client
      * @throws IOException
-     *             if the file is damaged or cannot be read, the thread is interrupted, or the reader is closed
+     *             if the file is damaged or cannot be read, the thread is interrupted, or the reader or its request is
+     *             closed
      */
     public int read(final ByteBuffer target) throws IOException {
         if (this.position == this.length) {

@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.store.Resource;
 
 /**
  * Requests that come and go at the moment a fill changes. The tests that fix the order prove one interleaving each; the
@@ -149,6 +153,47 @@ class FillRaceTest {
     }
 
     /**
+     * Requests for two resources and one place for fills, each called off at a moment of its own: before its fill is
+     * started, while that waits for the place or runs, or after it ended.
+     */
+    @Test
+    void requestsCalledOffAtAnyMomentStrandNobody() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.queueing(1, 9, 9));
+        final var random = new Random(0);
+        final var resources = new Resource[] { TestCache.JAR, TestCache.resource("other") };
+        for (var round = 0; round < ROUNDS; round++) {
+            final var calledOff = new ArrayList<Request>();
+            for (var victim = 0; victim < 4; victim++) {
+                final var request =
+                        cache.fills().request(resources[victim % 2], "client", Contents.sending(CONTENT, CONTENT));
+                final var delay = random.nextInt(500_000);
+                calledOff.add(new Request(request::open));
+                Thread.ofVirtual().start(() -> {
+                    LockSupport.parkNanos(delay);
+                    request.close();
+                });
+            }
+            LockSupport.parkNanos(random.nextInt(500_000));
+            for (final var resource : resources) {
+                assertArrayEquals(CONTENT,
+                        new Request(cache.fills().request(resource, "client", Contents.sending(CONTENT, CONTENT))::open)
+                                .body());
+            }
+            for (final var request : calledOff) {
+                if (request.succeeded()) {
+                    assertArrayEquals(CONTENT, request.body());
+                } else {
+                    request.failure(AsynchronousCloseException.class);
+                }
+            }
+            cache.assertNothingLeft();
+            for (final var resource : resources) {
+                cache.index().evict(resource.key());
+            }
+        }
+    }
+
+    /**
      * Clients come, read, stall and leave while every other fetch is corrupt and content is evicted. Whoever reaches
      * the end has the right content, and nobody whose fill failed has any of the last 64 KiB.
      */
@@ -177,7 +222,7 @@ class FillRaceTest {
         final var upstream = new FedUpstream(CONTENT);
         final var first = cache.request(upstream);
         upstream.send(CONTENT);
-        cache.fills().open(TestCache.resource("other"), "client", Contents.sending(CONTENT, CONTENT)).close();
+        cache.fills().request(TestCache.resource("other"), "client", Contents.sending(CONTENT, CONTENT)).open().close();
         upstream.end();
         assertArrayEquals(CONTENT, first.body(), "both places for fills are free again");
         cache.assertNothingLeft();

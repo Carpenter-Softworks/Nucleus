@@ -58,14 +58,14 @@ public final class FillResponder {
      * that only the missing bytes tell the client.
      *
      * @param client
-     *            whom to charge for a fill, see {@link CacheFills#open}
+     *            whom to charge for a fill, see {@link CacheFills#request}
      */
     public void send(final HttpServerRequest request, final CacheFills fills, final Resource resource,
             final String client, final Upstream upstream) {
         final var response = request.response();
         final BlobReader reader;
         try {
-            reader = fills.open(resource, client, upstream);
+            reader = fills.request(resource, client, upstream).open();
         } catch (final IOException e) {
             this.report(resource, e);
             refuse(response, e instanceof final FillException refusal && refusal.reason() == Reason.BUSY);

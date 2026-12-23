@@ -156,7 +156,7 @@ class FailedFillTest {
         upstream.onClose(closed);
         final var strict = new Resource(TestCache.JAR.key(), true, Verification.VERIFIED);
         final var failure =
-                assertThrows(FillException.class, () -> this.cache.fills().open(strict, "client", upstream));
+                assertThrows(FillException.class, () -> this.cache.fills().request(strict, "client", upstream).open());
         assertInstanceOf(UntrustedContentException.class, failure.getCause());
         closed.awaitArrival();
         this.assertNextRequestSucceeds();

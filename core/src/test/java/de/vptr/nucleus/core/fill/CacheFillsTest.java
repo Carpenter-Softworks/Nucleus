@@ -114,13 +114,33 @@ class CacheFillsTest {
         undigested.end();
         assertArrayEquals(CONTENT, lenient.body());
         final var strict = new Resource(TestCache.JAR.key(), true, Verification.VERIFIED);
-        new Request(() -> cache.fills().open(strict, "client", undigested))
+        new Request(() -> cache.fills().request(strict, "client", undigested).open())
                 .fillFailure(UntrustedContentException.class);
         assertEquals(2, undigested.fetches());
         for (final var upstream : List.of(Contents.sending(CONTENT, CONTENT), undigested)) {
-            assertArrayEquals(CONTENT, new Request(() -> cache.fills().open(strict, "client", upstream)).body());
+            assertArrayEquals(CONTENT,
+                    new Request(() -> cache.fills().request(strict, "client", upstream).open()).body());
         }
         assertEquals(2, undigested.fetches(), "content verified to the new minimum is stored");
+        cache.assertNothingLeft();
+    }
+
+    /** A request that demands more of the content than a fill under way was started with gets a fill of its own. */
+    @ParameterizedTest
+    @CsvSource({ "true, VERIFIED", "false, VERIFIED", "true, UNVERIFIED" })
+    void requestJoinsOnlyFillWithTheSameDemands(final boolean immutable, final Verification minimum) throws Exception {
+        final var cache = new TestCache(this.root);
+        final var lenient = new Resource(TestCache.JAR.key(), false, Verification.UNVERIFIED);
+        final var undigested = new FedUpstream(OptionalLong.of(CONTENT.length));
+        final var first = new Request(cache.fills().request(lenient, "client", undigested)::open);
+        cache.awaitParked(1);
+        final var other = Contents.corrupted(CONTENT);
+        final var strict = new Resource(TestCache.JAR.key(), immutable, minimum);
+        assertArrayEquals(other,
+                new Request(cache.fills().request(strict, "client", Contents.sending(other, other))::open).body());
+        undigested.send(CONTENT);
+        undigested.end();
+        assertArrayEquals(CONTENT, first.body());
         cache.assertNothingLeft();
     }
 
