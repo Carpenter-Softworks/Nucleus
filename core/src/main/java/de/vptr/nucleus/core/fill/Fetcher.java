@@ -32,7 +32,7 @@ final class Fetcher {
      */
     StoredBlob provide(final Fill fill, final Resource resource, final String client, final Upstream upstream)
             throws IOException {
-        final var stored = this.store.find(resource.key());
+        final var stored = this.store.find(resource);
         return stored.isPresent() ? stored.get() : this.admit(fill, resource, client, upstream);
     }
 

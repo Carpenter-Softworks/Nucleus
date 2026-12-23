@@ -54,10 +54,12 @@ public final class BlobStore {
     }
 
     /**
-     * Finds the content published under exactly this key; empty if its file is missing, so that it is fetched again.
+     * Finds the content published under exactly the resource's key. The result is empty, so that the content is fetched
+     * again, if its file is missing or if it was verified to a lower level than the resource's minimum: a minimum that
+     * was raised applies to what is already stored.
      */
-    public Optional<StoredBlob> find(final ResourceKey key) throws IOException {
-        return this.index.find(key)
+    public Optional<StoredBlob> find(final Resource resource) throws IOException {
+        return this.index.find(resource.key()).filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
                 .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex())))
                 .filter(blob -> Files.exists(blob.file()));
     }

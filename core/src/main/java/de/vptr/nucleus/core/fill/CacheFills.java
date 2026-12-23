@@ -74,7 +74,7 @@ public final class CacheFills {
      *             if the store cannot be read or the thread is interrupted
      */
     public BlobReader open(final Resource resource, final String client, final Upstream upstream) throws IOException {
-        final var stored = this.store.find(resource.key());
+        final var stored = this.store.find(resource);
         final var watcher = stored.isPresent() ? this.watch(resource.key(), stored.get()) : this.join(resource.key());
         try {
             if (stored.isEmpty()) {

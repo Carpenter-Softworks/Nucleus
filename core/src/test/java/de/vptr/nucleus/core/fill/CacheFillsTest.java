@@ -29,6 +29,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.store.Resource;
+
 /** What requests get while everything goes well upstream. */
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class CacheFillsTest {
@@ -97,6 +101,26 @@ class CacheFillsTest {
             assertEquals(CONTENT.length, reader.length());
         }
         assertEquals(1, upstream.fetches());
+        cache.assertNothingLeft();
+    }
+
+    /** The content was stored without a digest, and then somebody raised the minimum. */
+    @Test
+    void contentBelowRaisedMinimumIsFetchedAgain() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var undigested = new FedUpstream(OptionalLong.of(CONTENT.length));
+        final var lenient = cache.request(undigested);
+        undigested.send(CONTENT);
+        undigested.end();
+        assertArrayEquals(CONTENT, lenient.body());
+        final var strict = new Resource(TestCache.JAR.key(), true, Verification.VERIFIED);
+        new Request(() -> cache.fills().open(strict, "client", undigested))
+                .fillFailure(UntrustedContentException.class);
+        assertEquals(2, undigested.fetches());
+        for (final var upstream : List.of(Contents.sending(CONTENT, CONTENT), undigested)) {
+            assertArrayEquals(CONTENT, new Request(() -> cache.fills().open(strict, "client", upstream)).body());
+        }
+        assertEquals(2, undigested.fetches(), "content verified to the new minimum is stored");
         cache.assertNothingLeft();
     }
 

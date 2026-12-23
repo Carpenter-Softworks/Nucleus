@@ -101,7 +101,7 @@ class StagedBlobTest {
         final var stored = store(store, JAR, "abc", ABC);
         assertEquals(new StoredBlob(new CacheEntry(ABC, 3, Verification.VERIFIED), this.root.resolve(ABC_FILE)),
                 stored);
-        assertEquals(Optional.of(stored), store.find(JAR.key()));
+        assertEquals(Optional.of(stored), store.find(JAR));
         assertEquals("abc", Files.readString(stored.file()));
         final var publication = List.of("claim " + ABC, "sync file of 3", "rename to " + ABC_FILE,
                 "sync directory /" + ABC_SHARD, "commit " + ABC);
@@ -140,7 +140,7 @@ class StagedBlobTest {
         final var store = this.open();
         assertThrows(UntrustedContentException.class, () -> store(store, JAR, "abd", ABC));
         assertEquals(List.of(), this.filesIn(""));
-        assertEquals(Optional.empty(), store.find(JAR.key()));
+        assertEquals(Optional.empty(), store.find(JAR));
         assertEquals(ABC, store(store, JAR, "abc", ABC).entry().sha256(), "refused content must not claim");
     }
 
@@ -152,8 +152,8 @@ class StagedBlobTest {
         assertEquals("The content on record is " + ABC + ", but " + ABD + " was now offered, for the immutable "
                 + MIRRORED_JAR.key(), failure.getMessage());
         assertEquals(List.of(first.file()), this.filesIn(""));
-        assertEquals(Optional.of(first), store.find(JAR.key()));
-        assertEquals(Optional.empty(), store.find(MIRRORED_JAR.key()));
+        assertEquals(Optional.of(first), store.find(JAR));
+        assertEquals(Optional.empty(), store.find(MIRRORED_JAR));
     }
 
     @Test
@@ -174,7 +174,7 @@ class StagedBlobTest {
         final var store = BlobStore.open(this.root, steps, steps);
         final var first = store(store, METADATA, "abc");
         final var second = store(store, METADATA, "abd");
-        assertEquals(Optional.of(second), store.find(METADATA.key()));
+        assertEquals(Optional.of(second), store.find(METADATA));
         assertTrue(Files.exists(first.file()), "another resource may share the replaced content");
         assertTrue(steps.steps().stream().noneMatch(step -> step.startsWith("claim")));
     }
@@ -185,8 +185,8 @@ class StagedBlobTest {
         final var first = store(store, JAR, "abc");
         final var second = store(store, METADATA, "abc", ABC);
         assertEquals(List.of(first.file()), this.filesIn(""));
-        assertEquals(Optional.of(first), store.find(JAR.key()));
-        assertEquals(Optional.of(second), store.find(METADATA.key()));
+        assertEquals(Optional.of(first), store.find(JAR));
+        assertEquals(Optional.of(second), store.find(METADATA));
         assertNotEquals(first.entry(), second.entry(), "each resource keeps its own verification level");
     }
 
