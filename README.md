@@ -12,7 +12,8 @@ upstream, and hosting your own packages is out of scope
 ## Status
 
 Pre-alpha. This repository is the scaffold: the build, the quality gates and
-the decision record exist, and nothing runs yet.
+the decision record exist. The application checks its configuration and starts,
+but serves no repository yet.
 
 ## Building
 
@@ -39,7 +40,7 @@ tools. See `.devkit/README.md` (after the first `make` run) for the full list.
 - [docs/decisions.md](docs/decisions.md) records the design decisions and the
   reasoning behind them.
 - [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
-  configuration key.
+  configuration key and how to name the file.
 - Work is tracked in the
   [issue tracker](https://github.com/Carpenter-Softworks/Nucleus/issues).
 - Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
