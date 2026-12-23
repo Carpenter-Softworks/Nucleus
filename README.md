@@ -27,7 +27,7 @@ make test    # unit tests, 100% line and branch coverage in every module
 On a fresh clone, run any `make` target (for example `make check`) once before
 importing the project into an IDE: devkit's parent POM resolves from `.devkit`,
 which `devkitw` creates. A "Non-resolvable parent POM" error means it has not
-run. Run `make hooks` once per clone.
+run. Run `make hooks` once per clone and after each devkit bump.
 
 The gates come from devkit, pinned in `devkit.toml`. You need JDK 25, git 2.36
 or later, GNU make, `ssh-keygen` (OpenSSH 8.1 or later), bash, python3 3.11 or

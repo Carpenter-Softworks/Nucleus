@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-    <!-- No suppressions yet. Add one, with a reason in <notes>, when a flagged dependency is a
-         false positive. -->
+    <!-- No suppressions yet. Add one, with a reason in <notes>, for a false positive that only
+         dependency-check reports; devkit.toml accepts one that OSV reports. -->
 </suppressions>
