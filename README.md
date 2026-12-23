@@ -5,7 +5,7 @@ images, NVD data feeds and Eclipse p2 repositories. It is built for operators
 who want one trustworthy cache in front of their build network, without the
 usage caps of a vendor's free tier.
 
-Pull-through only: everything nucleus stores can be fetched again from its
+Pull-through only: everything nucleus caches can be fetched again from its
 upstream, and hosting your own packages is out of scope
 ([ADR-5](docs/decisions.md#adr-5-pull-through-only)).
 
@@ -31,9 +31,11 @@ run. Run `make hooks` once per clone.
 
 The gates come from devkit, pinned in `devkit.toml`. You need JDK 25, git 2.36
 or later, GNU make, `ssh-keygen` (OpenSSH 8.1 or later), bash, python3 3.11 or
-later, and node 22.22.2 or later with npm (the Markdown gate). The first run
-also needs curl, tar and `sha256sum` or `shasum`, to fetch and verify the pinned
-tools. See `.devkit/README.md` (after the first `make` run) for the full list.
+later, and node 22.22.2 or later with npm (the Markdown gate). `make test` needs
+a running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
+Services. The first run also needs curl, tar and `sha256sum` or `shasum`, to
+fetch and verify the pinned tools. See `.devkit/README.md` (after the first
+`make` run) for the full list.
 
 ## Documentation
 
@@ -41,6 +43,7 @@ tools. See `.devkit/README.md` (after the first `make` run) for the full list.
   reasoning behind them.
 - [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
   configuration key and how to name the file.
+- [docs/operations.md](docs/operations.md) holds the procedures for operators.
 - Work is tracked in the
   [issue tracker](https://github.com/Carpenter-Softworks/Nucleus/issues).
 - Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.

@@ -1,0 +1,27 @@
+package de.vptr.nucleus.core.store;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.Verification;
+
+/**
+ * What the index records about a cached resource. A digest that is not SHA-256 or a negative size throws
+ * {@link IllegalArgumentException}.
+ *
+ * @param sha256
+ *            the content's digest, which also names its file
+ * @param size
+ *            the content's size in bytes
+ * @param verification
+ *            the level the content reached when it was fetched
+ */
+public record CacheEntry(Digest sha256, long size, Verification verification) {
+
+    /** Checks the digest's algorithm and the size. */
+    public CacheEntry {
+        if (sha256.algorithm() != DigestAlgorithm.SHA256 || size < 0) {
+            throw new IllegalArgumentException(
+                    "A cache entry needs a sha256 digest and a non-negative size, not " + sha256 + " and " + size);
+        }
+    }
+}

@@ -65,7 +65,8 @@ endpoint.
   Checkstyle, SpotBugs, and the rest of devkit's set).
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage.
   It skips integration tests (`*IT`); only `make coverage` runs them, and CI
-  runs `make test`.
+  runs `make test`. It needs a running Docker daemon: `app`'s tests start
+  PostgreSQL through Quarkus Dev Services.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 
@@ -85,9 +86,11 @@ tests alone do not count.
   new one in (`make lint` verifies it). The GitHub mirror (`mirror` in
   `devkit.toml`) must carry the new signed tag before CI can fetch it. A bump
   also checks that `junit.version` in the root pom matches the JUnit the
-  Quarkus BOM manages. Renovate (`renovate.json`) proposes each bump as one
-  pull request moving `devkit.toml` and both parent versions; copying the new
-  `devkitw` and the JUnit check stay by hand on that pull request.
+  Quarkus BOM manages, and that the tag in
+  `app/src/test/resources/testcontainers.properties` is the one Testcontainers
+  asks for. Renovate (`renovate.json`) proposes each bump as one pull request
+  moving `devkit.toml` and both parent versions; copying the new `devkitw` and
+  the two checks stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.
