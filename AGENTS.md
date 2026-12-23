@@ -90,8 +90,9 @@ tests alone do not count.
   Quarkus BOM manages, and that the tag in
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
   asks for. Renovate (`renovate.json`) proposes each bump as one pull request
-  moving `devkit.toml` and both parent versions; copying the new `devkitw` and
-  the two checks stay by hand on that pull request.
+  moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
+  upgrade steps in `.devkit/README.md` and the two checks stay by hand on that
+  pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

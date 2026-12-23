@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Renovate proposes only the devkit bump: devkit.toml and the parent POM versions in one PR, read from devkit's GitHub mirror. Dependabot keeps the other updates.",
-    "Copying a changed devkitw, and the upgrade steps in .devkit/README.md, stay by hand on the bump's PR: the checks fail until they are done."
+    "Copying a changed devkitw, and the upgrade steps in .devkit/README.md, stay by hand on the bump's PR."
   ],
   "enabledManagers": [
     "custom.regex"
