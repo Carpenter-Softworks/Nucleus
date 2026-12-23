@@ -361,7 +361,8 @@ reactive form.
 ## ADR-11: The fill mechanism, hold-back and abort, with a length on every response
 
 **Status:** Accepted
-**Date:** 2026-10-24 (the Content-Length rule: 2026-10-25)
+**Date:** 2026-10-24 (the Content-Length rule: 2026-10-25; closing the
+connection and HTTP/2: 2026-12-23)
 
 Context: a client that reads a growing file receives bytes before the digest is
 known, but no client may end up with a complete unverified file. Verifying
@@ -384,15 +385,15 @@ Decision:
 
 Reason, from the spike and
 [the decision on issue #4](https://github.com/Carpenter-Softworks/Nucleus/issues/4#issuecomment-6390488106):
-with a length, the abort works for every client tried. Maven 3.9.9 exits 1 and
-stores nothing (its checksum policy set to `ignore`, so the failure comes from
-the abort), curl exits 18 on HTTP/1.1 and 92 on HTTP/2, the JDK client throws,
-and the upstream sees no retry. Without a length (chunked), an abort can
-silently become a success: Vert.x's `HttpServerResponse.close()` only schedules
-the close and Quarkus REST then calls `end()`, which writes the terminating
-chunk. 19 of 20 raw captures ended with it, and Maven reported BUILD SUCCESS
-with a truncated jar in 3 of 3 runs. Quarkus REST's `StreamingOutput` behaves
-the same way (10 of 20; Maven accepted a truncated jar in 1 of 3).
+with a length, the abort works for every client tried on HTTP/1.1. Maven 3.9.9
+exits 1 and stores nothing (its checksum policy set to `ignore`, so the failure
+comes from the abort), curl exits 18 on HTTP/1.1 and 92 on HTTP/2, the JDK
+client throws, and the upstream sees no retry. Without a length (chunked), an
+abort can silently become a success: Vert.x's `HttpServerResponse.close()` only
+schedules the close and Quarkus REST then calls `end()`, which writes the
+terminating chunk. 19 of 20 raw captures ended with it, and Maven reported BUILD
+SUCCESS with a truncated jar in 3 of 3 runs. Quarkus REST's `StreamingOutput`
+behaves the same way (10 of 20; Maven accepted a truncated jar in 1 of 3).
 
 Rejected:
 
@@ -403,8 +404,12 @@ Rejected:
   class that an upgrade could break without notice, and the failure would be a
   security one: truncated artifacts accepted.
 
-Consequences: a regression test pins that an aborted response never ends
-cleanly, with neither a complete body nor a terminating chunk. Every supported
+Consequences: the code aborts through Vert.x's public `HttpConnection.close()`
+and waits for it, which `HttpServerResponse.close()` does not allow. A regression
+test pins that an aborted response never ends cleanly, with neither a complete
+body nor a terminating chunk. On HTTP/2 the stream can still end normally before
+the connection closes: curl reported an error in 18 of 20 later runs, so there
+only the missing bytes tell the client. Every supported
 client must be shown to treat a cut-off response as a failed download; a format
 whose client does not falls back to verify-first. Also measured: 200
 concurrent misses of one 1 GiB artifact caused one upstream GET with all 200
@@ -442,8 +447,10 @@ Decision:
 - `PathPart` is not used over HTTP/2: it is about 54 times slower than TLS on
   HTTP/1.1 on a single stream. A plain read/write pump, 369 MiB/s in the
   spike, is the measured alternative, not a decision.
-- HTTP/2 is off (`quarkus.http.http2=false`). The proxy speaks HTTP/1.1, and the
-  check of `Host` against `publicUrl` does not see HTTP/2's `:authority`.
+- HTTP/2 is off (`quarkus.http.http2=false`). The proxy speaks HTTP/1.1, the
+  check of `Host` against `publicUrl` does not see HTTP/2's `:authority`, and a
+  refused response can end normally on HTTP/2
+  ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 - Zero-copy sending happens only on cleartext HTTP/1.1. The baseline deployment
   therefore terminates TLS at a reverse proxy in front of nucleus, which talks
   cleartext HTTP/1.1 to it
@@ -635,14 +642,60 @@ Context: upstreams advertise digests of different strength, several at once, or
 none. Something has to decide which content a repository may store.
 
 Decision: the digests advertised put content on one of three levels: `VERIFIED`
-with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1 or
-MD5, `UNVERIFIED` with none of a known algorithm. Each repository states the
-lowest level it accepts, and the index records the level of each entry.
+with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1
+or MD5, `UNVERIFIED` with none of a known algorithm. Each repository states the
+lowest level it accepts, and the index records the level of each entry. A
+minimum that was raised applies to stored content too: what is below it counts
+as missing.
 
-Rejected: a list of accepted algorithms per format. It needs a second rule for a
-missing digest, which the lowest level covers.
+Rejected:
+
+- **A list of accepted algorithms per format.** It needs a second rule for a
+  missing digest, which the lowest level covers.
+- **Serving stored content below a raised minimum.** Whether a client gets it
+  would depend on when it was first requested.
 
 Consequences: a repository cannot demand SHA-512, or tell SHA-1 from MD5.
 Content whose digest covers another form, such as NVD's uncompressed JSON (#18),
 is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
-digest of the stored form.
+digest of the stored form. After a minimum was raised, content below it is
+unavailable while the upstream is down, stale serving
+([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
+no strong enough digest.
+
+## ADR-19: Limits on fills, with a bounded wait and then a 503
+
+**Status:** Proposed
+**Date:** 2026-12-23
+
+Context: a fill goes on when the client that started it leaves, so one client
+could start many and walk away. Something has to bound them, and to decide what
+a request gets when a bound is reached.
+
+Decision: running fills are bounded in total, per upstream and per client. A
+fill that finds no place waits for one up to a limit, and then everyone who
+waits for it gets a 503 with `Retry-After`. It is given up earlier if nobody
+waits for it any more; one that is running goes on. The total and an upstream's
+share exceed a client's share. "Client" means the client's own network address
+until [#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13) brings
+identities.
+
+Rejected:
+
+- **Refusing at once.** Package clients open many connections in a burst, which
+  a short wait absorbs.
+- **Waiting without a limit.** Clients time out before they learn anything, and
+  the queue grows.
+
+Consequences: the share of a client is only worth something if nucleus sees the
+client's address. Behind the TLS proxy
+([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
+every connection comes from the proxy, so without evaluated forwarding headers
+all clients share one client's places: eight by default, and a ninth download
+gets a 503 if none of them ends within ten seconds. The first endpoint that
+uses the limits therefore has to take the address from a trusted proxy's header
+([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)),
+and `docs/nucleus.example.yaml`, which leaves these headers optional, has to
+require them. Clients behind one NAT or CI runner share an address and so a
+share. The numbers are estimates. What else one client can hold is
+[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61).
