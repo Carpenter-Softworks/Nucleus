@@ -374,7 +374,7 @@ class FillResponderTest {
         await(() -> this.log.entries().size() >= failures);
         assertEquals(failures, this.log.entries().size(), () -> this.log.entries().toString());
         assertTrue(this.log.entries().stream()
-                .allMatch(entry -> entry.startsWith("WARN No content for ResourceKey[") && entry.lines().count() == 1));
+                .allMatch(entry -> entry.startsWith("WARN No content: ") && entry.lines().count() == 1));
     }
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {

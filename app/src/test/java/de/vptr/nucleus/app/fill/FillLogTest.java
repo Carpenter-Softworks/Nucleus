@@ -2,10 +2,13 @@ package de.vptr.nucleus.app.fill;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.URI;
 import java.sql.SQLException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
@@ -19,8 +22,9 @@ import de.vptr.nucleus.core.store.ResourceKey;
 class FillLogTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
-    private static final String START =
-            "WARN No content for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]: ";
+    private static final String START = "WARN No content: ";
+    private static final String END =
+            "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
 
     /** As PostgreSQL's driver words it. */
     private static SQLException refusedLogin() {
@@ -37,15 +41,14 @@ class FillLogTest {
 
     private static String log(final IOException cause) {
         final var entry = log(KEY, cause);
-        assertTrue(entry.startsWith(START), entry);
-        return entry.substring(START.length());
+        assertTrue(entry.startsWith(START) && entry.endsWith(END), entry);
+        return entry.substring(START.length(), entry.length() - END.length());
     }
 
     @Test
     void namesTheResourceAndEveryReason() {
-        assertEquals(
-                "IOException: 100% wrong, caused by IllegalStateException: closed, caused by TimeoutException: null",
-                log(new IOException("100% wrong", new IllegalStateException("closed", new TimeoutException()))));
+        assertEquals("IOException: 100% wrong, caused by ExecutionException: closed, caused by TimeoutException: null",
+                log(new IOException("100% wrong", new ExecutionException("closed", new TimeoutException()))));
     }
 
     static Stream<IOException> wrappedSqlExceptions() {
@@ -59,13 +62,41 @@ class FillLogTest {
     void tellsTheSqlStateButNotTheUser(final IOException failure) {
         final var entry = log(failure);
         assertTrue(entry.endsWith("caused by SQLException: SQL state 28P01"), entry);
-        assertFalse(entry.contains("nucleus"), entry);
+        assertFalse(entry.contains("authentication"), entry);
     }
 
     @Test
     void keepsTheMessageAroundAnSqlException() {
         assertEquals("IOException: The index, caused by SQLException: SQL state 28P01",
                 log(new IOException("The index", refusedLogin())));
+    }
+
+    @Test
+    void quotesNothingFromBelowAnSqlException() {
+        final var driver = new SQLException("The pool", "08001", new IOException(refusedLogin().getMessage()));
+        assertEquals("IOException: The index, caused by SQLException: SQL state 08001, "
+                + "caused by IOException: message withheld", log(new IOException("The index", driver)));
+    }
+
+    /** The JDK's own frames come first here, and its cause repeats the address. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void namesThePlaceOfDefectInsteadOfItsMessage(final boolean repeated) {
+        final var defect = assertThrows(IllegalArgumentException.class, () -> URI.create("https://user:secret@[bad"));
+        assertTrue(String.valueOf(defect.getCause()).contains("secret"), "the case this test is for");
+        final var entry = log(repeated ? new IOException(defect) : new IOException("The fill", defect));
+        assertTrue(entry.matches("IOException: (The fill|message withheld), caused by IllegalArgumentException at "
+                + "de\\.vptr\\.nucleus\\.app\\.fill\\.FillLogTest\\.[^ ]+:\\d+, "
+                + "caused by URISyntaxException: message withheld"), entry);
+        assertEquals(repeated, entry.startsWith("IOException: message withheld"));
+    }
+
+    @Test
+    void defectOutsideOfOwnCodeHasNoPlace() {
+        final var defect = new IllegalStateException("secret");
+        defect.setStackTrace(new StackTraceElement[] { new StackTraceElement("Library", "call", null, 1) });
+        assertEquals("IOException: The fill, caused by IllegalStateException",
+                log(new IOException("The fill", defect)));
     }
 
     /** CR, LF, NUL, tab, escape, next line, line and paragraph separator, right-to-left override, half a surrogate. */
@@ -79,7 +110,7 @@ class FillLogTest {
     @Test
     void neitherDoesThePath() {
         final var path = "a" + Character.toString(0x2028) + "b" + Character.toString(0x202e) + "c";
-        assertEquals(START.replace("a/b.jar", "a?b?c") + "IOException: null",
+        assertEquals(START + "IOException: null" + END.replace("a/b.jar", "a?b?c"),
                 log(new ResourceKey("releases", "https://upstream.example", path), new IOException()));
     }
 
