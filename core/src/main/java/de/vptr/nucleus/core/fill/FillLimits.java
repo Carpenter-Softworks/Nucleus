@@ -1,0 +1,50 @@
+package de.vptr.nucleus.core.fill;
+
+import java.time.Duration;
+import java.util.stream.IntStream;
+
+/**
+ * Bounds on what concurrent fills may take. A count below one, or a negative duration or number of bytes, throws
+ * {@link IllegalArgumentException}. The reasons given are those of the {@link #defaults}, which are estimates, not
+ * measurements.
+ *
+ * @param fills
+ *            fills running at once: each holds a thread, a 64 KiB buffer, a connection to the upstream and an open
+ *            file, and the upstream link is the bottleneck
+ * @param fillsPerClient
+ *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
+ *            take every place there. Clients behind one NAT or CI runner share an address, and so this share
+ * @param fillsPerUpstream
+ *            fills running at once from one upstream: half of all, so that a slow upstream cannot take every place
+ * @param pendingRequests
+ *            requests still without a first byte, not counting those still searching the index: each costs only a
+ *            parked virtual thread. No client has a share of its own
+ * @param openReaders
+ *            readers open at once: each holds a file descriptor beside its client's socket. No client has a share of
+ *            its own
+ * @param admissionWait
+ *            how long a fill waits for a place before it is refused, zero meaning not at all: below the 15 s that pip
+ *            waits, so that the client gets an answer
+ * @param fillDuration
+ *            how long one fill may run: enough for about 9 GB at 10 Mbit/s
+ * @param unwatchedBytes
+ *            how much a fill may fetch while nobody waits for it or reads it, counted anew whenever a request gets a
+ *            reader: enough for most files to complete, so that a client that retries finds them
+ */
+public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, int pendingRequests, int openReaders,
+        Duration admissionWait, Duration fillDuration, long unwatchedBytes) {
+
+    /** Checks the ranges. */
+    public FillLimits {
+        if (IntStream.of(fills, fillsPerClient, fillsPerUpstream, pendingRequests, openReaders).anyMatch(
+                count -> count < 1) || admissionWait.isNegative() || fillDuration.isNegative() || unwatchedBytes < 0) {
+            throw new IllegalArgumentException(
+                    "Fill limits need counts of at least one, and durations and bytes that are not negative");
+        }
+    }
+
+    /** The limits to use where the operator sets none. */
+    public static FillLimits defaults() {
+        return new FillLimits(32, 8, 16, 1024, 1024, Duration.ofSeconds(10), Duration.ofHours(2), 1L << 30);
+    }
+}

@@ -1,0 +1,199 @@
+package de.vptr.nucleus.core.fill;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.Fill.Watcher;
+import de.vptr.nucleus.core.fill.FillException.Reason;
+import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.store.StoredBlob;
+
+/**
+ * Serves resources from the {@link BlobStore} and fills it from a {@link ContentSource} where they are missing. However
+ * many requests miss a resource at once, it is fetched once, and all of them read the one growing file; requests that
+ * demand different things of the content share no fill. Safe for concurrent use.
+ *
+ * <p>
+ * The fill does not depend on the request that started it: it continues when that request ends, within
+ * {@link FillLimits#unwatchedBytes}. One that still waits for a place when nobody waits for it any more is given up at
+ * once. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
+ * the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
+ *
+ * <p>
+ * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,
+ * and is at least at the resource's minimum level. That level can be {@link Verification#UNVERIFIED}, which asks for no
+ * digest at all.
+ */
+public final class CacheFills {
+
+    private final BlobStore store;
+    private final FillListener listener;
+    private final Executor executor;
+    private final Fetcher fetcher;
+    private final Quota pending;
+    private final Quota readers;
+    /**
+     * Guards {@link #joinable} and every {@link Fill} in it, or once in it. Nothing that can block runs under it. The
+     * {@link AdmissionGate} takes it while it holds its own lock, so the gate is never called while this one is held.
+     */
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Map<Resource, Fill> joinable = new HashMap<>();
+    /** Made in advance: a fill that dies for want of memory must still tell its requests. */
+    private final Failed died = new Failed(new IOException("The fill died of an error, which its thread reports"));
+
+    /**
+     * Sets up the fills of one store.
+     *
+     * @param executor
+     *            runs each fill, which blocks for as long as it takes, in a thread of its own. It can refuse a fill by
+     *            throwing, which fails that fill, but must run each one it accepts
+     */
+    public CacheFills(final BlobStore store, final FillLimits limits, final FillListener listener,
+            final Executor executor) {
+        this(store, limits, listener, executor, System::nanoTime);
+    }
+
+    CacheFills(final BlobStore store, final FillLimits limits, final FillListener listener, final Executor executor,
+            final LongSupplier nanoClock) {
+        this.store = store;
+        this.listener = listener;
+        this.executor = executor;
+        this.fetcher = new Fetcher(store, limits, nanoClock);
+        this.pending = new Quota("places for pending requests", limits.pendingRequests());
+        this.readers = new Quota("places for readers", limits.openReaders());
+    }
+
+    /**
+     * Prepares a request for a resource, for the caller to {@link BlobRequest#open} and, to call it off, to close. This
+     * does nothing yet and does not block.
+     *
+     * @param client
+     *            whom to charge for the fill if this request starts it: the client's network address without its port,
+     *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
+     *            everyone who joins shares its refusal if there is no place
+     * @param source
+     *            used only if this request starts the fill
+     */
+    public BlobRequest request(final Resource resource, final String client, final ContentSource source) {
+        return new BlobRequest(this, resource, client, source);
+    }
+
+    /** Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. */
+    BlobReader serve(final Resource resource, final String client, final ContentSource source,
+            final Consumer<Watcher> joined) throws IOException {
+        final var stored = this.store.find(resource);
+        final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource);
+        try {
+            // Before the request can be called off: a fill that nobody started would keep whoever joins it waiting.
+            if (stored.isEmpty() && watcher.isFirst()) {
+                this.start(watcher.fill(), resource, client, source);
+            }
+            joined.accept(watcher);
+            if (stored.isEmpty()) {
+                watcher.awaitBeyond(0);
+                watcher.exchange(this.readers);
+            }
+            return watcher.read();
+        } catch (final IOException | RuntimeException | Error e) {
+            watcher.close();
+            throw e;
+        }
+    }
+
+    /** Stored content is read like that of a fill which is already over, and which nobody else shares. */
+    private Watcher watch(final Resource resource, final StoredBlob blob) throws FillException {
+        this.readers.take();
+        final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), this.fetcher::wakeWaitingFills);
+        over.end(new Published(blob));
+        return over.watch(this.readers);
+    }
+
+    private Watcher join(final Resource resource) throws FillException {
+        this.lock.lock();
+        try {
+            this.pending.take();
+            return this.joinable
+                    .computeIfAbsent(resource,
+                            missing -> new Fill(missing, this.lock, this.joinable, this.fetcher::wakeWaitingFills))
+                    .watch(this.pending);
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
+    private void start(final Fill fill, final Resource resource, final String client, final ContentSource source) {
+        try {
+            this.executor.execute(() -> this.run(fill, resource, client, source));
+        } catch (final RuntimeException | Error e) {
+            FillState outcome = this.died;
+            try {
+                outcome = new Failed(new IOException("No thread for the fill", e));
+            } finally {
+                this.end(fill, outcome);
+            }
+        }
+    }
+
+    /** The fill has failed until it proves otherwise, so that nothing thrown here leaves its requests waiting. */
+    private void run(final Fill fill, final Resource resource, final String client, final ContentSource source) {
+        FillState outcome = this.died;
+        try {
+            outcome = new Published(this.fetcher.provide(fill, resource, client, source));
+        } catch (final IOException e) {
+            outcome = new Failed(e);
+        } catch (final RuntimeException e) {
+            // Without the exception's text, which can hold a credential.
+            outcome = new Failed(new IOException("The fill died of a defect", e));
+        } finally {
+            this.end(fill, outcome);
+        }
+    }
+
+    private void end(final Fill fill, final FillState outcome) {
+        fill.end(outcome);
+        // A client could fill the log by asking for content that does not exist, or by leaving while a fill waits.
+        if (outcome instanceof Failed(final var cause) && !(cause instanceof GivenUpException
+                || (cause instanceof final FillException refusal && refusal.reason() == Reason.NOT_FOUND))) {
+            this.listener.failed(fill.key(), cause);
+        }
+    }
+
+    // For tests:
+
+    /** Requests in {@link BlobRequest#open} that found nothing stored and have nothing to read yet. */
+    int pendingRequests() {
+        return this.pending.taken();
+    }
+
+    /** Readers not closed yet. */
+    int openReaders() {
+        return this.readers.taken();
+    }
+
+    /** Fills that requests can join. */
+    int joinableFills() {
+        this.lock.lock();
+        try {
+            return this.joinable.size();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
+    /** Threads parked until a fill moves on, whether in {@link BlobRequest#open} or in {@link BlobReader#read}. */
+    int waitingThreads() {
+        this.lock.lock();
+        try {
+            return this.joinable.values().stream().mapToInt(Fill::waitingThreads).sum();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+}

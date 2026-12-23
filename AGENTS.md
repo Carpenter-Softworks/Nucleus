@@ -35,7 +35,8 @@ test pass; change the code.
 
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
-REST needs it, called from a virtual thread and awaited (ADR-10).
+REST needs it, called from a virtual thread and awaited; of vertx-web only
+`RoutingContext`, to learn that a response is over, and no routes (ADR-10).
 
 ## Configuration
 

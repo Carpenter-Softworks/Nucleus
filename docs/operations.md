@@ -2,8 +2,11 @@
 
 ## Accepting changed bytes for an immutable coordinate
 
-A refusal names the digest on record, the digest offered, the repository and the
-path. Ask the publisher for the file's SHA-256 through a channel other than the
+A refusal is a WARN line that contains "The content on record is". It names the
+digest on record, the digest offered, the repository and the path. The log
+replaces control and formatting characters with `?`, so a path that shows one
+may not be the real path: look it up in `first_use` by the digest on record.
+Ask the publisher for the file's SHA-256 through a channel other than the
 upstream:
 
 - It is the digest offered: go on, and enter the publisher's value, not the one

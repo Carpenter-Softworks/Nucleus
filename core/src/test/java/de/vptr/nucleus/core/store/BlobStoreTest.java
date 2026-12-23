@@ -29,6 +29,7 @@ import de.vptr.nucleus.core.digest.Verification;
 class BlobStoreTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
+    private static final Resource JAR = new Resource(KEY, true, Verification.UNVERIFIED);
     private static final byte[] CONTENT = { 1, 2, 3 };
 
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
@@ -37,7 +38,7 @@ class BlobStoreTest {
     private Path root;
 
     private static StoredBlob store(final BlobStore store) throws IOException {
-        try (var staged = store.stage(new Resource(KEY, true, Verification.UNVERIFIED), Set.of())) {
+        try (var staged = store.stage(JAR, Set.of())) {
             staged.write(CONTENT, 0, CONTENT.length);
             return staged.publish();
         }
@@ -60,20 +61,33 @@ class BlobStoreTest {
     void reopeningKeepsBlobsAndLeftoverFiles() throws IOException {
         final var stored = store(BlobStore.open(this.root, this.index));
         final var leftover = Files.createFile(this.root.resolve("tmp/leftover"));
-        assertEquals(Optional.of(stored), BlobStore.open(this.root, this.index).find(KEY));
+        assertEquals(Optional.of(stored), BlobStore.open(this.root, this.index).find(JAR));
         assertTrue(Files.exists(leftover));
     }
 
     @Test
     void missingFileIsNotFoundUntilTheNextPublication() throws IOException {
         final var store = BlobStore.open(this.root, this.index);
-        assertEquals(Optional.empty(), store.find(KEY));
+        assertEquals(Optional.empty(), store.find(JAR));
         final var stored = store(store);
         Files.delete(stored.file());
-        assertEquals(Optional.empty(), store.find(KEY));
+        assertEquals(Optional.empty(), store.find(JAR));
         store(store);
-        assertEquals(Optional.of(stored), store.find(KEY));
+        assertEquals(Optional.of(stored), store.find(JAR));
         assertArrayEquals(CONTENT, Files.readAllBytes(stored.file()));
+    }
+
+    /** The entry is only passed over, so that it counts again if the minimum is lowered. */
+    @Test
+    void raisedMinimumHidesWhatWasStoredBelowIt() throws IOException {
+        final var store = BlobStore.open(this.root, this.index);
+        final var stored = store(store);
+        final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED);
+        this.index.publish(KEY, entry);
+        assertEquals(Optional.empty(), store.find(new Resource(KEY, true, Verification.VERIFIED)));
+        final var found = Optional.of(new StoredBlob(entry, stored.file()));
+        assertEquals(found, store.find(new Resource(KEY, true, Verification.CORRUPTION_CHECKED)));
+        assertEquals(found, store.find(JAR));
     }
 
     /** Syncing is left out, to fit many replacements into the test; the rename is the real one. */
@@ -98,7 +112,7 @@ class BlobStoreTest {
                 return null;
             });
             do {
-                assertEquals(found, store.find(KEY));
+                assertEquals(found, store.find(JAR));
             } while (!publisher.isDone());
             publisher.get();
         }
@@ -130,7 +144,7 @@ class BlobStoreTest {
         final var strict = new Resource(KEY, true, Verification.VERIFIED);
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
         assertEquals("The content must be VERIFIED but would be CORRUPTION_CHECKED, going by the digests advertised, ["
-                + sha1 + "], for " + KEY, failure.getMessage());
+                + sha1 + "]", failure.getMessage());
         try (var staged = Files.list(this.root.resolve("tmp"))) {
             assertEquals(0, staged.count());
         }

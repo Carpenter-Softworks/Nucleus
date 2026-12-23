@@ -45,7 +45,8 @@ public final class Digester {
                 this.advertised.stream().collect(Collectors.groupingBy(Digest::algorithm, Collectors.toSet()));
         for (final var values : expected.values()) {
             if (Collections.disjoint(values, actual)) {
-                throw new UntrustedContentException("Expected one of " + values + ", but the content has " + actual);
+                // The actual digests first: the log shortens long messages.
+                throw new UntrustedContentException("The content has " + actual + ", but expected one of " + values);
             }
         }
         return actual.stream().filter(digest -> digest.algorithm() == DigestAlgorithm.SHA256).findFirst().orElseThrow();
