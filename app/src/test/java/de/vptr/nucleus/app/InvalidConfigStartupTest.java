@@ -26,7 +26,7 @@ class InvalidConfigStartupTest {
     void stopsWithTheProblem(final QuarkusMainLauncher launcher) {
         final var result = launcher.launch();
         assertEquals(1, result.exitCode());
-        assertTrue(result.getOutput().contains(FILE + ":4: repositories.npm.ttl: unknown key"), result::getOutput);
+        assertTrue(result.getOutput().contains(FILE + ":4: repositories.npm: unknown key"), result::getOutput);
     }
 
     /**

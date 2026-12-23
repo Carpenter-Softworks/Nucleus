@@ -1,6 +1,6 @@
 package de.vptr.nucleus.core.config;
 
-/** A secret value that does not show when it is printed. A record would print it. */
+/** A secret value that does not show when it is printed. */
 public final class Secret {
 
     private final String value;

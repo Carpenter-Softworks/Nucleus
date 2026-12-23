@@ -24,8 +24,8 @@ public final class ConfigLoader {
     private static final int HTTPS_PORT = 443;
     private static final int MAX_PORT = 65_535;
 
-    /** An escape, an empty segment or a dot segment. */
-    private static final Pattern NOT_PLAIN = Pattern.compile("%|//|/\\.\\.?(/|$)");
+    /** A character outside printable ASCII, an escape, an empty segment or a dot segment. */
+    private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|%|//|/\\.\\.?(/|$)");
 
     private ConfigLoader() {
     }
@@ -34,7 +34,8 @@ public final class ConfigLoader {
      * Loads the file, with the secrets it refers to.
      *
      * @throws ConfigException
-     *             at the first problem found
+     *             at the first problem found; a file nested thousands of levels deep ends in a
+     *             {@link StackOverflowError} instead, which stops the start all the same
      */
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
@@ -78,10 +79,17 @@ public final class ConfigLoader {
 
     private static Credentials credentials(final YamlNode node, final Map<String, String> environment) {
         node.only("username", "password");
-        return new Credentials(node.get("username").text(), password(node.get("password"), environment));
+        return new Credentials(username(node.get("username")), password(node.get("password"), environment));
     }
 
-    /** An unknown key is not named, since {@code password: {the-secret}} makes the secret one. */
+    private static String username(final YamlNode node) {
+        final var name = node.text();
+        if (name.contains(":") || hasControlCharacter(name)) {
+            throw node.error("must not hold a colon or a control character");
+        }
+        return name;
+    }
+
     private static Secret password(final YamlNode node, final Map<String, String> environment) {
         final var keys = node.mapping("must be {file: …} or {env: …}; a secret is never written in this file").keySet();
         if (!Set.of("env").equals(keys) && !Set.of("file").equals(keys)) {
@@ -113,10 +121,14 @@ public final class ConfigLoader {
         if (value.isEmpty()) {
             throw source.error("the secret is empty");
         }
-        if (value.chars().anyMatch(Character::isISOControl)) {
-            throw source.error("the secret holds a control character");
+        if (hasControlCharacter(value) || value.contains("\uFEFF")) {
+            throw source.error("the secret holds a control character or a byte order mark");
         }
         return new Secret(value);
+    }
+
+    private static boolean hasControlCharacter(final String value) {
+        return value.chars().anyMatch(Character::isISOControl);
     }
 
     /** The URL with a lower-case host, without the default port, and with a path that ends in a slash. */
@@ -141,12 +153,12 @@ public final class ConfigLoader {
             throw node.error("must not carry user info, a query or a fragment");
         }
         if (NOT_PLAIN.matcher(url.getHost() + url.getRawPath()).find()) {
-            throw node.error("must have a plain, normalized path");
+            throw node.error("must have a plain host and a plain, normalized path");
         }
     }
 
     private static boolean hasHttpsAddress(final URI url) {
-        return "https".equals(url.getScheme()) && url.getHost() != null && url.getPort() != 0
+        return String.valueOf(url.getScheme()).matches("(?i)https") && url.getHost() != null && url.getPort() != 0
                 && url.getPort() <= MAX_PORT;
     }
 }

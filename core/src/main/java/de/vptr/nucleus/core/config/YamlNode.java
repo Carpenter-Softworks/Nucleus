@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -20,15 +21,21 @@ import org.snakeyaml.engine.v2.nodes.MappingNode;
 import org.snakeyaml.engine.v2.nodes.Node;
 import org.snakeyaml.engine.v2.nodes.ScalarNode;
 import org.snakeyaml.engine.v2.nodes.SequenceNode;
+import org.snakeyaml.engine.v2.nodes.Tag;
 
 /**
- * A value in the configuration file with the key path and the line it stands at, which every error names. An error
- * never quotes the value.
+ * A value in the configuration file with the key path and the line it stands at, which every error raised by
+ * {@link #error} names. No error quotes a value or an unknown key, because a misplaced secret can be either.
  */
 record YamlNode(Path file, String path, int line, Node node) {
 
     private static final String ROOT = "configuration";
     private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]*");
+
+    private static final Set<Tag> TAGS = Set.of(Tag.MAP, Tag.SEQ, Tag.STR, Tag.INT, Tag.FLOAT, Tag.BOOL);
+
+    /** The other spellings of null, which the parser's default schema reads as text. */
+    private static final Pattern NULL = Pattern.compile("~|Null|NULL");
 
     /** Lets a key that is not a scalar through, so that it is reported with its line like any other bad key. */
     private static final LoadSettings SETTINGS = LoadSettings.builder().setAllowNonScalarKeys(true).build();
@@ -47,8 +54,8 @@ record YamlNode(Path file, String path, int line, Node node) {
         try {
             return new Compose(SETTINGS).composeString(text).map(node -> new YamlNode(file, ROOT, lineOf(node), node))
                     .orElseThrow(() -> new ConfigException(file + ": is empty"));
-        } catch (final YamlEngineException e) {
-            throw new ConfigException(file + lineOf(e, text) + ": not well-formed YAML");
+        } catch (final YamlEngineException | NumberFormatException e) { // the latter for an invalid \U escape
+            throw new ConfigException(file + lineOf(e, text) + ": cannot be parsed as YAML");
         }
     }
 
@@ -64,13 +71,14 @@ record YamlNode(Path file, String path, int line, Node node) {
             final var key = tuple.getKeyNode();
             if (!(key instanceof final ScalarNode scalar) || key.getAnchor().isPresent()
                     || !PLAIN_NAME.matcher(scalar.getValue()).matches()) {
-                throw new YamlNode(this.file, this.path, lineOf(key), key).error("has a key that is not a plain name");
+                throw this.errorAt(lineOf(key), "has a key that is not a plain name: letters, digits and hyphens,"
+                        + " starting with a letter or digit");
             }
             final var name = scalar.getValue();
             final var child = new YamlNode(this.file, ROOT.equals(this.path) ? name : this.path + "." + name,
                     lineOf(key), tuple.getValueNode());
             if (children.putIfAbsent(name, child) != null) {
-                throw child.error("duplicate key");
+                throw this.errorAt(child.line, "duplicate key");
             }
         }
         return children;
@@ -81,7 +89,7 @@ record YamlNode(Path file, String path, int line, Node node) {
         final var known = List.of(keys);
         this.mapping().forEach((name, child) -> {
             if (!known.contains(name)) {
-                throw child.error("unknown key; expected one of: " + String.join(", ", known));
+                throw this.errorAt(child.line, "unknown key; expected one of: " + String.join(", ", known));
             }
         });
         return this;
@@ -107,7 +115,12 @@ record YamlNode(Path file, String path, int line, Node node) {
     }
 
     ConfigException error(final String problem) {
-        return new ConfigException(this.file + ":" + this.line + ": " + this.path + ": " + problem);
+        return this.errorAt(this.line, problem);
+    }
+
+    /** An error at this path but another line, such as that of a key which the path must not name. */
+    private ConfigException errorAt(final int at, final String problem) {
+        return new ConfigException(this.file + ":" + at + ": " + this.path + ": " + problem);
     }
 
     /** Refuses anchors, and with them every alias, since the parser hands out the anchored node for an alias. */
@@ -117,6 +130,9 @@ record YamlNode(Path file, String path, int line, Node node) {
         }
         if (this.isEmpty()) {
             throw this.error("must not be empty");
+        }
+        if (this.isNullOrTagged()) {
+            throw this.error("must not be null, carry a tag or use ${…}");
         }
         if (!kind.isInstance(this.node)) {
             throw this.error(mismatch);
@@ -129,12 +145,17 @@ record YamlNode(Path file, String path, int line, Node node) {
                 : ((CollectionNode<?>) this.node).getValue().isEmpty();
     }
 
+    private boolean isNullOrTagged() {
+        return !TAGS.contains(this.node.getTag()) || (this.node instanceof final ScalarNode scalar && scalar.isPlain()
+                && NULL.matcher(scalar.getValue()).matches());
+    }
+
     private static int lineOf(final Node node) {
         return node.getStartMark().orElseThrow().getLine() + 1;
     }
 
     /** The line with its colon, or nothing for the few errors the parser gives no position for. */
-    private static String lineOf(final YamlEngineException problem, final String text) {
+    private static String lineOf(final RuntimeException problem, final String text) {
         return switch (problem) {
             case final MarkedYamlEngineException marked ->
                 marked.getProblemMark().map(mark -> ":" + (mark.getLine() + 1)).orElse("");
