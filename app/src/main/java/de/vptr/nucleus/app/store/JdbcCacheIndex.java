@@ -27,7 +27,7 @@ public final class JdbcCacheIndex implements CacheIndex {
     private static final int TIMEOUT_SECONDS = 10;
 
     private static final String FIND = """
-            SELECT sha256, size, verification FROM cache_entry JOIN blob USING (sha256)
+            SELECT sha256, size, verification, content_type FROM cache_entry JOIN blob USING (sha256)
             WHERE repository = ? AND upstream = ? AND path = ?
             """;
 
@@ -41,9 +41,11 @@ public final class JdbcCacheIndex implements CacheIndex {
     /** PostgreSQL checks the foreign key at the end of the statement, when both rows are there. */
     private static final String PUBLISH = """
             WITH stored AS (INSERT INTO blob (sha256, size) VALUES (?, ?) ON CONFLICT DO NOTHING)
-            INSERT INTO cache_entry (sha256, repository, upstream, path, verification) VALUES (?, ?, ?, ?, ?)
+            INSERT INTO cache_entry (sha256, repository, upstream, path, verification, content_type)
+            VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))
             ON CONFLICT (repository, upstream, path)
-            DO UPDATE SET sha256 = EXCLUDED.sha256, verification = EXCLUDED.verification
+            DO UPDATE SET sha256 = EXCLUDED.sha256, verification = EXCLUDED.verification,
+                content_type = EXCLUDED.content_type
             RETURNING sha256
             """;
 
@@ -58,7 +60,8 @@ public final class JdbcCacheIndex implements CacheIndex {
     public Optional<CacheEntry> find(final ResourceKey key) throws IOException {
         return this.query(FIND,
                 row -> new CacheEntry(sha256(row), row.getLong("size"),
-                        Verification.valueOf(row.getString("verification"))),
+                        Verification.valueOf(row.getString("verification")),
+                        Optional.ofNullable(row.getString("content_type"))),
                 key.repository(), key.upstream(), key.path());
     }
 
@@ -72,7 +75,7 @@ public final class JdbcCacheIndex implements CacheIndex {
     public void publish(final ResourceKey key, final CacheEntry entry) throws IOException {
         final var sha256 = entry.sha256().hex();
         this.query(PUBLISH, JdbcCacheIndex::sha256, sha256, entry.size(), sha256, key.repository(), key.upstream(),
-                key.path(), entry.verification().name());
+                key.path(), entry.verification().name(), entry.contentType().orElse(""));
     }
 
     private static Digest sha256(final ResultSet row) throws SQLException {

@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.LinkedTransferQueue;
@@ -88,7 +89,7 @@ final class FedUpstream extends InputStream implements ContentSource {
     @Override
     public UpstreamResponse fetch() {
         this.fetches.incrementAndGet();
-        return new UpstreamResponse(this, this.length, this.advertised);
+        return new UpstreamResponse(this, this.length, Optional.empty(), this.advertised);
     }
 
     @Override

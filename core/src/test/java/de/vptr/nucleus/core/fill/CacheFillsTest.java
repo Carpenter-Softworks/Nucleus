@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -20,7 +21,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -55,6 +58,17 @@ class CacheFillsTest {
             assertArrayEquals(CONTENT, request.body());
         }
         assertEquals(1, upstream.fetches());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void contentTypeOfTheUpstreamIsStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var type = Optional.of("application/java-archive");
+        final ContentSource upstream = () -> new UpstreamResponse(new ByteArrayInputStream(CONTENT),
+                OptionalLong.of(CONTENT.length), type, Set.of());
+        assertArrayEquals(CONTENT, cache.request(upstream).body());
+        assertEquals(type, cache.index().find(TestCache.JAR.key()).orElseThrow().contentType());
         cache.assertNothingLeft();
     }
 

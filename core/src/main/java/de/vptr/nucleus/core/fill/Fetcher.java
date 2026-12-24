@@ -62,7 +62,7 @@ final class Fetcher {
             this.copy(response, staged, fill, start);
             // Before the publication, so that a body which fails here is still refused.
             response.body().close();
-            return staged.publish();
+            return staged.publish(response.contentType());
         }
     }
 

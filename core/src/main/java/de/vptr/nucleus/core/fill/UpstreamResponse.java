@@ -3,8 +3,10 @@ package de.vptr.nucleus.core.fill;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Digester;
@@ -24,13 +26,22 @@ import de.vptr.nucleus.core.digest.Digester;
  *            length, readers get the content while it arrives. Leaving it out makes every reader wait until all of the
  *            content is {@linkplain CacheFills verified}, which is the way for a format whose client does not treat a
  *            cut-off response as failed (ADR-11)
+ * @param contentType
+ *            the media type the upstream gave, stored with the content to be sent with it. One that is blank, longer
+ *            than 255 characters or not entirely printable ASCII is dropped rather than refused: the content is then
+ *            served without a type
  * @param advertised
  *            the digests the content must match, as {@link Digester} checks them
  */
-public record UpstreamResponse(InputStream body, OptionalLong length, Set<Digest> advertised) implements Closeable {
+public record UpstreamResponse(InputStream body, OptionalLong length, Optional<String> contentType,
+        Set<Digest> advertised) implements Closeable {
 
-    /** Copies the digests. */
+    /** Printable ASCII only, so that no line break reaches a response header or the log. */
+    private static final Pattern USABLE_TYPE = Pattern.compile("[ -~]{1,255}");
+
+    /** Drops an unusable content type and copies the digests. */
     public UpstreamResponse {
+        contentType = contentType.filter(type -> !type.isBlank() && USABLE_TYPE.matcher(type).matches());
         advertised = Set.copyOf(advertised);
     }
 
