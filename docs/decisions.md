@@ -6,8 +6,8 @@ rejected and why, and the consequences. `make lint` checks each entry's
 Proposed), and that a `**Premise:**` has a `**Guard:**` naming how it is
 watched; it does not check the section layout.
 Measurements cited as "the spike" are the results of a throwaway prototype,
-posted as a
-[comment on issue #1](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321).
+posted as an [issue #1
+comment](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321).
 
 ## ADR-1: Java 25 on the JVM with Quarkus
 
@@ -72,10 +72,10 @@ hardware is not a goal; that need would reopen this decision toward Go.
 Context: the motivation is Sonatype Nexus Community Edition's usage caps
 (components and requests per day) and its closed-source, vendor-controlled free
 tier. Alternatives were surveyed on 2026-10-24: Nexus CE, the open-source Nexus
-core, Pulp, Artipie, Repsy, ProGet Free, Gitea and Forgejo (no proxy registries),
-and a combination of single-format tools (Reposilite for Maven, devpi or proxpi
-for PyPI, Verdaccio for npm, zot for OCI, a feed downloader for NVD, nginx for
-p2).
+core, Pulp, Artipie, Repsy, ProGet Free, Gitea and Forgejo (no proxy
+registries), and a combination of single-format tools (Reposilite for Maven,
+devpi or proxpi for PyPI, Verdaccio for npm, zot for OCI, a feed downloader for
+NVD, nginx for p2).
 
 Decision: build nucleus. Existing tools cover five of the six formats between
 them, but:
@@ -84,7 +84,8 @@ them, but:
   anywhere, and it proxies only.
 - **None offers the security layer** that is the point of the project: a
   record of which bytes an artifact had that survives eviction, no complete
-  file reaching a client before it is verified ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)),
+  file reaching a client before it is verified
+  ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)),
   per-upstream SSRF and token-origin rules, operator deny rules, one audit
   trail. Adding that in front of the combined tools means writing a policy
   proxy that understands all six protocols, which is most of this project.
@@ -209,8 +210,9 @@ with namespace routing, a security feature rather than an option.
 **Date:** 2026-10-24 (the file's format, `publicUrl` and the trusted proxies:
 2026-12-23)
 
-Context: because everything cached can be re-fetched ([ADR-5](#adr-5-pull-through-only)),
-no durable state needs to be authored through the application.
+Context: because everything cached can be re-fetched
+([ADR-5](#adr-5-pull-through-only)), no durable state needs to be authored
+through the application.
 
 Decision: configuration lives in a file mounted read-only. The cache index
 (what is stored, access times for eviction, the record of which bytes an
@@ -240,9 +242,9 @@ plain SQL. The trusted reverse proxy
 and the public base URL are configuration, never taken from a request. The base
 URL is set per repository (`publicUrl`), because each format can have its own
 hostname, and the accepted `Host` values follow from it. Listener and proxy
-settings are the exception to the one file: they stay in Quarkus's configuration,
-trusted proxies in `quarkus.http.proxy.trusted-proxies`, because Quarkus is what
-evaluates forwarding headers, and no link depends on one.
+settings are the exception to the one file: they stay in Quarkus's
+configuration, trusted proxies in `quarkus.http.proxy.trusted-proxies`, because
+Quarkus is what evaluates forwarding headers, and no link depends on one.
 
 ## ADR-7: Qute and vanilla JavaScript instead of Vaadin
 
@@ -292,7 +294,8 @@ Reason: protocol logic, parsing and verification are where the correctness
 risk lies, and they benefit most from fast tests without a framework. A Maven
 module cannot use what it does not depend on, so the module graph enforces the
 boundary with no extra tool, whereas inside one module only a bytecode test
-could police it. Mutation testing is planned to run on `core` without Quarkus (#30).
+could police it. Mutation testing is planned to run on `core` without Quarkus
+(#30).
 
 Consequences: framework wiring, REST endpoints and database access live in
 `app`; `core` exposes plain interfaces to them. The threading fence in
@@ -385,8 +388,8 @@ Decision:
 - **An upstream response without a length is verified first:** downloaded
   completely, verified, then served with a length.
 
-Reason, from the spike and
-[the decision on issue #4](https://github.com/Carpenter-Softworks/Nucleus/issues/4#issuecomment-6390488106):
+Reason, from the spike and [the issue #4
+decision](https://github.com/Carpenter-Softworks/Nucleus/issues/4#issuecomment-6390488106):
 with a length, the abort works for every client tried on HTTP/1.1. Maven 3.9.9
 exits 1 and stores nothing (its checksum policy set to `ignore`, so the failure
 comes from the abort), curl exits 18 on HTTP/1.1 and 92 on HTTP/2, the JDK
@@ -407,11 +410,11 @@ Rejected:
   security one: truncated artifacts accepted.
 
 Consequences: the code aborts through Vert.x's public `HttpConnection.close()`
-and waits for it, which `HttpServerResponse.close()` does not allow. A regression
-test pins that an aborted response never ends cleanly, with neither a complete
-body nor a terminating chunk. On HTTP/2 the stream can still end normally before
-the connection closes: curl reported an error in 18 of 20 later runs, so there
-only the missing bytes tell the client. Every supported
+and waits for it, which `HttpServerResponse.close()` does not allow. A
+regression test pins that an aborted response never ends cleanly, with neither a
+complete body nor a terminating chunk. On HTTP/2 the stream can still end
+normally before the connection closes: curl reported an error in 18 of 20 later
+runs, so there only the missing bytes tell the client. Every supported
 client must be shown to treat a cut-off response as a failed download; a format
 whose client does not falls back to verify-first. Also measured: 200
 concurrent misses of one 1 GiB artifact caused one upstream GET with all 200
@@ -431,9 +434,10 @@ open: 2026-11-26; HTTP/2 off and Quarkus's host validation: 2026-12-23)
 Context: Quarkus REST's plain `Path` response handles a single range, but it
 never returns 416 (an unsatisfiable range gets 200 with the full body), sends
 no `Accept-Ranges`, and answers HEAD with 200 and no headers at all, not even
-`Content-Length`
-([issue #5](https://github.com/Carpenter-Softworks/Nucleus/issues/5#issuecomment-6390488275)).
-Throughput of a cached 1 GiB file on a single stream, from [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321):
+`Content-Length` ([issue #5
+comment](https://github.com/Carpenter-Softworks/Nucleus/issues/5#issuecomment-6390488275)).
+Throughput of a cached 1 GiB file on a single stream, from [the
+spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321):
 
 | Path | Throughput |
 | --- | --- |
@@ -455,17 +459,18 @@ Decision:
   ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 - Zero-copy sending happens only on cleartext HTTP/1.1. The baseline deployment
   therefore terminates TLS at a reverse proxy in front of nucleus, which talks
-  cleartext HTTP/1.1 to it
-  ([issue #22](https://github.com/Carpenter-Softworks/Nucleus/issues/22#issuecomment-6390488446)).
-  That proxy is configured as trusted ([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)).
+  cleartext HTTP/1.1 to it ([issue #22
+  comment](https://github.com/Carpenter-Softworks/Nucleus/issues/22#issuecomment-6390488446)).
+  That proxy is configured as trusted
+  ([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)).
 
 Rejected: relying on the plain `Path` entity, for the gaps above.
 
 Consequences: the zero-copy finding was read from the Vert.x source, not
 observed (strace was unavailable), so it is an inference. Not yet defined, to
 be defined in #5: Range on a miss (the spike answered 200 with the full body),
-and Maven's resume with Range. The cleartext HTTP/1.1 listener of nucleus must be
-reachable only from the TLS proxy (bound to loopback or an internal network);
+and Maven's resume with Range. The cleartext HTTP/1.1 listener of nucleus must
+be reachable only from the TLS proxy (bound to loopback or an internal network);
 trusting the proxy's forwarded headers is not enough on its own. Bound to
 loopback, Quarkus would accept only loopback names as `Host`, so that check is
 off in production. nucleus's own check, which sees REST requests only, takes its
@@ -507,7 +512,8 @@ Consequences: failure and concurrency behaviour needs behavioural tests that
 assert outcomes, not coverage. At least:
 
 - an aborted response never ends cleanly, with neither a complete body nor a
-  terminating chunk ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response));
+  terminating chunk
+  ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response));
 - concurrent misses of one artifact cause one upstream fetch, and a
   disconnecting trigger client does not stop the fill;
 - corrupt and truncated upstreams publish nothing and leave no temp files;
@@ -585,9 +591,9 @@ Context: one upstream leaves an uncached artifact unavailable during an outage
 or a rate limit. A second one helps, but what it is for decides how fetching,
 trust on first use and serving stale behave.
 
-Decision: `upstreams` is an ordered list of mirrors of the same content. The next
-is asked only after a connection error, timeout, 5xx or 429. Any other answer,
-a 404 included, ends the search.
+Decision: `upstreams` is an ordered list of mirrors of the same content. The
+next is asked only after a connection error, timeout, 5xx or 429. Any other
+answer, a 404 included, ends the search.
 
 Rejected:
 
@@ -600,10 +606,10 @@ Rejected:
 
 Consequences: the recorded digest belongs to the repository and the immutable
 coordinate, so different bytes from another mirror are a security event. Stale
-content is served only after every upstream asked has failed. A fallback's 404 or
-410 counts as such a failure, though it ends the search: the client gets the stale
-copy if there is one, otherwise that answer, which is not cached and is not an
-unpublish.
+content is served only after every upstream asked has failed. A fallback's 404
+or 410 counts as such a failure, though it ends the search: the client gets the
+stale copy if there is one, otherwise that answer, which is not cached and is
+not an unpublish.
 
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
@@ -628,10 +634,10 @@ Rejected:
   publication had just renamed and not yet committed.
 
 Consequences: pointing a repository at an upstream with different bytes is
-refused until the operator approves each path. So is the genuine file after a bad
-first download that no digest vouched for: the history does not record how far
-the first content was verified, and the operator settles it by the digest the
-publisher names ([operations](operations.md)). The history only grows, and a
+refused until the operator approves each path. So is the genuine file after a
+bad first download that no digest vouched for: the history does not record how
+far the first content was verified, and the operator settles it by the digest
+the publisher names ([operations](operations.md)). The history only grows, and a
 renamed repository starts a new one. A crash after the claim leaves a history
 row without a cached file, which is correct.
 

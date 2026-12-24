@@ -2,8 +2,8 @@
 [devkit]
 url = "ssh://git@git.vptr.de:222/gregor/devkit.git"
 mirror = "https://github.com/gregor-dietrich/devkit.git"
-version = "v0.15.0"
-commit = "001b52129f886bccde80d365687a1d501633ad1a"
+version = "v0.16.0"
+commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 
 # Methods that only tests reach. A new entry goes into this array: TOML allows
 # no [[java.unused-methods.accepted]] table beside it.
@@ -11,60 +11,15 @@ commit = "001b52129f886bccde80d365687a1d501633ad1a"
 accepted = [
   # Reached once an endpoint answers through FillResponder.send.
   { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.digest.Digest#ofBytes(de.vptr.nucleus.core.digest.DigestAlgorithm,byte[])", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.digest.Digester#update(byte[],int,int)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.digest.Digester#verify()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.AdmissionGate#enter(java.lang.String,java.lang.String,java.util.function.BooleanSupplier)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.AdmissionGate#interrupted(java.lang.String,java.lang.InterruptedException)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.AdmissionGate#leave(java.lang.String,java.lang.String)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.AdmissionGate#wake()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.BlobReader#length()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.BlobReader#read(java.nio.ByteBuffer)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.BlobRequest#open()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.CacheFills#request(de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.CacheFills#serve(de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.function.Consumer)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Content#open()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.ContentSource#fetch()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fetcher#provide(de.vptr.nucleus.core.fill.Fill,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fetcher#wakeWaitingFills()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#advance(int,long)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#arriving(de.vptr.nucleus.core.store.StagedBlob,long)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#end(de.vptr.nucleus.core.fill.FillState)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#giveUpIfUnwatched()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#key()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill#watch(de.vptr.nucleus.core.fill.Quota)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill$Watcher#awaitBeyond(long)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill$Watcher#exchange(de.vptr.nucleus.core.fill.Quota)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill$Watcher#fill()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill$Watcher#isFirst()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Fill$Watcher#read()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.FillException#reason()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.FillListener#failed(de.vptr.nucleus.core.store.ResourceKey,java.io.IOException)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.fill.Quota#take()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.BlobStore#find(de.vptr.nucleus.core.store.Resource)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.BlobStore#shard(java.nio.file.Path,de.vptr.nucleus.core.digest.Digest)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.BlobStore#stage(de.vptr.nucleus.core.store.Resource,java.util.Set)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.CacheIndex#claimFirstUse(de.vptr.nucleus.core.store.ResourceKey,de.vptr.nucleus.core.digest.Digest)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.CacheIndex#find(de.vptr.nucleus.core.store.ResourceKey)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.CacheIndex#publish(de.vptr.nucleus.core.store.ResourceKey,de.vptr.nucleus.core.store.CacheEntry)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.FileOps#rename(java.nio.file.Path,java.nio.file.Path)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.FileOps#syncDirectory(java.nio.file.Path)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.FileOps#syncFile(java.nio.channels.FileChannel)", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.StagedBlob#publish()", reason = "FillResponder.send needs it" },
-  { method = "de.vptr.nucleus.core.store.StagedBlob#write(byte[],int,int)", reason = "FillResponder.send needs it" },
   # Waiting for other code that is not built yet.
   { method = "de.vptr.nucleus.core.config.Secret#reveal()", reason = "the client that sends credentials upstream is not built yet (#10)" },
   { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
-  { method = "de.vptr.nucleus.core.digest.DigestAlgorithm#named(java.lang.String)", reason = "Digest.parseSri needs it" },
   { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
   { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex)", reason = "nothing sets up the store yet" },
-  { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex,de.vptr.nucleus.core.store.FileOps)", reason = "the two-argument open needs it" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#pendingRequests()", reason = "tests count the pending requests" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#waitingThreads()", reason = "tests count the waiting threads" },
-  { method = "de.vptr.nucleus.core.fill.Fill#waitingThreads()", reason = "CacheFills.waitingThreads needs it" },
-  { method = "de.vptr.nucleus.core.fill.Quota#taken()", reason = "CacheFills.openReaders and CacheFills.pendingRequests need it" },
 ]
