@@ -26,12 +26,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Download the pinned JDK
+        run: .github/download_jdk.sh
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: "temurin"
-          java-version: "25"
-          check-latest: true # not an older 25.x the runner has cached
+          distribution: "jdkfile"
+          jdk-file: ${{ runner.temp }}/jdk.tar.gz
+          java-version: "25" # a label for a jdkfile: the step above picks the build
       # The action runs mvn from PATH; make that devkit's pinned, checksum-verified Maven.
       # get_maven.sh is devkit's interface for a consumer script, and it fails before Maven
       # starts if the pom would look the parent up remotely.

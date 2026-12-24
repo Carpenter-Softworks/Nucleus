@@ -14,9 +14,10 @@ upstream:
 - It is the digest on record: the upstream offers a wrong file. Change nothing.
 - It is neither, or there is no answer: stop.
 
-A path can come from anyone, so never paste one into an SQL statement or straight
-into psql. Save this as `accept.sql` and run it with `psql -X -f accept.sql`: it
-asks for each value and quotes it. Digests are 64 hex digits, without `sha256:`.
+A path can come from anyone, so never paste one into an SQL statement or
+straight into psql. Save this as `accept.sql` and run it with
+`psql -X -f accept.sql`: it asks for each value and quotes it. Digests are 64
+hex digits, without `sha256:`.
 
 ```sql
 \set ON_ERROR_STOP on
@@ -37,7 +38,7 @@ WITH accepted AS (
 SELECT count(*) AS accepted FROM accepted;
 ```
 
-It has to report 1. With 0 nothing changed: the repository, the path or the digest
-on record is wrong.
+It has to report 1. With 0 nothing changed: the repository, the path or the
+digest on record is wrong.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.

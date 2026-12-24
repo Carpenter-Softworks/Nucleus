@@ -21,7 +21,7 @@ but serves no repository yet.
 make help    # every target
 make check   # verify the toolchain
 make lint    # repository gates, then the Java quality gates
-make test    # unit tests, 100% line and branch coverage in every module
+make test    # unit tests, 100% line and branch coverage, the Java quality gates
 ```
 
 On a fresh clone, run any `make` target (for example `make check`) once before
