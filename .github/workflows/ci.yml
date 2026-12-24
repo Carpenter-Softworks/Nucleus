@@ -51,7 +51,8 @@ jobs:
       - name: Repository gates (devkitw, pins, decisions, secrets, Markdown)
         id: repo
         run: make -k lint-repo
-      # -o skips make lint's lint-repo prerequisite, which the step above ran.
+      # -o skips make lint's lint-repo prerequisite, which the step above ran. make test repeats
+      # the Java gates, but a failing test stops it before most of them.
       - name: Java quality gates
         if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
         run: make -o lint-repo lint

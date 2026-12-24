@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Downloads the JDK the workflows install, Temurin 25.0.5.1+2, to $RUNNER_TEMP/jdk.tar.gz and
 # verifies it. Pinned because setup-java's own temurin asks Adoptium's API for the newest 25, and
-# that API went offline on 2026-12-24 after a compromise of Adoptium's CI. The checksum is the one
-# Adoptium's container Dockerfile named on 2026-11-24, before that.
-# Nothing reports a newer build: change the URL and the checksum with each security release of 25.
+# Adoptium took that API offline on 2026-12-24 to investigate a security incident. When that began
+# is not known. The checksum is unchanged since 2026-11-20, when Adoptium's container Dockerfiles
+# first named it.
+# Nothing reports a newer build: with each security release of 25, check the signature of the new
+# file, then change the URL and the checksum.
 set -euo pipefail
 
 curl -fsSL --retry 3 --retry-all-errors --max-time 150 -o "$RUNNER_TEMP/jdk.tar.gz" \

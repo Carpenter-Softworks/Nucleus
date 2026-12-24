@@ -65,10 +65,10 @@ endpoint.
   Markdown), then the Java gates (Error Prone and NullAway, Spotless,
   Checkstyle, SpotBugs, and the rest of devkit's set).
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage,
-  then the Java gates of `make lint`, so `make lint-repo test` runs every gate.
-  It skips integration tests (`*IT`); only `make coverage` runs them, and CI
-  runs `make test`. It needs a running Docker daemon: `app`'s tests start
-  PostgreSQL through Quarkus Dev Services.
+  plus the Java gates of `make lint`, so `make lint-repo test` covers all of
+  `make lint`. It skips integration tests (`*IT`); only `make coverage` runs
+  them, and CI runs `make test`. It needs a running Docker daemon: `app`'s tests
+  start PostgreSQL through Quarkus Dev Services.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

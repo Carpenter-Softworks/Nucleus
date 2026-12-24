@@ -9,9 +9,8 @@ commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 # no [[java.unused-methods.accepted]] table beside it.
 [java.unused-methods]
 accepted = [
-  # Reached once an endpoint answers through FillResponder.send.
+  # Waiting for code that is not built yet.
   { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
-  # Waiting for other code that is not built yet.
   { method = "de.vptr.nucleus.core.config.Secret#reveal()", reason = "the client that sends credentials upstream is not built yet (#10)" },
   { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
   { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
