@@ -38,6 +38,15 @@ reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
 `RoutingContext`, to learn that a response is over, and no routes (ADR-10).
 
+## Responses
+
+Adapters answer requests for content through `FillResponder`. `Answer` in `core`
+decides ranges, conditions and HEAD, and it alone sets `Content-Length`,
+`Content-Range`, `Accept-Ranges` and `ETag`. Content that is not verified yet is
+always sent whole and without a validator (ADR-20). An adapter passes on the
+upstream's content type and no other upstream header. It treats every upstream
+status but 200 as no content, a 206 included.
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
