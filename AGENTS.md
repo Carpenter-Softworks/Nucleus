@@ -52,7 +52,8 @@ No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
 `cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
-run can be refused.
+run can be refused. If it stores into the configured directory, it deletes those
+files too, or every start with a new database is refused.
 
 ## Responses
 
@@ -121,6 +122,21 @@ byte. Use nothing from a document or an archive until its end was reached
 without an exception. The message of a parser's exception can quote the
 document: never log it or pass it on.
 
+## Deployment
+
+`deploy/` holds the single-node baseline (ADR-27): the image, the compose file
+and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
+No gate builds or starts it, and most of its settings fail without a message
+when they are lost, those that make nucleus believe only its proxy included.
+After a change there, a new digest included, and after a devkit bump, which can
+change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
+the checks there and report their output. Only the proxy publishes a port, and
+only it and nucleus join `front`.
+
+The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
+digest is also in `application.properties`: change both. A security release of
+JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
@@ -131,9 +147,10 @@ document: never log it or pass it on.
   Checkstyle, SpotBugs, and the rest of devkit's set).
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage,
   plus the Java gates of `make lint`, so `make lint-repo test` covers all of
-  `make lint`. It skips integration tests (`*IT`); only `make coverage` runs
-  them, and CI runs `make test`. It needs a running Docker daemon: `app`'s tests
-  start PostgreSQL through Quarkus Dev Services.
+  `make lint`. It also runs `app`'s integration tests (`*IT`), which start the
+  packaged application, the only place where `%prod` settings apply. It needs a
+  running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
+  Services.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 
@@ -159,8 +176,8 @@ tests alone do not count.
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
   asks for. Renovate (`renovate.json`) proposes each bump as one pull request
   moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
-  upgrade steps in `.devkit/README.md` and these checks stay by hand on that
-  pull request.
+  upgrade steps in `.devkit/README.md`, these checks and those of the deployment
+  (see "Deployment") stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

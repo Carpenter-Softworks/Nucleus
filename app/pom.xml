@@ -105,6 +105,15 @@
     </testResources>
     <pluginManagement>
       <plugins>
+        <!-- LoopbackHostIT runs in every make test: only the packaged application has the prod profile. make install
+             passes skipTests, which failsafe does not read by itself. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <configuration>
+            <skipITs>${skipTests}</skipITs>
+          </configuration>
+        </plugin>
         <!-- The root's checkstyle-suppressions.xml, as for every module. -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
