@@ -76,7 +76,9 @@ the path at the end. Find out why before you change the configuration.
   another mirror, and tell its operator.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
-  not an attack.
+  not an attack. For Maven it means that the mirror has no checksum file beside
+  the artifact that nucleus can read, neither `.sha512`, `.sha256`, `.sha1` nor
+  `.md5`.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -142,6 +144,15 @@ is. Files already stored are still served.
 A file that nucleus cannot delete, such as one in a directory that has another
 owner after a restore, stops it from making room: downloads that need room fail,
 and a start does too. The error names the file.
+
+## When a file is larger than allowed
+
+A refusal with "a body larger than allowed" means that one file would take more
+than a 17th of the smaller quota that applies to it, the store's or the
+repository's. That share keeps the downloads from one upstream, 16 at most, from
+holding all the room. Raise that quota: the largest artifacts on Maven Central,
+about 660 MB, need 11 GiB. For a checksum file or a signature the limit is
+64 KiB, whatever the quota: a larger one is not what its name says.
 
 ## One nucleus per store
 

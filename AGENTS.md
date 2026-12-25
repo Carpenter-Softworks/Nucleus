@@ -72,9 +72,16 @@ then appear in errors, since it is a directory and no secret.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative
-one against the request. Endpoints only read; one that accepts a write method is
-an exception named and justified in `RequestBoundaryTest`. That test catches the
-usual ways to break these rules, not every one: a header read by hand, a
+one against the request.
+
+`PathFilter` checks every request path before Quarkus REST matches it, and
+endpoints take the path from it. `RepositoryEndpoint` finds the repository by
+host and path; a new format is added there. Cached content leaves only through
+`FillResponder`, which adds the headers against active content (ADR-25).
+
+Endpoints only read; one that accepts a write method is an exception named and
+justified in `RequestBoundaryTest`. That test catches the usual ways to break
+the rules on hosts, paths and methods, not every one: a header read by hand, a
 relative redirect or a Vert.x route, for example, passes. An adapter that
 rewrites URLs runs the cases of `LinkRequests.forgedHeaders` against its own
 endpoint.
@@ -83,9 +90,10 @@ endpoint.
 
 Every request to an upstream goes through `UpstreamClient` in `core`'s
 `upstream` package, never another HTTP client or a socket (ADR-21). No test
-checks this yet. An adapter asks the next mirror only after an
-`UpstreamUnavailableException`. Exception messages name hosts, never a path, a
-query, a header or the HTTP library's own text.
+checks this yet. An adapter asks through `Mirrors`, which goes on to the next
+mirror only after an `UpstreamUnavailableException`, and whose identity is the
+upstream in every cache key (ADR-25). Exception messages name hosts, never a
+path, a query, a header or the HTTP library's own text.
 
 ## Gates
 

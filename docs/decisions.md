@@ -476,8 +476,10 @@ The cleartext HTTP/1.1 listener of nucleus must be reachable only from the TLS
 proxy (bound to loopback or an internal network); trusting the proxy's forwarded
 headers is not enough on its own. Bound to loopback, Quarkus would accept only
 loopback names as `Host`, so that check is off in production. nucleus's own
-check, which sees REST requests only, takes its place. Every response with
-content carries `Content-Length`
+check, which sees REST requests only, takes its place; it judges a repeated
+`Host` by its first value
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+Every response with content carries `Content-Length`
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 Reusing one direct buffer per response cut server CPU by 21% against heap
 buffers.
@@ -672,7 +674,9 @@ is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
 digest of the stored form. After a minimum was raised, content below it is
 unavailable while the upstream is down, stale serving
 ([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
-no strong enough digest.
+no strong enough digest. Maven's checksum files and signatures are exempt from
+the minimum, and Maven's minimum is fixed until a repository needs another
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -706,18 +710,14 @@ client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
 all clients share one client's places: eight by default, and a ninth download
-gets a 503 if none of them ends within ten seconds. The first endpoint that
-uses the limits therefore has to take the address from a trusted proxy's header
-([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)),
-and `docs/nucleus.example.yaml`, which leaves these headers optional, has to
-require them. Clients behind one NAT or CI runner share an address and so a
-share, while one client with IPv6 often has a whole /64 of addresses, so that
-endpoint also has to settle whether a share counts for an address or a prefix.
-A fill is charged to the client that started it, so a client without a free
-place can get a resource refused for everyone who joins its fill. That and what
-else one client can hold is
-[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers
-are estimates.
+gets a 503 if none of them ends within ten seconds.
+[ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
+settles how nucleus gets the address and what counts as one client. Clients
+behind one NAT or CI runner share an address and so a share. A fill is charged
+to the client that started it, so a client without a free place can get a
+resource refused for everyone who joins its fill. That and what else one client
+can hold is [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The
+numbers are estimates.
 
 ## ADR-20: Ranges and conditions only for verified content
 
@@ -949,3 +949,60 @@ are then deleted at the next start.
 **Guard:** watcher: the lock file covers the directory only. Before a second
 instance, or a rolling restart that overlaps, is supported, move the exclusion
 into the database.
+
+## ADR-25: Maven releases, checked by the checksum files of their mirror
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
+and rarely a stronger one. This is also the first production endpoint, so
+request paths, the client's address and content that a browser could run are
+settled here for all formats.
+
+Decision:
+
+- **Served** are release artifacts, checksum files and signatures, recognised by
+  the Maven layout. Everything else gets a 404 without asking the upstream.
+- **An artifact** is checked against the strongest checksum file its mirror has,
+  asked for in the order SHA-512, SHA-256, SHA-1, MD5. It must reach
+  `CORRUPTION_CHECKED`. A checksum file that cannot be fetched makes the mirror
+  unavailable; one that does not exist or cannot be read counts as not offered.
+- **Checksum files and signatures** are stored as they are, immutable and
+  `UNVERIFIED`, after a check that they are what their name says.
+- **A request path** is decoded once and refused with a 400 if it then holds an
+  empty or dot segment or a character that would need an escape; an encoded
+  slash is refused too. The result is the key and the upstream path.
+  `PathFilter` does this before any resource is matched.
+- **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy
+  and as an attachment.
+- **The largest file** is the smaller quota that applies, divided by one more
+  than the downloads one upstream may run. So one upstream's downloads can never
+  hold all the room.
+- **A client** is its address, as a trusted proxy names it; an IPv6 client is
+  one address, not its /64. Only loopback is trusted unless the operator names a
+  proxy.
+- **The upstream identity** names the first mirror and holds a slow hash over
+  URL, user name and password of all.
+
+Rejected:
+
+- **Central's `X-Checksum-SHA1` header.** It comes with the body, so a wrong
+  file sent with its own headers would pass.
+- **Checksums computed from the stored file.** The index holds SHA-256 only.
+- **Only the user name in the identity.** A new token with fewer rights would
+  keep what the old one could see.
+- **A fixed largest size, checked at the start.** Small stores could not start.
+- **Counting IPv6 clients by /64.** All machines of a LAN would be one client.
+
+Consequences: a new artifact on Central costs four upstream requests, a missing
+one costs one. An artifact whose published checksum is wrong is refused, where
+Maven 3 only warns. Versions, those of plugins included, must be fixed, since
+`maven-metadata.xml` is not served. A new password, and a mirror added or moved,
+make nucleus fetch everything again. Whoever reads the log can try out weak
+passwords against the hash, slowly. A proxy that appends to `X-Forwarded-For`
+instead of replacing it lets every client choose its address. With forwarding
+headers evaluated, Quarkus reduces a repeated `Host` to its first value before
+nucleus sees it. The headers do not protect a UI on the same host, whose
+`script-src 'self'` would admit cached scripts: the UI needs a host that no
+`publicUrl` uses (#20).

@@ -4,10 +4,17 @@
 # line number.
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
-# nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it. No
-# link depends on forwarding headers. If you switch them on in Quarkus, name the
-# proxy in quarkus.http.proxy.trusted-proxies, since Quarkus otherwise believes
-# every client, and have the proxy overwrite them with the public host and port.
+#
+# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it. The
+# proxy must set X-Forwarded-For to the client's address and replace what the
+# client sent: nucleus takes the first address in it, so a proxy that appends
+# lets every client choose its own. In nginx:
+#   proxy_set_header X-Forwarded-For $remote_addr;
+# Downloads are limited per client by that address. The header is believed only
+# from quarkus.http.proxy.trusted-proxies, by default 127.0.0.1 and ::1/128.
+# Name your proxy there if it runs elsewhere, or all clients count as one. Write
+# an IPv6 address with /128, since a bare one never matches, and never leave the
+# setting empty, or every client is believed. No link depends on these headers.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -22,7 +29,8 @@ store:
   # content is only removed to keep to a quota, never to free the disk. So start
   # from what df shows as available on the empty disk, and take off 1 GiB and a
   # few percent, or more for very many small files: a quota counts the bytes of
-  # the content, not the blocks they fill.
+  # the content, not the blocks they fill. One file may take a 17th of the quota,
+  # so with less than 11 GiB the largest artifacts on Maven Central are refused.
   quota: 200 GiB
 
 repositories:
@@ -55,7 +63,7 @@ repositories:
       - url: https://repo.maven.apache.org/maven2/
       - url: https://maven-mirror.example.net/maven2/
     # Optional: the most this repository may take of the store. Content shared
-    # with another repository counts in full in both.
+    # with another repository counts in full in both. One file may take a 17th.
     quota: 20 GiB
 
   npm:
