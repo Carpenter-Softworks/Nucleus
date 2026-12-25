@@ -1,0 +1,62 @@
+package de.vptr.nucleus.app;
+
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import jakarta.ws.rs.Path;
+
+import org.junit.jupiter.api.Test;
+
+import com.tngtech.archunit.lang.ArchRule;
+
+import de.vptr.nucleus.app.fixture.AccessBoundaryFixture;
+import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.fill.BlobReader;
+import de.vptr.nucleus.core.fill.BlobRequest;
+import de.vptr.nucleus.core.fill.CacheFills;
+import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.CacheIndex;
+import io.vertx.ext.web.RoutingContext;
+
+/**
+ * No later code may answer a request without {@link AccessCheck}, or reach cached content past it. The first rule looks
+ * at a class as a whole: an endpoint with one method that calls the check and another that does not passes.
+ *
+ * <p>
+ * An endpoint that serves no repository, such as a health check, is exempted by name in that rule, with
+ * {@code .and().doNotHaveFullyQualifiedName(...)} and the reason in its {@code because}. There is none yet.
+ */
+class AccessBoundaryTest {
+
+    private static final ArchRule ENDPOINTS_CHECK_ACCESS = classes().that().areAnnotatedWith(Path.class).should()
+            .callMethod(AccessCheck.class, "check", RoutingContext.class, Repository.class, String.class)
+            .because("an endpoint asks who may read the repository (ADR-26)");
+
+    private static final ArchRule CACHE_STAYS_BEHIND_THE_GRANT = noClasses().that()
+            .resideInAPackage("de.vptr.nucleus.app..").and()
+            .resideOutsideOfPackages("de.vptr.nucleus.app.fill", "de.vptr.nucleus.app.store").should()
+            .dependOnClassesThat(belongToAnyOf(CacheFills.class, BlobRequest.class, BlobReader.class, BlobStore.class)
+                    .or(assignableTo(CacheIndex.class)))
+            .because("cached content goes out through FillResponder only, which needs a grant (ADR-26)");
+
+    @Test
+    void productionCodeKeepsToTheBoundary() {
+        Fence.assertProductionKeeps(ENDPOINTS_CHECK_ACCESS);
+        Fence.assertProductionKeeps(CACHE_STAYS_BEHIND_THE_GRANT);
+    }
+
+    @Test
+    void ruleCatchesEndpointWithoutCheck() {
+        // The violation is the class's, and lists what its methods call instead. A rule that matched no class would
+        // fail too, but name none of them.
+        Fence.assertCatches(ENDPOINTS_CHECK_ACCESS, LinkResource.class, "link");
+    }
+
+    @Test
+    void ruleCatchesCacheUse() {
+        Fence.assertCatches(CACHE_STAYS_BEHIND_THE_GRANT, AccessBoundaryFixture.class, "cacheFills", "blobRequest",
+                "blobReader", "blobStore", "cacheIndex", "cacheIndexViaSubtype");
+    }
+}

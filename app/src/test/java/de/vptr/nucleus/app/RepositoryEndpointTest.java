@@ -20,6 +20,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.IntFunction;
 
 import jakarta.inject.Inject;
 
@@ -201,26 +202,48 @@ class RepositoryEndpointTest {
     @ParameterizedTest
     @CsvSource({ "203.0.113.1, 203.0.113.2", "not-an-address-%d, 203.0.113.2", "2001:db8::1, 2001:db8::2" })
     void countsDownloadsByTheForwardedAddress(final String forwarded, final String another) throws Exception {
+        this.assertEightPlaces("maven", "one", i -> new String[] { "X-Forwarded-For: " + forwarded.formatted(i) },
+                "X-Forwarded-For: " + another);
+    }
+
+    /** Eight downloads of one token from two addresses fill its places, another token from one of them has its own. */
+    @Test
+    void countsDownloadsByTheToken() throws Exception {
+        final var login = AccessTest.basic(this.upstream.valid);
+        this.assertEightPlaces("restricted", "restricted",
+                i -> new String[] { login, "X-Forwarded-For: 203.0.113." + (1 + i % 2) },
+                AccessTest.basic(this.upstream.second), "X-Forwarded-For: 203.0.113.1");
+    }
+
+    /**
+     * Checks that eight downloads with these header fields are all that one client gets at once, and that a request
+     * with the {@code another} fields is another client's.
+     */
+    private void assertEightPlaces(final String repository, final String mirror, final IntFunction<String[]> fields,
+            final String... another) throws Exception {
         final var release = new CountDownLatch(1);
         final BlockingQueue<String> arrived = new LinkedBlockingQueue<>();
         final var downloads = new ArrayList<WireClient>();
+        final var below = "/" + repository + "/";
         try {
             for (var i = 0; i < FILLS_PER_CLIENT; i++) {
-                downloads.add(this.download(this.held(release, arrived), forwarded.formatted(i)));
+                downloads.add(this.download(below + this.held(mirror, release, arrived), fields.apply(i)));
             }
             for (var i = 0; i < FILLS_PER_CLIENT; i++) {
                 assertNotNull(arrived.poll(5, TimeUnit.SECONDS), "a download did not start");
             }
-            final var ninth = this.held(release, arrived);
-            downloads.add(this.download(ninth, forwarded.formatted(FILLS_PER_CLIENT)));
+            final var ninth = this.held(mirror, release, arrived);
+            downloads.add(this.download(below + ninth, fields.apply(FILLS_PER_CLIENT)));
             // Long enough for a request that may go on to reach the upstream, far shorter than the admission wait.
             assertNull(arrived.poll(1, TimeUnit.SECONDS), "a ninth download of one client started");
-            final var other = this.held(release, arrived);
-            downloads.add(this.download(other, another));
+            final var other = this.held(mirror, release, arrived);
+            downloads.add(this.download(below + other, another));
             assertEquals(other, arrived.poll(5, TimeUnit.SECONDS));
             release.countDown();
             for (final var client : downloads) {
-                client.response().assertComplete(CONTENT);
+                final var response = client.response();
+                // Content that was verified by then says private.
+                ("restricted".equals(repository) ? AccessTest.restricted(response) : response).assertComplete(CONTENT);
             }
             assertEquals(ninth, arrived.poll());
         } finally {
@@ -229,9 +252,9 @@ class RepositoryEndpointTest {
     }
 
     /** An artifact whose body the upstream holds back until the latch opens, after telling that it was asked. */
-    private String held(final CountDownLatch release, final BlockingQueue<String> arrived) {
-        final var file = this.upstream.publishArtifact("one", CONTENT);
-        this.upstream.answer("/one/" + file, exchange -> {
+    private String held(final String mirror, final CountDownLatch release, final BlockingQueue<String> arrived) {
+        final var file = this.upstream.publishArtifact(mirror, CONTENT);
+        this.upstream.answer("/" + mirror + "/" + file, exchange -> {
             exchange.sendResponseHeaders(200, CONTENT.length);
             exchange.getResponseBody().flush();
             arrived.add(file);
@@ -246,9 +269,9 @@ class RepositoryEndpointTest {
         return file;
     }
 
-    private WireClient download(final String file, final String forwarded) throws IOException {
+    private WireClient download(final String path, final String... fields) throws IOException {
         final var client = this.connect();
-        client.request("GET", "/maven/" + file, "X-Forwarded-For: " + forwarded);
+        client.request("GET", path, fields);
         return client;
     }
 

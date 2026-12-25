@@ -51,8 +51,10 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     record Seen(String path, Headers headers) {
     }
 
-    /** Tokens in the form nucleus accepts, made for this run. {@code restricted} lists this one and the next. */
+    /** Tokens in the form nucleus accepts, made for this run. {@code restricted} lists all but {@link #unlisted}. */
     final String valid = token();
+    /** It works as {@link #valid} does. */
+    final String second = token();
     /** Its last day is over. */
     final String expired = token();
     /** It works, but {@code restricted} does not list it. */
@@ -243,7 +245,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         %s%s  restricted:
                             format: maven
                             publicUrl: https://npm.example.org/restricted/
-                            access: [valid, expired]
+                            access: [valid, second, expired]
                             upstreams:
                         %s  npm:
                             format: npm
@@ -254,9 +256,10 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           directory: '%s'
                           quota: 1 GiB
                         tokens:
-                        %s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
+                        %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("npm"), this.directory.resolve("store"),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
     }

@@ -2,6 +2,7 @@ package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.artifact;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -151,11 +152,46 @@ class AccessTest {
         assertEquals(List.of(), this.log.entries());
     }
 
+    /** The tag of content is its digest. Knowing it finds nothing in a repository whose upstream lacks the file. */
+    @Test
+    void findsNothingByKnownDigest() throws IOException {
+        final var file = this.upstream.publishArtifact("restricted", CONTENT);
+        try (var client = this.connect()) {
+            client.request("GET", "/restricted/" + file, basic(this.upstream.valid));
+            restricted(client.response()).assertComplete(CONTENT);
+            this.upstream.forgetRequests();
+            client.request("GET", "/maven/" + file, UNCHANGED);
+            final var response = client.response();
+            assertEquals("HTTP/1.1 404 Not Found", response.status());
+            assertEquals(RepositoryEndpointTest.REFUSED, response.headers());
+        }
+        assertEquals(List.of("/one/" + file), this.upstream.paths());
+    }
+
+    @Test
+    void keepsTheClientsAuthorizationFromTheUpstream() throws IOException {
+        final var file = this.upstream.publishArtifact("restricted", CONTENT);
+        final var login = basic(this.upstream.valid);
+        try (var client = this.connect()) {
+            client.request("GET", "/restricted/" + file, login);
+            restricted(client.response()).assertComplete(CONTENT);
+            client.request("GET", "/restricted/" + file + ".sha1", login);
+            restricted(client.response())
+                    .assertComplete(RepositoryUpstream.sha1(CONTENT).getBytes(StandardCharsets.US_ASCII));
+        }
+        final var path = "/restricted/" + file;
+        assertEquals(List.of(path, path + ".sha512", path + ".sha256", path + ".sha1", path + ".sha1"),
+                this.upstream.paths());
+        for (final var seen : this.upstream.requests()) {
+            assertFalse(seen.headers().containsKey("Authorization"), seen.path());
+        }
+    }
+
     /**
      * The response without its {@code Cache-Control: private}. It must have that, or {@code no-store}, which stays:
      * only content that still arrives may have it.
      */
-    private static Capture restricted(final Capture response) {
+    static Capture restricted(final Capture response) {
         final var caching = String.valueOf(response.headers().get("cache-control"));
         assertTrue(Set.of("private", "no-store").contains(caching), caching);
         return new Capture(response.raw().replaceFirst("(?i)cache-control: private\r\n", ""));
@@ -191,7 +227,7 @@ class AccessTest {
         return new WireClient(this.url.getPort());
     }
 
-    private static String basic(final String password) {
+    static String basic(final String password) {
         return "Authorization: Basic "
                 + Base64.getEncoder().encodeToString(("ci:" + password).getBytes(StandardCharsets.US_ASCII));
     }

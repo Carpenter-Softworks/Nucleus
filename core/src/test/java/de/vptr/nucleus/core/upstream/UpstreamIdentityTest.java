@@ -12,19 +12,12 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import de.vptr.nucleus.core.config.Credentials;
-import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 class UpstreamIdentityTest {
 
     private static Upstream mirror(final String url) {
         return new Upstream(URI.create(url), Optional.empty(), Set.of(), List.of(), List.of());
-    }
-
-    private static Upstream mirror(final String url, final String user, final String password) {
-        return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
-                List.of(), List.of());
     }
 
     /**
@@ -34,15 +27,16 @@ class UpstreamIdentityTest {
     @Test
     void keepsItsForm() throws GeneralSecurityException {
         assertEquals("b.example:8443#d3f74bb63ffb2764cfad1f3e530ce662",
-                UpstreamIdentity.of(mirror("https://b.example:8443/repo/", "reader", "pässwörd-€")));
+                UpstreamIdentity.of(TestUpstream.loggingIn("https://b.example:8443/repo/", "reader", "pässwörd-€")));
     }
 
     @Test
     void changesWithUrlAndLogin() throws GeneralSecurityException {
-        final var first = mirror("https://a.example/path/", "reader", "secret");
-        final var upstreams = List.of(first, mirror("https://a.example/other/", "reader", "secret"),
-                mirror("https://a.example/path/", "writer", "secret"),
-                mirror("https://a.example/path/", "reader", "token"), mirror("https://a.example/path/"));
+        final var first = TestUpstream.loggingIn("https://a.example/path/", "reader", "secret");
+        final var upstreams = List.of(first, TestUpstream.loggingIn("https://a.example/other/", "reader", "secret"),
+                TestUpstream.loggingIn("https://a.example/path/", "writer", "secret"),
+                TestUpstream.loggingIn("https://a.example/path/", "reader", "token"),
+                mirror("https://a.example/path/"));
 
         final var identities = new ArrayList<String>();
         for (final var upstream : upstreams) {
