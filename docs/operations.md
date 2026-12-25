@@ -138,13 +138,19 @@ CI system, so that you can withdraw each alone:
 ```sh
 token="nucleus_$(openssl rand -hex 32)"
 printf 'token:  %s\n' "$token"
-printf 'sha256: %s\n' "$(printf %s "$token" | sha256sum | cut -d ' ' -f 1)"
+printf 'sha256: %s\n' "$(printf %s "$token" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
 unset token
 ```
 
-Enter the hash and the last day under `tokens`, add the name to `access` of each
-repository, and restart. For Maven, `settings.xml` needs a server with the same
-id as the mirror:
+Enter the hash and the last day under `tokens`, as in the
+[example](nucleus.example.yaml). Put the token's name into `access` of each
+repository that it is to open, instead of `anonymous` and not beside it, and
+restart. An anonymous repository ignores tokens, so set the clients up before
+you close it.
+
+For Maven, `settings.xml` needs a server with the same id as the mirror. This
+one takes the token from the environment variable `NUCLEUS_TOKEN`; the user name
+can be anything:
 
 ```xml
 <server>
@@ -154,20 +160,26 @@ id as the mirror:
 </server>
 ```
 
-To replace a token, add a second one under a new name to the same `access` lists
-and restart. Remove the old one once every client has the new one. To withdraw a
-token at once, remove it and its name in `access` and restart, which breaks off
-running downloads.
+To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
+which breaks off running downloads. The log then names each address that still
+sends it. To replace a token, add a second one under a new name to the same
+`access` lists and restart, and withdraw the old one once every client has the
+new one. If you delete an entry, delete its name in every `access` too. nucleus
+does not start with an empty `access` or `tokens`.
 
 All users of a token share its eight downloads of content that is not cached
-yet. Give a large group of runners several tokens.
+yet. A second token gives a large group of runners eight more. A third does not
+help with one upstream, from which nucleus runs 16 at most.
 
-A line "Refused a request" names the repository, the address and the reason. A
-request without a token is not logged, because Maven sends one before it logs
-in.
+The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
+of its own in front of a repository that needs a token. If it caches, it must
+not ignore `Cache-Control`, and you have to empty its cache after you close a
+repository that was anonymous.
 
-The proxy has to pass `Authorization` on unchanged, and must not be told to
-cache against `Cache-Control`.
+Before you make a repository anonymous that ever had an upstream with
+`credentials` or `privateAddresses`, stop nucleus and run the `DELETE` under
+"After a mirror turned out to be compromised" for it. The cache still holds what
+was fetched that way, and everyone could read it.
 
 ## What survives a crash
 
@@ -213,12 +225,18 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, and none for a 400, 404, 421 or a request
-without a token; Quarkus's access log shows those
-(`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
-files are still served.
+nucleus logs a WARN line for a 502, a 403 and a 401 to a request with a login,
+and none for a 400, 404, 421 or a request without a login; Quarkus's access log
+shows those (`quarkus.http.access-log.enabled=true`). While an upstream is down,
+cached files are still served.
 
-- **A 401 or 403:** the repository needs a token; see "Tokens for clients".
+- **A 401 with a line "Refused a request":** the line ends with the reason.
+  "unknown password" can also mean that Maven's `NUCLEUS_TOKEN` is not set, or
+  that the proxy sent a login of its own.
+- **A 401 without a line:** no login arrived. The server in `settings.xml` needs
+  the id of the mirror, and the proxy has to pass `Authorization` on. Maven's
+  first request never has a login, so the access log always shows some.
+- **A 403:** the token works, but the repository's `access` does not name it.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
@@ -233,8 +251,10 @@ files are still served.
   proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients share its eight. If it counts 16 of one upstream, or 32 in all,
-  mirrors are slow or do not answer.
+  all clients without a token share its eight. If it names a token, its users
+  share those eight; see "Tokens for clients". If it counts 16 of one upstream,
+  or 32 in all, mirrors are slow or do not answer, or too much is fetched at
+  once.
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full

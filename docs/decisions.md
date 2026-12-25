@@ -12,7 +12,7 @@ comment](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-63
 ## ADR-1: Java 25 on the JVM with Quarkus
 
 **Status:** Accepted
-**Date:** 2026-10-24 (Quarkus from devkit's Quarkus parent: 2026-11-28, access
+**Date:** 2026-10-24 (Quarkus from devkit's Quarkus parent: 2026-11-28; access
 without its security extensions: 2026-12-25)
 
 Context: the product is a long-running single-node streaming proxy. It moves
@@ -711,18 +711,18 @@ Rejected:
 - **Waiting without a limit.** Clients time out before they learn anything, and
   the queue grows.
 
-Consequences: the share of a client is only worth something if nucleus sees the
-client's address. Behind the TLS proxy
+Consequences: without a token, the share of a client is only worth something if
+nucleus sees the client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
-all clients share one client's places: eight by default, and a ninth download
-gets a 503 if none of them ends within ten seconds.
+such clients all share one client's places: eight by default, and a ninth
+download gets a 503 if none of them ends within ten seconds.
 [ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
-settles how nucleus gets the address and what counts as one client. Clients
-behind one NAT or CI runner share an address and so a share, and all users of
-one token share one wherever they are. A fill is charged to the client that
-started it, so a client without a free place can get a resource refused for
-everyone who joins its fill. That and what else one client can hold is
+settles how nucleus gets the address. Clients behind one NAT or CI runner share
+an address and so a share, and all users of one token share one wherever they
+are. A fill is charged to the client that started it, so a client without a free
+place can get a resource refused for everyone who joins its fill. That and what
+else one client can hold is
 [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers are
 estimates.
 
@@ -995,9 +995,9 @@ Decision:
 - **The largest file** is the smaller quota that applies, divided by one more
   than the downloads one upstream may run. So the downloads of one repository
   can never hold all the room, though those of two together can.
-- **A client** is its address, as a trusted proxy names it; an IPv6 client is
-  one address, not its /64. Only loopback is trusted unless the operator names a
-  proxy.
+- **A client** without a token is its address, as a trusted proxy names it; an
+  IPv6 client is one address, not its /64. Only loopback is trusted unless the
+  operator names a proxy.
 - **The upstream identity** names the first mirror and holds a slow hash over
   its URL, user name and password. It leaves out `allowedHosts`,
   `privateAddresses` and `caFile`, so that adding a download host or renewing a
@@ -1060,33 +1060,38 @@ cannot be anonymous.
 
 A token is an entry in the configuration file: a name, the SHA-256 of the token
 and the last day it works. nucleus accepts only the form of the documented
-command, 32 random bytes, so a password that somebody chose never works. Clients
-send it as the password of HTTP Basic; the user name is ignored. A missing,
-unknown or expired token gets a 401 with a challenge, since Maven sends nothing
-without one, and a token that the repository does not list a 403. Both come
-before the file is looked at. An anonymous repository ignores credentials, which
-a proxy may have left in the request.
+command, 32 random bytes; a password of another form never works, even if its
+hash is in the file. Clients send the token as the password of HTTP Basic; the
+user name is ignored. A missing, malformed, unknown or expired token gets a 401
+with a challenge, since Maven sends nothing without one, and a token that the
+repository does not list a 403. Both come before the file is looked at. An
+anonymous repository ignores credentials, which a proxy may have left in the
+request.
 
-The check gives a `Grant` for one repository. Nothing else can create one, and
-`FillResponder` sends no content without it. So the check comes before every
+The check gives a `Grant` for one repository. Only `AccessRules` creates one,
+and `FillResponder` sends no content without it. So the check comes before every
 hit, HEAD, range and download, and stale responses
 ([#8](https://github.com/Carpenter-Softworks/Nucleus/issues/8)) have to stay
 behind it. A test fails for an endpoint class that never calls the check, and
-for cache classes used outside `app.fill` and `app.store`, which covers lookups
-of the UI ([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)).
+for cache classes used outside `app.fill` and `app.store`.
 
 A token counts as one client for the limits of
-[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503), wherever
-it is used. Verified content of a repository that needs one is sent with
-`Cache-Control: private`, whatever the adapter asks for, and refusals with
-`no-store`, because a proxy's cache need not heed `Authorization`.
+[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503), from
+whatever address it is used. Verified content of a repository that needs one is
+sent with `Cache-Control: private`, whatever the adapter asks for, because not
+every proxy's cache heeds `Authorization`.
 
-People do not log in to nucleus. The UI gets a host name of its own and is off
-until one is configured. The TLS proxy asks for the login there. A token never
-opens the UI, and a login there never opens a repository.
+People do not log in to nucleus. The UI
+([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) gets a host
+name of its own and is off until one is configured. The TLS proxy asks for the
+login there. A token never opens the UI, and a login there never opens a
+repository.
 
 Rejected:
 
+- **A default for `access`.** A forgotten key would open the repository, or show
+  only as 401s in builds.
+- **A token for every client.** Public content needs none.
 - **Tokens issued over HTTP.** That is state authored through the application,
   which
   [ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)
@@ -1097,24 +1102,27 @@ Rejected:
   remembers a 404 after the access was corrected.
 - **Quarkus's security extensions.** Their hooks are reactive, which
   [ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)
-  excludes.
+  excludes, and nothing here needs them.
 - **A request filter.** It sees REST requests only, and an endpoint could still
   use the cache without it.
 - **OIDC or local accounts.** They bring sessions and a write endpoint for a UI
   that only shows status.
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
-every client need a token. Withdrawing a token takes a restart. A CI fleet with
-one token shares its places for downloads. Refusals are logged without a limit
-on the rate ([#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61)).
-Clients of a restricted repository ask again before they reuse content of their
-own cache. The OCI adapter
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)) has to answer
-`/v2/` with the challenge as soon as one repository on the host needs a token.
-If the proxy does not ask for a login, the UI is open, so #20 has to refuse
-requests without a header that the proxy sets.
+every client need a token. Withdrawing a token takes a restart. Refusals are
+logged without a limit on the rate, and nothing logs which token read a file. A
+restricted repository loses what its adapter says about caching, a lifetime as
+well as a `no-store`. What a login fetched stays cached after the login is gone,
+so a repository that becomes anonymous opens that too, unless it is [deleted
+first](operations.md#tokens-for-clients). What `/v2/` answers on a host where
+only some repositories need a token is for the OCI adapter to settle
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
+cannot tell whether the proxy asked for a login: a client can send the UI's
+`Host` and any header through every server block that passes them on. So #20 has
+to find a proof that a client cannot send.
 
 **Premise:** every token is random, which the fast hash and the missing limit on
 attempts rely on.
-**Guard:** watcher: `AccessRulesTest` refuses a password of any other form.
-Reopen this before nucleus accepts a token that people choose.
+**Guard:** watcher: `AccessRulesTest`, `refusesAnUnknownPassword`: no other form
+is accepted. The form alone does not make a token random; the documented command
+does. Reopen this before nucleus accepts a token that people choose.

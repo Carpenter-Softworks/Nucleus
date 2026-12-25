@@ -51,13 +51,14 @@ run can be refused.
 ## Responses
 
 Adapters answer requests for content through `FillResponder`, which adds the
-headers against active content (ADR-25). No test checks this yet. `Answer` in
-`core` decides ranges, conditions and HEAD, and it alone sets the header fields
-in `Answer.HEADERS`. Content that is not verified yet is always sent whole; a
-GET of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes
-on the upstream's content type, or sets its own where the format defines one,
-and no other upstream header. It treats every upstream status but 200 as no
-content, a 206 included. Closing the body it hands over must not read the rest.
+headers against active content (ADR-25). `AccessBoundaryTest` checks this for
+cached content only. `Answer` in `core` decides ranges, conditions and HEAD, and
+it alone sets the header fields in `Answer.HEADERS`. Content that is not
+verified yet is always sent whole; a GET of it gets an `ETag` that matches
+nothing later (ADR-20). An adapter passes on the upstream's content type, or
+sets its own where the format defines one, and no other upstream header. It
+treats every upstream status but 200 as no content, a 206 included. Closing the
+body it hands over must not read the rest.
 
 ## Configuration
 

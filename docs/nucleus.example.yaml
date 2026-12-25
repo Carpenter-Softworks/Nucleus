@@ -13,15 +13,16 @@
 #   proxy_set_header X-Forwarded-For $remote_addr;
 #   proxy_set_header X-Forwarded-Port "";
 #   proxy_set_header X-Forwarded-Proto "";
-# Downloads are limited per client by the first address in X-Forwarded-For, so a
-# proxy that appends to it lets every client choose its own. The last two change
-# the port of Host. If they do not fit publicUrl, every request gets a 421, and
-# any proxy that passes on a client's own lets it choose among the repositories
-# of one host by port. These headers are believed only from
-# quarkus.http.proxy.trusted-proxies, by default 127.0.0.1 and ::1/128. Name
-# your proxy there, by address or range, if it runs elsewhere, or all clients
-# count as one. Write an IPv6 address with /128, since a bare one never matches,
-# and never leave the setting empty, or every client is believed.
+# Without a token, downloads are limited per client by the first address in
+# X-Forwarded-For, so a proxy that appends to it lets every client choose its
+# own, also in the log. The last two change the port of Host. If they do not fit
+# publicUrl, every request gets a 421, and any proxy that passes on a client's
+# own lets it choose among the repositories of one host by port. These headers
+# are believed only from quarkus.http.proxy.trusted-proxies, by default
+# 127.0.0.1 and ::1/128. Name your proxy there, by address or range, if it runs
+# elsewhere, or all clients without a token count as one. Write an IPv6 address
+# with /128, since a bare one never matches, and never leave the setting empty,
+# or every client is believed.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -40,8 +41,9 @@ store:
   # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
   quota: 200 GiB
 
-# Tokens that clients read with, each under a name of your choice. Make them as
-# operations.md describes; nucleus accepts no other form.
+# Optional: tokens that clients read with, each under a name of letters, digits
+# and hyphens. Make them as operations.md describes; nucleus accepts no other
+# form.
 tokens:
   ci:
     # The SHA-256 of the token, never the token. No token has this one.
