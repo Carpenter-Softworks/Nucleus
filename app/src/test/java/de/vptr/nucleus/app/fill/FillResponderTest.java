@@ -2,6 +2,7 @@ package de.vptr.nucleus.app.fill;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -66,6 +68,8 @@ import io.vertx.ext.web.RoutingContext;
  */
 @QuarkusTest
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+// One method for each thing a client can see, and they all share the server and the helpers that drive it.
+@SuppressWarnings("PMD.TooManyMethods")
 class FillResponderTest {
 
     private static final int REPETITIONS = 20;
@@ -97,6 +101,10 @@ class FillResponderTest {
 
     /** A request on the server. Its thread ends when Quarkus is done with it too. */
     private record Handling(HttpServerRequest request, Thread thread, Context eventLoop) {
+    }
+
+    /** A range as requested, and where the bytes it names begin and end. */
+    private record Part(String range, int from, int to) {
     }
 
     /** What an upstream can do wrong after it declared the content. */
@@ -134,10 +142,13 @@ class FillResponderTest {
         for (var i = 0; i < REPETITIONS; i++) {
             final var upstream = fault.upstream(LARGE);
             try (var client = this.connect()) {
-                client.get(this.serve(this.fills, upstream));
+                client.get(this.serve(this.fills, upstream,
+                        Map.of("etag", "\"own\"", "ACCEPT-RANGES", "bytes", "Last-Modified", "today")));
                 client.head();
                 upstream.resume();
-                client.untilClosed().assertCutOffWithin(LARGE);
+                final var response = client.untilClosed();
+                response.assertCutOffWithin(LARGE);
+                assertEquals(Set.of("content-length"), response.headers().keySet());
             }
             this.awaitHandled();
         }
@@ -216,18 +227,177 @@ class FillResponderTest {
         this.assertLogged(0);
     }
 
-    /** Quarkus REST calls a GET method for HEAD too. */
     @Test
-    void headIsNotAllowedAndFetchesNothing() throws Exception {
-        final var upstream = new PausedUpstream(SMALL).resume();
+    void partOfStoredContentIsSent() throws Exception {
+        final var upstream = new PausedUpstream(LARGE).resume();
+        final var path = this.serve(this.fills, upstream);
         try (var client = this.connect()) {
-            client.send("HEAD", this.serve(this.fills, upstream));
-            assertEquals("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET\r\n\r\n", client.head().raw());
+            this.store(client, path, LARGE);
+            final var length = LARGE.length;
+            for (final var part : List.of(new Part("0-99999", 0, 100_000), new Part("200000-399999", 200_000, 400_000),
+                    new Part("-100000", length - 100_000, length))) {
+                client.request("GET", path, "Range: bytes=" + part.range());
+                client.response().assertPart(LARGE, part.from(), part.to());
+                this.awaitHandled();
+            }
+            // Sent twice, it counts as several ranges.
+            client.request("GET", path, "Range: bytes=0-9", "Range: bytes=20-29");
+            client.response().assertComplete(LARGE);
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void unsatisfiableRangeCarriesNoContentHeaders() throws Exception {
+        final var path = this.serve(this.fills, new PausedUpstream(SMALL).type("a/upstream").resume(),
+                Map.of("Cache-Control", "public", "Content-Type", "a/adapter"));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response();
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=1024-");
+            final var refused = client.head();
+            assertEquals("HTTP/1.1 416 Requested Range Not Satisfiable", refused.status());
+            assertEquals(Map.of("content-range", "bytes */1024", "content-length", "0"), refused.headers());
+            this.awaitHandled();
+            client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
+            client.response().assertComplete(SMALL);
+        }
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void unchangedContentIsNotSentAgain() throws Exception {
+        final var path = this.serve(this.fills, new PausedUpstream(SMALL).type("a/upstream").resume(),
+                Map.of("Cache-Control", "public"));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response();
+            this.awaitHandled();
+            client.request("GET", path, "If-None-Match: \"other\"", "If-None-Match: " + Capture.tag(SMALL));
+            final var unchanged = client.head();
+            assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
+            assertEquals(Map.of("etag", Capture.tag(SMALL), "cache-control", "public"), unchanged.headers());
+            this.awaitHandled();
+            client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
+            client.response().assertComplete(SMALL);
+        }
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** The request that starts the fill, and one that joins it. */
+    @Test
+    void rangeOnArrivingContentGetsAllOfIt() throws Exception {
+        final var cache = this.fills(this.index, 9, 2);
+        final var upstream = new PausedUpstream(LARGE);
+        final var path = this.serve(cache, upstream);
+        try (var starter = this.connect(); var joiner = this.connect()) {
+            for (final var client : List.of(starter, joiner)) {
+                client.request("GET", path, "Range: bytes=0-99", "If-None-Match: " + Capture.tag(LARGE));
+                final var head = client.head();
+                assertEquals("HTTP/1.1 200 OK", head.status());
+                assertEquals(Map.of("content-length", Integer.toString(LARGE.length)), head.headers());
+            }
+            upstream.resume();
+            starter.rest().assertComplete(LARGE);
+            joiner.rest().assertComplete(LARGE);
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    @Test
+    void headHasTheHeadersOfGet() throws Exception {
+        final var path = this.serve(this.fills, new PausedUpstream(LARGE).type("a/upstream").resume(),
+                Map.of("Cache-Control", "public"));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response();
+            this.awaitHandled();
+            client.get(path);
+            final var got = client.response();
+            assertEquals(Capture.tag(LARGE), got.headers().get("etag"));
+            this.awaitHandled();
+            // A HEAD ignores ranges.
+            client.request("HEAD", path, "Range: bytes=0-9");
+            final var head = client.head();
+            assertEquals(got.status(), head.status());
+            assertEquals(got.headers(), head.headers());
+            this.awaitHandled();
+            client.request("HEAD", path, "If-None-Match: " + Capture.tag(LARGE));
+            assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
+            this.awaitHandled();
             // Were there a body, it would come before this response.
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
             client.response().assertComplete(SMALL);
         }
-        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** A fill that went on would wait for the upstream for good, and so would this test for it. */
+    @Test
+    void headOfLargeMissingContentFetchesOnlyItsHead() throws Exception {
+        final var upstream = new PausedUpstream(LARGE);
+        try (var client = this.connect()) {
+            client.request("HEAD", this.serve(this.fills, upstream));
+            final var head = client.head();
+            assertEquals("HTTP/1.1 200 OK", head.status());
+            assertEquals(Map.of("content-length", Integer.toString(LARGE.length)), head.headers());
+        }
+        this.assertLogged(0);
+        assertEquals(1, upstream.fetches());
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void headOfFailedContentHasTheStatusOfGet() throws Exception {
+        final var limited = this.fills(this.index, 1, 9);
+        final var upstream = new PausedUpstream(LARGE);
+        try (var first = this.connect(); var client = this.connect()) {
+            client.request("HEAD", this.serve(this.fills, () -> {
+                throw FillException.notFound("gone");
+            }));
+            assertEquals(headOf(NOT_FOUND), client.head().raw());
+            client.request("HEAD", this.serve(this.fills, Fault.CORRUPT.upstream(SMALL).resume()));
+            assertEquals(headOf(BAD_GATEWAY), client.head().raw());
+            first.get(this.serve(limited, upstream));
+            first.head();
+            client.request("HEAD", this.serve(limited, new PausedUpstream(SMALL).resume()));
+            assertEquals(headOf(UNAVAILABLE), client.head().raw());
+            upstream.resume();
+            first.rest().assertComplete(LARGE);
+        }
+        this.assertLogged(2);
+    }
+
+    /** Nor can the caller set on the response what only {@code Answer} decides. */
+    @Test
+    void contentTypeOfTheUpstreamIsSentUnlessTheAdapterSetsOne() throws Exception {
+        final var upstream = new PausedUpstream(SMALL).type("a/upstream").resume();
+        final var resource = resource();
+        final var plain = this.serve(this.fills, resource, upstream, new FillLog(), Map.of());
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var adapted = this.handle(context -> {
+            context.response().putHeader("last-modified", "today");
+            responder.send(context, resource, "client", upstream, Map.of("content-type", "a/adapter"));
+        });
+        try (var client = this.connect()) {
+            client.get(plain);
+            assertEquals("a/upstream", client.response().headers().get("content-type"));
+            this.awaitHandled();
+            client.request("GET", plain, "Range: bytes=0-9");
+            assertEquals("a/upstream", client.response().headers().get("content-type"));
+            this.awaitHandled();
+            client.get(adapted);
+            final var replaced = client.response().headers();
+            assertEquals("a/adapter", replaced.get("content-type"));
+            assertFalse(replaced.containsKey("last-modified"));
+        }
         this.assertLogged(0);
     }
 
@@ -301,7 +471,19 @@ class FillResponderTest {
         try (var client = this.connect()) {
             client.get(path);
             client.head();
-            client.untilClosed().assertCutOffWithin(LARGE);
+            client.untilClosed().assertStoredCutOff(LARGE, 0, LARGE.length);
+        }
+        this.assertLogged(1);
+    }
+
+    @Test
+    void damagedPartIsCutOff() throws Exception {
+        final var path = this.serve(this.fills, new PausedUpstream(LARGE).resume());
+        this.publishDamaged(path);
+        try (var client = this.connect()) {
+            client.request("GET", path, "Range: bytes=50000-199999");
+            client.head();
+            client.untilClosed().assertStoredCutOff(LARGE, 50_000, 200_000);
         }
         this.assertLogged(1);
     }
@@ -320,7 +502,7 @@ class FillResponderTest {
             final var stalled = this.handlings.take();
             await(() -> takesNoMore(stalled));
             stalled.thread().interrupt();
-            client.untilClosed().assertCutOffWithin(content);
+            client.untilClosed().assertStoredCutOff(content, 0, content.length);
             stalled.thread().join();
         }
         this.assertLogged(1);
@@ -357,7 +539,7 @@ class FillResponderTest {
             } finally {
                 release.countDown();
             }
-            client.untilClosed().assertCutOffWithin(LARGE);
+            client.untilClosed().assertStoredCutOff(LARGE, 0, LARGE.length);
         }
     }
 
@@ -532,6 +714,11 @@ class FillResponderTest {
         return taken;
     }
 
+    /** What HEAD gets for a refusal: Vert.x declares no length there. */
+    private static String headOf(final String refusal) {
+        return refusal.replace("content-length: 0\r\n", "");
+    }
+
     private static byte[] randomBytes(final int length) {
         final var bytes = new byte[length];
         new Random(length).nextBytes(bytes);
@@ -590,6 +777,13 @@ class FillResponderTest {
         return new CacheFills(BlobStore.open(this.root, cacheIndex),
                 new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+    }
+
+    /** Gets missing content, so that it is stored. */
+    private void store(final WireClient client, final String path, final byte[] content) throws Exception {
+        client.get(path);
+        client.response().assertComplete(content);
+        this.awaitHandled();
     }
 
     private WireClient connect() throws IOException {

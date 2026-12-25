@@ -3,12 +3,21 @@ package de.vptr.nucleus.app.fill;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Proves the check that the tests of refused content rely on. */
+/** Proves the checks that the tests of what is on the wire rely on. */
 class CaptureTest {
+
+    private static final byte[] HELLO = "hello".getBytes(StandardCharsets.US_ASCII);
+    private static final String OK = "HTTP/1.1 200 OK\r\n";
+    private static final String PARTIAL = "HTTP/1.1 206 Partial Content\r\n";
+    private static final String VALIDATOR =
+            "Accept-Ranges: bytes\r\nETag: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\r\n";
+    private static final String PART = "Content-Range: bytes 1-3/5\r\n" + VALIDATOR + "Content-Length: 3\r\n\r\n";
 
     @Test
     void contentWithoutItsEndIsCutOff() {
@@ -22,8 +31,55 @@ class CaptureTest {
             "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel",
             "HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
             "HTTP/1.1 200 OK\r\nContent-Length: 99\r\ncontent-length: 99\r\n\r\nhello", "HTTP/1.1 200 OK\r\n\r\nhello",
-            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 6\r\n\r\nhello" })
+            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 6\r\n\r\nhello",
+            "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nETag: \"a\"\r\n\r\nhello",
+            "HTTP/1.1 200 OK\r\nContent-Length: 99\r\naccept-ranges: bytes\r\n\r\nhello" })
     void anythingElseIsNot(final String raw) {
         assertThrows(AssertionError.class, new Capture(raw)::assertCutOff);
+    }
+
+    @Test
+    void wholeContentIsComplete() {
+        assertDoesNotThrow(() -> new Capture(OK + "Content-Length: 5\r\n\r\nhello").assertComplete(HELLO));
+        assertDoesNotThrow(() -> new Capture(OK + VALIDATOR + "Content-Length: 5\r\n\r\nhello").assertComplete(HELLO));
+    }
+
+    /** Status, body, a further field, a doubled field, half a validator, and the tag of something else. */
+    @ParameterizedTest
+    @ValueSource(strings = { PARTIAL + "Content-Length: 5\r\n\r\nhello", OK + "Content-Length: 5\r\n\r\nhellO",
+            OK + "Content-Length: 5\r\nContent-Type: a/b\r\n\r\nhello",
+            OK + "Content-Length: 5\r\ncontent-length: 5\r\n\r\nhello",
+            OK + "Accept-Ranges: bytes\r\nContent-Length: 5\r\n\r\nhello",
+            OK + "Accept-Ranges: bytes\r\nETag: \"a\"\r\nContent-Length: 5\r\n\r\nhello" })
+    void anythingElseIsNotComplete(final String raw) {
+        assertThrows(AssertionError.class, () -> new Capture(raw).assertComplete(HELLO));
+    }
+
+    @Test
+    void partIsRecognized() {
+        assertDoesNotThrow(() -> new Capture(PARTIAL + PART + "ell").assertPart(HELLO, 1, 4));
+    }
+
+    /** Status, body, and no Content-Range. */
+    @ParameterizedTest
+    @ValueSource(strings = { OK + PART + "ell", PARTIAL + PART + "hel",
+            PARTIAL + VALIDATOR + "Content-Length: 3\r\n\r\nell" })
+    void anythingElseIsNotThePart(final String raw) {
+        assertThrows(AssertionError.class, () -> new Capture(raw).assertPart(HELLO, 1, 4));
+    }
+
+    @Test
+    void storedContentWithoutItsEndIsCutOff() {
+        assertDoesNotThrow(() -> new Capture(PARTIAL + PART + "el").assertStoredCutOff(HELLO, 1, 4));
+        assertDoesNotThrow(
+                () -> new Capture(OK + VALIDATOR + "Content-Length: 5\r\n\r\nhel").assertStoredCutOff(HELLO, 0, 5));
+    }
+
+    /** Status, complete, other bytes, and no validator. */
+    @ParameterizedTest
+    @ValueSource(strings = { OK + PART + "el", PARTIAL + PART + "ell", PARTIAL + PART + "ll",
+            PARTIAL + "Content-Range: bytes 1-3/5\r\nContent-Length: 3\r\n\r\nel" })
+    void anythingElseIsNotStoredContentCutOff(final String raw) {
+        assertThrows(AssertionError.class, () -> new Capture(raw).assertStoredCutOff(HELLO, 1, 4));
     }
 }

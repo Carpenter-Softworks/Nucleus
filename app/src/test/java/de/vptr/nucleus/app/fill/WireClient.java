@@ -25,21 +25,25 @@ final class WireClient implements Closeable {
 
     /** Requests paths without waiting for a response. The requests travel together, so the server has all or none. */
     void get(final String... paths) throws IOException {
-        this.send("GET", paths);
+        this.write(Stream.of(paths).map(path -> message("GET", path)).collect(Collectors.joining()));
     }
 
-    /**
-     * Like {@link #get}, with another method. The host is that of the {@code publicUrl} in the test configuration,
-     * since {@code HostFilter} refuses any other.
-     */
-    void send(final String method, final String... paths) throws IOException {
-        this.socket.getOutputStream()
-                .write(Stream.of(paths)
-                        .map(path -> "%s %s HTTP/1.1\r\nHost: npm.example.org\r\n\r\n".formatted(method, path))
-                        .collect(Collectors.joining()).getBytes(StandardCharsets.US_ASCII));
+    /** Requests one path, with any method and further header fields, each as {@code name: value}. */
+    void request(final String method, final String path, final String... fields) throws IOException {
+        this.write(message(method, path, fields));
     }
 
-    /** Receives the head of the next response and nothing after it. */
+    /** The host is that of the {@code publicUrl} in the test configuration, since {@code HostFilter} refuses others. */
+    private static String message(final String method, final String path, final String... fields) {
+        return "%s %s HTTP/1.1\r\nHost: npm.example.org\r\n%s\r\n".formatted(method, path,
+                Stream.of(fields).map(field -> field + "\r\n").collect(Collectors.joining()));
+    }
+
+    private void write(final String requests) throws IOException {
+        this.socket.getOutputStream().write(requests.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Receives the head of the next response and nothing after it, so it does not wait for a body there is none of. */
     Capture head() throws IOException {
         this.received.reset();
         while (!this.capture().raw().endsWith(Capture.BLANK_LINE)) {
