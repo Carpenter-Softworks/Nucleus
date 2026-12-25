@@ -1,11 +1,15 @@
 package de.vptr.nucleus.core.config;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -16,11 +20,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Reads and checks the configuration file. */
 public final class ConfigLoader {
 
     private static final String BAD_URL = "must be an https URL with a host and a valid port";
+    private static final String BAD_HOST = "must be a host or host:port, without a scheme, path, login or wildcard";
     private static final int HTTPS_PORT = 443;
     private static final int MAX_PORT = 65_535;
 
@@ -68,13 +74,81 @@ public final class ConfigLoader {
     private static List<Upstream> upstreams(final YamlNode node, final Map<String, String> environment) {
         final var upstreams = new LinkedHashMap<URI, Upstream>();
         for (final var item : node.list()) {
-            final var url = url(item.only("url", "credentials").get("url"));
-            final var credentials = item.find("credentials").map(found -> credentials(found, environment));
-            if (upstreams.putIfAbsent(url, new Upstream(url, credentials)) != null) {
+            final var upstream = upstream(item, environment);
+            if (upstreams.putIfAbsent(upstream.url(), upstream) != null) {
                 throw item.get("url").error("listed twice");
             }
         }
         return List.copyOf(upstreams.values());
+    }
+
+    private static Upstream upstream(final YamlNode node, final Map<String, String> environment) {
+        node.only("url", "credentials", "allowedHosts", "privateAddresses", "caFile");
+        final var url = url(node.get("url"));
+        return new Upstream(url, node.find("credentials").map(found -> credentials(found, environment)),
+                node.find("allowedHosts")
+                        .map(hosts -> hosts.list().stream().map(ConfigLoader::allowedHost).collect(Collectors.toSet()))
+                        .orElseGet(() -> DownloadHosts.of(url.getHost())),
+                node.find("privateAddresses")
+                        .map(ranges -> ranges.list().stream().map(ConfigLoader::privateRange).toList())
+                        .orElse(List.of()),
+                node.find("caFile").map(ConfigLoader::authorities).orElse(List.of()));
+    }
+
+    /** A {@code host} or {@code host:port} in lower case, without {@code :443}. */
+    private static String allowedHost(final YamlNode node) {
+        final var text = node.text();
+        try {
+            final var url = new URI("https://" + text);
+            final var port = url.getPort() == -1 ? "" : ":" + url.getPort();
+            // Equal only if the text holds nothing but a host and a port.
+            if (!hasHttpsAddress(url) || !text.equals(url.getHost() + port) || NOT_PLAIN.matcher(text).find()) {
+                throw node.error(BAD_HOST);
+            }
+            return (url.getPort() == HTTPS_PORT ? url.getHost() : text).toLowerCase(Locale.ROOT);
+        } catch (final URISyntaxException _) { // its message quotes the value
+            throw node.error(BAD_HOST);
+        }
+    }
+
+    private static AddressRange privateRange(final YamlNode node) {
+        try {
+            final var range = AddressRange.parse(node.text());
+            if (!NonPublicAddresses.include(range)) {
+                throw node.error("must lie inside a range of addresses that are not public");
+            }
+            return range;
+        } catch (final IllegalArgumentException _) { // its message may quote the value
+            throw node.error("must be a range such as 192.168.1.0/24, with no bit set after the prefix");
+        }
+    }
+
+    private static List<X509Certificate> authorities(final YamlNode node) {
+        try {
+            final var content = new ByteArrayInputStream(Files.readAllBytes(absolutePath(node)));
+            final var certificates = CertificateFactory.getInstance("X.509").generateCertificates(content).stream()
+                    .map(X509Certificate.class::cast).toList();
+            // The factory does not complain about a file without any, and none would mean the public CAs.
+            if (certificates.isEmpty()) {
+                throw node.error("names a file without a PEM certificate");
+            }
+            return certificates;
+        } catch (final IOException | InvalidPathException | CertificateException e) {
+            throw unreadable(node, e);
+        }
+    }
+
+    private static Path absolutePath(final YamlNode node) {
+        final var file = Path.of(node.text());
+        if (!file.isAbsolute()) {
+            throw node.error("must be an absolute path");
+        }
+        return file;
+    }
+
+    /** Names only the cause's class: it may quote the path or the file, either of which may be a misplaced secret. */
+    private static ConfigException unreadable(final YamlNode node, final Exception cause) {
+        return node.error("names a file that cannot be read (" + cause.getClass().getSimpleName() + ")");
     }
 
     private static Credentials credentials(final YamlNode node, final Map<String, String> environment) {
@@ -103,17 +177,11 @@ public final class ConfigLoader {
                 .orElseThrow(() -> node.error("names an environment variable that is not set")));
     }
 
-    // The cause quotes the path, which may be a secret written in the wrong place.
-    @SuppressWarnings("PMD.PreserveStackTrace")
     private static Secret fromFile(final YamlNode node) {
         try {
-            final var file = Path.of(node.text());
-            if (!file.isAbsolute()) {
-                throw node.error("must be an absolute path");
-            }
-            return secret(node, Files.readString(file).replaceFirst("\\r?\\n\\z", ""));
+            return secret(node, Files.readString(absolutePath(node)).replaceFirst("\\r?\\n\\z", ""));
         } catch (final IOException | InvalidPathException e) {
-            throw node.error("names a file that cannot be read (" + e.getClass().getSimpleName() + ")");
+            throw unreadable(node, e);
         }
     }
 

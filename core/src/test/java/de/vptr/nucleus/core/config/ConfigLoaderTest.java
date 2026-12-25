@@ -16,11 +16,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +68,16 @@ class ConfigLoaderTest {
     private static final String BAD_SYNTAX = ": cannot be parsed as YAML";
     private static final String UNSAFE_SECRET = "the secret holds a control character or a byte order mark";
     private static final String BAD_URL = "must be an https URL with a host and a valid port";
+    private static final String BAD_HOST = ":7: repositories.npm.upstreams[0].allowedHosts[0]: "
+            + "must be a host or host:port, without a scheme, path, login or wildcard";
+    private static final String BAD_RANGE = ":7: repositories.npm.upstreams[0].privateAddresses[0]: ";
+    private static final String NOT_A_RANGE =
+            "must be a range such as 192.168.1.0/24, with no bit set after the prefix";
+    private static final String PUBLIC_RANGE = "must lie inside a range of addresses that are not public";
+    private static final String BAD_CA = ":7: repositories.npm.upstreams[0].caFile: ";
+    private static final String NO_PEM = "names a file without a PEM certificate";
+    /** Stands for the test's temporary directory in a row of {@link #reportsFirstProblem}. */
+    private static final String HERE = "$DIR";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -69,18 +87,20 @@ class ConfigLoaderTest {
     private Path file;
 
     @BeforeEach
-    void nameFile() {
+    void nameFiles() throws IOException {
         this.file = this.directory.resolve("nucleus.yaml");
+        Files.writeString(this.directory.resolve("notes.txt"), "not a certificate\n");
     }
 
     @ParameterizedTest
     @MethodSource
     void reportsFirstProblem(final String yaml, final String problem) throws IOException {
-        final var exception = this.loadInvalid(yaml);
+        final var exception = this.loadInvalid(yaml.replace(HERE, this.directory.toString()));
         assertEquals(this.file + problem, exception.getMessage());
         assertNull(exception.getCause());
     }
 
+    @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // a range is part of what is refused
     static Stream<Arguments> reportsFirstProblem() {
         return Stream.of(
                 // The document
@@ -147,6 +167,44 @@ class ConfigLoaderTest {
                         ":10: repositories.npm.upstreams[1].url: listed twice"),
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
                         ":6: repositories.npm.upstreams[0].url: " + BAD_URL),
+
+                // Download hosts
+                arguments(withKey("allowedHosts: files.example.org"),
+                        ":7: repositories.npm.upstreams[0].allowedHosts: must be a list"),
+                arguments(withKey("allowedHosts: []"),
+                        ":7: repositories.npm.upstreams[0].allowedHosts: must not be empty"),
+                arguments(withHost("https://files.example.org"), BAD_HOST),
+                arguments(withHost("files.example.org/path"), BAD_HOST),
+                arguments(withHost("files.example.org/"), BAD_HOST),
+                arguments(withHost("bob@files.example.org"), BAD_HOST), arguments(withHost("*.example.org"), BAD_HOST),
+                arguments(withHost("files.example.org:0"), BAD_HOST),
+                arguments(withHost("files.example.org:65536"), BAD_HOST),
+                arguments(withHost("files.example.org:"), BAD_HOST),
+                arguments(withHost("files.example.org:0443"), BAD_HOST),
+                arguments(withHost("files example.org"), BAD_HOST), arguments(withHost("files.example.org "), BAD_HOST),
+                arguments(withHost("files.example.org?a=b"), BAD_HOST),
+                arguments(withHost("files_1.example.org"), BAD_HOST), arguments(withHost("[fe80::1%25eth0]"), BAD_HOST),
+
+                // Private address ranges
+                arguments(withRange("192.168.1.0"), BAD_RANGE + NOT_A_RANGE),
+                arguments(withRange("192.168.1.0/33"), BAD_RANGE + NOT_A_RANGE),
+                arguments(withRange("192.168.1.5/24"), BAD_RANGE + NOT_A_RANGE),
+                arguments(withRange("registry.example.org/24"), BAD_RANGE + NOT_A_RANGE),
+                arguments(withRange("0.0.0.0/0"), BAD_RANGE + PUBLIC_RANGE),
+                arguments(withRange("::/0"), BAD_RANGE + PUBLIC_RANGE),
+                arguments(withRange("93.184.216.0/24"), BAD_RANGE + PUBLIC_RANGE),
+                arguments(withRange("2600::/16"), BAD_RANGE + PUBLIC_RANGE),
+                arguments(withRange("172.0.0.0/8"), BAD_RANGE + PUBLIC_RANGE),
+
+                // CA files
+                arguments(withKey("caFile: ca.pem"), BAD_CA + "must be an absolute path"),
+                arguments(withKey("caFile: /nonexistent/ca.pem"),
+                        BAD_CA + "names a file that cannot be read (NoSuchFileException)"),
+                arguments(withKey("caFile: \"/ca\\0\""),
+                        BAD_CA + "names a file that cannot be read (InvalidPathException)"),
+                arguments(withKey("caFile: " + HERE + "/notes.txt"),
+                        BAD_CA + "names a file that cannot be read (CertificateException)"),
+                arguments(withKey("caFile: /dev/null"), BAD_CA + NO_PEM),
 
                 // Secrets
                 arguments(with(PASSWORD, "hunter2"),
@@ -274,10 +332,96 @@ class ConfigLoaderTest {
                 "https://npm.example.org/%hunter2", "https://npm.example.org:hunter2/");
         final var credentials = Stream.of("{username: u, password: AAA,hunter2}", "{hunter2}")
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
+        final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
+                "[hunter2:x]", "[[hunter2]]").map(value -> withKey("allowedHosts: " + value));
+        final var ranges = Stream.of("hunter2", "[hunter2]", "[hunter2/8]", "[10.0.0.0/hunter2]", "[[hunter2]]")
+                .map(value -> withKey("privateAddresses: " + value));
+        final var authorities = Stream.of("hunter2", "/hunter2", "\"/hunter2\\0\"", "[hunter2]")
+                .map(value -> withKey("caFile: " + value));
         return Stream
-                .of(passwords.map(password -> with(PASSWORD, password)), credentials,
+                .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials,
                         urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "hunter2", "-----BEGIN CERTIFICATE-----\nhunter2\n-----END CERTIFICATE-----\n",
+            "-----BEGIN PRIVATE KEY-----\naHVudGVyMg==\n-----END PRIVATE KEY-----\n" })
+    void neverQuotesCaFile(final String content) throws IOException {
+        final var authorities = Files.writeString(this.directory.resolve("ca.pem"), content);
+        final var trace = new StringWriter();
+        this.loadInvalid(withKey("caFile: " + authorities)).printStackTrace(new PrintWriter(trace, true));
+        assertFalse(trace.toString().contains("hunter2"), trace::toString);
+        assertFalse(trace.toString().contains("aHVudGVyMg"), trace::toString);
+    }
+
+    /** The empty list would mean the public CAs. This is a PKCS #7 bundle with neither certificates nor CRLs. */
+    @Test
+    void refusesBundleWithoutCertificates() throws IOException {
+        final var bundle = Files.writeString(this.directory.resolve("ca.pem"),
+                "-----BEGIN PKCS7-----\nMCMGCSqGSIb3DQEHAqAWMBQCAQExADALBgkqhkiG9w0BBwExAA==\n-----END PKCS7-----\n");
+        assertEquals(this.file + BAD_CA + NO_PEM, this.loadInvalid(withKey("caFile: " + bundle)).getMessage());
+    }
+
+    @Test
+    void loadsCertificates() throws IOException, GeneralSecurityException {
+        final var expected = publicAuthorities().subList(0, 2);
+        final var pem = new StringBuilder();
+        for (final var certificate : expected) {
+            pem.append("subject: a comment\n-----BEGIN CERTIFICATE-----\n")
+                    .append(Base64.getMimeEncoder().encodeToString(certificate.getEncoded()))
+                    .append("\n-----END CERTIFICATE-----\n");
+        }
+        final var authorities = Files.writeString(this.directory.resolve("ca.pem"), pem);
+        assertEquals(expected, upstreamOf(this.load(withKey("caFile: " + authorities))).authorities());
+    }
+
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '"', textBlock = """
+            "[Files.Example.ORG]",                        files.example.org
+            "['files.example.org:443']",                  files.example.org
+            "[FILES.example.org:8443]",                   files.example.org:8443
+            "[files.example.org:1, 'files.example.org:65535']", files.example.org:1 files.example.org:65535
+            "['[2001:DB8::1]:443']",                      [2001:db8::1]
+            "[files.example.org, FILES.example.org:443]", files.example.org
+            """)
+    void storesAllowedHostsInOneForm(final String written, final String stored) throws IOException {
+        assertEquals(Set.of(stored.split(" ")),
+                upstreamOf(this.load(withKey("allowedHosts: " + written))).allowedHosts());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "https://pypi.org/, files.pythonhosted.org", "https://PyPI.org:443/, files.pythonhosted.org",
+            "https://registry-1.docker.io/, production.cloudfront.docker.com",
+            "https://ghcr.io/, pkg-containers.githubusercontent.com",
+            "https://quay.io/, cdn.quay.io cdn01.quay.io cdn02.quay.io cdn03.quay.io cdn04.quay.io cdn05.quay.io "
+                    + "cdn06.quay.io",
+            "https://repo.maven.apache.org/maven2/, ''", "https://registry.k8s.io/, ''",
+            "https://pypi.org.example.org/, ''" })
+    void knownRegistriesHaveTheirDownloadHosts(final String url, final String hosts) throws IOException {
+        assertEquals(hosts.isEmpty() ? Set.of() : Set.of(hosts.split(" ")),
+                upstreamOf(this.load(with(UPSTREAM_URL, url))).allowedHosts());
+    }
+
+    @Test
+    void listReplacesTheKnownHosts() throws IOException {
+        final var yaml = with(UPSTREAM_URL, "https://pypi.org/\n        allowedHosts: [files.example.org]");
+        assertEquals(Set.of("files.example.org"), upstreamOf(this.load(yaml)).allowedHosts());
+    }
+
+    @Test
+    void permitsNothingPrivateByDefault() throws IOException {
+        final var upstream = upstreamOf(this.load(VALID));
+        assertEquals(List.of(), upstream.privateAddresses());
+        assertEquals(List.of(), upstream.authorities());
+    }
+
+    @Test
+    void loadsPrivateAddresses() throws IOException {
+        final var yaml = withKey("privateAddresses: [192.168.1.0/24, '::1/128', 127.0.0.0/8, 'fd00::/8']");
+        assertEquals(
+                Stream.of("192.168.1.0/24", "::1/128", "127.0.0.0/8", "fd00::/8").map(AddressRange::parse).toList(),
+                upstreamOf(this.load(yaml)).privateAddresses());
     }
 
     /** Each level names the one before it several times: few lines, but width^levels nodes if aliases are followed. */
@@ -295,7 +439,7 @@ class ConfigLoaderTest {
     void loadsExample() {
         final var config =
                 ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"), Map.of("DOCKERHUB_TOKEN", "hunter2"));
-        assertEquals(List.of("maven", "npm", "pypi", "dockerhub", "ghcr", "quay", "k8s"),
+        assertEquals(List.of("maven", "npm", "pypi", "dockerhub", "ghcr", "quay", "k8s", "internal"),
                 config.repositories().stream().map(Repository::name).toList());
         final var maven = config.repositories().getFirst();
         assertEquals(Format.MAVEN, maven.format());
@@ -305,14 +449,41 @@ class ConfigLoaderTest {
         final var login = config.repositories().get(3).upstreams().getFirst().credentials().orElseThrow();
         assertEquals("example-user", login.username());
         assertEquals("hunter2", login.password().reveal());
+        final var internal = config.repositories().getLast().upstreams().getFirst();
+        assertEquals(Set.of("files.example.org"), internal.allowedHosts());
+        assertEquals(List.of(AddressRange.parse("192.168.1.0/24")), internal.privateAddresses());
     }
 
     private static String with(final String target, final String replacement) {
         return VALID.replace(target, replacement);
     }
 
+    /** {@link #VALID} with one more key for its upstream, on line 7. */
+    private static String withKey(final String line) {
+        return with(UPSTREAM_URL, UPSTREAM_URL + "\n        " + line);
+    }
+
+    private static String withHost(final String host) {
+        return withKey("allowedHosts: ['" + host + "']");
+    }
+
+    private static String withRange(final String range) {
+        return withKey("privateAddresses: ['" + range + "']");
+    }
+
+    private static Upstream upstreamOf(final NucleusConfig config) {
+        return config.repositories().getFirst().upstreams().getFirst();
+    }
+
     private static Secret passwordOf(final NucleusConfig config) {
-        return config.repositories().getFirst().upstreams().getFirst().credentials().orElseThrow().password();
+        return upstreamOf(config).credentials().orElseThrow().password();
+    }
+
+    /** The CAs the JVM trusts, as certificates to load. */
+    private static List<X509Certificate> publicAuthorities() throws GeneralSecurityException {
+        final var trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init((KeyStore) null);
+        return List.of(((X509TrustManager) trust.getTrustManagers()[0]).getAcceptedIssuers());
     }
 
     private String withSecretFile(final String content) throws IOException {

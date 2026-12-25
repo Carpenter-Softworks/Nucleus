@@ -22,6 +22,16 @@ repositories:
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
     # private registry beside a public one: during an outage of the private one,
     # the public one would answer for its names.
+    # An upstream may also name:
+    # - allowedHosts: other hosts it may send downloads to, exactly as host or
+    #   host:port, always over https. Without it, pypi.org, registry-1.docker.io,
+    #   ghcr.io and quay.io have their known download hosts, and every other
+    #   upstream only its own. A list replaces the known ones. A refused host is in
+    #   the log.
+    # - privateAddresses: address ranges such as 192.168.1.0/24 that this upstream
+    #   may be reached at although they are not public.
+    # - caFile: an absolute path to PEM certificates that replace the public CAs
+    #   for this upstream.
     upstreams:
       - url: https://repo.maven.apache.org/maven2/
       - url: https://maven-mirror.example.net/maven2/
@@ -65,3 +75,15 @@ repositories:
     publicUrl: https://oci.example.org/registry.k8s.io/
     upstreams:
       - url: https://registry.k8s.io/
+
+  # A registry of your own on a private network, alone in its repository.
+  internal:
+    format: maven
+    publicUrl: https://internal.example.org/
+    upstreams:
+      - url: https://registry.example.org/releases/
+        allowedHosts:
+          - files.example.org
+        privateAddresses:
+          - 192.168.1.0/24
+        # caFile: /etc/nucleus/registry-ca.pem

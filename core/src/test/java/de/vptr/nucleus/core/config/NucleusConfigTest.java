@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.net.URI;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,7 +18,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class NucleusConfigTest {
 
     private static final Upstream UPSTREAM =
-            new Upstream(URI.create("https://upstream.example.net/"), Optional.empty());
+            new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(), Set.of(), List.of(), List.of());
     private static final NucleusConfig CONFIG = new NucleusConfig(
             List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")));
 
@@ -43,6 +46,20 @@ class NucleusConfigTest {
         upstreams.clear();
         repositories.clear();
         assertEquals(List.of(UPSTREAM), config.repositories().getFirst().upstreams());
+    }
+
+    @Test
+    void upstreamKeepsItsOwnCollections() {
+        final var hosts = new HashSet<>(Set.of("files.example.org"));
+        final var ranges = new ArrayList<>(List.of(AddressRange.parse("10.0.0.0/8")));
+        final var authorities = new ArrayList<X509Certificate>();
+        final var upstream = new Upstream(UPSTREAM.url(), Optional.empty(), hosts, ranges, authorities);
+        hosts.clear();
+        ranges.clear();
+        authorities.add(null);
+        assertEquals(Set.of("files.example.org"), upstream.allowedHosts());
+        assertEquals(List.of(AddressRange.parse("10.0.0.0/8")), upstream.privateAddresses());
+        assertEquals(List.of(), upstream.authorities());
     }
 
     private static Repository repository(final String publicUrl) {

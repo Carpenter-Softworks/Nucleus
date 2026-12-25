@@ -1,3 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Required: the parent POM runs SpotBugs with ${project.basedir}/spotbugs-exclude.xml. -->
-<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0" />
+<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0">
+  <!-- InetAddress cannot be changed after it is made, so there is nothing to copy. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.config.AddressRange" />
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2" />
+  </Match>
+  <!-- The host is lower-cased only after the check that it is printable ASCII, so no other character
+       can turn into one of its letters. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.config.ConfigLoader" />
+    <Method name="allowedHost" />
+    <Bug pattern="IMPROPER_UNICODE" />
+  </Match>
+</FindBugsFilter>
