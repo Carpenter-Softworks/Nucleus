@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -28,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -42,6 +42,7 @@ import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.DenyRules;
+import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
 /** What requests get for content that a deny rule names, which is never a stored copy of it. */
@@ -52,16 +53,14 @@ class DeniedFillTest {
     private static final byte[] LARGE = Contents.ofLength(2 * HOLD_BACK + 1000);
     /** Short enough to be described only once verified. */
     private static final byte[] SMALL = Contents.ofLength(500);
+    /** How long a request waits with a copy that can stand in. Short, as in {@link RefreshWaitTest}. */
+    private static final Duration WAIT = Duration.ofMillis(5);
 
     @TempDir
     private Path root;
 
     private static DenyRules denying(final byte[] content) {
         return new DenyRules(Set.of(Contents.sha256(content)), Map.of());
-    }
-
-    private static Stream<Boolean> methods() {
-        return Stream.of(false, true);
     }
 
     /** A cache that holds the old content, stale or older, and has a rule against it since a restart. */
@@ -75,10 +74,15 @@ class DeniedFillTest {
         return cache.index().find(INDEX.key()).orElseThrow();
     }
 
+    /** The first of the exception and its causes that has the type. */
+    private static <T extends Throwable> T cause(final Throwable failure, final Class<T> type) {
+        return Stream.iterate(failure, Objects::nonNull, Throwable::getCause).filter(type::isInstance).map(type::cast)
+                .findFirst().orElseThrow();
+    }
+
     /** Finds the denial, which a request of a shared fill has one step further down, and checks its rule. */
     private static DeniedException assertDenial(final Throwable failure, final String rule) {
-        final var denial = Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
-                .filter(DeniedException.class::isInstance).map(DeniedException.class::cast).findFirst().orElseThrow();
+        final var denial = cause(failure, DeniedException.class);
         assertEquals(rule, denial.rule());
         return denial;
     }
@@ -116,14 +120,11 @@ class DeniedFillTest {
         assertEquals(List.of(), cache.filesIn(""));
         assertEquals(Optional.empty(), cache.index().find(TestCache.JAR.key()));
         assertEquals(1, upstream.fetches());
-        assertEquals(1, cache.failures().size());
-        final var failure = assertInstanceOf(FillException.class, cache.failures().getFirst());
-        assertEquals(Reason.DENIED, failure.reason());
-        assertDenial(failure, LARGE);
+        assertTold(cache, LARGE);
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void advertisedDigestIsRefusedBeforeAnythingIsRead(final boolean head) throws Exception {
         final var cache = new TestCache(this.root).restartedWith(denying(LARGE));
         final var upstream = new FedUpstream(LARGE);
@@ -137,7 +138,7 @@ class DeniedFillTest {
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void deniedPathIsNeitherFetchedNorServed(final boolean head) throws Exception {
         final var open = new TestCache(this.root);
         Stored.store(open, INDEX, Duration.ZERO);
@@ -152,7 +153,7 @@ class DeniedFillTest {
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void storedDeniedContentThatNeverChangesIsNotFetchedAgain(final boolean head) throws Exception {
         final var open = new TestCache(this.root);
         Stored.store(open, TestCache.JAR, Duration.ZERO);
@@ -163,7 +164,7 @@ class DeniedFillTest {
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void contentThatTheUpstreamReplacedIsServed(final boolean head) throws Exception {
         final var cache = this.denied(STALE);
         assertServed(cache, INDEX, Contents.sending(SMALL, SMALL), head, SMALL);
@@ -176,7 +177,6 @@ class DeniedFillTest {
                 .flatMap(failing -> Stream.of(STALE, Stored.EXPIRED).map(age -> Arguments.of(failing, age)));
     }
 
-    /** New content is passed on as it arrives, since no copy can take its place. */
     @ParameterizedTest
     @MethodSource("passingFailures")
     void passingFailureNeverGivesTheDeniedCopy(final StaleFillTest.Passing failing, final Duration age)
@@ -190,9 +190,31 @@ class DeniedFillTest {
         cache.assertNothingLeft();
         assertTold(cache, OLD);
         // With why no new content took the copy's place.
-        final var told = Objects.requireNonNull(cache.failures().getFirst().getCause());
-        assertNotNull(told.getCause());
+        final Class<? extends IOException> expected = switch (failing) {
+            case UNREACHABLE_UPSTREAM, UNREACHABLE_BODY -> UpstreamUnavailableException.class;
+            case BROKEN_BODY, CUT_OFF -> BrokenBodyException.class;
+            case NOT_FOUND_AT_FALLBACK -> FillException.class;
+        };
+        final var why = cause(assertDenial(cache.failures().getFirst(), OLD), expected);
+        if (why instanceof final FillException answer) {
+            assertEquals(Reason.NOT_FOUND, answer.reason());
+        }
         assertEquals(entry, entry(cache));
+    }
+
+    /** Such content is passed on as it arrives, since no copy can take its place. */
+    @Test
+    void newContentIsPassedOnAsItArrivesWhileTheCopyIsDenied() throws Exception {
+        final var cache = this.denied(STALE);
+        final var upstream = new FedUpstream(NEW);
+        final var request = cache.request(INDEX, upstream);
+        upstream.send(NEW);
+        cache.awaitParked(1);
+        assertArrayEquals(Arrays.copyOf(NEW, NEW.length - HOLD_BACK), request.received());
+        upstream.end();
+        assertArrayEquals(NEW, request.body());
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.failures());
     }
 
     @Test
@@ -201,11 +223,71 @@ class DeniedFillTest {
         assertDenial(assertRefused(cache, INDEX, UNREACHABLE, true, Reason.DENIED), OLD);
         cache.assertNothingLeft();
         assertTold(cache, OLD);
+        cause(assertDenial(cache.failures().getFirst(), OLD), UpstreamUnavailableException.class);
+    }
+
+    /** A request with a copy that can stand in gets it after the wait, and so would not park. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void slowRefreshNeverGivesTheDeniedCopy(final boolean head) throws Exception {
+        final var open = new TestCache(this.root,
+                new FillLimits(9, 9, 9, 99, 99, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, WAIT));
+        Stored.store(open, INDEX, STALE);
+        final var cache = open.restartedWith(denying(OLD));
+        final var upstream = new FedUpstream(SMALL);
+        final var first = cache.request(INDEX, upstream);
+        cache.awaitParked(1);
+        cache.passTime(WAIT);
+        final var second = new FutureTask<Void>(() -> {
+            assertServed(cache, INDEX, UNUSED, head, SMALL);
+            return null;
+        });
+        Thread.ofVirtual().start(second);
+        cache.awaitParked(2);
+        upstream.send(SMALL);
+        upstream.end();
+        assertArrayEquals(SMALL, first.body());
+        second.get();
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.failures());
+        assertEquals(List.of(), cache.stale());
+        assertEquals(1, upstream.fetches());
+    }
+
+    /**
+     * Nothing is read of large content for a HEAD, so one without an announced digest is described as its upstream
+     * declares it, although a rule would refuse it once it is read, or has refused the copy that it replaces (ADR-24).
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void headDescribesLargeContentWithoutDigestUnread(final boolean replacesDeniedCopy) throws Exception {
+        final var open = new TestCache(this.root);
+        if (replacesDeniedCopy) {
+            Stored.store(open, INDEX, STALE);
+        }
+        final var resource = replacesDeniedCopy ? INDEX : TestCache.JAR;
+        final var content = replacesDeniedCopy ? NEW : LARGE;
+        final var cache = open.restartedWith(denying(replacesDeniedCopy ? OLD : LARGE));
+        final var files = cache.filesIn("");
+        final var entry = cache.index().find(resource.key());
+        final var upstream = new FedUpstream(OptionalLong.of(content.length));
+        upstream.feedAhead((buffer, offset) -> {
+            throw new IOException("the body was read");
+        });
+        final var description = cache.describing(resource, upstream).get();
+        assertEquals(content.length, description.length());
+        assertEquals(Optional.empty(), description.sha256());
+        cache.assertNothingLeft();
+        assertEquals(files, cache.filesIn(""));
+        assertEquals(entry, cache.index().find(resource.key()));
+        assertEquals(List.of(), cache.failures());
+        assertEquals(List.of(), cache.stale());
+        assertEquals(List.of(), cache.removals());
     }
 
     /** As {@link StaleFillTest#noPlaceForTheFillGivesTheStoredCopy}, where there is no copy to give. */
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void noPlaceForTheRefreshNeverGivesTheDeniedCopy(final boolean head) throws Exception {
         final var open = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
         Stored.store(open, INDEX, STALE);
@@ -279,25 +361,30 @@ class DeniedFillTest {
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void removedDeniedContentThatIsKeptIsRefused(final boolean head) throws Exception {
         final var open = new TestCache(this.root);
         Stored.store(open, KEPT, STALE);
         final var cache = open.restartedWith(denying(OLD));
         assertDenial(assertRefused(cache, KEPT, GONE, head, Reason.DENIED), OLD);
         cache.assertNothingLeft();
-        assertTold(cache, OLD);
+        assertEquals(1, cache.removals().size());
+        assertTrue(cache.removals().getFirst().kept());
+        assertEquals(1, cache.failures().size());
+        final var denial = assertDenial(cache.failures().getFirst(), OLD);
+        assertEquals(Reason.NOT_FOUND, assertInstanceOf(FillException.class, denial.getCause()).reason());
         // The answer is remembered, so nobody is asked.
         assertDenial(assertRefused(cache, KEPT, UNUSED, head, Reason.DENIED), OLD);
         cache.assertNothingLeft();
-        assertEquals(List.of(), cache.removals());
+        assertEquals(1, cache.removals().size());
+        assertEquals(2, cache.failures().size());
         assertTrue(cache.index().find(KEPT.key()).isPresent());
         cache.passTime(MINUTE);
         assertServed(cache, KEPT, Contents.sending(SMALL, SMALL), head, SMALL);
     }
 
     @ParameterizedTest
-    @MethodSource("methods")
+    @ValueSource(booleans = { false, true })
     void removedDeniedContentIsDroppedAsAnyOther(final boolean head) throws Exception {
         final var cache = this.denied(STALE);
         assertRefused(cache, INDEX, GONE, head, Reason.NOT_FOUND);

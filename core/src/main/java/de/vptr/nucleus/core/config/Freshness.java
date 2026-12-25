@@ -15,7 +15,7 @@ import java.time.Instant;
  */
 public record Freshness(Duration ttl, Duration maxStale, boolean keepRemoved) {
 
-    /** What the content's age allows. */
+    /** What may be done with stored content. */
     public enum Currency {
         /** It can be served without asking the upstream. */
         CURRENT,

@@ -371,8 +371,9 @@ class ConfigLoaderTest {
     @ParameterizedTest
     @CsvSource({ "org/example/lib/1.4.2, org/example/lib/1.4.2", "org/example/lib/, org/example/lib",
             "left-pad, left-pad", "@example/lib, @example/lib",
-            "library/app/manifests/sha256:ab, " + "library/app/manifests/sha256:ab",
-            ".hidden/..a/b.., .hidden/..a/b.." })
+            "library/app/manifests/sha256:ab, library/app/manifests/sha256:ab",
+            "library/app/blobs/sha512:ab, library/app/blobs/sha512:ab",
+            "simple/lib-1.0+cu118~1_x.whl, simple/lib-1.0+cu118~1_x.whl", ".hidden/..a/b.., .hidden/..a/b.." })
     void readsDeniedPathWithoutTrailingSlash(final String written, final String path) throws IOException {
         assertEquals(Set.of(path), this.load(withRepositoryKey("deniedPaths: ['" + written + "']")).repositories()
                 .getFirst().deniedPaths());
@@ -381,11 +382,14 @@ class ConfigLoaderTest {
     @ParameterizedTest
     @ValueSource(strings = { "/org/example", "/", "org//example", "org/example//", "./org", "org/./lib", "org/lib/..",
             "..", "org/example/*", "org.example:lib:1.4.2", "https://repo.example.org/lib", "sha256:" + HEX,
-            "org/exa\\u0007mple", "org/exa\\u0085mple" })
+            "org/exa\\u0007mple", "org/exa\\u0085mple", "org/exa\\u200Bmple", "org/exa\\u00A0mple", "org/lib ",
+            "org/a org/b", "org/example/a\n      org/example/b", "org/example/lib#1", "org/example/1.?",
+            "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX })
     void refusesDeniedPath(final String path) throws IOException {
-        assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
-                + "org/example/lib/1.4.2, without a wildcard, a leading slash, an empty or a dot segment, or a colon "
-                + "in its first segment",
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
+                        + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, a space or an "
+                        + "invisible character, any of *?#%\\, or a colon other than in a digest",
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 

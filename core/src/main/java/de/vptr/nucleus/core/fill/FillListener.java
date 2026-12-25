@@ -43,11 +43,10 @@ public interface FillListener {
 
     /**
      * Called once for each refresh in which the first mirror said that stored content is gone, before the requests are
-     * told. It is not called for a copy that would be kept but that a deny rule names: that fill has failed. Unless
-     * overridden, this counts as a failure.
+     * told. Unless overridden, this counts as a failure.
      *
      * @param kept
-     *            whether the copy is still served; otherwise its index entry is removed
+     *            whether the copy is kept, and served unless a deny rule names it; otherwise its index entry is removed
      * @param cause
      *            the upstream's answer
      */

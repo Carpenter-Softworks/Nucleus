@@ -9,15 +9,18 @@ import java.util.stream.Collectors;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
-/** Reads the lists of what is not served. What could never match anything is refused, since nobody would notice. */
+/**
+ * Reads the lists of what is not served. Common mistakes are refused, since a rule that matches nothing gives no sign.
+ */
 final class DeniedContent {
 
     private static final Pattern SHA256 = Pattern.compile("sha256:([0-9a-fA-F]{64})");
     /**
-     * An empty segment or a dot segment, a wildcard, a control character, or the colon of a URL, a digest or a
-     * package's coordinates.
+     * An empty segment or a dot segment, a wildcard, a comment or an encoded character, a space, which two entries on
+     * one line leave too, anything invisible, or a colon as in a URL, coordinates or a tag, but not in a digest.
      */
-    private static final Pattern NOT_A_PATH = Pattern.compile("(^|/)\\.{0,2}(/|$)|\\*|\\p{Cc}|^[^/]*:");
+    private static final Pattern NOT_A_PATH =
+            Pattern.compile("(^|/)\\.{0,2}(/|\\z)|[*?#%\\\\\\p{Z}\\p{C}]|(?<!/sha(256|512)):");
 
     private DeniedContent() {
     }
@@ -38,7 +41,8 @@ final class DeniedContent {
             final var path = node.text().replaceFirst("/\\z", "");
             if (NOT_A_PATH.matcher(path).find()) {
                 throw node.error("must be a path within the repository, such as org/example/lib/1.4.2, without a "
-                        + "wildcard, a leading slash, an empty or a dot segment, or a colon in its first segment");
+                        + "leading slash, an empty or a dot segment, a space or an invisible character, any of "
+                        + "*?#%\\, or a colon other than in a digest");
             }
             return path;
         });

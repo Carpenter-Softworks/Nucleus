@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -160,16 +161,25 @@ class FillLogTest {
         }
     }
 
+    /**
+     * No thread goes on before all of them have read the clock, so they look for the last line's time together. That
+     * makes it likely, but no promise, that a look and a note which are two steps log more than once here: the threads
+     * can still run one after another from there.
+     */
     @Test
     void logsDenialsThatComeAtOnceOnce() throws Exception {
-        final var fillLog = new FillLog(() -> 0);
         final var start = new CyclicBarrier(8);
-        try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var calls = IntStream.range(0, start.getParties()).mapToObj(i -> executor.submit(() -> {
+        final var fillLog = new FillLog(() -> {
+            try {
                 start.await();
-                fillLog.failed(KEY, denial("a"));
-                return null;
-            })).toList();
+            } catch (final InterruptedException | BrokenBarrierException e) {
+                throw new IllegalStateException(e);
+            }
+            return 0;
+        });
+        try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var calls = IntStream.range(0, start.getParties())
+                    .mapToObj(_ -> executor.submit(() -> fillLog.failed(KEY, denial("a")))).toList();
             for (final var call : calls) {
                 call.get();
             }

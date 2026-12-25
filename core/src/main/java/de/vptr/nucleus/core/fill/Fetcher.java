@@ -21,7 +21,7 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 /**
  * The work of a fill, done on its thread: from the upstream into the store, within the {@link FillLimits}. Where the
  * upstream fails for a passing reason, a stored copy that is stale stands in (ADR-23). A copy that a deny rule names
- * never does: where it would have, the fill is refused (ADR-24).
+ * never does: the fill is refused instead (ADR-24).
  */
 final class Fetcher {
 
@@ -66,18 +66,19 @@ final class Fetcher {
         try {
             return this.lookUpOrRefresh(fill, resource, client, source);
         } catch (final DeniedException e) {
-            throw denied(e);
+            throw FillException.denied(e);
         }
     }
 
-    /** What a request or a fill throws for a refusal of the store. */
-    static FillException denied(final DeniedException refusal) {
-        return new FillException(Reason.DENIED, "A deny rule names the resource or its content", refusal);
-    }
-
-    /** The refusal that takes the place of a stored copy which a deny rule names. */
-    private static Optional<DeniedException> denial(final Optional<StoredBlob> stored) {
-        return ofCurrency(stored, Currency.DENIED).map(blob -> new DeniedException(blob.entry().sha256().toString()));
+    /** Refuses a stored copy that a deny rule names. The cause is why no new content takes its place, for the log. */
+    private static void refuseDenied(final Optional<StoredBlob> stored, final IOException cause)
+            throws DeniedException {
+        final var denied = ofCurrency(stored, Currency.DENIED);
+        if (denied.isPresent()) {
+            final var refusal = new DeniedException(denied.get().entry().sha256().toString());
+            refusal.initCause(cause);
+            throw refusal;
+        }
     }
 
     private Content lookUpOrRefresh(final Fill fill, final Resource resource, final String client,
@@ -89,13 +90,10 @@ final class Fetcher {
         }
         if (this.missing.contains(resource.key())) {
             // Without asking, and so without remembering it anew.
+            final var answer = FillException.notFound("The upstream said that there is no such content");
             final var kept = stored.filter(_ -> keepsRemoved(resource));
-            final var denial = denial(kept);
-            if (denial.isPresent()) {
-                throw denial.get();
-            }
-            return new Published(
-                    kept.orElseThrow(() -> FillException.notFound("The upstream said that there is no such content")));
+            refuseDenied(kept, answer);
+            return new Published(kept.orElseThrow(() -> answer));
         }
         final var paused =
                 ofCurrency(stored, Currency.STALE).filter(_ -> this.pauses.isPaused(resource.key().repository()));
@@ -149,12 +147,7 @@ final class Fetcher {
         // First: without a stale copy, readers may already have some of the new content. Such a fill must never end in
         // a copy, or they would be given bytes that are not verified.
         if (ofCurrency(stored, Currency.STALE).isEmpty()) {
-            final var denial = denial(stored);
-            if (denial.isPresent()) {
-                // With why no new content took the copy's place, for the log.
-                denial.get().initCause(cause);
-                throw denial.get();
-            }
+            refuseDenied(stored, cause);
             throw cause;
         }
         // Looked up again: making room for the new content can have evicted it, and it can have expired.
@@ -181,13 +174,10 @@ final class Fetcher {
             }
         }
         this.missing.add(key);
-        final var denial = denial(kept);
-        if (denial.isPresent()) {
-            throw denial.get();
-        }
         if (stored.isPresent()) {
             this.listener.gone(key, kept.isPresent(), answer);
         }
+        refuseDenied(kept, answer);
         return new Published(kept.orElseThrow(() -> answer));
     }
 

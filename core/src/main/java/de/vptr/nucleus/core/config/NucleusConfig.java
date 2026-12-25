@@ -8,7 +8,7 @@ import java.util.stream.Stream;
 
 import de.vptr.nucleus.core.digest.Digest;
 
-/** The content of the configuration file. No repository serves content with one of the {@code deniedDigests}. */
+/** The content of the configuration file. The {@code deniedDigests} are for all repositories. */
 public record NucleusConfig(List<Repository> repositories, Store store, Set<Digest> deniedDigests) {
 
     public NucleusConfig {

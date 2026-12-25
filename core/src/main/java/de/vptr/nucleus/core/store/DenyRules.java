@@ -3,7 +3,6 @@ package de.vptr.nucleus.core.store;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import de.vptr.nucleus.core.digest.Digest;
 
@@ -11,7 +10,7 @@ import de.vptr.nucleus.core.digest.Digest;
  * What the store does not let out (ADR-24).
  *
  * @param digests
- *            content that no repository serves
+ *            content that no repository is to serve
  * @param paths
  *            what a repository, named by the key, does not serve: each path covers itself and everything below it by
  *            whole segments. A path has no leading or trailing slash
@@ -28,12 +27,9 @@ public record DenyRules(Set<Digest> digests, Map<String, Set<String>> paths) {
 
     /** Refuses a key whose path a rule of its repository covers. */
     void check(final ResourceKey key) throws DeniedException {
-        final var denied = this.paths.getOrDefault(key.repository(), Set.of());
-        final var path = key.path();
-        // The path's own starts, so that the cost does not grow with the number of rules.
-        final var rule =
-                IntStream.rangeClosed(0, path.length()).filter(end -> end == path.length() || path.charAt(end) == '/')
-                        .mapToObj(end -> path.substring(0, end)).filter(denied::contains).findFirst();
+        final var path = key.path() + "/";
+        final var rule = this.paths.getOrDefault(key.repository(), Set.of()).stream()
+                .filter(denied -> path.startsWith(denied + "/")).findFirst();
         if (rule.isPresent()) {
             throw new DeniedException(rule.get());
         }

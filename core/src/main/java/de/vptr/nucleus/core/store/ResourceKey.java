@@ -25,7 +25,7 @@ public record ResourceKey(String repository, String upstream, String path) {
 
     private static final int MAX_BYTES = 2000;
     /** An empty, {@code .} or {@code ..} segment; the empty one after a trailing slash does not count. */
-    private static final Pattern BAD_SEGMENT = Pattern.compile("(^|/)(\\.{0,2}/|\\.{1,2}$)");
+    private static final Pattern BAD_SEGMENT = Pattern.compile("(^|/)(\\.{0,2}/|\\.{1,2}\\z)");
 
     /** Checks the parts. */
     public ResourceKey {

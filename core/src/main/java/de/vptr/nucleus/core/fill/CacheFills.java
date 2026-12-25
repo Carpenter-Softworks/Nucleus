@@ -46,8 +46,8 @@ import de.vptr.nucleus.core.store.StoredBlob;
  * digest at all.
  *
  * <p>
- * What the store's deny rules name fails with {@link FillException.Reason#DENIED} (ADR-24), and a stored copy that they
- * name never reaches a client, not even in place of a failed refresh.
+ * A stored copy that the store's deny rules name never reaches a client, not even in place of a failed refresh. A
+ * request that gets nothing else instead fails with {@link FillException.Reason#DENIED} (ADR-24).
  */
 public final class CacheFills {
 
@@ -173,7 +173,7 @@ public final class CacheFills {
         try {
             return this.store.find(resource);
         } catch (final DeniedException e) {
-            final var refusal = Fetcher.denied(e);
+            final var refusal = FillException.denied(e);
             this.listener.failed(resource.key(), refusal);
             throw refusal;
         }

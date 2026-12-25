@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.Serial;
 
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.store.DeniedException;
 
 /** A request got no content, or not all of it. */
 public final class FillException extends IOException {
@@ -56,6 +57,11 @@ public final class FillException extends IOException {
      */
     public static FillException notFoundAtFallback(final String message) {
         return new FillException(Reason.NOT_FOUND, message, true);
+    }
+
+    /** For what the store refuses because of a deny rule. */
+    static FillException denied(final DeniedException refusal) {
+        return new FillException(Reason.DENIED, "A deny rule names the resource or its content", refusal);
     }
 
     /** Tells a refusal, and content that does not exist, from a failure. */
