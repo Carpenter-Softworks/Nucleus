@@ -982,9 +982,11 @@ answer, whatever its age. Both are logged as security events. A 404 or 410 of
 the first mirror is remembered in memory for a minute, for at most 4096 paths.
 Only time or a restart ends that.
 
-After an upstream could not be reached, the repository's stale copies are served
-without asking again for 30 seconds. Then one refresh tries. Content without a
-stored copy is asked for all the same.
+After a refresh could not reach an upstream, the repository's stale copies are
+served without asking again for 30 seconds. Then one refresh tries. Content
+without a stale copy is asked for all the same, and its failures start no pause:
+clients choose those paths, and one that always fails would hold back every
+update.
 
 Rejected:
 
@@ -1005,9 +1007,11 @@ seen by the client. New content above 64 KiB is not streamed while an old copy
 can stand in. While the first mirror is dead, each file that is not stored waits
 for its timeout. Stored release files are not asked for again, so a takedown
 does not reach them; stopping those is
-[#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). Every refresh
-downloads all of the content. Clients are not told that content is stale. The
-numbers are estimates.
+[#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). A stale path on
+which the upstream keeps failing can win the one try after each pause, and the
+others then stay stale until the upstream answers for something else. Every
+refresh downloads all of the content. Clients are not told that content is
+stale. The numbers are estimates.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 

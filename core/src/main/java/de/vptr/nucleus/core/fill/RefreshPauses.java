@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Pauses the refreshes of a repository for 30 seconds after its upstreams could not be reached. Then one refresh at a
+ * Pauses the refreshes of a repository for 30 seconds after one could not reach the upstreams. Then one refresh at a
  * time tries, one in each further 30 seconds, until an upstream answers. Safe for concurrent use.
  */
 final class RefreshPauses {
@@ -34,8 +34,9 @@ final class RefreshPauses {
         return now - began >= PAUSE && this.since.replace(repository, began, now);
     }
 
+    /** Begins a pause. One that has begun is not prolonged, so that its trial comes when it is due. */
     void unreachable(final String repository) {
-        this.since.put(repository, this.nanoClock.getAsLong());
+        this.since.putIfAbsent(repository, this.nanoClock.getAsLong());
     }
 
     void answered(final String repository) {

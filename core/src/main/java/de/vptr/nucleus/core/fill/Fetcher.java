@@ -90,7 +90,8 @@ final class Fetcher {
         } catch (final GivenUpException e) {
             throw e;
         } catch (final UpstreamUnavailableException e) {
-            this.pauses.unreachable(repository);
+            // Clients choose what has no stale copy, and could keep up the pause with a path that always fails.
+            stale.ifPresent(_ -> this.pauses.unreachable(repository));
             return this.standIn(resource.key(), stale, e);
         } catch (final BrokenBodyException e) {
             this.pauses.answered(repository);

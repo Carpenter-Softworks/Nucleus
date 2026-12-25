@@ -81,13 +81,21 @@ class RefreshPauseTest {
         cache.assertNothingLeft();
     }
 
+    /** Clients choose what is not stored, so one could hold back every update with a path that always fails. */
     @Test
-    void outageWithoutStoredCopyPausesTheRefreshesToo() throws Exception {
+    void failureWithoutStaleCopyNeitherBeginsNorProlongsPause() throws Exception {
         final var cache = this.cache();
-        assertRefused(cache, TestCache.resource("other"), UNREACHABLE, false, Reason.FAILED);
+        final var other = TestCache.resource("other");
+        assertRefused(cache, other, UNREACHABLE, false, Reason.FAILED);
         cache.awaitFillsOver();
-        assertServed(cache, INDEX, UNUSED, false, OLD);
+        assertServed(cache, INDEX, UNREACHABLE, false, OLD);
+        cache.passTime(PAUSE.minusNanos(1));
+        assertRefused(cache, other, UNREACHABLE, false, Reason.FAILED);
+        cache.awaitFillsOver();
+        cache.passTime(Duration.ofNanos(1));
+        assertServed(cache, INDEX, Contents.sending(NEW, NEW), false, NEW);
         cache.assertNothingLeft();
+        assertEquals(1, cache.stale().size(), "the refresh was asked for both times");
     }
 
     @Test

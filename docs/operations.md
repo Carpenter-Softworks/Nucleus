@@ -96,8 +96,8 @@ or a tag, is asked for again once its `ttl` is over. If that fails because the
 upstream cannot be reached, answers 5xx or 429, or breaks off, nucleus serves
 the copy it has, for as long as `maxStale` allows. The same happens if only a
 later mirror answered, and with a 404 or 410, or if nucleus has no place or no
-room for the download. After an upstream could not be reached, its repository's
-copies are served without asking for 30 seconds at a time.
+room for the download. After such a refresh could not reach the upstream, the
+repository's copies are served without asking for 30 seconds at a time.
 
 Each refresh that fails like this logs a WARN line that starts with "Refresh
 failed, serving the copy of", then the time that copy was fetched, and the

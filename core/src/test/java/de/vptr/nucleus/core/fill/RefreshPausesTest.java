@@ -38,6 +38,15 @@ class RefreshPausesTest {
     }
 
     @Test
+    void anotherFailureDoesNotProlongThePause() {
+        this.pauses.unreachable("a");
+        this.nanos.addAndGet(PAUSE - 1);
+        this.pauses.unreachable("a");
+        this.nanos.incrementAndGet();
+        assertTrue(this.pauses.mayRefresh("a"));
+    }
+
+    @Test
     void anAnswerEndsThePause() {
         this.pauses.unreachable("a");
         this.pauses.answered("a");
