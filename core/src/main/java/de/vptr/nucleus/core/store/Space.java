@@ -185,7 +185,12 @@ final class Space {
             synchronized (Space.this.monitor) {
                 final var more = size - this.promised;
                 this.refuseWhatNoRemovalHelps(size, more);
-                this.refuseWhatTheDiskCannotHold(more);
+                final var all = Space.this.total;
+                // What the files can still grow by: the promised bytes not yet written, but no further than the limit,
+                // from where on something goes for every byte. Below zero after the limit was lowered: making room
+                // frees disk.
+                this.refuseWhatTheDiskCannotHold(
+                        Math.min(all.promised + more - all.written, all.limit - all.stored - all.written), more);
                 this.tallies.forEach(tally -> tally.promised += more);
                 this.promised = size;
             }
@@ -224,7 +229,9 @@ final class Space {
             }
         }
 
-        private void count(final long more) {
+        private void count(final long more) throws StoreFullException {
+            // Again: what is stored was an upper bound when this was promised, and others use the disk too.
+            this.refuseWhatTheDiskCannotHold(more, more);
             this.tallies.forEach(tally -> tally.written += more);
             this.written += more;
         }
@@ -239,11 +246,7 @@ final class Space {
             }
         }
 
-        private void refuseWhatTheDiskCannotHold(final long more) throws StoreFullException {
-            final var all = Space.this.total;
-            // What the files can still grow by: the promised bytes not yet written, but no further than the limit, from
-            // where on something goes for every byte. Below zero after the limit was lowered: making room frees disk.
-            final var growth = Math.min(all.promised + more - all.written, all.limit - all.stored - all.written);
+        private void refuseWhatTheDiskCannotHold(final long growth, final long more) throws StoreFullException {
             if (growth > Space.this.files.usableSpace(Space.this.blobs) - Space.this.reserve) {
                 throw new StoreFullException("Taking " + more + " more bytes would leave less than "
                         + Space.this.reserve + " bytes of disk free");

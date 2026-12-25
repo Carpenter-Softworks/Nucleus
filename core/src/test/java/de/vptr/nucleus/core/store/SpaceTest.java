@@ -578,6 +578,28 @@ class SpaceTest {
         }
     }
 
+    /**
+     * Content published again counts twice until the next look into the index, so the store seems nearly full and the
+     * download seems to replace what is there. In truth it would grow into what is to stay free.
+     */
+    @Test
+    void downloadStopsBeforeItTakesWhatIsToStayFree() throws IOException {
+        final var disk = this.disk(60);
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(100, Map.of(), 10), disk);
+        for (var i = 0; i < 9; i++) {
+            store(store, resource("r" + i), "xxxxxxxxxx");
+        }
+        try (var staged = store.stage(resource("large"), Set.of())) {
+            staged.expect(45);
+            for (var i = 0; i < 4; i++) {
+                write(staged, "llllllllll");
+            }
+            assertThrows(StoreFullException.class, () -> write(staged, "lllll"));
+            assertEquals(10, disk.usableSpace(this.root));
+        }
+        assertTrue(store.find(resource("r0")).isPresent());
+    }
+
     /** 30 bytes of the disk are free and 50 are to stay so, which only removing what is over the limit reaches. */
     @Test
     void loweredLimitOnFullDiskLetsContentInAndFreesTheDisk() throws IOException {
