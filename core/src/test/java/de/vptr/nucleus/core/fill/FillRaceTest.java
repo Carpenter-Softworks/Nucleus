@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -38,6 +39,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoreLimits;
+import de.vptr.nucleus.core.upstream.BrokenBodyException;
 
 /**
  * Requests that come and go at the moment a fill changes. The tests that fix the order prove one interleaving each; the
@@ -80,39 +82,107 @@ class FillRaceTest {
         upstream.feedAhead((buffer, offset) -> -1);
     }
 
-    /** The request looks into the index before the content is published, and for a fill after that. */
-    @Test
-    void lateRequestDoesNotFetchAgain() throws Exception {
+    /** A request that has looked into the index and looks for a fill only once the test lets it. */
+    private record Late(TestCache cache, Resource resource, Checkpoint searched, Request request) {
+    }
+
+    /** Over a cache with nothing stored, or with a stale copy of the resource. */
+    private Late late(final boolean stale) throws Exception {
         final var cache = new TestCache(this.root);
+        if (stale) {
+            Stored.store(cache, Stored.INDEX, Stored.STALE);
+        }
+        final var resource = stale ? Stored.INDEX : TestCache.JAR;
         final var searched = new Checkpoint();
         cache.index().afterNextFind(searched);
-        final var late = cache.request(UNUSED);
+        final var request = cache.request(resource, UNUSED);
         searched.awaitArrival();
-        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        return new Late(cache, resource, searched, request);
+    }
+
+    /**
+     * The request looks into the index before the content is published, and for a fill after that. It finds nothing, or
+     * a stale copy.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void lateRequestDoesNotFetchAgain(final boolean stale) throws Exception {
+        final var late = this.late(stale);
+        final var cache = late.cache();
+        assertArrayEquals(CONTENT, cache.request(late.resource(), Contents.sending(CONTENT, CONTENT)).body());
         cache.awaitFillsOver();
-        searched.open();
-        assertArrayEquals(CONTENT, late.body());
+        late.searched().open();
+        assertArrayEquals(CONTENT, late.request().body());
         cache.assertNothingLeft();
     }
 
     /** The same, except that the fill is still there: the content is published and its readers do not know yet. */
-    @Test
-    void requestJoiningPublishedFillGetsItsContent() throws Exception {
-        final var cache = new TestCache(this.root);
-        final var searched = new Checkpoint();
-        cache.index().afterNextFind(searched);
-        final var late = cache.request(UNUSED);
-        searched.awaitArrival();
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void requestJoiningPublishedFillGetsItsContent(final boolean stale) throws Exception {
+        final var late = this.late(stale);
+        final var cache = late.cache();
         final var published = new Checkpoint();
         cache.index().afterPublish(published);
-        final var early = cache.request(Contents.sending(CONTENT, CONTENT));
+        final var early = cache.request(late.resource(), Contents.sending(CONTENT, CONTENT));
         published.awaitArrival();
-        searched.open();
+        late.searched().open();
         cache.awaitParked(2);
         published.open();
         assertArrayEquals(CONTENT, early.body());
-        assertArrayEquals(CONTENT, late.body());
+        assertArrayEquals(CONTENT, late.request().body());
         cache.assertNothingLeft();
+    }
+
+    /** The request found the copy before it was removed, and looks for a fill after that. */
+    @Test
+    void lateRequestDoesNotGetTheRemovedCopy() throws Exception {
+        final var late = this.late(true);
+        final var cache = late.cache();
+        cache.request(Stored.INDEX, Stored.GONE).failure(FillException.class);
+        cache.awaitFillsOver();
+        late.searched().open();
+        assertEquals(Reason.NOT_FOUND, late.request().failure(FillException.class).reason());
+        assertEquals(0, late.request().received().length);
+        cache.assertNothingLeft();
+    }
+
+    /**
+     * Requests that wait no time for a refresh meet its end. They get the copy or the new content, all of one of them,
+     * whether the refresh succeeds or not.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void requestMeetsTheEndOfTheRefresh(final boolean broken) throws Exception {
+        final var cache = new TestCache(this.root,
+                new FillLimits(2, 2, 2, 2, 2, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, Duration.ZERO));
+        for (var round = 0; round < ROUNDS; round++) {
+            Stored.store(cache, Stored.INDEX, Stored.STALE);
+            final var barrier = new CyclicBarrier(2);
+            final var upstream = new FedUpstream(CONTENT);
+            final var early = cache.request(Stored.INDEX, upstream);
+            // Both wait no time, so the first can have the copy before the fill has asked.
+            TestCache.await(() -> upstream.fetches() == 1);
+            upstream.send(CONTENT);
+            // Before the refresh can end, or a slow start could give it the new content.
+            assertArrayEquals(Stored.OLD, early.body());
+            upstream.feed((buffer, offset) -> {
+                meet(barrier);
+                if (broken) {
+                    throw new BrokenBodyException("broke off");
+                }
+                return -1;
+            });
+            final var late = new Request(() -> {
+                meet(barrier);
+                // It joins the refresh, or finds its content, or starts another one.
+                return cache.open(Stored.INDEX, Contents.sending(CONTENT, CONTENT));
+            });
+            final var received = late.body();
+            assertArrayEquals(received.length == CONTENT.length ? CONTENT : Stored.OLD, received);
+            cache.assertNothingLeft();
+            cache.index().evict(Stored.INDEX.key());
+        }
     }
 
     /** The request joins the fill, finds its content stored, or comes after its failure and starts another. */

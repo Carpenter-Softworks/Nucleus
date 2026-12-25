@@ -2,6 +2,7 @@ package de.vptr.nucleus.app.fill;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -34,8 +35,9 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * credentials out of all other messages.
  *
  * <p>
- * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
- * refused address or certificate, which ends with the host instead of a resource.
+ * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
+ * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
+ * and the one for a refused address or certificate, which ends with the host instead of a resource.
  */
 public final class FillLog implements FillListener, RefusalListener {
 
@@ -47,19 +49,33 @@ public final class FillLog implements FillListener, RefusalListener {
 
     @Override
     public void failed(final ResourceKey key, final IOException cause) {
-        final var chain = chain(cause).toList();
-        final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
-        final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
-                .collect(Collectors.joining(", caused by "));
-        final var refused = chain.stream().anyMatch(
+        final var refused = chain(cause).anyMatch(
                 reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
-        warn((refused ? "Security event, no content: " : "No content: ") + reasons + "; for " + key);
+        warn(refused ? "Security event, no content" : "No content", cause, key);
+    }
+
+    @Override
+    public void stale(final ResourceKey key, final Instant fetchedAt, final IOException cause) {
+        warn("Refresh failed, serving the copy of " + fetchedAt, cause, key);
+    }
+
+    @Override
+    public void gone(final ResourceKey key, final boolean kept, final IOException cause) {
+        warn("Security event, removed upstream, copy " + (kept ? "kept" : "dropped"), cause, key);
     }
 
     @Override
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
+    }
+
+    private static void warn(final String event, final IOException cause, final ResourceKey key) {
+        final var chain = chain(cause).toList();
+        final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
+        final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
+                .collect(Collectors.joining(", caused by "));
+        warn(event + ": " + reasons + "; for " + key);
     }
 
     private static void warn(final String line) {

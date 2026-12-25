@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
@@ -33,6 +35,8 @@ final class TestCache implements Executor {
     private final HookedIndex index = new HookedIndex();
     private final AtomicLong nanos = new AtomicLong();
     private final List<IOException> failures = new CopyOnWriteArrayList<>();
+    private final List<Stale> stale = new CopyOnWriteArrayList<>();
+    private final List<Removal> removals = new CopyOnWriteArrayList<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final List<Thread> threads = new CopyOnWriteArrayList<>();
     private final Path root;
@@ -43,6 +47,14 @@ final class TestCache implements Executor {
     };
     private volatile Runnable beforeClockRead = () -> {
     };
+
+    /** What the listener heard of a refresh that ended in the stored copy. */
+    record Stale(ResourceKey key, Instant fetchedAt, IOException cause) {
+    }
+
+    /** What the listener heard of content that was removed upstream. */
+    record Removal(ResourceKey key, boolean kept, IOException cause) {
+    }
 
     /** Uses limits that no test reaches by accident. */
     TestCache(final Path root) throws IOException {
@@ -55,10 +67,7 @@ final class TestCache implements Executor {
 
     TestCache(final Path root, final FillLimits limits, final StoreLimits room) throws IOException {
         this.root = root;
-        this.fills = new CacheFills(BlobStore.open(root, this.index, room), limits, (key, cause) -> {
-            this.failures.add(cause);
-            this.afterFailure.run();
-        }, this, () -> {
+        this.fills = new CacheFills(BlobStore.open(root, this.index, room), limits, this.listener(), this, () -> {
             this.beforeClockRead.run();
             return this.nanos.get();
         });
@@ -69,15 +78,42 @@ final class TestCache implements Executor {
                 Verification.UNVERIFIED);
     }
 
+    /** A resource whose content can change. */
+    static Resource resource(final String path, final Freshness freshness) {
+        final var jar = resource(path);
+        return new Resource(jar.key(), Optional.of(freshness), jar.minimum());
+    }
+
+    private FillListener listener() {
+        return new FillListener() {
+            @Override
+            public void failed(final ResourceKey key, final IOException cause) {
+                TestCache.this.failures.add(cause);
+                TestCache.this.afterFailure.run();
+            }
+
+            @Override
+            public void stale(final ResourceKey key, final Instant fetchedAt, final IOException cause) {
+                TestCache.this.stale.add(new Stale(key, fetchedAt, cause));
+            }
+
+            @Override
+            public void gone(final ResourceKey key, final boolean kept, final IOException cause) {
+                TestCache.this.removals.add(new Removal(key, kept, cause));
+            }
+        };
+    }
+
     /** Limits with no wait for a place, and an hour for each fill. */
     static FillLimits limits(final int fills, final int pending, final int readers, final long unwatched) {
-        return new FillLimits(fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched);
+        return new FillLimits(fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched,
+                Duration.ofHours(1));
     }
 
     /** Limits with an hour of wait for a place, so that only the test ends one, and an hour for each fill. */
     static FillLimits queueing(final int fills, final int perClient, final int perUpstream) {
         return new FillLimits(fills, perClient, perUpstream, 99, 99, Duration.ofHours(1), Duration.ofHours(1),
-                Long.MAX_VALUE);
+                Long.MAX_VALUE, Duration.ofHours(1));
     }
 
     /** Parks between two looks, because a virtual thread that spins keeps the others off the only CPU. */
@@ -125,6 +161,14 @@ final class TestCache implements Executor {
         return this.failures;
     }
 
+    List<Stale> stale() {
+        return this.stale;
+    }
+
+    List<Removal> removals() {
+        return this.removals;
+    }
+
     /** What ended the threads of fills. */
     List<Throwable> errors() {
         return this.errors;
@@ -132,6 +176,10 @@ final class TestCache implements Executor {
 
     void passTime(final Duration time) {
         this.nanos.addAndGet(time.toNanos());
+    }
+
+    BlobReader open(final Resource resource, final ContentSource source) throws IOException {
+        return this.fills.request(resource, "client", source).open();
     }
 
     BlobReader open(final ContentSource source) throws IOException {
@@ -146,8 +194,19 @@ final class TestCache implements Executor {
         return opening.get();
     }
 
+    Request request(final Resource resource, final ContentSource source) {
+        return new Request(() -> this.open(resource, source));
+    }
+
     Request request(final ContentSource source) {
         return new Request(() -> this.open(source));
+    }
+
+    /** A HEAD on a virtual thread of its own. */
+    FutureTask<Description> describing(final Resource resource, final ContentSource source) {
+        final var description = new FutureTask<>(this.fills.request(resource, "client", source)::describe);
+        Thread.ofVirtual().start(description);
+        return description;
     }
 
     /** Waits until exactly so many threads are parked in {@code open}, {@code describe} or {@code read}. */
@@ -158,6 +217,11 @@ final class TestCache implements Executor {
     /** Waits until the fill started last waits for a place, the one thing a fill waits for with a time limit. */
     void awaitQueued() {
         await(() -> this.threads.getLast().getState() == Thread.State.TIMED_WAITING);
+    }
+
+    /** Waits until the fill started last is over, while others can still run. */
+    void awaitLastFillOver() throws InterruptedException {
+        this.threads.getLast().join();
     }
 
     void awaitFillsOver() {

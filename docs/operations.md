@@ -47,8 +47,9 @@ Do not delete the row in `first_use`: that trusts whatever arrives next.
 ## Security events from fetching
 
 A message that starts with "Security event" says that nucleus refused something
-an upstream did. The same words further on can come from a client, which chooses
-the path at the end. Find out why before you change the configuration.
+an upstream did, or that an upstream no longer has what nucleus has stored. The
+same words further on can come from a client, which chooses the path at the end.
+Find out why before you change the configuration.
 
 - **A host that is not allowed:** the upstream sends downloads to a host that is
   not in its `allowedHosts`. Registries move to other hosts now and then. Check
@@ -93,10 +94,10 @@ with a firewall.
 Stored release files need no upstream. Content that can change, such as an index
 or a tag, is asked for again once its `ttl` is over. If that fails because the
 upstream cannot be reached, answers 5xx or 429, or breaks off, nucleus serves
-the copy it has, for as long as `maxStale` allows. The same happens if nucleus
-has no place or no room for the download. After an upstream could not be
-reached, its repository's copies are served without asking for 30 seconds at a
-time.
+the copy it has, for as long as `maxStale` allows. The same happens if only a
+later mirror answered, and with a 404 or 410, or if nucleus has no place or no
+room for the download. After an upstream could not be reached, its repository's
+copies are served without asking for 30 seconds at a time.
 
 Each refresh that fails like this logs a WARN line that starts with "Refresh
 failed, serving the copy of", then the time that copy was fetched, and the

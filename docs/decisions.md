@@ -963,15 +963,17 @@ Decision: an immutable resource is not fetched again while it is stored. Any
 other is current for its repository's `ttl` after it was fetched, and for
 `maxStale` after that it may stand in for a refresh that failed.
 
-Requests for expired content share one fill. It holds all of the new content
-back until that is published, whatever its size, so it can still end in the
-stored copy. It does so if the upstreams could not be reached or answered 5xx or
-429, if the body broke off, if a fallback mirror answered 404 or 410
+Requests for content that is not current share one fill. While a copy may stand
+in, the fill holds all of the new content back until that is published, whatever
+its size, so it can still end in the copy. It does so if the upstreams could not
+be reached or answered 5xx or 429, if the body broke off, if a fallback mirror
+answered 404 or 410
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
 and if nucleus has no place or no room for the fill. Every other failure is
 reported: a 401 or 403, a wrong digest, a refused redirect, an unreadable index.
-Once a refresh has run for five seconds, requests get the stored copy and the
-refresh goes on. A HEAD does the same, and its refresh downloads the content.
+Once a refresh has taken five seconds, requests get the stored copy. The refresh
+goes on, unless it still waits for a place in nucleus and nobody waits for it. A
+HEAD does the same, and its refresh downloads the content.
 
 If the first mirror answers 404 or 410 for a stored copy, `whenRemoved` decides.
 `stop`, the default, deletes the index entry, so that a later outage cannot

@@ -118,7 +118,7 @@ class BlobRequestTest {
         final var readers = new Quota("readers", 1);
         pending.take();
         final var watcher = new Fill(TestCache.JAR, new ReentrantLock(), new HashMap<>(), () -> {
-        }).watch(pending, true);
+        }, () -> 0).watch(pending, true, Optional.empty());
         watcher.close();
         assertThrows(AsynchronousCloseException.class, () -> watcher.exchange(readers));
         assertEquals(0, pending.taken());
@@ -130,7 +130,7 @@ class BlobRequestTest {
     void givenUpFillCannotBeJoined() {
         final var joinable = new HashMap<Resource, Fill>();
         final var fill = new Fill(TestCache.JAR, new ReentrantLock(), joinable, () -> {
-        });
+        }, () -> 0);
         joinable.put(TestCache.JAR, fill);
         assertTrue(fill.giveUpIfUnwatched());
         assertEquals(Map.of(), joinable);

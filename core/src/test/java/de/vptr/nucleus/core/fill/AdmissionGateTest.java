@@ -31,7 +31,8 @@ class AdmissionGateTest {
 
     private static AdmissionGate gate(final int fills, final int perClient, final int perUpstream,
             final Duration wait) {
-        return new AdmissionGate(new FillLimits(fills, perClient, perUpstream, 1, 1, wait, Duration.ZERO, 0));
+        return new AdmissionGate(
+                new FillLimits(fills, perClient, perUpstream, 1, 1, wait, Duration.ZERO, 0, Duration.ZERO));
     }
 
     /** What the gate is told of a fill that somebody waits for. */

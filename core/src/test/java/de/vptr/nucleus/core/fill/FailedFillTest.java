@@ -12,6 +12,7 @@ import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -143,6 +144,8 @@ class FailedFillTest {
         }
         this.cache.awaitFillsOver();
         assertEquals(List.of(), this.cache.failures());
+        // Nobody asks the upstream again before that.
+        this.cache.passTime(Duration.ofMinutes(1));
         this.assertNextRequestSucceeds();
     }
 

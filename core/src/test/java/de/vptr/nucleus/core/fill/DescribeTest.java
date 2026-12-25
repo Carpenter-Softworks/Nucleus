@@ -288,16 +288,16 @@ class DescribeTest {
     void onlyFillThatNobodyWantedContentOfIsGivenUpAtItsHead() throws FillException {
         final var joinable = new HashMap<Resource, Fill>();
         final var fill = new Fill(TestCache.JAR, new ReentrantLock(), joinable, () -> {
-        });
+        }, () -> 0);
         joinable.put(TestCache.JAR, fill);
         final var pending = new Quota("pending", 2);
         pending.take();
         pending.take();
-        fill.watch(pending, false);
+        fill.watch(pending, false, Optional.empty());
         assertTrue(fill.giveUpIfUnwanted());
         assertEquals(Map.of(), joinable);
         joinable.put(TestCache.JAR, fill);
-        fill.watch(pending, true).close();
+        fill.watch(pending, true, Optional.empty()).close();
         assertFalse(fill.giveUpIfUnwanted());
         assertEquals(Map.of(TestCache.JAR, fill), joinable);
     }

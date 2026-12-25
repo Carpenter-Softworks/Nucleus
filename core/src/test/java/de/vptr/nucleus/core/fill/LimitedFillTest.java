@@ -403,7 +403,7 @@ class LimitedFillTest {
         final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY);
         final var upstream = Contents.sending(CONTENT, CONTENT);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE);
+            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE, Duration.ZERO);
             final var hasty = new CacheFills(store, none, (key, cause) -> {
             }, executor);
             assertEquals("The fill took longer than PT0S",

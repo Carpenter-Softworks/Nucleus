@@ -7,9 +7,11 @@ import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.FileChannel;
 import java.nio.file.NoSuchFileException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
@@ -19,7 +21,8 @@ import de.vptr.nucleus.core.store.ResourceKey;
  * What the requests for one resource share while it is filled: the {@link FillState}, how many of them are left, and
  * whether any of them ever wanted the content rather than its description alone. The fill's thread moves the state on,
  * except that a request's own thread ends the fill that the executor refuses, and the one for stored content. Each
- * request waits for the state through a {@link Watcher} of its own.
+ * request waits for the state through a {@link Watcher} of its own, which can hold a stale copy that the request gets
+ * instead if the fill takes long.
  *
  * <p>
  * One lock guards every fill of a {@link CacheFills} and the map of those that can be joined; the fill for stored
@@ -38,6 +41,7 @@ final class Fill {
     private final ReentrantLock lock;
     private final Map<Resource, Fill> joinable;
     private final Runnable unwatched;
+    private final LongSupplier untilFallback;
     private final Condition changed;
     private FillState state = new Waiting();
     private boolean started;
@@ -52,13 +56,16 @@ final class Fill {
      *
      * @param unwatched
      *            runs, without the lock, when the last watcher has left while the fill waits for a place
+     * @param untilFallback
+     *            how many nanoseconds are left until requests with a stale copy get it, zero or less once they do
      */
     Fill(final Resource resource, final ReentrantLock lock, final Map<Resource, Fill> joinable,
-            final Runnable unwatched) {
+            final Runnable unwatched, final LongSupplier untilFallback) {
         this.resource = resource;
         this.lock = lock;
         this.joinable = joinable;
         this.unwatched = unwatched;
+        this.untilFallback = untilFallback;
         this.changed = lock.newCondition();
     }
 
@@ -152,12 +159,15 @@ final class Fill {
      *
      * @param wantsContent
      *            whether the request wants the content, not its description alone
+     * @param fallback
+     *            the stale copy that the request found, if any. It makes the content wanted, since the refresh has to
+     *            go on after the request has taken the copy
      */
-    Watcher watch(final Quota held, final boolean wantsContent) {
+    Watcher watch(final Quota held, final boolean wantsContent, final Optional<Published> fallback) {
         this.lock.lock();
         try {
-            this.wanted |= wantsContent;
-            final var watcher = new Watcher(held, !this.started);
+            this.wanted |= wantsContent || fallback.isPresent();
+            final var watcher = new Watcher(held, fallback, !this.started);
             this.started = true;
             this.watchers++;
             return watcher;
@@ -179,13 +189,15 @@ final class Fill {
     final class Watcher implements Closeable {
 
         private final boolean first;
+        private final Optional<Published> fallback;
         private Quota held;
         private boolean closed;
         /** How many threads of this request are parked until the state changes: none or one. */
         private int parked;
 
-        private Watcher(final Quota held, final boolean first) {
+        private Watcher(final Quota held, final Optional<Published> fallback, final boolean first) {
             this.held = held;
+            this.fallback = fallback;
             this.first = first;
         }
 
@@ -200,7 +212,8 @@ final class Fill {
 
         /**
          * Waits until clients may have a byte beyond the position, or all of the content. For a position of -1 that is
-         * as soon as the content can be described.
+         * as soon as the content can be described. While there is nothing at all to hand out, a request with a stale
+         * copy waits only until that is due, and gets the copy.
          *
          * @throws FillException
          *             if the fill failed; a new exception for each call
@@ -213,27 +226,17 @@ final class Fill {
             Fill.this.lock.lock();
             try {
                 while (!this.closed) {
-                    switch (Fill.this.state) {
-                        case Published published -> {
-                            return published;
-                        }
-                        case Arriving arriving when arriving.released() > position -> {
-                            return arriving;
-                        }
-                        case Failed(final var cause) -> throw new FillException(
-                                cause instanceof final FillException refusal ? refusal.reason() : Reason.FAILED,
-                                "No content for " + Fill.this.key(), cause);
-                        case Arriving _ -> {
-                            // Nothing new to hand out.
-                        }
-                        // Not in one case with the above: the formatter and Checkstyle disagree on its comma.
-                        case Waiting _ -> {
-                            // Nothing to hand out at all.
-                        }
+                    final var content = this.beyond(position);
+                    if (content.isPresent()) {
+                        return content.get();
                     }
                     this.parked++;
                     try {
-                        Fill.this.changed.await();
+                        if (Fill.this.state instanceof Waiting && this.fallback.isPresent()) {
+                            this.awaitFallback();
+                        } else {
+                            Fill.this.changed.await();
+                        }
                     } finally {
                         this.parked--;
                     }
@@ -243,6 +246,32 @@ final class Fill {
                 throw AdmissionGate.interrupted("Interrupted while waiting for a fill", e);
             } finally {
                 Fill.this.lock.unlock();
+            }
+        }
+
+        /** What there is to hand out beyond the position now. The caller holds the lock. */
+        private Optional<Content> beyond(final long position) throws FillException {
+            return switch (Fill.this.state) {
+                case Published published -> Optional.of(published);
+                case Arriving arriving when arriving.released() > position -> Optional.of(arriving);
+                case Failed(final var cause) -> throw new FillException(
+                        cause instanceof final FillException refusal ? refusal.reason() : Reason.FAILED,
+                        "No content for " + Fill.this.key(), cause);
+                // Nothing new. The copy is never handed out here: it is not what was told of the arriving content.
+                case Arriving _ -> Optional.empty();
+                case Waiting _ ->
+                    this.fallback.filter(_ -> Fill.this.untilFallback.getAsLong() <= 0).map(Content.class::cast);
+            };
+        }
+
+        /**
+         * Parks until something changes or the stale copy should be due. The clock that says when it is may run
+         * differently from the one that this waits by, so the caller asks it again. The caller holds the lock.
+         */
+        private void awaitFallback() throws InterruptedException {
+            var left = Fill.this.untilFallback.getAsLong();
+            while (left > 0 && !this.closed && Fill.this.state instanceof Waiting) {
+                left = Fill.this.changed.awaitNanos(left);
             }
         }
 
