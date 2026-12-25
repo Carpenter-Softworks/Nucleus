@@ -476,10 +476,8 @@ The cleartext HTTP/1.1 listener of nucleus must be reachable only from the TLS
 proxy (bound to loopback or an internal network); trusting the proxy's forwarded
 headers is not enough on its own. Bound to loopback, Quarkus would accept only
 loopback names as `Host`, so that check is off in production. nucleus's own
-check, which sees REST requests only, takes its place; it judges a repeated
-`Host` by its first value
-([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-Every response with content carries `Content-Length`
+check, which sees REST requests only, takes its place. Every response with
+content carries `Content-Length`
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 Reusing one direct buffer per response cut server CPU by 21% against heap
 buffers.
@@ -742,9 +740,9 @@ allows a cache.
 Content still arriving is sent whole with a 200, whatever was asked. A GET of it
 gets an `ETag` made up for that one response, which matches nothing later. pip,
 which resumes by itself, sends it back in `If-Range` and so starts over instead
-of continuing a download that was refused. A HEAD of it gets no `ETag`, and
-`no-store`, since nothing would correct a cache that keeps it. A refusal gets
-`no-store` too.
+of continuing a download that was refused. A HEAD of it gets no `ETag`. Both get
+`no-store`, since nothing would correct a cache that keeps them, and so does a
+refusal.
 
 HEAD of verified content gets the headers of GET. For missing content it starts
 a fill, which ends once the upstream declares more than 64 KiB. Without a
@@ -783,10 +781,10 @@ one. wget does so even when it is sent everything. A 416 tells both that their
 file is complete, whatever it holds. Only a digest check of the client's own
 notices. pip starts over even if only the network failed during the first
 download. podman's reconnect and `curl -C -` fail while the content still
-arrives. Each HEAD for large missing content costs an upstream request, and a
-GET after it another one. Without a declared length, a client that always gives
-up on its HEAD early never gets an answer until a GET has fetched the content. A
-304 and a refused HEAD have no `Content-Length`.
+arrives. Each HEAD for large missing content asks the upstream anew, and so does
+a GET after it. Without a declared length, a client that always gives up on its
+HEAD early never gets an answer until a GET has fetched the content. A 304 and a
+refused HEAD have no `Content-Length`.
 
 ## ADR-21: One client for upstream fetches, checking the address it connects to
 
@@ -808,9 +806,10 @@ global switch. Permitted addresses and CA certificates hold for all hosts of
 their upstream, since a private registry can hand downloads to private storage.
 
 Everything up to the head of the final answer has to arrive within a minute, and
-a body within the time a fill may take. A timer on a platform thread then
-cancels the request. A limit for each read alone would never end a server that
-sends one byte at a time, or interim answers without a pause.
+a body within the time a fill may take, or within a minute if it may hold at
+most 64 KiB. A timer on a platform thread then cancels the request. A limit for
+each read alone would never end a server that sends one byte at a time, or
+interim answers without a pause.
 
 For the order of mirrors
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
@@ -958,33 +957,42 @@ into the database.
 Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
 and a stronger one beside some. This is also the first production endpoint, so
 request paths, the client's address and content that a browser could run are
-settled here for all formats.
+settled here too. npm asks for a scoped package with an encoded slash, which is
+left to [#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16).
 
 Decision:
 
 - **Served** are release artifacts, checksum files and signatures, recognised by
   the Maven layout. Everything else gets a 404 without asking the upstream.
-- **An artifact** is checked against the strongest checksum file its mirror has,
+- **An artifact** is checked against the strongest checksum file its mirror has:
   first SHA-512 and SHA-256, asked for at once, then SHA-1, then MD5. It must
-  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched makes the
-  mirror unavailable; one that does not exist or cannot be read counts as not
-  offered.
-- **Checksum files and signatures** are stored as they are, immutable and
-  `UNVERIFIED`, after a check that they are what their name says.
+  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched fails the
+  download as the artifact itself would: a 5xx, a 429 or a failed connection
+  leads to the next mirror, anything else, such as a body that breaks off or is
+  too long, to a 502. One that the mirror answers with another status, or that
+  cannot be read, counts as not offered.
+- **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
+  a check that they are what their name says. Their first use is not recorded
+  ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
+  two honest mirrors can write the same checksum differently, and nobody
+  publishes a digest that would settle it.
 - **A request path** is decoded once and refused with a 400 if it then holds an
-  empty or dot segment or a character that would need an escape; an encoded
-  slash is refused too. The result is the key and the upstream path.
-  `PathFilter` does this before any resource is matched.
-- **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy
-  and as an attachment.
+  empty or dot segment, a semicolon, a character that would need an escape or
+  more than 1000 characters; an encoded slash is refused too. The result is the
+  key and the upstream path. `PathFilter` does this before any resource is
+  matched.
+- **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy,
+  as an attachment, and for no other site to load.
 - **The largest file** is the smaller quota that applies, divided by one more
-  than the downloads one upstream may run. So one upstream's downloads can never
-  hold all the room.
+  than the downloads one upstream may run. So the downloads of one repository
+  can never hold all the room, though those of two together can.
 - **A client** is its address, as a trusted proxy names it; an IPv6 client is
   one address, not its /64. Only loopback is trusted unless the operator names a
   proxy.
 - **The upstream identity** names the first mirror and holds a slow hash over
-  URL, user name and password of all.
+  URL, user name and password of all. It leaves out `allowedHosts`,
+  `privateAddresses` and `caFile`, so that adding a download host or renewing a
+  CA does not empty the cache.
 
 Rejected:
 
@@ -996,17 +1004,27 @@ Rejected:
 - **A fixed largest size, checked at the start.** Small stores could not start.
 - **Counting IPv6 clients by /64.** All machines of a LAN would be one client.
 
-Consequences: a new artifact on Central costs four upstream requests, and a
-fifth when the client asks for its checksum file; a missing one costs one.
-Central takes about ten times as long to say that a checksum file does not exist
-as to send one, so the first build through an empty nucleus is several times
-slower than from Central itself. Later ones are several times faster. An
-artifact whose published checksum is wrong is refused, where Maven 3 only warns.
-Versions, those of plugins included, must be fixed, since `maven-metadata.xml`
-is not served. A new password, and a mirror added or moved, make nucleus fetch
-everything again. Whoever reads the log can try out weak passwords against the
-hash, slowly. A proxy that appends to `X-Forwarded-For` instead of replacing it
-lets every client choose its address. With forwarding headers evaluated, Quarkus
-reduces a repeated `Host` to its first value before nucleus sees it. The headers
-do not protect a UI on the same host, whose `script-src 'self'` would admit
-cached scripts: the UI needs a host that no `publicUrl` uses (#20).
+Consequences: the checksum finds damage on the way, not a mirror that lies and
+has a matching checksum file beside its wrong one. An artifact whose published
+checksum is wrong is refused, where Maven 3 only warns. A new artifact on
+Central costs up to four upstream requests, a HEAD for a large one each time,
+and a client that asks for its checksum file causes another; a missing one costs
+one. Central takes about ten times as long to say that a checksum file does not
+exist as to send one, so the first build through an empty nucleus is several
+times slower than from Central itself. Later ones are several times faster.
+Versions, those of plugins included, must be fixed, and a plugin cannot be
+called by its prefix, since `maven-metadata.xml` is not served.
+
+A new password, and a mirror added or moved, make nucleus fetch that repository
+again. Whoever reads the database can try out weak passwords against the hash,
+slowly; the log leaves the hash out. The log and the first-use record name the
+first mirror, also where another sent the file.
+
+A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
+client choose its address, and a client with a whole /64 of IPv6 addresses can
+take more than its share. With forwarding headers evaluated, Quarkus reduces a
+repeated `Host` to its first value before nucleus sees it, and lets a trusted
+proxy's `X-Forwarded-Port` and `X-Forwarded-Proto` change its port, which can
+end in a 421. The headers on content do not protect a UI on the same host, whose
+`script-src 'self'` would admit cached scripts: the UI needs a host that no
+`publicUrl` uses (#20).

@@ -34,13 +34,16 @@ WITH accepted AS (
     RETURNING repository, path
 ), dropped AS (
     DELETE FROM cache_entry USING accepted
-    WHERE cache_entry.repository = accepted.repository AND cache_entry.path = accepted.path
+    WHERE cache_entry.repository = accepted.repository
+      AND (cache_entry.path = accepted.path OR starts_with(cache_entry.path, accepted.path || '.'))
 )
 SELECT count(*) AS accepted FROM accepted;
 ```
 
 It has to report 1. With 0 nothing changed: the repository, the path or the
-digest on record is wrong.
+digest on record is wrong. The file is fetched again when a client next asks for
+it, and so are the checksum files and signatures beside it, which belong to the
+old content.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.
 
@@ -71,18 +74,36 @@ the path at the end. Find out why before you change the configuration.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
-- **Content that does not match its digest:** what arrived is not what the
-  upstream announced. If it stays that way, its copy is damaged or replaced: use
-  another mirror, and tell its operator.
+- **Content that does not match its digest:** fetch the file and its checksum
+  file from the publisher's own server. If they do not match there either, the
+  published checksum is wrong, and no setting admits the file. Otherwise the
+  copy of a mirror is damaged or replaced: tell its operator. The line names the
+  first mirror; if `+1` or more follows, one of the others can have sent the
+  file.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
-  not an attack. For Maven it means that the mirror has no checksum file beside
-  the artifact that nucleus can read, neither `.sha512`, `.sha256`, `.sha1` nor
-  `.md5`.
+  not an attack, and no setting admits the file. For Maven it means that the
+  mirror has no checksum file beside the artifact that nucleus can read, neither
+  `.sha512`, `.sha256`, `.sha1` nor `.md5`.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## After a mirror turned out to be compromised
+
+Remove it from `upstreams` and restart nucleus. Then make nucleus forget what it
+has cached for the repository, with its name in place of `maven`:
+
+```sql
+DELETE FROM cache_entry WHERE repository = 'maven';
+```
+
+Everything is then fetched again, and a file whose bytes are not those that
+nucleus saw first is refused. Such a file came from the bad mirror either now or
+then: settle it as described under "Accepting changed bytes for an immutable
+coordinate". Without this step, a mirror that is cleaned up and named again also
+gets its old files back.
 
 ## What survives a crash
 
@@ -126,6 +147,27 @@ Mount the volume before the first start with a new database. A start with an
 empty directory counts as the first opening, and files that appear there later
 are deleted without a warning.
 
+## When a client gets no file
+
+nucleus logs a WARN line for a 502, and none for a 400, 404 or 421; Quarkus's
+access log shows those (`quarkus.http.access-log.enabled=true`). While an
+upstream is down, cached files are still served.
+
+- **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
+  `X-Forwarded-Port` or `X-Forwarded-Proto` that does not fit `publicUrl`. The
+  example configuration has the lines for nginx.
+- **A 404 for a file that exists:** for Maven, nucleus serves only files whose
+  name begins with their artifact and version, no `maven-metadata.xml` and no
+  snapshot. After a mirror's 404 it asks no other. Maven remembers a 404 for a
+  day; `mvn -U` asks again.
+- **A download that breaks off** was refused too: larger files are sent while
+  they are checked. The log says why.
+- **A 503 with "No place for a fill":** if the line counts the downloads of your
+  proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
+  all clients share its eight. If it counts 16 of one upstream, a mirror is slow
+  or does not answer.
+- **A 503 without a line:** more than 1024 requests wait or read at once.
+
 ## When downloads get a 503 because the store is full
 
 nucleus logs a WARN line for each such download; its cause says which case it
@@ -147,12 +189,17 @@ and a start does too. The error names the file.
 
 ## When a file is larger than allowed
 
-A refusal with "a body larger than allowed" means that one file would take more
-than a 17th of the smaller quota that applies to it, the store's or the
-repository's. That share keeps the downloads from one upstream, 16 at most, from
-holding all the room. Raise that quota: the largest artifacts on Maven Central,
-about 660 MB, need 11 GiB. For a checksum file or a signature the limit is
-64 KiB, whatever the quota: a larger one is not what its name says.
+A refusal with "a body larger than allowed" has one of two causes:
+
+- **The file** would take more than a 17th of the smaller quota that applies to
+  it, the store's or the repository's. That share keeps the downloads of one
+  repository, 16 at most, from holding all the room. Raise that quota: a file of
+  660 MB needs 11 GiB.
+- **A checksum file or signature** has more than 64 KiB, so it is not what its
+  name says. No quota changes that. nucleus also reads an artifact's checksum
+  files to check it, and the line then names the artifact: some servers answer
+  with a long web page where a file is missing. Ask the mirror for the path with
+  `.sha512`, `.sha256`, `.sha1` and `.md5` added.
 
 ## One nucleus per store
 

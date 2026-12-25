@@ -5,16 +5,22 @@
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
 #
-# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it. The
-# proxy must set X-Forwarded-For to the client's address and replace what the
-# client sent: nucleus takes the first address in it, so a proxy that appends
-# lets every client choose its own. In nginx:
+# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it. Only
+# that proxy may reach it, since nucleus asks nobody for a login yet: set
+# quarkus.http.host=127.0.0.1 if both run on one machine, and do not publish the
+# port if they run in containers. In nginx, all four lines together:
+#   proxy_set_header Host $http_host;
 #   proxy_set_header X-Forwarded-For $remote_addr;
-# Downloads are limited per client by that address. The header is believed only
-# from quarkus.http.proxy.trusted-proxies, by default 127.0.0.1 and ::1/128.
-# Name your proxy there if it runs elsewhere, or all clients count as one. Write
-# an IPv6 address with /128, since a bare one never matches, and never leave the
-# setting empty, or every client is believed. No link depends on these headers.
+#   proxy_set_header X-Forwarded-Port "";
+#   proxy_set_header X-Forwarded-Proto "";
+# Downloads are limited per client by the first address in X-Forwarded-For, so a
+# proxy that appends to it lets every client choose its own. The last two change
+# the port of Host, and every request whose Host is then not publicUrl's gets a
+# 421. These headers are believed only from quarkus.http.proxy.trusted-proxies,
+# by default 127.0.0.1 and ::1/128. Name your proxy there, by address or range,
+# if it runs elsewhere, or all clients count as one. Write an IPv6 address with
+# /128, since a bare one never matches, and never leave the setting empty, or
+# every client is believed.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -30,7 +36,7 @@ store:
   # from what df shows as available on the empty disk, and take off 1 GiB and a
   # few percent, or more for very many small files: a quota counts the bytes of
   # the content, not the blocks they fill. One file may take a 17th of the quota,
-  # so with less than 11 GiB the largest artifacts on Maven Central are refused.
+  # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
   quota: 200 GiB
 
 repositories:
@@ -41,12 +47,13 @@ repositories:
     # Where clients reach this repository. Links are built from it. Its host, with
     # the port unless that is 443, is accepted as a Host value, so the proxy must
     # pass Host through unchanged. Like the url of an upstream, it is https, with a
-    # plain ASCII path and no user info, query or fragment.
+    # plain ASCII path without a semicolon and no user info, query or fragment.
     publicUrl: https://maven.example.org/
     # Mirrors of the same content, in order. The next is asked only after a
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
     # private registry beside a public one: during an outage of the private one,
-    # the public one would answer for its names.
+    # the public one would answer for its names. Name only mirrors you trust:
+    # nucleus notices damage, not a mirror that lies.
     # An upstream may also name:
     # - allowedHosts: other hosts it may send downloads to, exactly as host or
     #   host:port, always over https. Without it, pypi.org, registry-1.docker.io,
