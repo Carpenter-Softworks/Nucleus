@@ -10,7 +10,6 @@ import de.vptr.nucleus.core.config.Freshness.Currency;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
-import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StagedBlob;
 import de.vptr.nucleus.core.store.StoreFullException;
 import de.vptr.nucleus.core.store.StoredBlob;
@@ -68,7 +67,7 @@ final class Fetcher {
                     .orElseThrow(() -> FillException.notFound("The upstream said that there is no such content")));
         }
         final var paused =
-                ofCurrency(stored, Currency.STALE).filter(_ -> !this.pauses.mayRefresh(resource.key().repository()));
+                ofCurrency(stored, Currency.STALE).filter(_ -> this.pauses.isPaused(resource.key().repository()));
         return paused.isPresent() ? new Published(paused.get()) : this.refresh(fill, resource, client, source, stored);
     }
 
@@ -77,55 +76,52 @@ final class Fetcher {
         this.gate.wake();
     }
 
-    /** Fetches the content, tells the pauses how that went and decides what a failure leaves. */
+    /** Fetches the content and decides what a failure leaves. */
     private Content refresh(final Fill fill, final Resource resource, final String client, final ContentSource source,
             final Optional<StoredBlob> stored) throws IOException {
-        final var repository = resource.key().repository();
         final var stale = ofCurrency(stored, Currency.STALE);
         try {
-            // A refresh that can still end in the stale copy shows nobody any of the new content before it is whole.
-            final var content = this.admit(fill, resource, client, source, stale.isEmpty());
-            this.pauses.answered(repository);
-            return content;
+            return this.admit(fill, resource, client, source, stale);
         } catch (final GivenUpException e) {
+            // Its requests left with the copy, so nobody else would hear that it was not refreshed. A copy that was not
+            // due yet is not logged: a client could fill the log by coming and going.
+            if (stale.isPresent() && fill.isFallbackDue()) {
+                this.listener.stale(resource.key(), stale.get().entry().fetchedAt(),
+                        new FillException("There was no place for the refresh before the stored copy was due"));
+            }
             throw e;
-        } catch (final UpstreamUnavailableException e) {
-            // Clients choose what has no stale copy, and could keep up the pause with a path that always fails.
-            stale.ifPresent(_ -> this.pauses.unreachable(repository));
-            return this.standIn(resource.key(), stale, e);
-        } catch (final BrokenBodyException e) {
-            this.pauses.answered(repository);
-            return this.standIn(resource.key(), stale, e);
+        } catch (final UpstreamUnavailableException | BrokenBodyException e) {
+            return this.standIn(resource, stale, e);
         } catch (final FillException e) {
-            return this.refused(resource, stored, e);
-        } catch (final IOException e) {
-            this.pauses.answered(repository);
-            throw e;
+            return this.refused(resource, stored, stale, e);
         }
     }
 
-    private Content refused(final Resource resource, final Optional<StoredBlob> stored, final FillException refusal)
-            throws IOException {
-        final var stale = ofCurrency(stored, Currency.STALE);
-        // No place or no room here, which says nothing about the upstream.
-        if (refusal.reason() == Reason.BUSY) {
-            return this.standIn(resource.key(), stale, refusal);
+    private Content refused(final Resource resource, final Optional<StoredBlob> stored,
+            final Optional<StoredBlob> stale, final FillException refusal) throws IOException {
+        // No place or no room here, or a later mirror does not have it.
+        if (refusal.reason() == Reason.BUSY || refusal.atFallback()) {
+            return this.standIn(resource, stale, refusal);
         }
-        this.pauses.answered(resource.key().repository());
         if (refusal.reason() != Reason.NOT_FOUND) {
             throw refusal;
         }
-        return refusal.atFallback() ? this.standIn(resource.key(), stale, refusal)
-                : this.gone(resource, stored, refusal);
+        return this.gone(resource, stored, refusal);
     }
 
-    private Content standIn(final ResourceKey key, final Optional<StoredBlob> stale, final IOException cause)
+    /** The stored copy, if there was a stale one when the fill started and one can still stand in. */
+    private Content standIn(final Resource resource, final Optional<StoredBlob> stale, final IOException cause)
             throws IOException {
+        // First: without a stale copy, readers may already have some of the new content. Such a fill must never end in
+        // a copy, or they would be given bytes that are not verified.
         if (stale.isEmpty()) {
             throw cause;
         }
-        this.listener.stale(key, stale.get().entry().fetchedAt(), cause);
-        return new Published(stale.get());
+        // Looked up again: making room for the new content can have evicted it, and it can have expired.
+        final var copy =
+                this.store.find(resource).filter(blob -> blob.currency() != Currency.EXPIRED).orElseThrow(() -> cause);
+        this.listener.stale(resource.key(), copy.entry().fetchedAt(), cause);
+        return new Published(copy);
     }
 
     /** What the first mirror's word that there is no such content leaves of a stored copy of any age. */
@@ -135,7 +131,13 @@ final class Fetcher {
         final var kept = stored.filter(_ -> keepsRemoved(resource));
         // Before anything is remembered or told: if the entry stays, the fill has failed.
         if (stored.isPresent() && kept.isEmpty()) {
-            this.store.forget(key);
+            try {
+                this.store.forget(key);
+            } catch (final IOException e) {
+                // A plain failure, since one that says not found would not be logged.
+                throw new IOException("The upstream says that this content is gone, but its entry could not be removed",
+                        e);
+            }
         }
         this.missing.add(key);
         if (stored.isPresent()) {
@@ -149,10 +151,15 @@ final class Fetcher {
     }
 
     private Content admit(final Fill fill, final Resource resource, final String client, final ContentSource source,
-            final boolean passOnArriving) throws IOException {
+            final Optional<StoredBlob> stale) throws IOException {
         this.gate.enter(client, resource.key().upstream(), fill::giveUpIfUnwatched);
         try {
-            return this.fetch(fill, resource, source, passOnArriving);
+            // The try after a pause is claimed only with a place, so that a fill without one does not use it up.
+            if (stale.isPresent() && !this.pauses.mayRefresh(resource.key().repository())) {
+                return new Published(stale.get());
+            }
+            // A refresh that can still end in the stale copy shows nobody any of the new content before it is whole.
+            return this.fetch(fill, resource, source, stale);
         } catch (final StoreFullException e) {
             // Room may come back, so the clients are told to try again, unlike for content that can never fit.
             throw new FillException(Reason.BUSY, "No room in the store", e);
@@ -162,15 +169,35 @@ final class Fetcher {
     }
 
     private Content fetch(final Fill fill, final Resource resource, final ContentSource source,
-            final boolean passOnArriving) throws IOException {
+            final Optional<StoredBlob> stale) throws IOException {
         final var start = this.nanoClock.getAsLong();
-        try (var response = source.fetch(); var staged = this.store.stage(resource, response.advertised())) {
+        try (var response = this.ask(resource.key().repository(), source, stale.isPresent());
+                var staged = this.store.stage(resource, response.advertised())) {
             if (response.length().orElse(0) < 0) {
                 throw new IOException("The upstream declared a length of " + response.length().getAsLong()
                         + " bytes, which is below zero");
             }
             // A method of its own: JaCoCo does not see through a try with resources that has two returns.
-            return this.receive(response, staged, fill, start, passOnArriving);
+            return this.receive(response, staged, fill, start, stale.isEmpty());
+        }
+    }
+
+    /** Requests the content and tells the pauses whether the upstream answered. */
+    private UpstreamResponse ask(final String repository, final ContentSource source, final boolean refreshesStale)
+            throws IOException {
+        try {
+            final var response = source.fetch();
+            this.pauses.answered(repository);
+            return response;
+        } catch (final UpstreamUnavailableException e) {
+            // Clients choose what has no stale copy, and could keep up the pause with a path that always fails.
+            if (refreshesStale) {
+                this.pauses.unreachable(repository);
+            }
+            throw e;
+        } catch (final IOException e) {
+            this.pauses.answered(repository);
+            throw e;
         }
     }
 

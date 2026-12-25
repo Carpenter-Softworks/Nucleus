@@ -73,6 +73,11 @@ final class Fill {
         return this.resource.key();
     }
 
+    /** Whether requests with a stale copy get it by now. */
+    boolean isFallbackDue() {
+        return this.untilFallback.getAsLong() <= 0;
+    }
+
     /**
      * Lets readers have the content while it arrives. None of it is there yet, but a request for the description alone
      * has what it waits for.
@@ -259,8 +264,7 @@ final class Fill {
                         "No content for " + Fill.this.key(), cause);
                 // Nothing new. The copy is never handed out here: it is not what was told of the arriving content.
                 case Arriving _ -> Optional.empty();
-                case Waiting _ ->
-                    this.fallback.filter(_ -> Fill.this.untilFallback.getAsLong() <= 0).map(Content.class::cast);
+                case Waiting _ -> this.fallback.filter(_ -> Fill.this.isFallbackDue()).map(Content.class::cast);
             };
         }
 

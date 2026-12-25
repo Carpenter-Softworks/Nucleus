@@ -37,11 +37,11 @@ public final class FillException extends IOException {
     }
 
     /**
-     * For a {@link ContentSource} to throw when the first mirror answers that the content does not exist, with 404 or
-     * 410: {@link Reason#NOT_FOUND}, which does not tell the two apart. That is an ordinary answer, so no
-     * {@link FillListener} hears of such a fill. It is remembered for a minute, in which nobody asks the upstream
-     * again. For content that is stored it means that it was removed, and the resource's {@link Freshness#keepRemoved}
-     * says what becomes of the copy (ADR-23).
+     * For {@link ContentSource#fetch} to throw, never for the body, when the first mirror answers that the content does
+     * not exist, with 404 or 410: {@link Reason#NOT_FOUND}, which does not tell the two apart. It is remembered for a
+     * minute, in which nobody asks the upstream again. If nothing is stored, that is an ordinary answer, of which no
+     * {@link FillListener} hears. For content that is stored it means that it was removed, and the resource's
+     * {@link Freshness#keepRemoved} says what becomes of the copy (ADR-23).
      */
     public static FillException notFound(final String message) {
         return new FillException(Reason.NOT_FOUND, message);

@@ -38,6 +38,20 @@ class RefreshPausesTest {
     }
 
     @Test
+    void lookingAtThePauseClaimsNothing() {
+        assertFalse(this.pauses.isPaused("a"));
+        this.pauses.unreachable("a");
+        assertTrue(this.pauses.isPaused("a"));
+        assertFalse(this.pauses.isPaused("b"), "another repository");
+        this.nanos.addAndGet(PAUSE - 1);
+        assertTrue(this.pauses.isPaused("a"));
+        this.nanos.incrementAndGet();
+        assertFalse(this.pauses.isPaused("a"));
+        assertTrue(this.pauses.mayRefresh("a"), "looking took no try");
+        assertTrue(this.pauses.isPaused("a"));
+    }
+
+    @Test
     void anotherFailureDoesNotProlongThePause() {
         this.pauses.unreachable("a");
         this.nanos.addAndGet(PAUSE - 1);

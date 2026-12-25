@@ -13,6 +13,7 @@ import static de.vptr.nucleus.core.fill.Stored.assertRefused;
 import static de.vptr.nucleus.core.fill.Stored.assertServed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -143,9 +144,12 @@ class RemovedContentTest {
             throw broken;
         });
         final var failure = assertRefused(this.cache, INDEX, GONE, false, Reason.FAILED);
-        assertSame(broken, failure.getCause());
+        final var cause = assertInstanceOf(IOException.class, failure.getCause());
+        assertEquals("The upstream says that this content is gone, but its entry could not be removed",
+                cause.getMessage());
+        assertSame(broken, cause.getCause());
         this.cache.assertNothingLeft();
-        assertEquals(List.of(broken), this.cache.failures());
+        assertEquals(List.of(cause), this.cache.failures());
         assertEquals(List.of(), this.cache.removals());
         this.cache.index().beforeForget(() -> {
         });

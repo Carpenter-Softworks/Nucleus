@@ -42,11 +42,12 @@ public final class BlobRequest implements Closeable {
      * not count as pending.
      *
      * @throws FillException
-     *             with {@link FillException.Reason#BUSY} if there is no place for this request, its reader or its fill,
-     *             or no room in the store for the content, {@link FillException.Reason#NOT_FOUND} if the upstream says
-     *             that there is no such content, or {@link FillException.Reason#FAILED} if the fill failed otherwise;
-     *             the next request tries again. Its message and cause can name a client, an upstream or a digest: they
-     *             are for the log, never for the client
+     *             with {@link FillException.Reason#BUSY} if there is no place for this request or its reader or, with
+     *             no stale copy to serve, no place for its fill or no room in the store for the content,
+     *             {@link FillException.Reason#NOT_FOUND} if the upstream says that there is no such content, or
+     *             {@link FillException.Reason#FAILED} if the fill failed otherwise; the next request tries again. Its
+     *             message and cause can name a client, an upstream or a digest: they are for the log, never for the
+     *             client
      * @throws AsynchronousCloseException
      *             if this request is closed before there is a reader
      * @throws InterruptedIOException

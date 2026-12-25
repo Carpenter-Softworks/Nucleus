@@ -95,7 +95,7 @@ public final class CacheFills {
      * @param client
      *            whom to charge for the fill if this request starts it: the client's network address without its port,
      *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
-     *            everyone who joins shares its refusal if there is no place
+     *            everyone who joins shares its refusal if there is no place, or gets the stale copy
      * @param source
      *            used only if this request starts the fill
      */

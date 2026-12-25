@@ -12,7 +12,7 @@ public final class BrokenBodyException extends IOException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** With a message that names no more than the host and the kind of failure. */
+    /** With a message that holds no path, query or header. */
     public BrokenBodyException(final String message) {
         super(message);
     }

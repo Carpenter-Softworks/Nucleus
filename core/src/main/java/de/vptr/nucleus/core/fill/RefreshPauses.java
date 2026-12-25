@@ -6,8 +6,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Pauses the refreshes of a repository for 30 seconds after one could not reach the upstreams. Then one refresh at a
- * time tries, one in each further 30 seconds, until an upstream answers. Safe for concurrent use.
+ * Pauses the refreshes of a repository for 30 seconds after one could not reach the upstreams. Then one refresh may try
+ * in each further 30 seconds, until an upstream answers. Safe for concurrent use.
  */
 final class RefreshPauses {
 
@@ -19,6 +19,12 @@ final class RefreshPauses {
 
     RefreshPauses(final LongSupplier nanoClock) {
         this.nanoClock = nanoClock;
+    }
+
+    /** Whether less than 30 seconds have passed since the pause began. Looking claims no try. */
+    boolean isPaused(final String repository) {
+        final var began = this.since.get(repository);
+        return began != null && this.nanoClock.getAsLong() - began < PAUSE;
     }
 
     /**

@@ -27,8 +27,9 @@ public interface FillListener {
     void failed(ResourceKey key, IOException cause);
 
     /**
-     * Called once for each refresh that failed and ended in the stored copy, before the requests are told. It is not
-     * called where the upstream was not asked. Unless overridden, this counts as a failure.
+     * Called once for each refresh that failed and ended in the stored copy, before the requests are told, and for one
+     * that found no place until its requests had taken the copy. It is not called for a copy that is served because
+     * refreshes pause. Unless overridden, this counts as a failure.
      *
      * @param fetchedAt
      *            when the copy that stands in was fetched

@@ -183,7 +183,7 @@ final class TestCache implements Executor {
     }
 
     BlobReader open(final ContentSource source) throws IOException {
-        return this.fills.request(JAR, "client", source).open();
+        return this.open(JAR, source);
     }
 
     /** Opens the resource, which returns only thanks to what is fed meanwhile. */
@@ -199,12 +199,16 @@ final class TestCache implements Executor {
     }
 
     Request request(final ContentSource source) {
-        return new Request(() -> this.open(source));
+        return this.request(JAR, source);
+    }
+
+    FutureTask<Description> describing(final Resource resource, final ContentSource source) {
+        return describing(this.fills.request(resource, "client", source));
     }
 
     /** A HEAD on a virtual thread of its own. */
-    FutureTask<Description> describing(final Resource resource, final ContentSource source) {
-        final var description = new FutureTask<>(this.fills.request(resource, "client", source)::describe);
+    static FutureTask<Description> describing(final BlobRequest request) {
+        final var description = new FutureTask<>(request::describe);
         Thread.ofVirtual().start(description);
         return description;
     }
@@ -217,6 +221,12 @@ final class TestCache implements Executor {
     /** Waits until the fill started last waits for a place, the one thing a fill waits for with a time limit. */
     void awaitQueued() {
         await(() -> this.threads.getLast().getState() == Thread.State.TIMED_WAITING);
+    }
+
+    /** Waits until exactly so many fills wait for a place. */
+    void awaitQueued(final int count) {
+        await(() -> this.threads.stream().filter(thread -> thread.getState() == Thread.State.TIMED_WAITING)
+                .count() == count);
     }
 
     /** Waits until the fill started last is over, while others can still run. */

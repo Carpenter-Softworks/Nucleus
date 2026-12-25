@@ -11,6 +11,7 @@ import static de.vptr.nucleus.core.fill.Stored.assertRefused;
 import static de.vptr.nucleus.core.fill.Stored.assertServed;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -142,21 +143,16 @@ class StaleFillTest {
         assertEquals(List.of(), cache.removals());
     }
 
-    @ParameterizedTest
-    @EnumSource(Passing.class)
-    void passingFailureGivesGetTheStoredCopy(final Passing failing) throws Exception {
-        final var cache = this.cache();
-        final var entry = entry(cache);
-        assertServed(cache, INDEX, failing.source(), false, OLD);
-        assertStoodIn(cache, entry);
+    private static Stream<Arguments> passingFailures() {
+        return methods().flatMap(head -> Stream.of(Passing.values()).map(failing -> Arguments.of(failing, head)));
     }
 
     @ParameterizedTest
-    @EnumSource(Passing.class)
-    void passingFailureGivesHeadTheStoredCopy(final Passing failing) throws Exception {
+    @MethodSource("passingFailures")
+    void passingFailureGivesTheStoredCopy(final Passing failing, final boolean head) throws Exception {
         final var cache = this.cache();
         final var entry = entry(cache);
-        assertServed(cache, INDEX, failing.source(), true, OLD);
+        assertServed(cache, INDEX, failing.source(), head, OLD);
         assertStoodIn(cache, entry);
     }
 
@@ -169,6 +165,35 @@ class StaleFillTest {
         // Not assertRefused: without a stale copy, content can be passed on as it arrives.
         assertEquals(reason, cache.request(INDEX, failing.source()).failure(FillException.class).reason());
         cache.assertNothingLeft();
+        assertEquals(List.of(), cache.stale());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void copyThatExpiresWhileTheRefreshRunsDoesNotStandIn(final boolean head) throws Exception {
+        final var cache = this.cache();
+        assertRefused(cache, INDEX, () -> {
+            cache.index().age(INDEX.key(), Stored.EXPIRED);
+            return Stored.UNREACHABLE.fetch();
+        }, head, Reason.FAILED);
+        cache.assertNothingLeft();
+        assertEquals(1, cache.failures().size());
+        assertEquals(List.of(), cache.stale());
+    }
+
+    /** The store has room for the copy or the new content, but not for both. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void copyEvictedForTheNewContentDoesNotStandIn(final boolean head) throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(9, 99, 99, Long.MAX_VALUE),
+                new StoreLimits(NEW.length + 500, Map.of(), 0));
+        Stored.store(cache, INDEX, STALE);
+        final var failure = assertRefused(cache, INDEX, Stored.cutOff(), head, Reason.FAILED);
+        assertInstanceOf(BrokenBodyException.class, failure.getCause());
+        cache.assertNothingLeft();
+        assertEquals(Optional.empty(), cache.index().find(INDEX.key()));
+        assertEquals(List.of(), cache.filesIn("blobs"));
+        assertEquals(1, cache.failures().size());
         assertEquals(List.of(), cache.stale());
     }
 

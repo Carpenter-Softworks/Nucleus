@@ -6,10 +6,13 @@ import static de.vptr.nucleus.core.fill.Stored.NEW;
 import static de.vptr.nucleus.core.fill.Stored.OLD;
 import static de.vptr.nucleus.core.fill.Stored.STALE;
 import static de.vptr.nucleus.core.fill.Stored.UNUSED;
+import static de.vptr.nucleus.core.fill.Stored.assertRefused;
 import static de.vptr.nucleus.core.fill.Stored.assertServed;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.IOException;
+import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -22,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.fill.FillException.Reason;
 
 /**
  * How long a request with a stale copy waits for the refresh. The clock stands still until a test passes the time, so
@@ -118,7 +122,8 @@ class RefreshWaitTest {
         cache.index().age(INDEX.key(), EXPIRED);
         final var upstream = new FedUpstream(NEW);
         final var first = cache.request(INDEX, upstream);
-        upstream.send(NEW, 0, 1);
+        // The fill reads the body, and none of the new content is released.
+        upstream.send(NEW, 0, 0);
         // Stale again.
         cache.index().age(INDEX.key(), EXPIRED.negated());
         cache.passTime(WAIT);
@@ -128,13 +133,90 @@ class RefreshWaitTest {
         final var late = head ? first : cache.request(INDEX, UNUSED);
         if (!head) {
             // A reader here would be one of the copy: nothing of the new content is released yet.
-            TestCache.await(() -> cache.fills().waitingThreads() == 2 || cache.fills().openReaders() > 0);
+            TestCache.await(() -> cache.fills().waitingThreads() == 2 || cache.fills().openReaders() > 0
+                    || late.received().length > 0);
         }
-        upstream.send(NEW, 1, NEW.length);
+        assertEquals(0, cache.fills().openReaders());
+        upstream.send(NEW);
         upstream.end();
         assertArrayEquals(NEW, first.body());
         assertArrayEquals(NEW, late.body());
         cache.assertNothingLeft();
+    }
+
+    /** One place for fills, and longer to wait for it than for the copy. */
+    private TestCache cacheOfOnePlace() throws Exception {
+        final var cache = new TestCache(this.root,
+                new FillLimits(1, 9, 9, 99, 99, Duration.ofHours(1), Duration.ofHours(1), Long.MAX_VALUE, WAIT));
+        Stored.store(cache, INDEX, STALE);
+        return cache;
+    }
+
+    /** Lets the fill that holds the place end, and its request. */
+    private static void release(final FedUpstream holder, final Request holding) throws Exception {
+        holder.send(NEW, 1, NEW.length);
+        holder.end();
+        assertArrayEquals(NEW, holding.body());
+    }
+
+    @Test
+    void refreshGivenUpWithoutPlaceIsToldOnceTheCopyWasDue() throws Exception {
+        final var cache = this.cacheOfOnePlace();
+        final var holder = new FedUpstream(NEW);
+        final var holding = cache.request(holder);
+        holder.send(NEW, 0, 1);
+        final var fetchedAt = cache.index().find(INDEX.key()).orElseThrow().fetchedAt();
+        final var request = cache.request(INDEX, UNUSED);
+        cache.awaitQueued();
+        cache.passTime(WAIT);
+        assertArrayEquals(OLD, request.body());
+        cache.awaitLastFillOver();
+        assertEquals(1, cache.stale().size());
+        assertEquals(INDEX.key(), cache.stale().getFirst().key());
+        assertEquals(fetchedAt, cache.stale().getFirst().fetchedAt());
+        assertEquals(Reason.BUSY, ((FillException) cache.stale().getFirst().cause()).reason());
+        release(holder, holding);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.failures());
+    }
+
+    @Test
+    void refreshGivenUpBeforeTheCopyWasDueIsNotTold() throws Exception {
+        final var cache = this.cacheOfOnePlace();
+        final var holder = new FedUpstream(NEW);
+        final var holding = cache.request(holder);
+        holder.send(NEW, 0, 1);
+        final var leaving = cache.fills().request(INDEX, "client", UNUSED);
+        final var reading = new Request(leaving::open);
+        cache.awaitQueued();
+        leaving.close();
+        reading.failure(AsynchronousCloseException.class);
+        cache.awaitLastFillOver();
+        release(holder, holding);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.stale());
+        assertEquals(List.of(), cache.failures());
+    }
+
+    @Test
+    void lastingFailureAfterTheCopyWasHandedOutIsToldAndAskedAgain() throws Exception {
+        final var cache = this.cache();
+        final var failing = new Checkpoint();
+        final ContentSource refusing = () -> {
+            failing.run();
+            throw new IOException("upstream.example: 403");
+        };
+        final var request = cache.request(INDEX, refusing);
+        cache.awaitParked(1);
+        cache.passTime(WAIT);
+        assertArrayEquals(OLD, request.body());
+        failing.open();
+        cache.assertNothingLeft();
+        assertEquals(List.of("upstream.example: 403"), cache.failures().stream().map(Throwable::getMessage).toList());
+        assertRefused(cache, INDEX, refusing, false, Reason.FAILED);
+        cache.assertNothingLeft();
+        assertEquals(2, cache.failures().size());
+        assertEquals(List.of(), cache.stale());
     }
 
     /** The request does not get the file that is gone once more, but waits for the fill that it had joined. */

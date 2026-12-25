@@ -28,9 +28,10 @@ import java.util.stream.IntStream;
  * @param fillDuration
  *            how long one fill may run: enough for about 9 GB at 10 Mbit/s
  * @param unwatchedBytes
- *            how much a fill may fetch while nobody waits for it or reads it, counted anew whenever a request gets a
- *            reader: enough for most files to complete, so that a client that retries finds them. A fill that only
- *            descriptions were wanted of gets nothing of it
+ *            how much a fill may fetch while nobody waits for it or reads it, or the stale copy in its place, counted
+ *            anew whenever a request gets a reader: enough for most files to complete, so that a client that retries
+ *            finds them. A fill that only descriptions were wanted of gets nothing of it, unless one of them found a
+ *            stale copy
  * @param refreshWait
  *            how long after a fill started a request for stale content waits for it before it gets the stored copy,
  *            zero meaning not at all: well below the 15 s that pip waits
