@@ -17,9 +17,11 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  * concurrent use.
  *
  * <p>
- * The store never deletes a blob, not even after a failed publication, because another resource may refer to it. A
- * crash can leave files in {@code tmp}; a crash, a failed publication or replaced content leaves a blob without an
- * index entry. All of them stay until recovery (#6) and eviction (#7) handle them.
+ * The store keeps to its {@link StoreLimits}: when new content does not fit, it deletes the blobs that no entry refers
+ * to, and then what was not used for longest. A failed publication deletes no blob, because another resource may refer
+ * to it. A crash can leave files in {@code tmp}; a crash, a failed publication or replaced content leaves a blob
+ * without an index entry. Files in {@code tmp}, and blobs that the index does not know, stay until recovery (#6)
+ * handles them.
  */
 public final class BlobStore {
 
@@ -29,28 +31,33 @@ public final class BlobStore {
     private final Path blobs;
     private final CacheIndex index;
     private final FileOps files;
+    private final Space space;
 
-    private BlobStore(final Path root, final CacheIndex index, final FileOps files) {
-        this.staging = root.resolve("tmp");
-        this.blobs = root.resolve("blobs");
+    private BlobStore(final Path staging, final Path blobs, final CacheIndex index, final FileOps files,
+            final Space space) {
+        this.staging = staging;
+        this.blobs = blobs;
         this.index = index;
         this.files = files;
+        this.space = space;
     }
 
     /** Opens the store under a directory, creating what is missing. Both subdirectories must be on one file system. */
-    public static BlobStore open(final Path root, final CacheIndex index) throws IOException {
-        return open(root, index, new FileOps());
+    public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits) throws IOException {
+        return open(root, index, limits, new FileOps());
     }
 
-    static BlobStore open(final Path root, final CacheIndex index, final FileOps files) throws IOException {
-        final var store = new BlobStore(root, index, files);
-        Files.createDirectories(store.staging);
+    static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits, final FileOps files)
+            throws IOException {
+        final var staging = root.resolve("tmp");
+        final var blobs = root.resolve("blobs");
+        Files.createDirectories(staging);
         for (var shard = 0; shard < SHARDS; shard++) {
-            Files.createDirectories(store.blobs.resolve(HexFormat.of().toHexDigits((byte) shard)));
+            Files.createDirectories(blobs.resolve(HexFormat.of().toHexDigits((byte) shard)));
         }
-        files.syncDirectory(store.blobs);
+        files.syncDirectory(blobs);
         files.syncDirectory(root);
-        return store;
+        return new BlobStore(staging, blobs, index, files, new Space(index, files, blobs, limits));
     }
 
     /**
@@ -72,7 +79,7 @@ public final class BlobStore {
      */
     public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
-        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised);
+        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space);
     }
 
     /** The directory holding the blob with this digest. */

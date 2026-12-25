@@ -10,6 +10,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
@@ -32,6 +33,9 @@ class BlobStoreTest {
     private static final Resource JAR = new Resource(KEY, true, Verification.UNVERIFIED);
     private static final byte[] CONTENT = { 1, 2, 3 };
 
+    /** Limits that no test reaches. */
+    static final StoreLimits ROOMY = new StoreLimits(Long.MAX_VALUE, Map.of(), 0);
+
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
 
     @TempDir
@@ -51,7 +55,7 @@ class BlobStoreTest {
                 assertEquals(256, shards.count());
             }
         });
-        BlobStore.open(this.root, steps, steps);
+        BlobStore.open(this.root, steps, ROOMY, steps);
         assertEquals(List.of("sync directory /blobs", "sync directory /"), steps.steps());
         assertTrue(Files.isDirectory(this.root.resolve("blobs/00")));
         assertTrue(Files.isDirectory(this.root.resolve("blobs/ff")));
@@ -59,15 +63,15 @@ class BlobStoreTest {
 
     @Test
     void reopeningKeepsBlobsAndLeftoverFiles() throws IOException {
-        final var stored = store(BlobStore.open(this.root, this.index));
+        final var stored = store(BlobStore.open(this.root, this.index, ROOMY));
         final var leftover = Files.createFile(this.root.resolve("tmp/leftover"));
-        assertEquals(Optional.of(stored), BlobStore.open(this.root, this.index).find(JAR));
+        assertEquals(Optional.of(stored), BlobStore.open(this.root, this.index, ROOMY).find(JAR));
         assertTrue(Files.exists(leftover));
     }
 
     @Test
     void missingFileIsNotFoundUntilTheNextPublication() throws IOException {
-        final var store = BlobStore.open(this.root, this.index);
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
         assertEquals(Optional.empty(), store.find(JAR));
         final var stored = store(store);
         Files.delete(stored.file());
@@ -80,7 +84,7 @@ class BlobStoreTest {
     /** The entry is only passed over, so that it counts again if the minimum is lowered. */
     @Test
     void raisedMinimumHidesWhatWasStoredBelowIt() throws IOException {
-        final var store = BlobStore.open(this.root, this.index);
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
         final var stored = store(store);
         final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED,
                 Optional.empty());
@@ -103,7 +107,7 @@ class BlobStoreTest {
             void syncDirectory(final Path directory) {
             }
         };
-        final var store = BlobStore.open(this.root, this.index, unsynced);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, unsynced);
         final var found = Optional.of(store(store));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publisher = executor.submit(() -> {
@@ -121,7 +125,7 @@ class BlobStoreTest {
 
     @Test
     void equalContentPublishedAtOnceIsStoredOnce() throws Exception {
-        final var store = BlobStore.open(this.root, this.index);
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
         final var start = new CyclicBarrier(8);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publications = IntStream.range(0, start.getParties()).mapToObj(i -> executor.submit(() -> {
@@ -140,7 +144,7 @@ class BlobStoreTest {
 
     @Test
     void levelBelowTheMinimumIsRefusedWithoutCreatingFiles() throws IOException {
-        final var store = BlobStore.open(this.root, this.index);
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
         final var sha1 = new Digest(DigestAlgorithm.SHA1, "00".repeat(20));
         final var strict = new Resource(KEY, true, Verification.VERIFIED);
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));

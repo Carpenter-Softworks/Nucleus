@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
@@ -30,6 +31,7 @@ import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.store.StoreLimits;
 
 /** What the {@link FillLimits} do to requests and fills. */
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -44,6 +46,21 @@ class LimitedFillTest {
     private static void assertBusy(final TestCache cache, final String path, final ContentSource source) {
         assertEquals(Reason.BUSY, assertThrows(FillException.class,
                 () -> cache.fills().request(TestCache.resource(path), "client", source).open()).reason());
+    }
+
+    /** The store has room for one of the two, so taking room for the other would evict the first. */
+    @Test
+    void descriptionOfContentThatIsNeverFetchedTakesNoRoom() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE),
+                new StoreLimits(CONTENT.length + 1, Map.of(), 0));
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        cache.awaitFillsOver();
+        final var other = TestCache.resource("other");
+        assertEquals(CONTENT.length,
+                cache.fills().request(other, "client", new FedUpstream(CONTENT)).describe().length());
+        cache.awaitFillsOver();
+        assertEquals(1, cache.filesIn("blobs").size(), "the stored content stays");
+        cache.assertNothingLeft();
     }
 
     @Test
@@ -265,7 +282,7 @@ class LimitedFillTest {
     /** With the real clock, a limit of no time at all ends a fill, and the default limit does not. */
     @Test
     void durationIsMeasuredInRealTime() throws Exception {
-        final var store = BlobStore.open(this.root, new InMemoryCacheIndex());
+        final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY);
         final var upstream = Contents.sending(CONTENT, CONTENT);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE);

@@ -83,7 +83,7 @@ class StagedBlobTest {
     }
 
     private BlobStore open() throws IOException {
-        return BlobStore.open(this.root, this.index);
+        return BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY);
     }
 
     private List<Path> filesIn(final String directory) throws IOException {
@@ -96,7 +96,7 @@ class StagedBlobTest {
     void publicationTakesItsStepsInOrder() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var store = BlobStore.open(this.root, steps, steps);
+        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
         final var opening = steps.steps().size();
         final var stored = store(store, JAR, "abc", ABC);
         assertEquals(new StoredBlob(new CacheEntry(ABC, 3, Verification.VERIFIED, Optional.empty()),
@@ -123,7 +123,7 @@ class StagedBlobTest {
                 throw cause;
             }
         });
-        try (var content = BlobStore.open(this.root, steps, steps).stage(JAR, Set.of())) {
+        try (var content = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps).stage(JAR, Set.of())) {
             write(content, "abc");
             assertSame(cause, assertThrows(IOException.class, () -> content.publish(Optional.empty())));
             assertEquals(staged ? 1 : 0, this.filesIn("tmp").size());
@@ -171,7 +171,7 @@ class StagedBlobTest {
     void mutableResourceTakesNewContentWithoutClaiming() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var store = BlobStore.open(this.root, steps, steps);
+        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
         final var first = store(store, METADATA, "abc");
         final var second = store(store, METADATA, "abd");
         assertEquals(Optional.of(second), store.find(METADATA));
@@ -217,7 +217,7 @@ class StagedBlobTest {
                 read.add(reading.resultNow());
             }
         });
-        try (var staged = BlobStore.open(this.root, steps, steps).stage(JAR, Set.of())) {
+        try (var staged = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps).stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());
@@ -239,7 +239,7 @@ class StagedBlobTest {
                 }
             }
         };
-        try (var staged = BlobStore.open(this.root, this.index, files).stage(JAR, Set.of())) {
+        try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, files).stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());

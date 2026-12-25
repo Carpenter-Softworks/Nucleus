@@ -73,6 +73,8 @@ final class Fetcher {
             }
             fill.arriving(arriving);
         }
+        // Only here: a fill that only a description asked for has ended above, and must evict nothing.
+        staged.expect(response.length().orElse(0));
         this.copy(response, staged, fill, start);
         // Before the publication, so that a body which fails here is still refused.
         response.body().close();

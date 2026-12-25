@@ -51,8 +51,8 @@ import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.store.StoreLimits;
 import io.agroal.api.AgroalDataSource;
-import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.vertx.core.Context;
@@ -85,6 +85,9 @@ class FillResponderTest {
 
     @Inject
     FillEndpoint endpoint;
+
+    @Inject
+    AgroalDataSource dataSource;
 
     @TestHTTPResource("/fills/")
     URL url;
@@ -547,13 +550,13 @@ class FillResponderTest {
 
     @Test
     void unreadableIndexGivesBadGatewayAndIsLoggedOnce() throws Exception {
-        final var closed = AgroalDataSource
-                .from(new AgroalDataSourceConfigurationSupplier().connectionPoolConfiguration(pool -> pool.maxSize(1)
-                        .connectionFactoryConfiguration(database -> database.jdbcUrl("jdbc:postgresql:"))));
-        closed.close();
+        // A pool of its own, closed only once the store has read the index to open.
+        final var pool = AgroalDataSource.from(this.dataSource.getConfiguration());
+        final var cache = this.fills(new JdbcCacheIndex(pool), 9, 9);
+        pool.close();
         final var upstream = new PausedUpstream(SMALL);
         try (var client = this.connect()) {
-            client.get(this.serve(this.fills(new JdbcCacheIndex(closed), 9, 9), upstream));
+            client.get(this.serve(cache, upstream));
             assertEquals(BAD_GATEWAY, client.response().raw());
         }
         assertEquals(0, upstream.fetches());
@@ -874,7 +877,7 @@ class FillResponderTest {
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int pending, final int readers,
             final long unwatched) throws IOException {
-        return new CacheFills(BlobStore.open(this.root, cacheIndex),
+        return new CacheFills(BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0)),
                 new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }

@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
@@ -19,11 +20,14 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.store.StoreLimits;
 
 /** A cache in a directory of its own, with what a test needs to steer and observe it. */
 final class TestCache implements Executor {
 
     static final Resource JAR = resource("a/b.jar");
+    /** Limits that no test reaches. */
+    static final StoreLimits ROOMY = new StoreLimits(Long.MAX_VALUE, Map.of(), 0);
 
     private final HookedIndex index = new HookedIndex();
     private final AtomicLong nanos = new AtomicLong();
@@ -45,8 +49,12 @@ final class TestCache implements Executor {
     }
 
     TestCache(final Path root, final FillLimits limits) throws IOException {
+        this(root, limits, ROOMY);
+    }
+
+    TestCache(final Path root, final FillLimits limits, final StoreLimits room) throws IOException {
         this.root = root;
-        this.fills = new CacheFills(BlobStore.open(root, this.index), limits, (key, cause) -> {
+        this.fills = new CacheFills(BlobStore.open(root, this.index, room), limits, (key, cause) -> {
             this.failures.add(cause);
             this.afterFailure.run();
         }, this, () -> {
