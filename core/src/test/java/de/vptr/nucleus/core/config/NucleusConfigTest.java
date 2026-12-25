@@ -46,6 +46,37 @@ class NucleusConfigTest {
         assertFalse(CONFIG.acceptsHost(List.of("npm.example.org", "npm.example.org")));
     }
 
+    @ParameterizedTest
+    @CsvSource({ "npm.example.org, /, https://npm.example.org/",
+            "NPM.example.org:443, /left-pad, https://npm.example.org/", "npm.example.org, /a, https://npm.example.org/",
+            "npm.example.org, /ab/c, https://npm.example.org/", "npm.example.org, /a/, https://npm.example.org/a/",
+            "npm.example.org, /a/c, https://npm.example.org/a/",
+            "npm.example.org, /a/b/c, https://npm.example.org/a/b/",
+            "oci.example.org:8443, /ghcr.io/x, https://oci.example.org:8443/ghcr.io/", "oci.example.org:8443, /x, ",
+            "oci.example.org:8443, /ghcr.io, ", "oci.example.org, /ghcr.io/x, ", "evil.example.com, /, ", "'', /, " })
+    void findsRepositoryWithLongestPath(final String host, final String path, final String publicUrl) {
+        final var config = new NucleusConfig(List.of(repository("https://npm.example.org/a/"),
+                repository("https://npm.example.org/"), repository("https://npm.example.org/a/b/"),
+                repository("https://oci.example.org:8443/ghcr.io/")), STORE, Set.of());
+        assertEquals(Optional.ofNullable(publicUrl),
+                config.find(List.of(host), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @Test
+    void findsNothingForMissingAndRepeatedHost() {
+        assertEquals(Optional.empty(), CONFIG.find(List.of(), "/"));
+        assertEquals(Optional.empty(), CONFIG.find(List.of("npm.example.org", "npm.example.org"), "/"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1700, , 100", "1700, 3400, 100", "3400, 1700, 100", "1716, , 100", "16, , 0" })
+    void boundsFileByTheSmallerQuota(final long storeQuota, final Long repositoryQuota, final long largest) {
+        final var repository = new Repository("name", Format.MAVEN, URI.create("https://maven.example.org/"),
+                List.of(UPSTREAM), Optional.ofNullable(repositoryQuota), FRESHNESS, Set.of());
+        final var config = new NucleusConfig(List.of(repository), new Store(STORE.directory(), storeQuota), Set.of());
+        assertEquals(largest, config.largestFile(repository, 16));
+    }
+
     @Test
     void keepsItsOwnLists() {
         final var upstreams = new ArrayList<>(List.of(UPSTREAM));

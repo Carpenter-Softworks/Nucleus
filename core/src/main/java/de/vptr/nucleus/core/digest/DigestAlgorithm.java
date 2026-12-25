@@ -32,7 +32,8 @@ public enum DigestAlgorithm {
         return Arrays.stream(values()).filter(algorithm -> algorithm.label().equals(label)).findFirst();
     }
 
-    String label() {
+    /** The name in lower case and without a hyphen, such as {@code sha256}. */
+    public String label() {
         return this.name().toLowerCase(Locale.ROOT);
     }
 

@@ -112,6 +112,26 @@ class UpstreamDeadlineTest {
         }
     }
 
+    @Test
+    void givesSmallBodyOnlyTheTimeOfTheHead() throws Exception {
+        try (var server = new TestUpstream((self, out) -> TestUpstream.trickle(out,
+                TestUpstream.response(200, "", "Content-Length: 65536"), "a", DRIP));
+                var client = server.client(new Timeouts(LONG.connect(), LONG.read(), LIMIT, Duration.ofHours(1)));
+                var answer = client.get(server.url(), "*/*", 64 * 1024)) {
+            assertBodyTooLong(server, answer);
+        }
+    }
+
+    private static void assertBodyTooLong(final TestUpstream server, final UpstreamAnswer answer)
+            throws InterruptedException {
+        final var failure = assertTimeoutPreemptively(SAFETY,
+                () -> assertThrows(BrokenBodyException.class, () -> answer.body().readAllBytes()));
+
+        assertEquals("up.test:" + server.port() + ": the body took too long", failure.getMessage());
+        // Before the answer is closed, which would end the connection too.
+        server.awaitClosed();
+    }
+
     static Stream<Arguments> endsBodyThatTakesTooLong() {
         return Stream.of(
                 server("a chunk size that never ends, within one read",
@@ -127,12 +147,7 @@ class UpstreamDeadlineTest {
         try (var server = new TestUpstream(slow);
                 var client = server.client(new Timeouts(LONG.connect(), LONG.read(), LONG.answer(), LIMIT));
                 var answer = client.get(server.url(), "*/*", 100_000)) {
-            final var failure = assertTimeoutPreemptively(SAFETY,
-                    () -> assertThrows(BrokenBodyException.class, () -> answer.body().readAllBytes()));
-
-            assertEquals("up.test:" + server.port() + ": the body took too long", failure.getMessage());
-            // Before the answer is closed, which would end the connection too.
-            server.awaitClosed();
+            assertBodyTooLong(server, answer);
         }
     }
 }

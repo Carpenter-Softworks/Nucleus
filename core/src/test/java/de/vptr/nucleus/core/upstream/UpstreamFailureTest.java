@@ -295,7 +295,7 @@ class UpstreamFailureTest {
             self.stall();
         })) {
             final var client = server.client(new Timeouts(LONG.connect(), hour, LONG.answer(), hour));
-            try (var answer = client.get(server.url(), "*/*", 100)) {
+            try (var answer = client.get(server.url(), "*/*", 100_000)) {
                 assertEquals(3, answer.body().readNBytes(3).length);
                 final var failure = new CompletableFuture<IOException>();
                 Thread.ofVirtual()

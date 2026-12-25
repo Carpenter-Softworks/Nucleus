@@ -1,0 +1,202 @@
+package de.vptr.nucleus.app;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+
+import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
+
+/**
+ * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
+ * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, and
+ * the repository {@code npm} of another format. Both are below paths of {@code npm.example.org}. A path without an
+ * answer gets a 404. All files are in a temporary directory.
+ */
+@SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
+public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
+
+    /** A request that the server got. */
+    record Seen(String path, Headers headers) {
+    }
+
+    private final Map<String, HttpHandler> answers = new ConcurrentHashMap<>();
+    private final List<Seen> requests = new CopyOnWriteArrayList<>();
+    private Path directory;
+    private HttpsServer server;
+    private ExecutorService threads;
+
+    @Override
+    public Map<String, String> start() {
+        try {
+            this.directory = Files.createTempDirectory("repository-upstream");
+            this.server = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            this.server.setHttpsConfigurator(new HttpsConfigurator(this.tlsContext()));
+            this.threads = Executors.newVirtualThreadPerTaskExecutor();
+            this.server.setExecutor(this.threads);
+            this.server.createContext("/", this::handle);
+            this.server.start();
+            Files.createDirectory(this.directory.resolve("store"));
+            return Map.of("nucleus.config.file", this.configuration().toString());
+        } catch (final IOException | GeneralSecurityException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Override
+    public void inject(final TestInjector injector) {
+        injector.injectIntoFields(this, new TestInjector.MatchesType(RepositoryUpstream.class));
+    }
+
+    @Override
+    public void stop() {
+        this.server.stop(0);
+        this.threads.shutdownNow();
+        try (var files = Files.walk(this.directory)) {
+            for (final var file : files.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Answers requests for this path as the handler does. */
+    void answer(final String path, final HttpHandler handler) {
+        this.answers.put(path, handler);
+    }
+
+    /** Answers requests for this path with a 200 and these bytes. */
+    void publish(final String path, final byte[] body, final String... contentType) {
+        this.answer(path, exchange -> {
+            for (final var type : contentType) {
+                exchange.getResponseHeaders().add("Content-Type", type);
+            }
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+    }
+
+    /** Answers requests for this path with this status and no body. */
+    void refuse(final String path, final int status) {
+        this.answer(path, exchange -> {
+            exchange.sendResponseHeaders(status, -1);
+            exchange.close();
+        });
+    }
+
+    /** The requests since the last {@link #forgetRequests}, in the order they came. */
+    List<Seen> requests() {
+        return this.requests;
+    }
+
+    /** The paths of {@link #requests}. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
+    List<String> paths() {
+        final var paths = new ArrayList<>(this.requests.stream().map(Seen::path).toList());
+        for (var i = 1; i < paths.size(); i++) {
+            if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
+                Collections.swap(paths, i - 1, i);
+            }
+        }
+        return paths;
+    }
+
+    void forgetRequests() {
+        this.requests.clear();
+    }
+
+    /** Forgets all answers and requests. */
+    void reset() {
+        this.answers.clear();
+        this.forgetRequests();
+    }
+
+    private void handle(final HttpExchange exchange) throws IOException {
+        final var path = exchange.getRequestURI().getRawPath();
+        this.requests.add(new Seen(path, exchange.getRequestHeaders()));
+        final var handler = this.answers.get(path);
+        if (handler == null) {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        } else {
+            handler.handle(exchange);
+        }
+    }
+
+    /** With a key made for this run with the JDK's keytool, whose certificate goes to {@code ca.pem}. */
+    private SSLContext tlsContext() throws IOException, GeneralSecurityException, InterruptedException {
+        final var file = this.directory.resolve("key.p12");
+        final var password = UUID.randomUUID().toString();
+        final var keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                "-genkeypair", "-keyalg", "EC", "-alias", "upstream", "-dname", "CN=localhost", "-ext",
+                "SAN=dns:localhost", "-keystore", file.toString(), "-storetype", "PKCS12", "-storepass", password)
+                .inheritIO().start();
+        if (!keytool.waitFor(1, TimeUnit.MINUTES) || keytool.exitValue() != 0) {
+            throw new IllegalStateException("keytool failed");
+        }
+        final var store = KeyStore.getInstance(file.toFile(), password.toCharArray());
+        final var certificate = Base64.getMimeEncoder(64, new byte[] { '\n' })
+                .encodeToString(store.getCertificate("upstream").getEncoded());
+        Files.writeString(this.directory.resolve("ca.pem"),
+                "-----BEGIN CERTIFICATE-----\n" + certificate + "\n-----END CERTIFICATE-----\n",
+                StandardCharsets.US_ASCII);
+        final var keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, password.toCharArray());
+        final var context = SSLContext.getInstance("TLS");
+        context.init(keys.getKeyManagers(), null, null);
+        return context;
+    }
+
+    /** The quota of {@code releases} makes 1 MiB the largest artifact, a 17th of it. */
+    private Path configuration() throws IOException {
+        final var upstream = """
+                      - url: https://localhost:%d/%%s/
+                        privateAddresses: ['127.0.0.0/8', '::1/128']
+                        caFile: '%s'
+                """.formatted(this.server.getAddress().getPort(), this.directory.resolve("ca.pem"));
+        return Files.writeString(this.directory.resolve("nucleus.yaml"), """
+                repositories:
+                  releases:
+                    format: maven
+                    publicUrl: https://npm.example.org/maven/
+                    quota: 17 MiB
+                    deniedPaths: [com/example/denied/1.0, com/example/one-file/1.0/one-file-1.0.jar]
+                    upstreams:
+                %s%s  npm:
+                    format: npm
+                    publicUrl: https://npm.example.org/npm/
+                    upstreams:
+                %sstore:
+                  directory: '%s'
+                  quota: 1 GiB
+                """.formatted(upstream.formatted("one"), upstream.formatted("two"), upstream.formatted("npm"),
+                this.directory.resolve("store")));
+    }
+}

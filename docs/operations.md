@@ -40,7 +40,8 @@ WITH accepted AS (
     RETURNING repository, path
 ), dropped AS (
     DELETE FROM cache_entry USING accepted
-    WHERE cache_entry.repository = accepted.repository AND cache_entry.path = accepted.path
+    WHERE cache_entry.repository = accepted.repository
+      AND (cache_entry.path = accepted.path OR starts_with(cache_entry.path, accepted.path || '.'))
 )
 SELECT count(*) AS accepted FROM accepted;
 ```
@@ -53,7 +54,9 @@ docker compose exec postgres psql -X -U nucleus -f /tmp/accept.sql nucleus
 ```
 
 It has to report 1. With 0 nothing changed: the repository, the path or the
-digest on record is wrong.
+digest on record is wrong. The file is fetched again when a client next asks for
+it, and so are the checksum files and signatures beside it, which belong to the
+old content.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.
 
@@ -87,12 +90,17 @@ you change the configuration.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
-- **Content that does not match its digest:** what arrived is not what the
-  upstream announced. If it stays that way, its copy is damaged or replaced: use
-  another mirror, and tell its operator.
+- **Content that does not match its digest:** fetch the file and its checksum
+  files from the publisher's own server. If one of them does not match there
+  either, the published checksum is wrong, and no setting admits the file.
+  Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
+  line always names the first mirror, also where one of the others sent the
+  file.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
-  not an attack.
+  not an attack, and no setting admits the file. For Maven it means that the
+  mirror has no checksum file beside the artifact that nucleus can read, neither
+  `.sha512`, `.sha256`, `.sha1` nor `.md5`.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -121,10 +129,11 @@ Clients then get a 403.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
-  files above 64 KiB: if the upstream does not announce the SHA-256, nucleus
-  knows it only at the end of the download. Each request then downloads the file
-  again, and clients get all of it but the last 64 KiB. That includes a stored
-  index, and a file that nucleus had stored and has evicted since.
+  files above 64 KiB: if the upstream does not announce the SHA-256, as Maven
+  Central mostly does not, nucleus knows it only at the end of the download.
+  Each request then downloads the file again, and clients get all of it but the
+  last 64 KiB. That includes a stored index, and a file that nucleus had stored
+  and has evicted since.
 - **For a container image, put the digest of its manifest into
   `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
   image can still be had by its digest and its other tags. Denying an index does
@@ -165,8 +174,9 @@ path that the query shows, deny the path above it. It does not start with an
 empty list either: remove the key together with its last entry. It cannot tell a
 path that is only mistyped, so check each rule:
 
-- **A path:** ask for it, or for a file below it, with `curl -I`. The answer is
-  a 403.
+- **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
+  `.jar`. The answer is a 403. What nucleus never serves, such as a directory,
+  gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
   the download breaks off. `curl -I` alone can get a 200.
@@ -197,6 +207,47 @@ covers it and follow
 The digest on record is then the denied one. None is offered while the bad file
 is stored, so go on if the publisher names another digest than that.
 
+## After a mirror turned out to be compromised
+
+Its wrong files passed the check, since the checksum files came from it too. Do
+the following for each repository that named it.
+
+Remove it from `upstreams`, or replace it if it is the only one, and restart
+nucleus. That alone is not enough: files that it sent as a fallback are still
+served, and those that it sent as the first mirror are served again if it is
+ever named first again. So make nucleus forget what it has cached for the
+repository, with its name in place of `maven`:
+
+```sql
+DELETE FROM cache_entry WHERE repository = 'maven';
+```
+
+Everything is then fetched again from the mirrors that are left. While none of
+them answers, clients get nothing, not even the files that were right. Until you
+run the statement, they can get the wrong ones.
+
+nucleus still goes by the bytes it saw first. So where the bad mirror sent a
+wrong artifact first, the genuine one is now refused, and builds that need it
+fail until you accept it. Settle each refusal as described under "Accepting
+changed bytes for an immutable coordinate". Most likely the wrong one is on
+record, but the publisher's SHA-256 decides, not this guess.
+
+Clients keep what they downloaded and do not ask for it again, so not every
+wrong artifact shows up as a refusal. This lists all artifacts that nucleus
+first saw since a day, right ones included; take the day on which the mirror was
+added:
+
+```sql
+SELECT first_seen_at, path, sha256 FROM first_use
+WHERE repository = 'maven' AND first_seen_at >= '2026-12-01'
+ORDER BY first_seen_at;
+```
+
+Compare each digest with the publisher's. The list holds the one on record, so
+for a wrong artifact it is the wrong one. Accept the publisher's as above,
+delete the wrong file from the clients' local repositories and caches, and
+rebuild what was built with it.
+
 ## When an upstream fails
 
 Stored release files need no upstream. Content that can change, such as an index
@@ -217,21 +268,24 @@ Each download that fails like this logs a WARN line that starts with "Refresh
 failed, serving the copy of", then the time that copy was fetched, and the
 reason. One that is only slow logs nothing, and neither do the requests in those
 30 seconds. Clients are not told. This lists the copies that were used more than
-an hour after they were fetched and have not been replaced since:
+an hour after they were fetched and have not been replaced since. It leaves out
+checksum files and signatures, which stay as they are, like the files they
+belong to:
 
 ```sql
 SELECT repository, upstream, path, fetched_at FROM cache_entry c
 WHERE accessed_at > fetched_at + interval '1 hour'
     AND NOT EXISTS (SELECT FROM first_use f
         WHERE f.repository = c.repository AND f.path = c.path)
+    AND path !~ '\.(asc|md5|sha1|sha256|sha512)$'
 ORDER BY fetched_at LIMIT 20;
 ```
 
 So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
 more than an hour, put that in place of the hour. A copy stays in the list until
-it is fetched again. If the repository's upstreams or login have changed since,
-that never happens; `upstream` tells such entries apart. The database's clock
-and that of nucleus have to agree.
+it is fetched again. If the URL or login of the repository's first upstream has
+changed since, that never happens; `upstream` tells such entries apart. The
+database's clock and that of nucleus have to agree.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -366,6 +420,34 @@ Mount the volume before the first start with a new database. A start with an
 empty directory counts as the first opening, and files that appear there later
 are deleted without a warning.
 
+## When a client gets no file
+
+nucleus logs a WARN line for a 502, and for a 403 at most one an hour for each
+deny rule. It logs none for a 400, 404 or 421; Quarkus's access log shows those
+(`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
+files are still served.
+
+- **A 403:** a [deny rule](#denying-a-package-or-a-file) names the file or its
+  content, or the proxy refused the client, as the one in the Traefik example
+  does outside its address range.
+- **A 400:** the path is not in plain form; the answer says what that means. A
+  proxy that decodes or rewrites paths can cause it.
+- **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
+  `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
+  `publicUrl`. The example configuration has the lines for nginx.
+- **A 404 for a file that exists:** for Maven, nucleus serves only files whose
+  name begins with their artifact and version, no `maven-metadata.xml` and no
+  snapshot. After a mirror's 404 it asks no other. nucleus remembers a 404 for a
+  minute and Maven for a day; `mvn -U` asks nucleus again.
+- **A download that breaks off** was most likely refused too: larger files are
+  sent while they are checked, and the log then says why. Without a line, the
+  proxy or the client ended it.
+- **A 503 with "No place for a fill":** if the line counts the downloads of your
+  proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
+  all clients share its eight. If it counts 16 of one upstream, or 32 in all,
+  mirrors are slow or do not answer.
+- **A 503 without a line:** more than 1024 requests wait or read at once.
+
 ## When downloads get a 503 because the store is full
 
 nucleus logs a WARN line for each such download; its cause says which case it
@@ -384,6 +466,20 @@ is. Files already stored are still served.
 A file that nucleus cannot delete, such as one in a directory that has another
 owner after a restore, stops it from making room: downloads that need room fail,
 and a start does too. The error names the file.
+
+## When a file is larger than allowed
+
+A refusal with "a body larger than allowed" has one of two causes:
+
+- **The file** would take more than a 17th of the smaller quota that applies to
+  it, the store's or the repository's. That share keeps the downloads of one
+  repository, 16 at most, from holding all the room. Raise that quota: a file of
+  660 MB needs 11 GiB.
+- **A checksum file or signature** has more than 64 KiB, so it is not what its
+  name says. No quota changes that. nucleus also reads an artifact's checksum
+  files to check it, and the line then names the artifact: some servers answer
+  with a long web page where a file is missing. Ask the mirror for the path with
+  `.sha512`, `.sha256`, `.sha1` and `.md5` added.
 
 ## One nucleus per store
 

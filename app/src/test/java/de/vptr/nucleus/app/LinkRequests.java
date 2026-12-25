@@ -38,11 +38,16 @@ abstract class LinkRequests {
 
     /** The whole response: status line, headers and body. */
     String get(final String... headers) throws IOException {
+        return this.getTarget(this.endpoint.getPath(), headers);
+    }
+
+    /** As {@link #get}, for any request target, which is sent as it is written. */
+    String getTarget(final String target, final String... headers) throws IOException {
         try (var socket = new Socket()) {
             socket.setSoTimeout(TIMEOUT_MILLIS);
             socket.connect(new InetSocketAddress(this.endpoint.getHost(), this.endpoint.getPort()), TIMEOUT_MILLIS);
-            final var request = "GET " + this.endpoint.getPath() + " HTTP/1.1\r\nConnection: close\r\n"
-                    + String.join("\r\n", headers) + "\r\n\r\n";
+            final var request =
+                    "GET " + target + " HTTP/1.1\r\nConnection: close\r\n" + String.join("\r\n", headers) + "\r\n\r\n";
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
             return new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
         }

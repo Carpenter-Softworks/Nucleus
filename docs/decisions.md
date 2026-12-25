@@ -305,7 +305,7 @@ Consequences: framework wiring, REST endpoints and database access live in
 ## ADR-10: The threading model, blocking code on virtual threads
 
 **Status:** Accepted
-**Date:** 2026-10-24
+**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25)
 
 Context: the core mechanism is one upstream download that fills the cache
 while several clients read the growing file, each at its own pace, and the
@@ -321,7 +321,9 @@ qualified name and inferred types). An import ban would miss both. Vert.x's
 core API is not banned: where Quarkus REST needs it, it is called from a
 virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
 because only its `addEndHandler` tells beside other users of the response that
-it is over, which is how a client that left is noticed. It defines no routes.
+it is over, which is how a client that left is noticed. A filter may also pass
+the request path it checked to the endpoint in it, and the endpoint may read the
+client's address from it. Code defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -617,11 +619,13 @@ not an unpublish.
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
 **Status:** Accepted
-**Date:** 2026-12-22
+**Date:** 2026-12-22 (the first upstream alone counts: 2026-12-25)
 
 Context: an immutable coordinate must keep its bytes across eviction and
 restarts. Cache mappings are keyed by repository and upstream identity (#13)
-and stop applying when an upstream's routing or credentials change.
+and stop applying when the routing or credentials of the first upstream change.
+The others are mirrors of it and do not count
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 Decision: the history is keyed by repository and path; the upstream is
 recorded, not part of the key. It has no foreign key to the blob table. A fill
@@ -672,7 +676,9 @@ is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
 digest of the stored form. After a minimum was raised, content below it is
 unavailable while the upstream is down, stale serving
 ([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
-no strong enough digest.
+no strong enough digest. Maven's checksum files and signatures are exempt from
+the minimum, and Maven's minimum is fixed until a repository needs another
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -709,19 +715,17 @@ client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
 all clients share one client's places: eight by default, and a ninth download
-gets a 503 if none of them ends within ten seconds. The first endpoint that
-uses the limits therefore has to take the address from a trusted proxy's header
-([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)),
-which the baseline sets up
-([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint))
-and `docs/nucleus.example.yaml` asks of any other proxy. Clients behind one NAT
-or CI runner share an address and so a share, while one client with IPv6 often
-has a whole /64 of addresses, so that endpoint also has to settle whether a
-share counts for an address or a prefix. A fill is charged to the client that
-started it, so a client without a free place can get a resource refused for
-everyone who joins its fill. That and what else one client can hold is
-[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers are
-estimates.
+gets a 503 if none of them ends within ten seconds.
+[ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
+settles how nucleus gets the address and what counts as one client. The baseline
+sets its proxy up for that
+([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)),
+and `docs/nucleus.example.yaml` asks it of any other proxy. Clients behind one
+NAT or CI runner share an address and so a share. A fill is charged to the
+client that started it, so a client without a free place can get a resource
+refused for everyone who joins its fill. That and what else one client can hold
+is [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers
+are estimates.
 
 ## ADR-20: Ranges and conditions only for verified content
 
@@ -746,9 +750,9 @@ allows a cache.
 Content still arriving is sent whole with a 200, whatever was asked. A GET of it
 gets an `ETag` made up for that one response, which matches nothing later. pip,
 which resumes by itself, sends it back in `If-Range` and so starts over instead
-of continuing a download that was refused. A HEAD of it gets no `ETag`, and
-`no-store`, since nothing would correct a cache that keeps it. A refusal gets
-`no-store` too.
+of continuing a download that was refused. A HEAD of it gets no `ETag`. Both get
+`no-store`, since nothing would correct a cache that keeps them, and so does a
+refusal.
 
 HEAD of verified content gets the headers of GET. For missing content it starts
 a fill, which ends once the upstream declares more than 64 KiB. Without a
@@ -789,10 +793,10 @@ one. wget does so even when it is sent everything. A 416 tells both that their
 file is complete, whatever it holds. Only a digest check of the client's own
 notices. pip starts over even if only the network failed during the first
 download. podman's reconnect and `curl -C -` fail while the content still
-arrives. Each HEAD for large missing content costs an upstream request, and a
-GET after it another one. Without a declared length, a client that always gives
-up on its HEAD early never gets an answer until a GET has fetched the content. A
-304 and a refused HEAD have no `Content-Length`.
+arrives. Each HEAD for large missing content asks the upstream anew, and so does
+a GET after it. Without a declared length, a client that always gives up on its
+HEAD early never gets an answer until a GET has fetched the content. A 304 and a
+refused HEAD have no `Content-Length`.
 
 ## ADR-21: One client for upstream fetches, checking the address it connects to
 
@@ -814,9 +818,10 @@ global switch. Permitted addresses and CA certificates hold for all hosts of
 their upstream, since a private registry can hand downloads to private storage.
 
 Everything up to the head of the final answer has to arrive within a minute, and
-a body within the time a fill may take. A timer on a platform thread then
-cancels the request. A limit for each read alone would never end a server that
-sends one byte at a time, or interim answers without a pause.
+a body within the time a fill may take, or within a minute if it may hold at
+most 64 KiB. A timer on a platform thread then cancels the request. A limit for
+each read alone would never end a server that sends one byte at a time, or
+interim answers without a pause.
 
 For the order of mirrors
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
@@ -967,9 +972,11 @@ Context: indexes, tags and snapshots change upstream, so a stored copy has to be
 fetched again at some point, and that can fail. The old copy keeps builds going,
 but it can also hide a lost login, a removal, or someone who blocks updates.
 
-Decision: an immutable resource is not fetched again while it is stored. Any
-other is current for its repository's `ttl` after its download was complete, and
-for `maxStale` after that it may stand in for a refresh that failed.
+Decision: an immutable resource is not fetched again while it is stored, and
+neither are Maven's checksum files and signatures
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+Any other is current for its repository's `ttl` after its download was complete,
+and for `maxStale` after that it may stand in for a refresh that failed.
 
 Requests for content that is not current share one fill. While a copy may stand
 in, the fill holds all of the new content back until that is published, whatever
@@ -1036,7 +1043,8 @@ does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
 first one is blocked. A stale path on which the upstream keeps failing can win
 the one try after each pause and start the next one, which keeps the others
-stale. A clock that is set back makes copies seem younger.
+stale. A clock that is set back makes copies seem younger, and those from after
+the new time count as expired, Maven's checksum files and signatures included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1117,6 +1125,100 @@ reachable by its digest and its other tags; the digest of its manifest covers
 them all, since content of up to 64 KiB is never sent before it is checked.
 Metadata can list a version that is then refused.
 
+## ADR-25: Maven releases, checked by the checksum files of their mirror
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
+and a stronger one beside some. This is also the first production endpoint, so
+request paths, the client's address and content that a browser could run are
+settled here too. npm asks for a scoped package with an encoded slash, which is
+left to [#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16).
+
+Decision:
+
+- **Served** are release artifacts, checksum files and signatures, recognised by
+  the Maven layout. Everything else gets a 404 without asking the upstream.
+- **An artifact** is checked against the strongest checksum files its mirror
+  has: SHA-512 and SHA-256, asked for at once, otherwise SHA-1, otherwise MD5.
+  Where both strong ones are there, both must match, and the SHA-256 lets a deny
+  rule refuse the artifact before the download
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). It
+  must reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched,
+  unless a stronger one was read, fails the download as the artifact itself
+  would: a 5xx, a 429 or a failed connection leads to the next mirror, anything
+  else, such as a body that breaks off or is too long, to a 502. One that the
+  mirror answers with another status, or that cannot be read, counts as not
+  offered.
+- **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
+  a check that they are what their name says. Their first use is not recorded
+  ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
+  two honest mirrors can write the same checksum differently, and nobody
+  publishes a digest that would settle it. Like artifacts, they are not asked
+  for again while they are stored: the repository's `ttl`
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason))
+  is not for files of a release.
+- **A request path** is decoded once and refused with a 400 if it then holds an
+  empty or dot segment, a semicolon, a character that would need an escape or
+  more than 1000 characters; an encoded slash is refused too. The result is the
+  key and the upstream path. `PathFilter` does this before any resource is
+  matched.
+- **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy,
+  as an attachment, and for no other site to load.
+- **The largest file** is the smaller quota that applies, divided by one more
+  than the downloads one upstream may run. So the downloads of one repository
+  can never hold all the room, though those of two together can.
+- **A client** is its address, as a trusted proxy names it; an IPv6 client is
+  one address, not its /64. Only loopback is trusted unless the operator names a
+  proxy.
+- **The upstream identity** names the first mirror and holds a slow hash over
+  its URL, user name and password. It leaves out `allowedHosts`,
+  `privateAddresses` and `caFile`, so that adding a download host or renewing a
+  CA does not empty the cache.
+
+Rejected:
+
+- **Central's `X-Checksum-SHA1` header.** It comes with the body, so a wrong
+  file sent with its own headers would pass.
+- **Checksums computed from the stored file.** The index holds SHA-256 only.
+- **Only the user name in the identity.** A new token with fewer rights would
+  keep what the old one could see.
+- **All mirrors in the identity.** A fallback added while the first mirror is
+  down would hide the files already cached, just when they are needed.
+- **A fixed largest size, checked at the start.** Small stores could not start.
+- **Counting IPv6 clients by /64.** All machines of a LAN would be one client.
+
+Consequences: the checksum finds damage on the way, not a mirror that lies and
+has a matching checksum file beside its wrong one. An artifact whose published
+checksum is wrong is refused, where Maven 3 only warns. A new artifact on
+Central costs up to four upstream requests, a HEAD for a large one each time,
+and a client that asks for its checksum file causes another; a missing one costs
+one. Central takes about ten times as long to say that a checksum file does not
+exist as to send one, so the first build through an empty nucleus is several
+times slower than from Central itself. Later ones are several times faster.
+Versions, those of plugins included, must be fixed, and a plugin that the POM
+does not name cannot be called by its prefix, since `maven-metadata.xml` is not
+served.
+
+A new URL or login of the first mirror makes nucleus fetch that repository
+again. What another mirror sent stays cached when that mirror is removed or gets
+a new URL or login, until it is evicted or the operator deletes it. If its files
+were wrong, the genuine ones are then refused until the operator accepts each
+([operations](operations.md)). Whoever reads the database can try out weak
+passwords against the hash, slowly; the log leaves the hash out. The log and the
+first-use record name the first mirror, also where another sent the file.
+
+A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
+client choose its address, and a client with a whole /64 of IPv6 addresses can
+take more than its share. With forwarding headers evaluated, Quarkus reduces a
+repeated `Host` to its first value before nucleus sees it, and lets a trusted
+proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
+port, which can end in a 421, or in a client's choice among repositories that
+differ by port only, if the proxy passes on a client's own. The headers on
+content do not protect a UI on the same host, whose `script-src 'self'` would
+admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
+
 ## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
 **Status:** Proposed
@@ -1130,11 +1232,11 @@ and nucleus has to see each client's address
 not notice when either is misconfigured.
 
 Decision: nucleus works behind any TLS proxy that alone reaches its port,
-overwrites `X-Forwarded-For`, removes every other `X-Forwarded` header, passes
-`Host` on, and neither caches, compresses nor cuts ranges. With
-`X-Forwarded-Proto`, `-Ssl` or `-Port`, Quarkus replaces the port in `Host`: a
-wrong port was accepted, and a `publicUrl` with a port of its own refused. Those
-that Traefik sets do no harm, since they name the port in `Host`.
+overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
+passes `Host` on, and neither caches, compresses nor cuts ranges. With one of
+those three, Quarkus replaces the port in `Host`: a wrong port was accepted, and
+a `publicUrl` with a port of its own refused. Those that Traefik sets do no
+harm, since they name the port in `Host`.
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is

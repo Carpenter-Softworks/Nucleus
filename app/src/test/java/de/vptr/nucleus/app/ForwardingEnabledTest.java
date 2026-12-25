@@ -43,16 +43,18 @@ class ForwardingEnabledTest extends LinkRequests {
         assertTrue(response.startsWith("HTTP/1.1 200 ") && response.endsWith("\r\n\r\n" + LINK), response);
     }
 
-    /** With no trusted proxy named, Quarkus trusts every peer. */
+    /** Every option that believes a forwarding header, from every peer. */
     @SuppressWarnings("PMD.PublicMemberInNonPublicType") // Quarkus needs its public constructor
     public static class ForwardingOptions implements QuarkusTestProfile {
 
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Stream
+            final var options = Stream
                     .of("proxy-address-forwarding", "allow-forwarded", "allow-x-forwarded", "enable-forwarded-host",
                             "enable-forwarded-prefix", "enable-trusted-proxy-header")
                     .collect(Collectors.toMap("quarkus.http.proxy."::concat, _ -> "true"));
+            options.put("quarkus.http.proxy.trusted-proxies", "0.0.0.0/0,::/0");
+            return options;
         }
     }
 }

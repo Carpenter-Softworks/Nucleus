@@ -47,6 +47,10 @@ public final class FillResponder {
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
+    private static final Map<String,
+            String> GUARDS = Map.of("X-Content-Type-Options", "nosniff", "Content-Security-Policy",
+                    "default-src 'none'; sandbox", "Content-Disposition", "attachment", "Cross-Origin-Resource-Policy",
+                    "same-origin");
 
     private final CacheFills fills;
     private final FillListener listener;
@@ -80,8 +84,16 @@ public final class FillResponder {
      * out with every answer, except for those named here. The content type that the upstream gave and the
      * {@code headers} given here, which can replace it, go out with a 200, 206 or 304 only. The fields in
      * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
-     * A shared cache is told to store neither a refusal nor the head of content that is not verified yet, since nothing
-     * would correct that later.
+     * A shared cache is told to store neither a refusal nor content that is not verified yet, nor its head, whatever
+     * {@code headers} say: nothing would correct that later, and the cache could complete a range from a beginning that
+     * was refused.
+     *
+     * <p>
+     * Content comes from third parties: a browser must not run it on the origin of nucleus, and a page of another site
+     * must not load it. So a 200, 206 or 304 always carries {@code X-Content-Type-Options: nosniff}, a sandboxing
+     * {@code Content-Security-Policy}, {@code Content-Disposition: attachment} and
+     * {@code Cross-Origin-Resource-Policy: same-origin}, and no other answer does. The caller cannot set, change or
+     * drop these four.
      *
      * <p>
      * This blocks for as long as the upstream and the client take, so it belongs on a virtual thread. A client that
@@ -141,6 +153,15 @@ public final class FillResponder {
     }
 
     /**
+     * Answers a request that names nothing nucleus serves, with the same empty 404 as {@link #send} gives for content
+     * that the upstream does not have. The caller must not have begun the response. This blocks until it is over, so it
+     * must not run on the event loop.
+     */
+    public static void notFound(final RoutingContext context) {
+        refuse(context.response(), Status.NOT_FOUND);
+    }
+
+    /**
      * Writes the part of the content that the answer names.
      *
      * @return false if the client left, so there is nothing to end
@@ -165,23 +186,28 @@ public final class FillResponder {
         final var request = context.request();
         final var response = context.response();
         final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
-        if (answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode()) {
+        final var content = answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode();
+        if (content) {
             // With a 304 too: the type can have changed while the content, and so the ETag, stayed the same.
             description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
             headers.forEach(response::putHeader);
         }
-        if (head && description.sha256().isEmpty()) {
+        if (description.sha256().isEmpty()) {
             response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
         }
         removeReserved(response);
         answer.headers().forEach(response::putHeader);
+        if (content) {
+            GUARDS.forEach(response::putHeader);
+        }
         response.setStatusCode(answer.status());
         return answer;
     }
 
-    /** The names of Vert.x's header fields have no case. */
+    /** Removes what no caller may set. The names of Vert.x's header fields have no case. */
     private static void removeReserved(final HttpServerResponse response) {
         Answer.HEADERS.forEach(response.headers()::remove);
+        GUARDS.keySet().forEach(response.headers()::remove);
     }
 
     private static Optional<String> header(final HttpServerRequest request, final String name) {

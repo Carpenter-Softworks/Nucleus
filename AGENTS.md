@@ -2,8 +2,7 @@
 
 A self-hosted pull-through cache for Maven, PyPI, npm, OCI/Docker, NVD data
 feeds and Eclipse p2, published by Carpenter Softworks under
-AGPL-3.0-or-later. Java 25 on Quarkus. It is pre-alpha: the scaffold exists,
-the product does not.
+AGPL-3.0-or-later. Java 25 on Quarkus. It is pre-alpha.
 
 Read `docs/decisions.md` before proposing a design: it records what is
 settled and which alternatives were rejected. Record a new load-bearing
@@ -36,8 +35,8 @@ test pass; change the code.
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, to learn that a response is over, and no routes (ADR-10); of
-Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
+`RoutingContext`, for what ADR-10 names, and no routes; of Netty only `Unpooled`
+in `FillResponder`, to send a buffer without a copy.
 
 ## Store
 
@@ -57,13 +56,14 @@ files too, or every start with a new database is refused.
 
 ## Responses
 
-Adapters answer requests for content through `FillResponder`. `Answer` in `core`
-decides ranges, conditions and HEAD, and it alone sets the header fields in
-`Answer.HEADERS`. Content that is not verified yet is always sent whole; a GET
-of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes on
-the upstream's content type, or sets its own where the format defines one, and
-no other upstream header. It treats every upstream status but 200 as no content,
-a 206 included. Closing the body it hands over must not read the rest.
+Adapters answer requests for content through `FillResponder`, which adds the
+headers against active content (ADR-25). No test checks this yet. `Answer` in
+`core` decides ranges, conditions and HEAD, and it alone sets the header fields
+in `Answer.HEADERS`. Content that is not verified yet is always sent whole; a
+GET of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes
+on the upstream's content type, or sets its own where the format defines one,
+and no other upstream header. It treats every upstream status but 200 as no
+content, a 206 included. Closing the body it hands over must not read the rest.
 
 An adapter maps every spelling of a resource that a client can send to one
 canonical path, percent-decoded and without a leading slash: deny rules and the
@@ -73,7 +73,8 @@ segments of the path, so that one entry in `deniedPaths` covers them, and
 `docs/operations.md` shows what the paths of its format look like. It passes on
 the SHA-256 that the format names for exactly these bytes, so that denied
 content is refused before it is downloaded, and from one source only: `Digester`
-takes several values as alternatives. Metadata may still list a denied version.
+takes several values of one algorithm as alternatives. Metadata may still list a
+denied version.
 
 ## Configuration
 
@@ -89,20 +90,28 @@ rule, which is the start of the requested path or the content's digest.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative
-one against the request. Endpoints only read; one that accepts a write method is
-an exception named and justified in `RequestBoundaryTest`. That test catches the
-usual ways to break these rules, not every one: a header read by hand, a
-relative redirect or a Vert.x route, for example, passes. An adapter that
-rewrites URLs runs the cases of `LinkRequests.forgedHeaders` against its own
-endpoint.
+one against the request.
+
+`PathFilter` checks every request path before Quarkus REST matches it, and
+endpoints take the path from it. `RepositoryEndpoint` finds the repository by
+host and path; a new format is added there.
+
+Endpoints only read; one that accepts a write method is an exception named and
+justified in `RequestBoundaryTest`. That test catches the usual ways to break
+the rules on hosts, paths and methods, not every one: a header read by hand, a
+relative redirect, a Vert.x route or a method parameter named like the path's
+template variable, for example, passes. An adapter that rewrites URLs runs the
+cases of `LinkRequests.forgedHeaders` against its own endpoint.
 
 ## Upstream fetches
 
 Every request to an upstream goes through `UpstreamClient` in `core`'s
 `upstream` package, never another HTTP client or a socket (ADR-21). No test
-checks this yet. An adapter asks the next mirror only after an
-`UpstreamUnavailableException`. Exception messages name hosts, never a path, a
-query, a header or the HTTP library's own text.
+checks this yet. An adapter asks through `Mirrors`, which goes on to the next
+mirror only after an `UpstreamUnavailableException`, and whose identity, made
+from the first mirror alone, is the upstream in every cache key (ADR-25).
+Exception messages name hosts, never a path, a query, a header or the HTTP
+library's own text.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a

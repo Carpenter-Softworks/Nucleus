@@ -11,19 +11,22 @@ import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.PATCH;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.core.UriInfo;
 
+import org.jboss.resteasy.reactive.RestPath;
 import org.junit.jupiter.api.Test;
 
 import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.RequestBoundaryFixture;
 import io.vertx.core.http.HttpServerRequest;
+import io.vertx.ext.web.RoutingContext;
 
 /**
- * No later code may build a link from what the request says about its own address, or serve anything but reads. This
- * catches the usual ways to do so, not every one: a header read by hand, a relative redirect or a Vert.x route, for
- * example, passes.
+ * No later code may build a link from what the request says about its own address, take the request path from anywhere
+ * but {@link PathFilter}, or serve anything but reads. This catches the usual ways to do so, not every one: a header
+ * read by hand, a relative redirect or a Vert.x route, for example, passes.
  */
 class RequestBoundaryTest {
 
@@ -42,11 +45,22 @@ class RequestBoundaryTest {
             .belongToAnyOf(POST.class, PUT.class, PATCH.class, DELETE.class, HttpMethod.class)
             .because("clients only read (ADR-5); exempt a justified exception by name, in this rule");
 
+    private static final ArchRule NO_UNCHECKED_PATH =
+            noClasses().that().doNotHaveFullyQualifiedName(PathFilter.class.getName()).should()
+                    .accessTargetWhere(
+                            target(owner(assignableTo(HttpServerRequest.class))).and(target(nameMatching("path|uri"))))
+                    .orShould()
+                    .accessTargetWhere(target(owner(assignableTo(RoutingContext.class)))
+                            .and(target(nameMatching("normalizedPath|pathParams?"))))
+                    .orShould().dependOnClassesThat().belongToAnyOf(PathParam.class, RestPath.class)
+                    .because("a request path is taken from PathFilter, which checks it");
+
     @Test
     void productionCodeKeepsToTheBoundary() {
         Fence.assertProductionKeeps(NO_URI_INFO);
         Fence.assertProductionKeeps(NO_REQUEST_AUTHORITY);
         Fence.assertProductionKeeps(NO_WRITES);
+        Fence.assertProductionKeeps(NO_UNCHECKED_PATH);
     }
 
     @Test
@@ -58,6 +72,12 @@ class RequestBoundaryTest {
     void ruleCatchesRequestAuthority() {
         Fence.assertCatches(NO_REQUEST_AUTHORITY, RequestBoundaryFixture.class, "authority", "host", "absoluteUri",
                 "scheme", "schemeViaSubtype", "schemeViaReference");
+    }
+
+    @Test
+    void ruleCatchesUncheckedPath() {
+        Fence.assertCatches(NO_UNCHECKED_PATH, RequestBoundaryFixture.class, "path", "uri", "pathViaSubtype",
+                "uriViaReference", "normalizedPath", "contextPathParam", "contextPathParams", "pathParam", "restPath");
     }
 
     @Test

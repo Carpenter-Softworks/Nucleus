@@ -412,6 +412,7 @@ class ConfigLoaderTest {
             https://npm.example.org/a%2Fb/,     "must have a plain host and a plain, normalized path"
             https://[fe80::1%25eth0]/,          "must have a plain host and a plain, normalized path"
             https://npm.example.org/a//b,       "must have a plain host and a plain, normalized path"
+            https://npm.example.org/a;b/,       "must have a plain host and a plain, normalized path"
             https://npm.example.org/a/./b,      "must have a plain host and a plain, normalized path"
             https://npm.example.org/../a,       "must have a plain host and a plain, normalized path"
             https://npm.example.org/a/..,       "must have a plain host and a plain, normalized path"

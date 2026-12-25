@@ -38,8 +38,8 @@ public final class ConfigLoader {
     private static final Duration DEFAULT_TTL = Duration.ofMinutes(10);
     private static final Duration DEFAULT_MAX_STALE = Duration.ofDays(7);
 
-    /** A character outside printable ASCII, an escape, an empty segment or a dot segment. */
-    private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|%|//|/\\.\\.?(/|$)");
+    /** A character outside printable ASCII, an escape, a semicolon, an empty segment or a dot segment. */
+    private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|[%;]|//|/\\.\\.?(/|$)");
 
     private ConfigLoader() {
     }

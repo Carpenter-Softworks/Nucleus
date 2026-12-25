@@ -14,9 +14,10 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
  * @param read
  *            for each read of an answer
  * @param answer
- *            for everything up to the head of the final answer, redirects included
+ *            for everything up to the head of the final answer, redirects included; and again for all of a body for
+ *            which at most 64 KiB are allowed
  * @param body
- *            for all of the body
+ *            for all of a body for which more is allowed
  */
 record Timeouts(Duration connect, Duration read, Duration answer, Duration body) {
 

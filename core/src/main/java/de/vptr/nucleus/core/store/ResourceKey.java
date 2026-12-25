@@ -14,9 +14,9 @@ import java.util.stream.Stream;
  * @param repository
  *            the repository's name
  * @param upstream
- *            the identity the content is cached under, whichever mirror served it. It changes with the upstream's
- *            routing or credentials, which ends the mapping but not the first-use history. It is stored and logged, so
- *            it must not contain a credential
+ *            the identity the content is cached under, whichever mirror served it: {@code Mirrors.identity()}. It
+ *            changes with the first mirror's URL or login, which ends the mapping but not the first-use history. It is
+ *            stored and logged, so it must not contain a credential
  * @param path
  *            the resource's canonical path within the repository, never a URL from the upstream's metadata: each
  *            spelling has a first-use history of its own, and deny rules go by it

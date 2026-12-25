@@ -4,18 +4,30 @@
 # line number.
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
-# nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it,
-# which alone may reach it. deploy/compose.yaml sets up both, with Caddy as an
+#
+# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it, which
+# alone may reach it. deploy/compose.yaml sets up both, with Caddy as an
 # example, and docs/deployment.md has an example for Traefik. Any other proxy
 # works too:
-# - quarkus.http.host: an address that only the proxy reaches. The default is
-#   every address. On loopback, every local user counts as the proxy.
-# - quarkus.http.proxy.proxy-address-forwarding and allow-x-forwarded: true, or
-#   all clients share one client's limit of downloads. trusted-proxies: the
-#   proxy, since Quarkus otherwise believes every client.
-# - The proxy overwrites X-Forwarded-For, removes every other X-Forwarded header
-#   (those that Traefik sets do no harm), passes Host on, and neither caches,
-#   compresses nor cuts ranges.
+# - quarkus.http.host: an address that only the proxy reaches, such as 127.0.0.1
+#   if both run on one machine. The default is every address. On loopback, every
+#   local user counts as the proxy. In a container, do not publish the port.
+# - quarkus.http.proxy.trusted-proxies: the proxy, by address or range. The
+#   default is 127.0.0.1 and ::1/128. Behind a proxy that is not named here, all
+#   clients share one client's limit of downloads. Write an IPv6 address with
+#   /128, since a bare one never matches, and never leave the setting empty, or
+#   every client is believed.
+# - The proxy overwrites X-Forwarded-For, removes X-Forwarded-Port, -Proto and
+#   -Ssl (those that Traefik sets do no harm), passes Host on, and neither
+#   caches, compresses nor cuts ranges. If it appends to X-Forwarded-For, every
+#   client can choose its own address. With one of the other three, a request can
+#   get a 421, or a client can choose among the repositories of one host by port.
+#   In nginx, all five lines together:
+#     proxy_set_header Host $http_host;
+#     proxy_set_header X-Forwarded-For $remote_addr;
+#     proxy_set_header X-Forwarded-Port "";
+#     proxy_set_header X-Forwarded-Proto "";
+#     proxy_set_header X-Forwarded-Ssl "";
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -30,7 +42,8 @@ store:
   # content is only removed to keep to a quota, never to free the disk. So start
   # from what df shows as available on the empty disk, and take off 1 GiB and a
   # few percent, or more for very many small files: a quota counts the bytes of
-  # the content, not the blocks they fill.
+  # the content, not the blocks they fill. One file may take a 17th of the quota,
+  # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
   quota: 200 GiB
 
 repositories:
@@ -41,12 +54,16 @@ repositories:
     # Where clients reach this repository. Links are built from it. Its host, with
     # the port unless that is 443, is accepted as a Host value, so the proxy must
     # pass Host through unchanged. Like the url of an upstream, it is https, with a
-    # plain ASCII path and no user info, query or fragment.
+    # plain ASCII path without a semicolon and no user info, query or fragment.
     publicUrl: https://maven.example.org/
     # Mirrors of the same content, in order. The next is asked only after a
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
     # private registry beside a public one: during an outage of the private one,
-    # the public one would answer for its names.
+    # the public one would answer for its names. Name only mirrors you trust as
+    # much as the first: nucleus notices damage, not a mirror that lies. Later
+    # ones can be added or removed without losing the cache, and what a removed
+    # one sent stays in it: docs/operations.md says how to forget it. With a new
+    # url or login of the first, everything is fetched again.
     # An upstream may also name:
     # - allowedHosts: other hosts it may send downloads to, exactly as host or
     #   host:port, always over https. Without it, pypi.org, registry-1.docker.io,
@@ -63,7 +80,7 @@ repositories:
       - url: https://repo.maven.apache.org/maven2/
       - url: https://maven-mirror.example.net/maven2/
     # Optional: the most this repository may take of the store. Content shared
-    # with another repository counts in full in both.
+    # with another repository counts in full in both. One file may take a 17th.
     quota: 20 GiB
     # Optional, with the defaults shown: how long content that can change, such
     # as an index or a tag, is served without asking the upstream again. Release
@@ -107,6 +124,8 @@ repositories:
     publicUrl: https://oci.example.org/
     upstreams:
       - url: https://registry-1.docker.io/
+        # nucleus itself asks nobody for a login yet: whoever reaches it can read
+        # what these open.
         credentials:
           username: example-user
           # Or {file: /run/secrets/dockerhub}, an absolute path. Never the

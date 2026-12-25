@@ -55,6 +55,9 @@ import de.vptr.nucleus.core.config.Upstream;
 /** Fetches from one upstream and its allowed hosts. Safe for concurrent use. */
 public final class UpstreamClient implements Closeable {
 
+    /** A body for which no more bytes than this are allowed gets 60 s, whatever the client's {@code bodyTime}. */
+    public static final int SMALL_BODY = 64 * 1024;
+
     private static final int MAX_REASONS = 10;
     private static final int MAX_REDIRECTS = 5;
     private static final TimeValue MAX_IDLE = TimeValue.ofMinutes(1);
@@ -77,7 +80,8 @@ public final class UpstreamClient implements Closeable {
      * Trusts the upstream's own certificate authorities if it names any, else the JVM's.
      *
      * @param bodyTime
-     *            the longest a body may take, however steadily it arrives: the {@code fillDuration} of the fills
+     *            the longest a body may take, however steadily it arrives: the {@code fillDuration} of the fills. A
+     *            body for which at most {@link #SMALL_BODY} bytes are allowed gets 60 s instead
      */
     public UpstreamClient(final Upstream upstream, final RefusalListener listener, final Duration bodyTime)
             throws GeneralSecurityException, IOException {
@@ -301,8 +305,8 @@ public final class UpstreamClient implements Closeable {
         }
         final var entity = response.getEntity();
         final var length = checkedLength(entity, host, maxBytes);
-        return new UpstreamAnswer(status, headers, length,
-                new LimitedBody(entity.getContent(), maxBytes, request, host, this.timeouts.body()));
+        return new UpstreamAnswer(status, headers, length, new LimitedBody(entity.getContent(), maxBytes, request, host,
+                maxBytes <= SMALL_BODY ? this.timeouts.answer() : this.timeouts.body()));
     }
 
     /** The length of a body that can be read, empty for a chunked one. */

@@ -13,11 +13,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 class CaptureTest {
 
     private static final byte[] HELLO = "hello".getBytes(StandardCharsets.US_ASCII);
-    private static final String OK = "HTTP/1.1 200 OK\r\n";
-    private static final String PARTIAL = "HTTP/1.1 206 Partial Content\r\n";
+    private static final String GUARDS = """
+            X-Content-Type-Options: nosniff\r
+            Content-Security-Policy: default-src 'none'; sandbox\r
+            Content-Disposition: attachment\r
+            Cross-Origin-Resource-Policy: same-origin\r
+            """;
+    private static final String OK = "HTTP/1.1 200 OK\r\n" + GUARDS;
+    private static final String PARTIAL = "HTTP/1.1 206 Partial Content\r\n" + GUARDS;
     private static final String VALIDATOR =
             "Accept-Ranges: bytes\r\nETag: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\r\n";
-    private static final String ARRIVING = "ETag: \"arriving-01234567-89ab-cdef-0123-456789abcdef\"\r\n";
+    private static final String NO_STORE = "Cache-Control: no-store\r\n";
+    private static final String ARRIVING = NO_STORE + "ETag: \"arriving-01234567-89ab-cdef-0123-456789abcdef\"\r\n";
     private static final String PART = "Content-Range: bytes 1-3/5\r\n" + VALIDATOR + "Content-Length: 3\r\n\r\n";
 
     @Test
@@ -46,7 +53,7 @@ class CaptureTest {
     @ParameterizedTest
     @ValueSource(
             strings = { OK + ARRIVING + "Content-Length: 5\r\n\r\nhex", OK + ARRIVING + "Content-Length: 6\r\n\r\nhel",
-                    OK + "Content-Length: 5\r\n\r\nhel", OK + VALIDATOR + "Content-Length: 5\r\n\r\nhel",
+                    OK + NO_STORE + "Content-Length: 5\r\n\r\nhel", OK + VALIDATOR + "Content-Length: 5\r\n\r\nhel",
                     OK + ARRIVING + "Accept-Ranges: bytes\r\nContent-Length: 5\r\n\r\nhel" })
     void anythingElseIsNotArrivingContentCutOff(final String raw) {
         assertThrows(AssertionError.class, () -> new Capture(raw).assertCutOffWithin(HELLO));
@@ -71,7 +78,8 @@ class CaptureTest {
             OK + ARRIVING + "Content-Length: 5\r\n\r\nhellO",
             OK + ARRIVING + "Content-Length: 5\r\nContent-Type: a/b\r\n\r\nhello",
             OK + ARRIVING + "Content-Length: 5\r\ncontent-length: 5\r\n\r\nhello",
-            OK + "Content-Length: 5\r\n\r\nhello", OK + "Accept-Ranges: bytes\r\nContent-Length: 5\r\n\r\nhello",
+            OK + NO_STORE + "Content-Length: 5\r\n\r\nhello",
+            OK + "Accept-Ranges: bytes\r\nContent-Length: 5\r\n\r\nhello",
             OK + "Accept-Ranges: bytes\r\nETag: \"a\"\r\nContent-Length: 5\r\n\r\nhello" })
     void anythingElseIsNotComplete(final String raw) {
         assertThrows(AssertionError.class, () -> new Capture(raw).assertComplete(HELLO));

@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.digest;
 
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -45,6 +46,22 @@ public record Digest(DigestAlgorithm algorithm, String hex) {
                         .map(algorithm -> ofBytes(algorithm, Base64.getDecoder().decode(token.group(2)))).stream())
                 .collect(Collectors.groupingBy(Digest::algorithm, TreeMap::new, Collectors.toUnmodifiableSet()));
         return digests.isEmpty() ? Set.of() : digests.lastEntry().getValue();
+    }
+
+    /**
+     * Reads the text of a checksum file, such as Maven's {@code .sha1}: the hex value in either case, alone or followed
+     * by white space and anything, such as a file name. White space may come first, and so may a prefix on the value's
+     * line that ends in {@code =} and holds no {@code <}, such as {@code SHA1(a.jar)= }. Empty for any other text, a
+     * value of another length included.
+     */
+    public static Optional<Digest> parseChecksumFile(final DigestAlgorithm algorithm, final String text) {
+        // No "<" in a prefix, or an attribute of a tag would do.
+        // Linear: the lazy "??" tries the text without a prefix first. With one, "[^\r\n<]*" steps back over one line
+        // once, and what follows each "=" is a run of blanks of its own and at most the hex run, of a bounded length.
+        final var matcher =
+                Pattern.compile("\\s*+(?:[^\\r\\n<]*=[ \\t]*+)??([0-9a-fA-F]{" + 2 * algorithm.length() + "})(?!\\S)")
+                        .matcher(text);
+        return matcher.lookingAt() ? Optional.of(new Digest(algorithm, matcher.group(1))) : Optional.empty();
     }
 
     /** The form {@code sha256:<hex>}. */
