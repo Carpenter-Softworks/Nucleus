@@ -77,10 +77,44 @@ the path at the end. Find out why before you change the configuration.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack.
+- **Removed upstream:** the upstream says that content nucleus has stored is
+  gone. Somebody may have withdrawn it because it is compromised, or by mistake,
+  or a private registry answers like this because a login expired. The line says
+  whether the copy was kept or dropped, as the repository's `whenRemoved` has
+  it. Release files that are stored are not asked for again, so they are still
+  served.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## When an upstream fails
+
+Stored release files need no upstream. Content that can change, such as an index
+or a tag, is asked for again once its `ttl` is over. If that fails because the
+upstream cannot be reached, answers 5xx or 429, or breaks off, nucleus serves
+the copy it has, for as long as `maxStale` allows. The same happens if nucleus
+has no place or no room for the download. After an upstream could not be
+reached, its repository's copies are served without asking for 30 seconds at a
+time.
+
+Each refresh that fails like this logs a WARN line that starts with "Refresh
+failed, serving the copy of", then the time that copy was fetched, and the
+reason. Clients are not told. This lists what was used more than an hour after
+it was fetched and has not been replaced since:
+
+```sql
+SELECT repository, path, fetched_at FROM cache_entry
+WHERE accessed_at > fetched_at + interval '1 hour'
+    AND (repository, path) NOT IN (SELECT repository, path FROM first_use)
+ORDER BY fetched_at LIMIT 20;
+```
+
+For a `ttl` of more than an hour, put that in place of the hour. Content stays
+in the list until somebody asks for it again.
+
+A 401 or 403 is not hidden behind a copy: clients get a 502, and a line that
+starts with "No content" names the status. Check the login of that upstream.
 
 ## What survives a crash
 

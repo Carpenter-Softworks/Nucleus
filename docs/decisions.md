@@ -950,6 +950,63 @@ are then deleted at the next start.
 instance, or a rolling restart that overlaps, is supported, move the exclusion
 into the database.
 
+## ADR-23: A stored copy stands in when a refresh fails for a passing reason
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: indexes, tags and snapshots change upstream, so a stored copy has to be
+fetched again at some point, and that can fail. The old copy keeps builds going,
+but it can also hide a lost login, a removal, or someone who blocks updates.
+
+Decision: an immutable resource is not fetched again while it is stored. Any
+other is current for its repository's `ttl` after it was fetched, and for
+`maxStale` after that it may stand in for a refresh that failed.
+
+Requests for expired content share one fill. It holds all of the new content
+back until that is published, whatever its size, so it can still end in the
+stored copy. It does so if the upstreams could not be reached or answered 5xx or
+429, if the body broke off, if a fallback mirror answered 404 or 410
+([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
+and if nucleus has no place or no room for the fill. Every other failure is
+reported: a 401 or 403, a wrong digest, a refused redirect, an unreadable index.
+Once a refresh has run for five seconds, requests get the stored copy and the
+refresh goes on. A HEAD does the same, and its refresh downloads the content.
+
+If the first mirror answers 404 or 410 for a stored copy, `whenRemoved` decides.
+`stop`, the default, deletes the index entry, so that a later outage cannot
+bring the content back. `keep` serves the copy for as long as that is the
+answer, whatever its age. Both are logged as security events. A 404 or 410 of
+the first mirror is remembered in memory for a minute, for at most 4096 paths.
+Only time or a restart ends that.
+
+After an upstream could not be reached, the repository's stale copies are served
+without asking again for 30 seconds. Then one refresh tries. Content without a
+stored copy is asked for all the same.
+
+Rejected:
+
+- **Each request falling back by itself.** A refresh that fails late has already
+  given its clients new bytes.
+- **Serving stale at once and refreshing behind it.** Clients of a healthy
+  upstream would get old content, and nobody would see a 403 or 404.
+- **Keeping the entry after a removal.** The next outage would serve it again.
+- **Remembering missing paths in the database.** Clients choose the paths, and a
+  minute is not worth a write.
+- **Not asking a host at all for a while.** It would also help where the first
+  mirror is dead and the content is not stored. But a client that finds a path
+  on which an idle host stays silent could stop every new download from it.
+
+Consequences: a slow upstream can lead to a stale answer although it works, and
+a 403 that takes longer than five seconds, or comes during the pause, is not
+seen by the client. New content above 64 KiB is not streamed while an old copy
+can stand in. While the first mirror is dead, each file that is not stored waits
+for its timeout. Stored release files are not asked for again, so a takedown
+does not reach them; stopping those is
+[#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). Every refresh
+downloads all of the content. Clients are not told that content is stale. The
+numbers are estimates.
+
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 
 **Status:** Proposed

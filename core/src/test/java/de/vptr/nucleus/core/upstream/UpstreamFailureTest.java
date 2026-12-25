@@ -6,6 +6,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -221,7 +222,7 @@ class UpstreamFailureTest {
         try (var server = TestUpstream.answering(response);
                 var client = server.client();
                 var answer = client.get(server.url(), "*/*", 7)) {
-            assertBodyFails(answer, "up.test:" + server.port() + ": a body larger than allowed");
+            assertBodyFails(IOException.class, answer, "up.test:" + server.port() + ": a body larger than allowed");
         }
     }
 
@@ -232,7 +233,7 @@ class UpstreamFailureTest {
             TestUpstream.send(out, "HTTP/1.1 200 OK\r\n" + rest);
             out.close();
         }); var client = server.client(); var answer = client.get(server.url(), "*/*", 100)) {
-            final var failure = assertThrows(IOException.class, () -> answer.body().readAllBytes());
+            final var failure = assertThrows(BrokenBodyException.class, () -> answer.body().readAllBytes());
 
             assertTrue(String.valueOf(failure.getMessage()).matches("up.test:\\d+: \\w+Exception"), failure.toString());
             assertNull(failure.getCause());
@@ -247,7 +248,7 @@ class UpstreamFailureTest {
         });
                 var client = server.client(TestUpstream.reading(Duration.ofSeconds(1)));
                 var answer = client.get(server.url(), "*/*", 100)) {
-            assertBodyFails(answer, "up.test:" + server.port() + ": SocketTimeoutException");
+            assertBodyFails(BrokenBodyException.class, answer, "up.test:" + server.port() + ": SocketTimeoutException");
         }
     }
 
@@ -307,8 +308,9 @@ class UpstreamFailureTest {
         }
     }
 
-    private static void assertBodyFails(final UpstreamAnswer answer, final String message) {
-        final var failure = assertThrows(IOException.class, () -> answer.body().readAllBytes());
+    private static void assertBodyFails(final Class<? extends IOException> type, final UpstreamAnswer answer,
+            final String message) {
+        final var failure = assertThrowsExactly(type, () -> answer.body().readAllBytes());
         assertEquals(message, failure.getMessage());
         assertNull(failure.getCause());
     }

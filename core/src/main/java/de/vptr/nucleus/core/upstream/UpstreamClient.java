@@ -185,7 +185,8 @@ public final class UpstreamClient implements Closeable {
      * @param maxBytes
      *            the most the body may hold
      * @throws UpstreamUnavailableException
-     *             if the next mirror may be asked (ADR-16). A body that fails later throws a plain {@link IOException}
+     *             if the next mirror may be asked (ADR-16). A body that fails later throws a
+     *             {@link BrokenBodyException}
      * @throws FetchDeniedException
      *             if nucleus refused the URL or a redirect, which is a security event. It is logged only if the caller
      *             lets it reach the fill
