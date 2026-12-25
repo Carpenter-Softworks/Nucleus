@@ -1,9 +1,13 @@
 # Deployment
 
-nucleus, PostgreSQL and Caddy as a TLS proxy run on one machine from
-[deploy/compose.yaml](../deploy/compose.yaml). nucleus is pre-alpha and serves
-no repository yet, so a configured host answers 404. No image is published: you
-build it yourself.
+nucleus, PostgreSQL and a TLS proxy run on one machine from
+[deploy/compose.yaml](../deploy/compose.yaml). Its proxy, Caddy, is an example:
+nucleus works behind any TLS proxy that does what the top of
+[nucleus.example.yaml](nucleus.example.yaml) lists. If you already run one, see
+[A proxy of your own](#a-proxy-of-your-own).
+
+nucleus is pre-alpha and serves no repository yet, so a configured host answers
+404. No image is published: you build it yourself.
 
 ## Requirements
 
@@ -127,6 +131,72 @@ empty. Apply it with `docker compose up -d --wait`. After a renewal, run
 
 Caddy never asks a public CA itself. For a public name, an ACME client on the
 host can write these files, with a DNS challenge.
+
+## A proxy of your own
+
+This example is for a Traefik that already runs in Docker on this machine and
+has certificates that your clients trust. Tried with Traefik 3.8.3, with
+certificates from files. Follow [Install](#install) without the `PROXY_`
+settings, and before the start write this to `compose.override.yaml`:
+
+```yaml
+services:
+  proxy: !reset null
+  nucleus:
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: nucleus_front
+      traefik.http.services.nucleus.loadbalancer.server.port: "8080"
+      # The host of every publicUrl.
+      traefik.http.routers.nucleus.rule: Host(`maven.example.org`) || Host(`npm.example.org`)
+      traefik.http.routers.nucleus.entrypoints: websecure
+      # For certificates from ACME: traefik.http.routers.nucleus.tls.certresolver, with its name.
+      traefik.http.routers.nucleus.tls: "true"
+      # nucleus has no logins, so let only your own network in.
+      traefik.http.routers.nucleus.middlewares: nucleus-clients
+      traefik.http.middlewares.nucleus-clients.ipallowlist.sourcerange: 192.168.1.0/24
+```
+
+Start nucleus, which creates the network `nucleus_front`. If Caddy ran before,
+add `--remove-orphans`. Then let Traefik join that network, in its own compose
+file. nucleus believes only the container that is called `proxy` there:
+
+```yaml
+services:
+  traefik:
+    networks:
+      default:
+      nucleus:
+        aliases: [proxy]
+
+networks:
+  nucleus:
+    name: nucleus_front
+    external: true
+```
+
+Leave two options of Traefik off: with the middleware `compress`, a client that
+speaks HTTP/1.0 can take a cut-off file for a whole one, and with
+`forwardedHeaders.insecure`, clients can forge their address. Leave `proxy` out
+of the commands on this page and in [operations.md](operations.md).
+
+Then check from another machine in your network:
+
+```sh
+name=maven.example.org
+ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$name/"; }
+```
+
+1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches nucleus, which
+   refuses a wrong port. A 404 here is Traefik's own.
+2. `ask` prints `2 404`: nucleus accepts a configured host. From outside your
+   network it prints `2 403`.
+3. After `ask -H 'X-Forwarded-For: 203.0.113.7'`, the last line of
+   `docker compose logs nucleus` has the address of the machine that asked, not
+   the forged one and not Traefik's.
+
+The [checks](#check-the-installation) from the sixth on stay the same, with
+`image=$(docker compose images -q postgres)`.
 
 ## Who can reach what
 

@@ -125,11 +125,13 @@ document: never log it or pass it on.
 ## Deployment
 
 `deploy/` holds the single-node baseline (ADR-27): the image, the compose file
-and the proxy's configuration. No gate builds or starts it, and most of its
-settings fail without a message when they are lost. After a change there, a new
-digest included, and after a devkit bump, start it as under "Upgrade" in
-`docs/deployment.md`, run the checks there and report their output. Only the
-proxy publishes a port, and only it and nucleus join `front`.
+and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
+No gate builds or starts it, and most of its settings fail without a message
+when they are lost, those that make nucleus believe only its proxy included.
+After a change there, a new digest included, and after a devkit bump, which can
+change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
+the checks there and report their output. Only the proxy publishes a port, and
+only it and nucleus join `front`.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties`: change both. A security release of

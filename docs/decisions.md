@@ -713,7 +713,7 @@ gets a 503 if none of them ends within ten seconds. The first endpoint that
 uses the limits therefore has to take the address from a trusted proxy's header
 ([ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)),
 which the baseline sets up
-([ADR-27](#adr-27-the-single-node-baseline-a-compose-file-with-caddy-and-no-health-endpoint))
+([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint))
 and `docs/nucleus.example.yaml` asks of any other proxy. Clients behind one NAT
 or CI runner share an address and so a share, while one client with IPv6 often
 has a whole /64 of addresses, so that endpoint also has to settle whether a
@@ -1117,7 +1117,7 @@ reachable by its digest and its other tags; the digest of its manifest covers
 them all, since content of up to 64 KiB is never sent before it is checked.
 Metadata can list a version that is then refused.
 
-## ADR-27: The single-node baseline, a compose file with Caddy and no health endpoint
+## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
 **Status:** Proposed
 **Date:** 2026-12-25
@@ -1129,8 +1129,16 @@ and nucleus has to see each client's address
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). It does
 not notice when either is misconfigured.
 
-Decision: `deploy/` holds a compose file, a Dockerfile for the jar that `make`
-built, and a Caddyfile. Images are pinned by tag and digest; none is published
+Decision: nucleus works behind any TLS proxy that alone reaches its port,
+overwrites `X-Forwarded-For`, removes every other `X-Forwarded` header, passes
+`Host` on, and neither caches, compresses nor cuts ranges. With
+`X-Forwarded-Proto`, `-Ssl` or `-Port`, Quarkus replaces the port in `Host`: a
+wrong port was accepted, and a `publicUrl` with a port of its own refused. Those
+that Traefik sets do no harm, since they name the port in `Host`.
+
+As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
+that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
+published
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 
 - nucleus listens only on its address in an internal network that it shares with
@@ -1138,12 +1146,10 @@ built, and a Caddyfile. Images are pinned by tag and digest; none is published
   with nucleus. Only the proxy publishes a port, on IPv4: Docker hands IPv6
   connections on from an address of its own, so those clients would all share
   one client's limit.
-- Caddy overwrites `X-Forwarded-For`, passes `Host` on, and neither caches,
-  compresses nor limits how long nucleus is silent. It removes
-  `X-Forwarded-Proto`, `-Ssl` and `-Port`, because with any of them Quarkus
-  replaces the port in `Host`: a wrong port was accepted, and a `publicUrl` with
-  a port of its own refused. Its certificates come from its own CA or from
-  files, never from a public CA.
+- The example's proxy is Caddy, since it needs neither a domain nor
+  certificates. They come from its own CA or from files, never from a public CA.
+  `docs/deployment.md` also shows how a Traefik that is already there takes its
+  place.
 - nucleus and the proxy run on a read-only file system and without capabilities,
   the proxy as root. PostgreSQL keeps its image's defaults, and nucleus is its
   superuser.
@@ -1155,11 +1161,14 @@ built, and a Caddyfile. Images are pinned by tag and digest; none is published
 
 Rejected:
 
-- **nginx.** Its defaults replace `Host`, pass forged forwarding headers and
-  give up after 60 seconds; a lost override is not reported.
-- **HAProxy.** Sound, but every operator would have to make and renew
-  certificates.
-- **Traefik.** Without certificates it serves a self-signed one unasked.
+- **No proxy in the compose file, only the requirements.** Nobody could then
+  start nucleus with TLS from one command.
+- **nginx in the example.** Its defaults replace `Host`, pass forged forwarding
+  headers and give up after 60 seconds; a lost override is not reported.
+- **HAProxy in the example.** Sound, but every operator would have to make and
+  renew certificates.
+- **Traefik as the only example.** Sound, but it has no CA of its own, and
+  without certificates it serves a self-signed one unasked.
 - **`quarkus-smallrye-health`.** Five jars and an unverified build extension for
   an answer that nothing in a compose file acts on. Kubernetes or a monitor that
   needs readiness reopens this.
@@ -1174,7 +1183,7 @@ Consequences: until
 [#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13), whoever reaches
 the proxy can use every private upstream, so it does not belong on the internet,
 and certificates through a public port 443 are not offered. Docker shows nucleus
-as healthy while the database is down. The proxy's volume holds a CA key that
+as healthy while the database is down. Caddy's volume holds a CA key that
 can impersonate any host to clients that trust it. nucleus closes a connection
 on which nothing moved for 30 minutes, also while it still works on the answer.
 The isolated networks need Docker Engine 28. Ending fills at shutdown and tests
