@@ -74,7 +74,8 @@ segments of the path, so that one entry in `deniedPaths` covers them, and
 `docs/operations.md` shows what the paths of its format look like. It passes on
 the SHA-256 that the format names for exactly these bytes, so that denied
 content is refused before it is downloaded, and from one source only: `Digester`
-takes several values as alternatives. Metadata may still list a denied version.
+takes several values of one algorithm as alternatives. Metadata may still list a
+denied version.
 
 ## Configuration
 

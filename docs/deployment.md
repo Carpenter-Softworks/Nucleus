@@ -36,8 +36,8 @@ chmod 644 nucleus.yaml Caddyfile
 ```
 
 This replaces no file that is there. The containers can read the last two only
-if everyone may. `nucleus.yaml` holds no secrets: of the tokens for clients, it
-has only the hashes.
+if everyone may. `nucleus.yaml` holds no secrets, unless you put one into the
+URL of an upstream: of the tokens for clients, it has only the hashes.
 
 Add to `.env`:
 

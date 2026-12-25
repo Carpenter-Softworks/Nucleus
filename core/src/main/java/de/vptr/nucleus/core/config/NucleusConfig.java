@@ -14,6 +14,7 @@ import de.vptr.nucleus.core.digest.Digest;
 public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store,
         Set<Digest> deniedDigests) {
 
+    /** Copies the collections, so that nobody can change them later. */
     public NucleusConfig {
         repositories = List.copyOf(repositories);
         tokens = List.copyOf(tokens);

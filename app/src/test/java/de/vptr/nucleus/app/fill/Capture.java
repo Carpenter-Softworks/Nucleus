@@ -107,8 +107,15 @@ public record Capture(String raw) {
 
     /** Checks that this is a 200 with the whole content and the header fields of verified content, and no others. */
     public void assertVerified(final byte[] content) {
+        this.assertVerified(content, Map.of());
+    }
+
+    /** The same for a response that has these {@code others} too. */
+    void assertVerified(final byte[] content, final Map<String, String> others) {
         assertEquals("HTTP/1.1 200 OK", this.status());
-        assertEquals(verified(content, 0, content.length), this.headers());
+        final var expected = verified(content, 0, content.length);
+        expected.putAll(others);
+        assertEquals(expected, this.headers());
         assertArrayEquals(content, this.bodyBytes());
     }
 

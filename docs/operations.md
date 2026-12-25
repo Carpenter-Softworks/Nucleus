@@ -91,10 +91,11 @@ you change the configuration.
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
 - **Content that does not match its digest:** fetch the file and its checksum
-  file from the publisher's own server. If they do not match there either, the
-  published checksum is wrong, and no setting admits the file. Otherwise the
-  copy of a mirror is damaged or replaced: tell its operator. The line always
-  names the first mirror, also where one of the others sent the file.
+  files from the publisher's own server. If one of them does not match there
+  either, the published checksum is wrong, and no setting admits the file.
+  Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
+  line always names the first mirror, also where one of the others sent the
+  file.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -171,10 +172,13 @@ nucleus does not start with an entry that cannot be a path, such as
 `group:artifact:version`, `name@version` or one with a wildcard. If it refuses a
 path that the query shows, deny the path above it. It does not start with an
 empty list either: remove the key together with its last entry. It cannot tell a
-path that is only mistyped, so check each rule:
+path that is only mistyped, so check each rule. If the repository needs a token,
+add `-u any` and enter one that its `access` names. Without it, every request
+gets a 401 or 403, whatever the rules say:
 
-- **A path:** ask for it, or for a file below it, with `curl -I`. The answer is
-  a 403.
+- **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
+  `.jar`. The answer is a 403. What nucleus never serves, such as a directory,
+  gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
   the download breaks off. `curl -I` alone can get a 200.
@@ -288,9 +292,7 @@ yet. A second token gives a large group of runners eight more. A third does not
 help with one upstream, from which nucleus runs 16 at most.
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
-of its own in front of a repository that needs a token. If it caches, it must
-not ignore `Cache-Control`, and you have to empty its cache after you close a
-repository that was anonymous.
+of its own in front of a repository that needs a token.
 
 Cached files stay readable to everyone whom `access` names, also those that came
 through a login or a mirror that you removed since. So before you make a
@@ -334,9 +336,9 @@ ORDER BY fetched_at LIMIT 20;
 
 So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
 more than an hour, put that in place of the hour. A copy stays in the list until
-it is fetched again. If the repository's upstreams or login have changed since,
-that never happens; `upstream` tells such entries apart. The database's clock
-and that of nucleus have to agree.
+it is fetched again. If the URL or login of the repository's first upstream has
+changed since, that never happens; `upstream` tells such entries apart. The
+database's clock and that of nucleus have to agree.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -489,16 +491,17 @@ files are still served.
 - **A 403 with a line "Refused a request":** the token works, but the
   repository's `access` does not name it.
 - **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
-  or its content.
+  or its content, or the proxy refused the client, as the one in the Traefik
+  example does outside its address range.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
-  `X-Forwarded-Port` or `X-Forwarded-Proto` that does not fit `publicUrl`. The
-  example configuration has the lines for nginx.
+  `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
+  `publicUrl`. The example configuration has the lines for nginx.
 - **A 404 for a file that exists:** for Maven, nucleus serves only files whose
   name begins with their artifact and version, no `maven-metadata.xml` and no
-  snapshot. After a mirror's 404 it asks no other. Maven remembers a 404 for a
-  day; `mvn -U` asks again.
+  snapshot. After a mirror's 404 it asks no other. nucleus remembers a 404 for a
+  minute and Maven for a day; `mvn -U` asks nucleus again.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. Without a line, the
   proxy or the client ended it.

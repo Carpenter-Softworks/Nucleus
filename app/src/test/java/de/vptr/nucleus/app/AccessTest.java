@@ -95,7 +95,7 @@ class AccessTest {
         assertEquals(List.of(), this.log.entries());
     }
 
-    /** Whether the file is cached, exists, is missing or is none that nucleus serves makes no difference. */
+    /** Whether the file is cached, exists, is missing, denied or none that nucleus serves makes no difference. */
     @ParameterizedTest
     @CsvSource({ "none, 401 Unauthorized,", "wrong, 401 Unauthorized, unknown password",
             "twice, 401 Unauthorized, the Authorization header is not one Basic login",
@@ -109,7 +109,7 @@ class AccessTest {
             restricted(client.response()).assertComplete(CONTENT);
         }
         final var files = List.of(cached, this.upstream.publishArtifact("restricted", CONTENT), artifact(),
-                "com/example/a/maven-metadata.xml", "");
+                "com/example/denied/1.0/denied-1.0.jar", "com/example/a/maven-metadata.xml", "");
         this.upstream.forgetRequests();
         final var entries = this.entries();
         final var fields = Stream.concat(Stream.of(FORWARDED), this.login(token).stream()).toList();

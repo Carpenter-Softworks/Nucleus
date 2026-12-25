@@ -253,6 +253,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             format: maven
                             publicUrl: https://npm.example.org/restricted/
                             access: [valid, second, expired]
+                            deniedPaths: [com/example/denied/1.0]
                             upstreams:
                         %s  npm:
                             format: npm

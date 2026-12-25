@@ -21,6 +21,7 @@ public record Repository(String name, Format format, URI publicUrl, Set<String> 
     /** The word in {@code access} for everyone, without a token. No token has this name. */
     public static final String ANONYMOUS = "anonymous";
 
+    /** Copies the collections, so that nobody can change them later. */
     public Repository {
         access = Set.copyOf(access);
         upstreams = List.copyOf(upstreams);

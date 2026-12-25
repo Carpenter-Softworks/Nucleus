@@ -288,25 +288,31 @@ class FillResponderTest {
     }
 
     /** The content can change and is stale at once, so the second request refreshes it, which fails. */
-    @Test
-    void staleCopyIsAnsweredLikeAnyVerifiedContent() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void staleCopyIsAnsweredLikeAnyVerifiedContent(final boolean needsToken) throws Exception {
         final var stale = new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "index"),
                 Optional.of(new Freshness(Duration.ZERO, Duration.ofDays(1), false)), Verification.VERIFIED);
         final var stored = this.serve(this.fills, stale, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of());
-        final var path = this.serve(this.fills, stale, () -> {
+        final var grant = needsToken ? tokenGrant(stale) : grant(stale);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(context -> responder.send(context, grant, stale, () -> {
             throw new UpstreamUnavailableException("upstream.example: 503");
-        }, new FillLog(), Map.of());
+        }, Map.of()));
+        final var caching = needsToken ? Map.of("cache-control", "private") : Map.<String, String>of();
         try (var client = this.connect()) {
             this.store(client, stored, SMALL);
             client.get(path);
-            client.response().assertVerified(SMALL);
+            client.response().assertVerified(SMALL, caching);
             this.awaitHandled();
             client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
             assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
             this.awaitHandled();
             client.request("HEAD", path);
-            assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
-                    Capture.tag(SMALL), "accept-ranges", "bytes")), client.head().headers());
+            final var headers = Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
+                    Capture.tag(SMALL), "accept-ranges", "bytes"));
+            headers.putAll(caching);
+            assertEquals(headers, client.head().headers());
             this.awaitHandled();
         }
         for (final var fill : this.fillThreads) {
