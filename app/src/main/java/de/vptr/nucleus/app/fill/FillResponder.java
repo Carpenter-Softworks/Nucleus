@@ -10,6 +10,7 @@ import java.util.Optional;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response.Status;
 
+import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.fill.BlobReader;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -101,13 +102,16 @@ public final class FillResponder {
      * The listener hears from here of what the constructor names, not of a failed fill or of a client that left. An
      * unchecked exception from the lookup is a defect and leaves as it is, which makes Quarkus answer with a 500.
      *
-     * @param client
-     *            whom to charge for a fill, see {@link CacheFills#request}
+     * @param grant
+     *            that the request may read the resource; it says whom to charge for a fill
      * @param headers
      *            for the content, such as its type and how long it may be cached
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
      */
-    public void send(final RoutingContext context, final Resource resource, final String client,
+    public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
+        final var client = client(grant, resource);
         final var request = context.request();
         final var response = context.response();
         final var blobRequest = this.fills.request(resource, client, source);
@@ -129,7 +133,7 @@ public final class FillResponder {
             description = reader == null ? blobRequest.describe() : reader.description();
         } catch (final IOException e) {
             this.report(resource, e);
-            refuse(response, e);
+            refuseFailed(context, e);
             return;
         }
         try (reader) {
@@ -148,12 +152,21 @@ public final class FillResponder {
     }
 
     /**
-     * Answers a request that names nothing nucleus serves, with the same empty 404 as {@link #send} gives for content
-     * that the upstream does not have. The caller must not have begun the response. This blocks until it is over, so it
-     * must not run on the event loop.
+     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
+     * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
+     * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
      */
-    public static void notFound(final RoutingContext context) {
-        refuse(context.response(), Status.NOT_FOUND);
+    public static void refuse(final RoutingContext context, final Status status) {
+        final var response = context.response();
+        removeReserved(response);
+        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
+    }
+
+    private static String client(final Grant grant, final Resource resource) {
+        if (!grant.covers(resource.key())) {
+            throw new IllegalArgumentException("The grant does not cover this resource");
+        }
+        return grant.client();
     }
 
     /**
@@ -224,21 +237,16 @@ public final class FillResponder {
         }
     }
 
-    private static void refuse(final HttpServerResponse response, final IOException failure) {
+    private static void refuseFailed(final RoutingContext context, final IOException failure) {
         final var reason = failure instanceof final FillException refusal ? refusal.reason() : Reason.FAILED;
         if (reason == Reason.BUSY) {
-            response.putHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+            context.response().putHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
-        refuse(response, switch (reason) {
+        refuse(context, switch (reason) {
             case BUSY -> Status.SERVICE_UNAVAILABLE;
             case NOT_FOUND -> Status.NOT_FOUND;
             case FAILED -> Status.BAD_GATEWAY;
         });
-    }
-
-    private static void refuse(final HttpServerResponse response, final Status status) {
-        removeReserved(response);
-        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */

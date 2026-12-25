@@ -60,6 +60,11 @@ public final class FillLog implements FillListener, RefusalListener {
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
     }
 
+    /** A request that may not read the repository. The reason must hold nothing that the client sent. */
+    public void denied(final String repository, final String address, final String reason) {
+        warn("Refused a request for %s from %s: %s".formatted(repository, address, reason));
+    }
+
     private static void warn(final String line) {
         LOG.warn(line.replaceAll(IDENTITY_HASH, "").replaceAll(UNSAFE, "?"));
     }

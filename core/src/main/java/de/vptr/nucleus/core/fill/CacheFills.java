@@ -80,9 +80,10 @@ public final class CacheFills {
      * and, to call it off, to close. This does nothing yet and does not block.
      *
      * @param client
-     *            whom to charge for the fill if this request starts it: the client's network address without its port,
-     *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
-     *            everyone who joins shares its refusal if there is no place
+     *            whom to charge for the fill if this request starts it: the token that the request was let in with, or
+     *            without one the client's network address without its port, after trusted proxies were evaluated. The
+     *            request that starts a fill decides whose share it uses, and everyone who joins shares its refusal if
+     *            there is no place
      * @param source
      *            used only if this request starts the fill
      */

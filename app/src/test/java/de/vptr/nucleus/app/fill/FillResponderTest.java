@@ -2,10 +2,12 @@ package de.vptr.nucleus.app.fill;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -14,12 +16,15 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +36,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import jakarta.inject.Inject;
+import jakarta.ws.rs.core.Response.Status;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +50,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
+import de.vptr.nucleus.core.access.AccessRules;
+import de.vptr.nucleus.core.access.Grant;
+import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -588,7 +598,7 @@ class FillResponderTest {
     void notFoundIsTheAnswerForContentThatDoesNotExist() throws Exception {
         final var unserved = this.handle(context -> {
             UNGUARDED.forEach(context.response()::putHeader);
-            FillResponder.notFound(context);
+            FillResponder.refuse(context, Status.NOT_FOUND);
         });
         final var missing = this.serve(this.fills, () -> {
             throw FillException.notFound("gone");
@@ -739,7 +749,8 @@ class FillResponderTest {
             client.get(this.handle(context -> {
                 context.response().putHeader("Content-Length", "9").write("begun").toCompletionStage()
                         .toCompletableFuture().join();
-                responder.send(context, resource(), "client", upstream, Map.of());
+                final var resource = resource();
+                responder.send(context, grant(resource), resource, upstream, Map.of());
             }));
             client.head();
             client.untilClosed().assertCutOff();
@@ -751,6 +762,24 @@ class FillResponderTest {
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
             client.response().assertVerified(SMALL);
         }
+    }
+
+    @Test
+    void grantForAnotherRepositoryIsRefusedBeforeAnythingIsDone() throws Exception {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var thrown = new CompletableFuture<String>();
+        try (var client = this.connect()) {
+            client.get(this.handle(context -> {
+                final var other = grant(resource());
+                thrown.complete(assertThrows(IllegalArgumentException.class,
+                        () -> responder.send(context, other, resource(), upstream, Map.of())).getMessage());
+                FillResponder.refuse(context, Status.NOT_FOUND);
+            }));
+            assertEquals(NOT_FOUND, client.response().raw());
+        }
+        assertEquals("The grant does not cover this resource", thrown.join());
+        assertEquals(0, upstream.fetches());
     }
 
     @Test
@@ -823,7 +852,8 @@ class FillResponderTest {
             client.get(this.handle(context -> {
                 entered.countDown();
                 await(() -> context.response().closed());
-                responder.send(context, resource(), "client", upstream, Map.of());
+                final var resource = resource();
+                responder.send(context, grant(resource), resource, upstream, Map.of());
             }));
             entered.await();
         }
@@ -959,6 +989,13 @@ class FillResponderTest {
                                 && entry.lines().count() == 1));
     }
 
+    /** For the repository of the resource, which anyone may read. */
+    private static Grant grant(final Resource resource) {
+        final var repository = new Repository(resource.key().repository(), Format.MAVEN,
+                URI.create("https://npm.example.org/"), Set.of(Repository.ANONYMOUS), List.of(), Optional.empty());
+        return (Grant) new AccessRules(List.of(), InstantSource.system()).check(repository, List.of(), "client");
+    }
+
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {
         return this.fills(cacheIndex, places, 9, readers, Long.MAX_VALUE);
     }
@@ -1001,7 +1038,7 @@ class FillResponderTest {
             List.of("accept-ranges", "content-length", "content-range", "etag", "last-modified", "transfer-encoding")
                     .forEach(name -> context.response().putHeader(name, "9"));
             context.response().putHeader("cache-control", "public");
-            responder.send(context, resource, "client", upstream, headers);
+            responder.send(context, grant(resource), resource, upstream, headers);
         });
     }
 
@@ -1011,7 +1048,7 @@ class FillResponderTest {
         final var resource = resource();
         return this.handle(context -> {
             UNGUARDED.forEach(context.response()::putHeader);
-            responder.send(context, resource, "client", upstream, Map.of("X-CONTENT-TYPE-OPTIONS", "adapter",
+            responder.send(context, grant(resource), resource, upstream, Map.of("X-CONTENT-TYPE-OPTIONS", "adapter",
                     "content-security-policy", "default-src *", "CONTENT-disposition", "inline"));
         });
     }
@@ -1019,7 +1056,7 @@ class FillResponderTest {
     private String serve(final CacheFills cache, final Resource resource, final ContentSource upstream,
             final FillListener listener, final Map<String, String> headers) {
         final var responder = new FillResponder(cache, listener);
-        return this.handle(context -> responder.send(context, resource, "client", upstream, headers));
+        return this.handle(context -> responder.send(context, grant(resource), resource, upstream, headers));
     }
 
     /** Serves a new resource. */
@@ -1049,7 +1086,7 @@ class FillResponderTest {
         final var responder = new FillResponder(this.fills, listener);
         return this.handle(context -> {
             context.addHeadersEndHandler(nothing -> this.truncateStored());
-            responder.send(context, resource, "client", upstream, Map.of());
+            responder.send(context, grant(resource), resource, upstream, Map.of());
         });
     }
 
