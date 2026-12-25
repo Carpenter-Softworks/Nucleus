@@ -47,9 +47,10 @@ Do not delete the row in `first_use`: that trusts whatever arrives next.
 ## Security events from fetching
 
 A message that starts with "Security event" says that nucleus refused something
-an upstream did, or that an upstream no longer has what nucleus has stored. The
-same words further on can come from a client, which chooses the path at the end.
-Find out why before you change the configuration.
+an upstream did, that an upstream no longer has what nucleus has stored, or that
+a [deny rule](#denying-a-package-or-a-file) applied. The same words further on
+can come from a client, which chooses the path at the end. Find out why before
+you change the configuration.
 
 - **A host that is not allowed:** the upstream sends downloads to a host that is
   not in its `allowedHosts`. Registries move to other hosts now and then. Check
@@ -86,11 +87,61 @@ Find out why before you change the configuration.
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
   and a copy that is kept logs this line up to once a minute. Release files that
-  are stored are not asked for again, so they are still served.
+  are stored are not asked for again, so they are still served until you
+  [deny them](#denying-a-package-or-a-file).
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## Denying a package or a file
+
+Deleting a compromised file does not help, since the next request fetches it
+again. Deny it in the configuration and restart nucleus. Clients then get a 403,
+and no upstream is asked for a denied path.
+
+- **`deniedPaths` of a repository is the way to block a package.** Each path
+  covers itself and everything below it, by whole segments:
+  `org/example/lib/1.4.2` covers that version, but not `1.4.20`. A version on
+  PyPI can take one entry for each of its files.
+- **`deniedDigests` adds the same file under other paths and in other
+  repositories.** It is not enough alone. If the upstream does not announce the
+  SHA-256 of a file, nucleus knows it only at the end of the download: each
+  request then downloads the file again, and clients get all of it but the last
+  64 KiB.
+
+The paths are those in the log, which are not always those of the URLs. This
+finds the path and the digest of what nucleus has or once had. Save it as
+`find.sql` and run it with `psql -X -f find.sql`:
+
+```sql
+\set ON_ERROR_STOP on
+\prompt 'Part of the path, or 64 hex digits: ' wanted
+SELECT repository, path, sha256 FROM first_use
+WHERE sha256 = lower(:'wanted') OR strpos(path, :'wanted') > 0
+UNION
+SELECT repository, path, sha256 FROM cache_entry
+WHERE sha256 = lower(:'wanted') OR strpos(path, :'wanted') > 0
+ORDER BY repository, path;
+```
+
+For a file at hand, `sha256sum` gives the digest.
+
+To check a rule, ask for a denied file with `curl -I`: the answer is a 403. The
+log then has a line that starts with "Security event, no content" and names the
+rule. It comes with the first request, and then at most once an hour for each
+repository and rule. If nucleus also failed to fetch new content in place of a
+denied index or tag, the line ends with that failure, which did not cause the
+denial.
+
+A rule does not reach
+
+- the caches of your clients, and clients that have another source;
+- metadata, which can still list a denied version. A client that picks it fails
+  until its user pins another one;
+- the images that a denied OCI index lists. Deny them too.
+
+Content that is stored stays, and is served again once the rule is gone.
 
 ## When an upstream fails
 

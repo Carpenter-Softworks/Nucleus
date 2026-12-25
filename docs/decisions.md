@@ -1048,6 +1048,57 @@ is what clients get. An entry that is ignored, because its file is missing or
 its level is below a raised minimum, is not deleted when the first mirror says
 that the content is gone. The numbers are estimates.
 
+## ADR-24: Deny rules are applied by the store, and stored content stays
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: a compromised package has to stop being served. Deleting its file does
+not do that, since the next request fetches it again. Hits, stale copies, new
+fills and HEAD reach a client in different ways, and each format adds an
+adapter.
+
+Decision: the configuration names denied content by SHA-256, for all
+repositories, and by path within one repository, which covers everything below
+it. The store applies both, because all content passes through it. A denied path
+is neither looked up nor fetched. Content with a denied digest is refused before
+its download if the upstream announces that digest, otherwise at its end, and
+never claims the first-use history
+([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+
+Stored content stays, as below a raised minimum
+([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so removing a
+rule brings it back. For an immutable resource it is refused; for any other the
+upstream is asked, since it may have replaced the content. The client gets a
+403, no other mirror is asked and no stale copy is served. The log names the
+rule, at most once an hour for each repository and rule.
+
+Rejected:
+
+- **404.** Maven remembers it and does not ask again on the next build, even
+  after the rule is gone.
+- **502, as for other refused content.** npm and pip repeat the request.
+- **Removing stored content at start.** A mistaken rule would destroy content
+  that the upstream may no longer have.
+- **Checks in the fills or the adapters.** Each new way to a client could forget
+  them.
+- **Package coordinates and wildcards.** Coordinates need a translation for each
+  format, and a wrong pattern matches nothing without a sign.
+- **SHA-1 and SHA-512 rules.** The index holds SHA-256 only, so such a rule
+  would not reach stored content.
+- **Holding back all content without an announced SHA-256 while a digest rule
+  exists.** Large downloads from registries that announce none would wait until
+  they are complete, and clients can time out.
+
+Consequences: a rule needs a restart. A digest rule alone does not keep content
+from clients if the upstream does not announce its SHA-256: each request
+downloads it again and sends all but its last 64 KiB before it breaks off, and a
+HEAD can get a 200. So a path rule is the normal way to block a package, and a
+digest rule adds the same file under other paths. Path rules are only as good as
+the one canonical path an adapter gives each resource. One version on PyPI can
+take a rule for each of its files. Metadata can list a version that is then
+refused.
+
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 
 **Status:** Proposed
