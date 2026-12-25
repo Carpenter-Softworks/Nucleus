@@ -50,6 +50,9 @@ public interface CacheIndex {
      */
     Set<Digest> collect() throws IOException;
 
-    /** Whether nothing was ever recorded: no content and no first use. */
+    /** Whether no store was ever opened with this index: {@link #recordOpening} never took effect. */
     boolean isBlank() throws IOException;
+
+    /** Records that a store was opened with this index, which stays. Only the first call changes anything. */
+    void recordOpening() throws IOException;
 }

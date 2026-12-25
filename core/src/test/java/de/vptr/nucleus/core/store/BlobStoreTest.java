@@ -58,7 +58,7 @@ class BlobStoreTest {
             }
         });
         BlobStore.open(this.root, steps, ROOMY, steps);
-        assertEquals(List.of("sync directory /blobs", "sync directory /", "collect"), steps.steps());
+        assertEquals(List.of("sync directory /blobs", "sync directory /", "collect", "record opening"), steps.steps());
         assertTrue(Files.isDirectory(this.root.resolve("blobs/00")));
         assertTrue(Files.isDirectory(this.root.resolve("blobs/ff")));
     }

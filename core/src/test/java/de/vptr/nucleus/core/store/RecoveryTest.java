@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -175,7 +176,7 @@ class RecoveryTest {
 
     /** The store holds one of everything that a start removes. */
     @ParameterizedTest
-    @ValueSource(strings = { "drop", "delete blobs/", "delete tmp/", "collect" })
+    @ValueSource(strings = { "drop", "delete blobs/", "delete tmp/", "collect", "record opening" })
     void crashDuringRecoveryIsSortedOutByTheNextStart(final String failing) throws IOException {
         final var before = this.open();
         final var kept = resource("kept");
@@ -199,9 +200,9 @@ class RecoveryTest {
         assertEquals(new Recovered(0, 0, 0), this.open().recovered());
     }
 
-    /** Without entries and first uses, only the content's own row tells the index from an empty one. */
+    /** Content without a first use can leave nothing in the index, which is still not a blank one. */
     @ParameterizedTest
-    @ValueSource(strings = { "delete blobs/", "collect" })
+    @ValueSource(strings = { "delete blobs/", "collect", "record opening" })
     void crashDuringRecoveryDoesNotMakeTheIndexLookLost(final String failing) throws IOException {
         final var mutable = new Resource(resource("only").key(), false, Verification.UNVERIFIED);
         store(this.open(), mutable, "1111");
@@ -209,6 +210,49 @@ class RecoveryTest {
         final var steps = this.failingAt(failing, new IOException(failing));
         assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps));
         this.open();
+        this.assertConsistent();
+    }
+
+    /** A download of mutable content records no first use, so the index holds nothing when its publication fails. */
+    @Test
+    void crashInTheFirstPublicationDoesNotRefuseTheNextStart() throws IOException {
+        final var mutable = new Resource(resource("first").key(), false, Verification.UNVERIFIED);
+        final var cause = new IOException("commit");
+        final var steps = this.failingAt("commit", cause);
+        final var crashing = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
+        assertSame(cause, assertThrows(IOException.class, () -> store(crashing, mutable, "1111")));
+        assertTrue(Files.exists(this.blob("1111")));
+        assertEquals(Map.of(), this.index.contents(Optional.empty()));
+        assertEquals(new Recovered(0, 1, 0), this.open().recovered());
+        this.assertConsistent();
+        // Asked only now, since asking records one: there was no first use to tell the index from a blank one.
+        this.assertFirstUse(mutable, "another");
+    }
+
+    /** As after an eviction that stopped before it deleted the files. */
+    @Test
+    void collectionThatEmptiedTheIndexDoesNotRefuseTheNextStart() throws IOException {
+        final var mutable = new Resource(resource("only").key(), false, Verification.UNVERIFIED);
+        store(this.open(), mutable, "1111");
+        this.index.evict(mutable.key());
+        this.index.collect();
+        assertEquals(new Recovered(0, 1, 0), this.open().recovered());
+        this.assertConsistent();
+    }
+
+    /** All that a first start can do: with blobs on disk or content listed it would be refused. */
+    @ParameterizedTest
+    @ValueSource(strings = { "delete tmp/", "collect", "record opening" })
+    void failedFirstStartIsSortedOutByTheNextOne(final String failing) throws IOException {
+        Files.createDirectories(this.root.resolve("tmp"));
+        Files.createFile(this.staged());
+        final var cause = new IOException(failing);
+        final var steps = this.failingAt(failing, cause);
+        assertSame(cause,
+                assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps)));
+        assertTrue(this.index.isBlank());
+        this.open();
+        assertFalse(this.index.isBlank());
         this.assertConsistent();
     }
 
@@ -259,13 +303,20 @@ class RecoveryTest {
         this.assertRefused(UNMOUNTED);
     }
 
-    /** The index knows nothing, not even a first use. */
+    /** Creates the directory layout, as a store with another database leaves it. */
+    private void openWithAnotherIndex() throws IOException {
+        BlobStore.open(this.root, new InMemoryCacheIndex(), BlobStoreTest.ROOMY);
+    }
+
+    /** No store was ever opened with this database, and a refused start does not change that. */
     @Test
     void filesWithAnEmptyDatabaseStopTheStartAndDeleteNothing() throws IOException {
-        this.open();
+        this.openWithAnotherIndex();
         Files.createFile(this.staged());
         Files.writeString(this.blob("unknown"), "unknown");
         this.assertRefused(BLANK);
+        this.assertRefused(BLANK);
+        assertTrue(this.index.isBlank());
     }
 
     private void assertRefused(final String message) throws IOException {
@@ -297,7 +348,7 @@ class RecoveryTest {
 
     @Test
     void filesOfOthersStay() throws IOException {
-        this.open();
+        this.openWithAnotherIndex();
         final var name = digest("other").hex();
         final var shard = BlobStore.shard(this.root.resolve("blobs"), digest("other"));
         final var target = Files.writeString(this.root.resolve("target"), "target");
@@ -313,7 +364,7 @@ class RecoveryTest {
         Files.createDirectory(this.blob("other"));
         Files.createSymbolicLink(this.blob("link"), target);
         final var listing = this.listing();
-        // Nothing was ever recorded, so that any of these, taken for content, would stop the start.
+        // No store was opened with this index, so that any of these, taken for content, would stop the start.
         assertEquals(new Recovered(0, 0, 0), this.open().recovered());
         assertEquals(listing, this.listing());
     }

@@ -19,6 +19,7 @@ public final class InMemoryCacheIndex implements CacheIndex {
     private final Map<ResourceKey, CacheEntry> entries = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<Digest, Long> blobs = new HashMap<>();
     private final Map<List<String>, Digest> firstUses = new HashMap<>();
+    private boolean opened;
 
     @Override
     public synchronized Optional<CacheEntry> find(final ResourceKey key) {
@@ -60,7 +61,12 @@ public final class InMemoryCacheIndex implements CacheIndex {
 
     @Override
     public synchronized boolean isBlank() {
-        return this.blobs.isEmpty() && this.firstUses.isEmpty();
+        return !this.opened;
+    }
+
+    @Override
+    public synchronized void recordOpening() {
+        this.opened = true;
     }
 
     /** Removes the entry, as eviction will; the first use stays on record. */

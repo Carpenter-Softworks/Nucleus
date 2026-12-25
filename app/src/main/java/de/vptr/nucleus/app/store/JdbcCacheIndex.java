@@ -11,9 +11,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
@@ -35,6 +37,10 @@ public final class JdbcCacheIndex implements CacheIndex {
 
     private static final Logger LOG = Logger.getLogger(JdbcCacheIndex.class);
     private static final int TIMEOUT_SECONDS = 10;
+    /** For the statements over all content, which can take long with very many rows. */
+    private static final int ALL_CONTENT_TIMEOUT_SECONDS = 120;
+    /** How much longer than a statement's limit a silent server is waited for. */
+    private static final int SILENCE_MARGIN_SECONDS = 5;
 
     private static final String FIND = """
             SELECT sha256, size, verification, content_type, accessed_at < now() - interval '1 hour' AS outdated
@@ -85,22 +91,38 @@ public final class JdbcCacheIndex implements CacheIndex {
             RETURNING sha256
             """;
 
-    /** An entry always has a blob row. */
+    /** A query has to return rows: this one does if it wrote the row. */
+    private static final String RECORD_OPENING = """
+            INSERT INTO store_opening DEFAULT VALUES ON CONFLICT DO NOTHING RETURNING only_row
+            """;
+
     private static final String IS_BLANK = """
-            SELECT NOT EXISTS (SELECT FROM blob) AND NOT EXISTS (SELECT FROM first_use) AS blank
+            SELECT NOT EXISTS (SELECT FROM store_opening) AS blank
             """;
 
     private final DataSource dataSource;
+    private final int limit;
+    private final int allContentLimit;
+    private final int silenceMargin;
 
     /** Uses a data source whose schema is migrated. */
+    @Inject
     public JdbcCacheIndex(final DataSource dataSource) {
+        this(dataSource, TIMEOUT_SECONDS, ALL_CONTENT_TIMEOUT_SECONDS, SILENCE_MARGIN_SECONDS);
+    }
+
+    /** With limits in seconds that a test can wait for. */
+    JdbcCacheIndex(final DataSource dataSource, final int limit, final int allContentLimit, final int silenceMargin) {
         this.dataSource = dataSource;
+        this.limit = limit;
+        this.allContentLimit = allContentLimit;
+        this.silenceMargin = silenceMargin;
     }
 
     @Override
     public Optional<CacheEntry> find(final ResourceKey key) throws IOException {
         final var found = this
-                .query(FIND,
+                .query(this.limit, FIND,
                         row -> new Found(
                                 new CacheEntry(sha256(row), row.getLong("size"),
                                         Verification.valueOf(row.getString("verification")),
@@ -116,45 +138,50 @@ public final class JdbcCacheIndex implements CacheIndex {
 
     @Override
     public Digest claimFirstUse(final ResourceKey key, final Digest sha256) throws IOException {
-        return this.query(CLAIM, JdbcCacheIndex::sha256, key.repository(), key.path(), key.upstream(), sha256.hex())
-                .getFirst();
+        return this.query(this.limit, CLAIM, JdbcCacheIndex::sha256, key.repository(), key.path(), key.upstream(),
+                sha256.hex()).getFirst();
     }
 
     @Override
     public void publish(final ResourceKey key, final CacheEntry entry) throws IOException {
         final var sha256 = entry.sha256().hex();
-        this.query(PUBLISH, JdbcCacheIndex::sha256, sha256, entry.size(), sha256, key.repository(), key.upstream(),
-                key.path(), entry.verification().name(), entry.contentType().orElse(""));
+        this.query(this.limit, PUBLISH, JdbcCacheIndex::sha256, sha256, entry.size(), sha256, key.repository(),
+                key.upstream(), key.path(), entry.verification().name(), entry.contentType().orElse(""));
     }
 
     @Override
     public SequencedMap<Digest, Long> contents(final Optional<String> repository) throws IOException {
         final var contents = new LinkedHashMap<Digest, Long>();
-        this.query(CONTENTS, row -> Map.entry(sha256(row), row.getLong("size")), repository.orElse(""))
-                .forEach(content -> contents.put(content.getKey(), content.getValue()));
+        this.query(this.allContentLimit, CONTENTS, row -> Map.entry(sha256(row), row.getLong("size")),
+                repository.orElse("")).forEach(content -> contents.put(content.getKey(), content.getValue()));
         return contents;
     }
 
     @Override
     public void drop(final Optional<String> repository, final Set<Digest> contents) throws IOException {
-        this.query(DROP, JdbcCacheIndex::sha256, contents.stream().map(Digest::hex).toArray(String[]::new),
-                repository.orElse(""));
+        this.query(this.allContentLimit, DROP, JdbcCacheIndex::sha256,
+                contents.stream().map(Digest::hex).toArray(String[]::new), repository.orElse(""));
     }
 
     @Override
     public Set<Digest> collect() throws IOException {
-        return Set.copyOf(this.query(COLLECT, JdbcCacheIndex::sha256));
+        return Set.copyOf(this.query(this.allContentLimit, COLLECT, JdbcCacheIndex::sha256));
     }
 
     @Override
     public boolean isBlank() throws IOException {
-        return this.query(IS_BLANK, row -> row.getBoolean("blank")).getFirst();
+        return this.query(this.limit, IS_BLANK, row -> row.getBoolean("blank")).getFirst();
+    }
+
+    @Override
+    public void recordOpening() throws IOException {
+        this.query(this.limit, RECORD_OPENING, row -> row.getBoolean("only_row"));
     }
 
     /** The entry is found whether or not this works. */
     private void recordAccess(final ResourceKey key) {
         try {
-            this.query(TOUCH, JdbcCacheIndex::sha256, key.repository(), key.upstream(), key.path());
+            this.query(this.limit, TOUCH, JdbcCacheIndex::sha256, key.repository(), key.upstream(), key.path());
         } catch (final IOException e) {
             // Only the SQL state: a database driver's message can name the user.
             final var state = ((SQLException) Objects.requireNonNull(e.getCause())).getSQLState();
@@ -167,10 +194,13 @@ public final class JdbcCacheIndex implements CacheIndex {
         return new Digest(DigestAlgorithm.SHA256, row.getString("sha256"));
     }
 
-    private <T> List<T> query(final String sql, final RowReader<T> reader, final Object... parameters)
-            throws IOException {
+    private <T> List<T> query(final int seconds, final String sql, final RowReader<T> reader,
+            final Object... parameters) throws IOException {
         try (var connection = this.dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
-            statement.setQueryTimeout(TIMEOUT_SECONDS);
+            // The query timeout needs a server that answers. Set on every call, since the pool removes it from a
+            // returned connection; the driver needs no executor.
+            connection.setNetworkTimeout(Runnable::run, (int) TimeUnit.SECONDS.toMillis(seconds + this.silenceMargin));
+            statement.setQueryTimeout(seconds);
             for (var i = 0; i < parameters.length; i++) {
                 statement.setObject(i + 1, parameters[i]);
             }

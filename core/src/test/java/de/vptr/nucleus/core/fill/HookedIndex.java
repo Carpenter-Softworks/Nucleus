@@ -86,4 +86,9 @@ final class HookedIndex implements CacheIndex {
     public boolean isBlank() {
         return this.index.isBlank();
     }
+
+    @Override
+    public void recordOpening() {
+        this.index.recordOpening();
+    }
 }

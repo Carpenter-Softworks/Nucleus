@@ -53,7 +53,7 @@ public final class BlobStore {
      *
      * @throws IOException
      *             also if the index lists content and none of it is in the directory, or the directory holds content
-     *             and the index was never written to; nothing is removed then
+     *             and no store was ever opened with the index; nothing is removed then
      */
     public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits) throws IOException {
         return open(root, index, limits, new FileOps());

@@ -98,6 +98,12 @@ final class RecordingSteps extends FileOps implements CacheIndex {
         return this.index.isBlank();
     }
 
+    @Override
+    public void recordOpening() throws IOException {
+        this.record("record opening");
+        this.index.recordOpening();
+    }
+
     private void record(final String step) throws IOException {
         this.steps.add(step);
         this.action.before(step);

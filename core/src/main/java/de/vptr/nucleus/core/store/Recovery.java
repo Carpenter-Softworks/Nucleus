@@ -17,8 +17,9 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
 /**
  * Removes what a crash, a failed publication or damage left behind, before anyone uses the store. Entries go before
- * files, so a crash during this leaves files that the next start deletes. What the index knows without an entry goes
- * last: as long as there are such files, an index that knows nothing would look like a lost one.
+ * files, as everywhere in the store, so that no entry points at a file that nucleus removed: a crash during this leaves
+ * files without an entry, which the next start deletes. That the store was opened is recorded last, so that a refused
+ * start or a failed recovery does not make a database that never saw a store look like one that did.
  *
  * <p>
  * Only regular files with a name that the store gives, in the place where it gives it, are counted or deleted; anything
@@ -64,6 +65,7 @@ final class Recovery {
             files.delete(staging.resolve(name));
         }
         index.collect();
+        index.recordOpening();
         return new Recovered(temporary.size(), unreferenced, damaged.size());
     }
 
