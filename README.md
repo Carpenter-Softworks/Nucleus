@@ -40,6 +40,8 @@ fetch and verify the pinned tools. See `.devkit/README.md` (after the first
 
 - [docs/decisions.md](docs/decisions.md) records the design decisions and the
   reasoning behind them.
+- [docs/deployment.md](docs/deployment.md) sets up nucleus on one machine. No
+  image is published; [deploy/](deploy/) builds one.
 - [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
   configuration key and how to name the file.
 - [docs/operations.md](docs/operations.md) holds the procedures for operators.

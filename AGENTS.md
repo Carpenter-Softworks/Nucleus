@@ -121,6 +121,18 @@ byte. Use nothing from a document or an archive until its end was reached
 without an exception. The message of a parser's exception can quote the
 document: never log it or pass it on.
 
+## Deployment
+
+`deploy/` holds the single-node baseline (ADR-27): the image, the compose file
+and the proxy's configuration. The gates read only its image pins, and most of
+its settings fail without a message when they are lost. After a change there, a
+new digest included, run the checks in `docs/deployment.md` and report their
+output. Only the proxy publishes a port, and only it and nucleus join `front`.
+
+The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
+digest is also in `application.properties`: change both. A security release of
+JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.

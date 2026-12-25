@@ -1,5 +1,14 @@
 # Operations
 
+With [the compose file](deployment.md), run commands in `deploy/`. `psql` there
+is `docker compose exec postgres psql -X -U nucleus nucleus`. To run
+`accept.sql` from below, save it outside the checkout and copy it in:
+
+```sh
+docker compose cp ~/accept.sql postgres:/tmp/accept.sql
+docker compose exec postgres psql -X -U nucleus -f /tmp/accept.sql nucleus
+```
+
 ## Accepting changed bytes for an immutable coordinate
 
 A refusal is a WARN message that starts with "Security event, no content:
@@ -221,6 +230,57 @@ starts with "No content" names the status. If that answer takes longer than five
 seconds, clients get the copy and only the line tells. Check the login of that
 upstream.
 
+## Backup
+
+The commands are for [the compose file](deployment.md). Keep the backup outside
+the checkout and as safe as the secrets in it. Back up:
+
+- `.env`, `nucleus.yaml` and, if you have them, `compose.override.yaml` and your
+  certificate files.
+- The database, daily. A dump works while nucleus runs. It names your private
+  artifacts.
+
+  ```sh
+  mkdir -m 700 -p ~/backup
+  (umask 077 && docker compose exec -T postgres pg_dump -U nucleus -Fc nucleus >~/backup/nucleus.dump)
+  ```
+
+- With Caddy's own CA, that CA. Without it, every client needs the new root
+  certificate after a loss.
+
+  ```sh
+  (umask 077 && docker compose exec -T proxy tar -C /data/caddy -c pki >~/backup/caddy-ca.tar)
+  ```
+
+The store is optional: everything in it can be fetched again. The dump cannot be
+replaced. Only the database holds which bytes each artifact had first, and what
+was first seen after the last dump is trusted anew.
+
+## Restore
+
+On a new machine, first [install](deployment.md#install) as far as
+`make install`, put your files back into `deploy/` instead of creating them, and
+with Caddy's own CA put it back before the proxy ever starts:
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint tar proxy -C /data/caddy -x <~/backup/caddy-ca.tar
+```
+
+Then restore the database. This replaces everything in it:
+
+```sh
+docker compose stop nucleus
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U nucleus \
+  -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' nucleus
+docker compose exec -T postgres pg_restore -U nucleus --exit-on-error -d nucleus <~/backup/nucleus.dump
+docker compose up -d --build
+```
+
+If the store was kept, nucleus deletes the files that the dump does not know,
+and logs only an INFO line that counts them. If the store is empty, the start is
+refused: see [Starting with an empty store](#starting-with-an-empty-store).
+
 ## What survives a crash
 
 Once a client has received the last byte of a download, its content and its
@@ -244,6 +304,10 @@ If the files really are lost, or the database was restored without them, stop
 nucleus, run `BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` in that
 database and start again. Never delete from `first_use`.
 
+The same refusal follows a restore when everything that the dump lists has been
+evicted since. The files in the store are then unknown to the dump, and the next
+start after these statements deletes them.
+
 ## Starting with an empty database
 
 If the store directory holds content and no store was ever opened with the
@@ -251,9 +315,8 @@ database, nucleus refuses to start and deletes nothing: the record of which
 bytes each artifact had first is probably lost with the old database. Check
 first that `store.directory` and the database both belong to this nucleus.
 
-Then restore the database from a backup. The refused start has already created
-its tables, so drop them first or restore into a new database. Artifacts first
-seen after the backup was made are trusted anew.
+Then [restore](#restore) the database from a backup. Artifacts first seen after
+the backup was made are trusted anew.
 
 Only if there is no backup, delete the directories `blobs` and `staging` in the
 store directory and start again. From then on nucleus trusts the first bytes it
@@ -291,9 +354,10 @@ ends. Do not delete the file while nucleus runs: a second one would then lock a
 new file. A file system without locks cannot hold a store.
 
 Stop the old instance before the new one starts, also for an upgrade; in
-Kubernetes, use a Deployment with the strategy `Recreate`. The new one brings
-the database up to date before it looks at the lock, so an instance that
-overlaps and is refused can already have changed the tables.
+Kubernetes, use a Deployment with the strategy `Recreate`. With
+[the compose file](deployment.md), `docker compose up -d` stops the old one
+first. The new one brings the database up to date before it looks at the lock,
+so an instance that overlaps and is refused can already have changed the tables.
 
 nucleus does not notice a second instance that uses the same database with
 another store directory. Each would remove index entries of the other.
