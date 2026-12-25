@@ -20,4 +20,11 @@
     <Method name="resolve" />
     <Bug pattern="IMPROPER_UNICODE" />
   </Match>
+  <!-- The unnamed variable is how Error Prone wants a returned future to be dropped, and it is a local
+       in the bytecode that nothing reads. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.upstream.Timeouts" />
+    <Method name="cancelAfter" />
+    <Bug pattern="DLS_DEAD_LOCAL_STORE" />
+  </Match>
 </FindBugsFilter>

@@ -35,12 +35,15 @@ class UpstreamSecretsTest {
     private static final String TARGET = "/" + PATH + "?sig=" + QUERY;
 
     private final List<String> traces = new ArrayList<>();
+    /** With {@code PORT} for the port of the server, which is another one each time. */
+    private final List<String> messages = new ArrayList<>();
 
     private static String encoded(final String text) {
         return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void keep(final Throwable failure) {
+    private void keep(final Throwable failure, final int port) {
+        this.messages.add(String.valueOf(failure.getMessage()).replace(Integer.toString(port), "PORT"));
         final var trace = new StringWriter();
         failure.printStackTrace(new PrintWriter(trace));
         this.traces.add(trace.toString());
@@ -55,19 +58,19 @@ class UpstreamSecretsTest {
                                 Set.of("cdn.test:" + server.port(), "other.test:" + server.port(), "gone.test",
                                         "private.test"),
                                 TestUpstream.loopback(), List.of(TestUpstream.certificate())),
-                        (host, cause) -> this.keep(cause), host -> {
+                        (host, cause) -> this.keep(cause, server.port()), host -> {
                             if ("gone.test".equals(host)) {
                                 throw new UnknownHostException(host);
                             }
-                            return new InetAddress[] {
-                                    InetAddress.ofLiteral("private.test".equals(host) ? "10.0.0.1" : "127.0.0.1") };
-                        }, Duration.ofSeconds(10), Duration.ofSeconds(1))) {
+                            return new InetAddress[] { "private.test".equals(host) ? InetAddress.ofLiteral("10.0.0.1")
+                                    : TestUpstream.ADDRESS };
+                        }, TestUpstream.reading(Duration.ofSeconds(1)))) {
             final var target = URI.create(url.replace("PORT", Integer.toString(server.port())));
             try (var answer = client.get(target, "*/*", 7)) {
                 answer.body().readAllBytes();
                 fail("no failure for " + url);
             } catch (final IOException e) {
-                this.keep(e);
+                this.keep(e, server.port());
             }
         }
     }
@@ -105,8 +108,21 @@ class UpstreamSecretsTest {
         this.fetch(TestUpstream.response(200, "con", "Content-Length: 7"));
         this.fetch(TestUpstream.response(200, "3\r\ncon\r\n" + moved + "\r\n", "Transfer-Encoding: chunked"));
 
-        // One each, and the listener's.
-        assertEquals(20, this.traces.size(), this.traces::toString);
+        // One each, and the listener's two.
+        assertEquals(
+                List.of("up.test:443: not https", "a URL without a host", "cdn.test:443: a host that is not allowed",
+                        "up.test:443: a login in the URL", "private.test: 10.0.0.1 is not a public address",
+                        "private.test:443: RefusedAddressException", "gone.test:443: UnknownHostException",
+                        "up.test:PORT: status 503", "up.test:PORT: SocketTimeoutException",
+                        "(certificate_unknown) No subject alternative DNS name matching other.test found.",
+                        "other.test:PORT: SSLHandshakeException",
+                        "up.test:PORT: status 302 with an unreadable Location",
+                        "up.test:PORT: status 302 with an unreadable Location",
+                        "up.test:PORT: more than five redirects", "up.test:PORT: neither a length nor chunking",
+                        "up.test:PORT: ClientProtocolException", "up.test:PORT: neither a length nor chunking",
+                        "up.test:PORT: a body larger than allowed", "up.test:PORT: a body larger than allowed",
+                        "up.test:PORT: SocketTimeoutException", "up.test:PORT: MalformedChunkCodingException"),
+                this.messages);
         for (final var trace : this.traces) {
             for (final var secret : List.of(PASSWORD, encoded(PASSWORD), encoded("user:" + PASSWORD), QUERY, PATH)) {
                 assertFalse(trace.contains(secret), trace);

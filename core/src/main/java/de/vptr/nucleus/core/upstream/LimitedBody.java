@@ -2,12 +2,15 @@ package de.vptr.nucleus.core.upstream;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 
 /**
- * The body of an answer. It refuses more bytes than allowed, and replaces the library's exceptions, whose text can
- * quote what the server sent. Closing cancels the request: closing the library's stream would read the rest first.
+ * The body of an answer. It refuses more bytes than allowed, ends when its time is up, and replaces the library's
+ * exceptions, whose text can quote what the server sent. Closing cancels the request: closing the library's stream
+ * would read the rest first.
  */
 final class LimitedBody extends InputStream {
 
@@ -15,13 +18,17 @@ final class LimitedBody extends InputStream {
     private final long maxBytes;
     private final HttpGet request;
     private final String host;
+    /** The client's timeout is for one read of its socket, and a single read here can take any number of those. */
+    private final CompletableFuture<Void> timer;
     private long count;
 
-    LimitedBody(final InputStream content, final long maxBytes, final HttpGet request, final String host) {
+    LimitedBody(final InputStream content, final long maxBytes, final HttpGet request, final String host,
+            final Duration time) {
         this.content = content;
         this.maxBytes = maxBytes;
         this.request = request;
         this.host = host;
+        this.timer = Timeouts.cancelAfter(time, request);
     }
 
     @Override
@@ -48,6 +55,7 @@ final class LimitedBody extends InputStream {
 
     @Override
     public void close() {
+        this.timer.cancel(false);
         this.request.cancel();
     }
 }

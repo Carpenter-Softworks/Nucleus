@@ -52,8 +52,9 @@
 
   <dependencyManagement>
     <dependencies>
-      <!-- For core. app takes HttpClient from the Quarkus BOM: keep httpclient5.version at the
-           version that BOM manages, and re-check it on every devkit bump. -->
+      <!-- For core, which also uses the httpcore5 that this brings. app takes both from the Quarkus
+           BOM: keep httpclient5.version at the version that BOM manages, check that it brings the
+           same httpcore5, and repeat this on every devkit bump. -->
       <dependency>
         <groupId>org.apache.httpcomponents.client5</groupId>
         <artifactId>httpclient5</artifactId>

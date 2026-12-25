@@ -1,11 +1,15 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.upstream.TestUpstream.LONG;
+import static de.vptr.nucleus.core.upstream.TestUpstream.LOOPBACK;
+import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -13,12 +17,13 @@ import java.net.UnknownHostException;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-
-import javax.net.ssl.SSLHandshakeException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,16 +32,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Upstream;
 
+@SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamFailureTest {
 
-    private static final Duration LONG = Duration.ofSeconds(10);
+    private final List<String> refused = new ArrayList<>();
 
-    private final List<String> rejected = new ArrayList<>();
-
-    private UpstreamClient client(final Upstream upstream, final Duration connect)
+    private UpstreamClient client(final Upstream upstream, final Lookup lookup, final Timeouts timeouts)
             throws GeneralSecurityException, IOException {
-        return new UpstreamClient(upstream, (host, cause) -> this.rejected.add(host + " " + cause.getMessage()),
-                host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, connect, LONG);
+        return new UpstreamClient(upstream,
+                (host, cause) -> this.refused
+                        .add(host + " " + cause.getClass().getSimpleName() + ": " + cause.getMessage()),
+                lookup, timeouts);
     }
 
     /** The upstream of this server, which may also send to {@code other.test}, a name its certificate is not for. */
@@ -45,64 +51,69 @@ class UpstreamFailureTest {
                 TestUpstream.loopback(), List.of(TestUpstream.certificate()));
     }
 
-    /** The failure of the request itself, whose text must be exactly this and carry nothing of the library's. */
-    private static <T extends IOException> void assertFails(final Class<T> type, final String message,
-            final UpstreamClient client, final URI url) {
-        final var failure = assertThrows(type, () -> client.get(url, "*/*", 7));
-        assertEquals(type, failure.getClass());
-        assertEquals(message, failure.getMessage());
-        assertNull(failure.getCause());
-    }
-
     @Test
     void unknownNameMeansUnavailable() throws IOException, GeneralSecurityException {
         final var url = URI.create("https://up.test/");
-        try (var client = new UpstreamClient(TestUpstream.upstream(url), (host, cause) -> {
-        }, host -> {
+        try (var client = this.client(TestUpstream.upstream(url), host -> {
             throw new UnknownHostException(host);
-        }, LONG, LONG)) {
+        }, LONG)) {
             assertFails(UpstreamUnavailableException.class, "up.test:443: UnknownHostException", client, url);
         }
     }
 
+    /** The server holds its port on 127.0.0.1, so nothing else can take it for every address. */
     @Test
     void refusedConnectionMeansUnavailable() throws IOException, GeneralSecurityException {
-        final int port;
-        try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            port = socket.getLocalPort();
+        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+                var client = this.client(TestUpstream.upstream(server.url()),
+                        host -> new InetAddress[] { InetAddress.ofLiteral("127.0.0.2") }, LONG)) {
+            assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": HttpHostConnectException",
+                    client, server.url());
+            assertEquals(List.of(), this.refused);
         }
-        final var url = URI.create("https://up.test:" + port + "/");
-        try (var client = this.client(TestUpstream.upstream(url), LONG)) {
-            assertFails(UpstreamUnavailableException.class, "up.test:" + port + ": HttpHostConnectException", client,
-                    url);
-            assertEquals(List.of(), this.rejected);
+    }
+
+    /** One such address refuses the name, although the server listens at the other. The next mirror may be asked. */
+    @Test
+    void reportsRefusedAddress() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+                var client = this.client(TestUpstream.upstream(server.url()),
+                        host -> new InetAddress[] { TestUpstream.ADDRESS, InetAddress.ofLiteral("10.0.0.1") }, LONG)) {
+            assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": RefusedAddressException",
+                    client, server.url());
+
+            assertEquals(List.of(
+                    "up.test:" + server.port() + " RefusedAddressException: up.test: 10.0.0.1 is not a public address"),
+                    this.refused);
+            assertEquals(0, server.connections());
         }
     }
 
     @Test
     void reportsCertificateForAnotherName() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = this.client(otherAllowed(server), LONG)) {
+                var client = this.client(otherAllowed(server), LOOPBACK, LONG)) {
             final var url = server.url("other.test", "/");
 
             assertFails(UpstreamUnavailableException.class, "other.test:" + server.port() + ": SSLHandshakeException",
                     client, url);
 
-            this.assertRejected("other.test:" + server.port(), "No subject alternative DNS name matching other.test");
+            this.assertRefused("other.test:" + server.port(), "No subject alternative DNS name matching other.test");
             assertEquals(List.of(), server.requests());
         }
     }
 
-    @Test
-    void reportsCertificateOfUnknownCa() throws IOException, GeneralSecurityException {
+    /** The listener gets the host in ASCII. */
+    @ParameterizedTest
+    @ValueSource(strings = { "up.test", "xn--bcher-kva.test" })
+    void reportsCertificateOfUnknownCa(final String host) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = this.client(
-                        new Upstream(server.url(), Optional.empty(), Set.of(), TestUpstream.loopback(), List.of()),
-                        LONG)) {
-            assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": SSLHandshakeException",
-                    client, server.url());
+                var client = this.client(new Upstream(server.url(host, "/"), Optional.empty(), Set.of(),
+                        TestUpstream.loopback(), List.of()), LOOPBACK, LONG)) {
+            assertFails(UpstreamUnavailableException.class, host + ":" + server.port() + ": SSLHandshakeException",
+                    client, server.url(host, "/"));
 
-            this.assertRejected("up.test:" + server.port(), "unable to find valid certification path");
+            this.assertRefused(host + ":" + server.port(), "unable to find valid certification path");
             assertEquals(List.of(), server.requests());
         }
     }
@@ -110,29 +121,29 @@ class UpstreamFailureTest {
     /** The second address could as well have worked, and nobody would have heard of the first. */
     @Test
     void reportsCertificateOfEachAddress() throws IOException, GeneralSecurityException {
-        final var loopback = InetAddress.getLoopbackAddress();
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = new UpstreamClient(otherAllowed(server), (host, cause) -> this.rejected.add(host),
-                        host -> new InetAddress[] { loopback, loopback }, LONG, LONG)) {
+                var client = this.client(otherAllowed(server),
+                        host -> new InetAddress[] { TestUpstream.ADDRESS, TestUpstream.ADDRESS }, LONG)) {
             assertThrows(UpstreamUnavailableException.class, () -> client.get(server.url("other.test", "/"), "*/*", 7));
 
-            assertEquals(Collections.nCopies(2, "other.test:" + server.port()), this.rejected);
+            assertEquals(2, this.refused.size());
+            assertTrue(this.refused.stream().allMatch(line -> line.startsWith("other.test:" + server.port() + " ")));
         }
     }
 
-    private void assertRejected(final String host, final String reason) {
-        assertEquals(1, this.rejected.size());
-        final var line = this.rejected.getFirst();
-        assertTrue(line.startsWith(host + " " + SSLHandshakeException.class.getName() + ": "), line);
-        assertTrue(line.contains(", caused by ") && line.contains(reason), line);
+    private void assertRefused(final String host, final String reason) {
+        assertEquals(1, this.refused.size());
+        final var line = this.refused.getFirst();
+        assertTrue(line.startsWith(host + " SSLHandshakeException: ") && line.contains(reason), line);
     }
 
     @Test
     void silentHandshakeMeansUnavailable() throws IOException, GeneralSecurityException {
         // Accepts the connection in its backlog and never says a word.
-        try (var silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (var silent = new ServerSocket(0, 1, TestUpstream.ADDRESS)) {
             final var url = URI.create("https://up.test:" + silent.getLocalPort() + "/");
-            try (var client = this.client(TestUpstream.upstream(url), Duration.ofMillis(500))) {
+            final var timeouts = new Timeouts(Duration.ofMillis(500), LONG.read(), LONG.answer(), LONG.body());
+            try (var client = this.client(TestUpstream.upstream(url), LOOPBACK, timeouts)) {
                 assertFails(UpstreamUnavailableException.class,
                         "up.test:" + silent.getLocalPort() + ": ConnectTimeoutException", client, url);
             }
@@ -142,7 +153,7 @@ class UpstreamFailureTest {
     @Test
     void silentHeadMeansUnavailable() throws IOException, GeneralSecurityException {
         try (var server = new TestUpstream((self, out) -> self.stall());
-                var client = server.client(Duration.ofSeconds(1))) {
+                var client = server.client(TestUpstream.reading(Duration.ofSeconds(1)))) {
             assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": SocketTimeoutException",
                     client, server.url());
         }
@@ -176,28 +187,31 @@ class UpstreamFailureTest {
         final var head = ("X: " + "a".repeat(length) + "\r\n").repeat(lines);
         try (var server = TestUpstream.answering("HTTP/1.1 200 OK\r\n" + head + "Content-Length: 0\r\n\r\n");
                 var client = server.client()) {
-            assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": MessageConstraintException",
-                    client, server.url());
-        }
-    }
-
-    @Test
-    void refusesBodyWithoutLengthOrChunks() throws IOException, GeneralSecurityException {
-        try (var server = new TestUpstream((self, out) -> {
-            TestUpstream.send(out, TestUpstream.response(200, "content", "Connection: close"));
-            out.close();
-        }); var client = server.client()) {
-            assertFails(IOException.class,
-                    "up.test:" + server.port() + ": status 200 with neither a length nor chunking", client,
+            assertFails(IOException.class, "up.test:" + server.port() + ": MessageConstraintException", client,
                     server.url());
         }
     }
 
+    /** A head that was cut off looks complete, so this is what it can end up as, too. */
+    @ParameterizedTest
+    @ValueSource(strings = { "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ncontent",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/pl" })
+    void neitherLengthNorChunksMeansUnavailable(final String response) throws IOException, GeneralSecurityException {
+        try (var server = new TestUpstream((self, out) -> {
+            TestUpstream.send(out, response);
+            out.close();
+        }); var client = server.client()) {
+            assertFails(UpstreamUnavailableException.class,
+                    "up.test:" + server.port() + ": neither a length nor chunking", client, server.url());
+        }
+    }
+
     @Test
-    void refusesTooLargeContentThatIsDeclared() throws IOException, GeneralSecurityException {
+    void refusesTooLargeContentThatIsDeclared() throws Exception {
         try (var server = TestUpstream.answering(TestUpstream.ok("contents")); var client = server.client()) {
-            assertFails(IOException.class, "up.test:" + server.port() + ": status 200 with a body larger than allowed",
-                    client, server.url());
+            assertFails(IOException.class, "up.test:" + server.port() + ": a body larger than allowed", client,
+                    server.url());
+            server.awaitClosed();
         }
     }
 
@@ -230,8 +244,66 @@ class UpstreamFailureTest {
         try (var server = new TestUpstream((self, out) -> {
             TestUpstream.send(out, TestUpstream.response(200, "con", "Content-Length: 10"));
             self.stall();
-        }); var client = server.client(Duration.ofSeconds(1)); var answer = client.get(server.url(), "*/*", 100)) {
+        });
+                var client = server.client(TestUpstream.reading(Duration.ofSeconds(1)));
+                var answer = client.get(server.url(), "*/*", 100)) {
             assertBodyFails(answer, "up.test:" + server.port() + ": SocketTimeoutException");
+        }
+    }
+
+    @Test
+    void closedClientIsNoConnectionError() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.ok(""))) {
+            final var client = server.client();
+            client.close();
+
+            assertFails(IOException.class, "up.test:" + server.port() + ": IllegalStateException", client,
+                    server.url());
+        }
+    }
+
+    @Test
+    void interruptWhileWaitingForTheHeadStays() throws Exception {
+        final var asked = new CountDownLatch(1);
+        try (var server = new TestUpstream((self, out) -> {
+            asked.countDown();
+            self.stall();
+        }); var client = server.client()) {
+            final var failure = new CompletableFuture<IOException>();
+            final var interrupted = new AtomicBoolean();
+            final var thread = Thread.ofVirtual().start(() -> {
+                final var thrown = assertThrows(IOException.class, () -> client.get(server.url(), "*/*", 7));
+                interrupted.set(Thread.currentThread().isInterrupted());
+                failure.complete(thrown);
+            });
+
+            assertTrue(asked.await(1, TimeUnit.MINUTES));
+            thread.interrupt();
+
+            assertEquals(InterruptedIOException.class, failure.get(1, TimeUnit.MINUTES).getClass());
+            assertTrue(interrupted.get());
+        }
+    }
+
+    @Test
+    void closingTheClientEndsReadOfOpenBody() throws Exception {
+        // No limit can end the read within this test.
+        final var hour = Duration.ofHours(1);
+        try (var server = new TestUpstream((self, out) -> {
+            TestUpstream.send(out, TestUpstream.response(200, "con", "Content-Length: 10"));
+            self.stall();
+        })) {
+            final var client = server.client(new Timeouts(LONG.connect(), hour, LONG.answer(), hour));
+            try (var answer = client.get(server.url(), "*/*", 100)) {
+                assertEquals(3, answer.body().readNBytes(3).length);
+                final var failure = new CompletableFuture<IOException>();
+                Thread.ofVirtual()
+                        .start(() -> failure.complete(assertThrows(IOException.class, () -> answer.body().read())));
+
+                client.close();
+
+                assertTrue(String.valueOf(failure.get(1, TimeUnit.MINUTES).getMessage()).startsWith("up.test:"));
+            }
         }
     }
 

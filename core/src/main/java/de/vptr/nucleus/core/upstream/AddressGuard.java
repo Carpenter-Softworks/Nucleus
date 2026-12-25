@@ -17,6 +17,9 @@ import de.vptr.nucleus.core.config.NonPublicAddresses;
  */
 final class AddressGuard extends SystemDefaultDnsResolver {
 
+    /** The client tries each in turn, which has to end some time. Java puts IPv4 first, so IPv6 needs its room. */
+    private static final int MAX_ADDRESSES = 16;
+
     private final Lookup lookup;
     private final List<AddressRange> permitted;
 
@@ -26,23 +29,24 @@ final class AddressGuard extends SystemDefaultDnsResolver {
     }
 
     /**
-     * The addresses of the name, if none of them is refused.
+     * The first addresses of the name, if none of all its addresses is refused.
      *
+     * @throws RefusedAddressException
+     *             if one is
      * @throws UnknownHostException
-     *             also for a refused name, then with a {@link FetchDeniedException} as its cause, since this method may
-     *             throw nothing else
+     *             if the name has none
      */
     @Override
     public InetAddress[] resolve(final String host) throws UnknownHostException {
         // The client passes on the Unicode form of an "xn--" name, which DNS does not know.
         final var name = IDN.toASCII(host);
         final var addresses = this.lookup.lookup(name);
-        if (Arrays.stream(addresses).anyMatch(this::isRefused)) {
-            final var refused = new UnknownHostException(name);
-            refused.initCause(new FetchDeniedException(name + ": an address that is not public"));
-            throw refused;
+        final var refused = Arrays.stream(addresses).filter(this::isRefused).findFirst();
+        if (refused.isPresent()) {
+            throw new RefusedAddressException(
+                    name + ": " + refused.get().getHostAddress() + " is not a public address");
         }
-        return addresses;
+        return Arrays.copyOf(addresses, Math.min(addresses.length, MAX_ADDRESSES));
     }
 
     private boolean isRefused(final InetAddress address) {

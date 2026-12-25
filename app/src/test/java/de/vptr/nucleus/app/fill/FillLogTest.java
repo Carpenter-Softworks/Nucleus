@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
+import java.security.cert.CertificateException;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -57,7 +59,7 @@ class FillLogTest {
     private static IOException denied() throws GeneralSecurityException, IOException {
         final var upstream =
                 new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
-        try (var client = new UpstreamClient(upstream, new FillLog())) {
+        try (var client = new UpstreamClient(upstream, new FillLog(), Duration.ofMinutes(1))) {
             return assertThrows(FetchDeniedException.class,
                     () -> client.get(URI.create("http://upstream.example/"), "*/*", 1));
         }
@@ -82,14 +84,13 @@ class FillLogTest {
     }
 
     @Test
-    void logsRefusedCertificate() {
+    void logsRefusedConnectionWithEveryReason() {
+        final var reason = new CertificateException("no name matching a\r\nb" + Character.toString(0x202e) + "c");
         try (var log = new LogCapture()) {
-            new FillLog().rejected("upstream.example:443", new IOException(
-                    "CertificateException: no name matching a\r\nb" + Character.toString(0x202e) + "c"));
-            assertEquals(
-                    List.of("WARN Security event, certificate refused: "
-                            + "CertificateException: no name matching a??b?c; for upstream.example:443"),
-                    log.entries());
+            new FillLog().refused("upstream.example:443", new IOException("handshake", reason));
+            assertEquals(List.of("WARN Security event, no connection: %s: handshake, caused by %s: "
+                    .formatted(IOException.class.getName(), CertificateException.class.getName())
+                    + "no name matching a??b?c; for upstream.example:443"), log.entries());
         }
     }
 

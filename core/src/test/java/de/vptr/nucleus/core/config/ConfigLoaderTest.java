@@ -67,9 +67,12 @@ class ConfigLoaderTest {
     private static final String BAD_NAME = "must not hold a colon or a control character";
     private static final String BAD_SYNTAX = ": cannot be parsed as YAML";
     private static final String UNSAFE_SECRET = "the secret holds a control character or a byte order mark";
-    private static final String BAD_URL = "must be an https URL with a host and a valid port";
+    private static final String BAD_URL =
+            "must be an https URL with a valid host, without a final dot, and a valid port";
     private static final String BAD_HOST = ":7: repositories.npm.upstreams[0].allowedHosts[0]: "
-            + "must be a host or host:port, without a scheme, path, login or wildcard";
+            + "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    /** One character more than a label of a host may have. */
+    private static final String LONG_LABEL = "a".repeat(64);
     private static final String BAD_RANGE = ":7: repositories.npm.upstreams[0].privateAddresses[0]: ";
     private static final String NOT_A_RANGE =
             "must be a range such as 192.168.1.0/24, with no bit set after the prefix";
@@ -168,6 +171,17 @@ class ConfigLoaderTest {
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
                         ":6: repositories.npm.upstreams[0].url: " + BAD_URL),
 
+                // Hosts
+                arguments(with(PUBLIC_URL, "https://npm.example.org./"), BAD_PUBLIC_URL + BAD_URL),
+                arguments(with(PUBLIC_URL, "https://" + LONG_LABEL + ".example.org/"), BAD_PUBLIC_URL + BAD_URL),
+                arguments(with(UPSTREAM_URL, "https://pypi.org./"),
+                        ":6: repositories.npm.upstreams[0].url: " + BAD_URL),
+                arguments(with(UPSTREAM_URL, "https://npm." + LONG_LABEL + "/"),
+                        ":6: repositories.npm.upstreams[0].url: " + BAD_URL),
+                arguments(withHost("files.example.org."), BAD_HOST),
+                arguments(withHost("files.example.org.:8443"), BAD_HOST),
+                arguments(withHost(LONG_LABEL + ".example.org"), BAD_HOST),
+
                 // Download hosts
                 arguments(withKey("allowedHosts: files.example.org"),
                         ":7: repositories.npm.upstreams[0].allowedHosts: must be a list"),
@@ -226,17 +240,18 @@ class ConfigLoaderTest {
                         BAD_PASSWORD + ".file: names a file that cannot be read (InvalidPathException)"));
     }
 
+    /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """
-            npm.example.org/,                   must be an https URL with a host and a valid port
-            http://npm.example.org/,            must be an https URL with a host and a valid port
-            https:npm,                          must be an https URL with a host and a valid port
-            https:///npm/,                      must be an https URL with a host and a valid port
-            https://npm_js.example.org/,        must be an https URL with a host and a valid port
-            https://npm example.org/,           must be an https URL with a host and a valid port
-            https://npm.example.org:0/,         must be an https URL with a host and a valid port
-            https://npm.example.org:65536/,     must be an https URL with a host and a valid port
-            https://npm.example.org:port/,      must be an https URL with a host and a valid port
+            npm.example.org/,
+            http://npm.example.org/,
+            https:npm,
+            https:///npm/,
+            https://npm_js.example.org/,
+            https://npm example.org/,
+            https://npm.example.org:0/,
+            https://npm.example.org:65536/,
+            https://npm.example.org:port/,
             https://bob:pw@npm.example.org/,    "must not carry user info, a query or a fragment"
             https://npm.example.org/?a=b,       "must not carry user info, a query or a fragment"
             https://npm.example.org/#a,         "must not carry user info, a query or a fragment"
@@ -249,7 +264,7 @@ class ConfigLoaderTest {
             https://npm.example.org/ü/,         "must have a plain host and a plain, normalized path"
             """)
     void refusesUrl(final String url, final String problem) throws IOException {
-        assertEquals(this.file + BAD_PUBLIC_URL + problem,
+        assertEquals(this.file + BAD_PUBLIC_URL + (problem == null ? BAD_URL : problem),
                 this.loadInvalid(with(PUBLIC_URL, "'" + url + "'")).getMessage());
     }
 
@@ -262,6 +277,19 @@ class ConfigLoaderTest {
     void storesUrlInOneForm(final String url, final String stored) throws IOException {
         final var repository = this.load(with(PUBLIC_URL, "'" + url + "'")).repositories().getFirst();
         assertEquals(stored, repository.publicUrl().toString());
+    }
+
+    @Test
+    void takesLabelAsLongAsDnsDoes() throws IOException {
+        final var host = "a".repeat(63) + ".example.org";
+        final var yaml = with(PUBLIC_URL, "https://" + host + "/").replace(UPSTREAM_URL,
+                "https://" + host + "/upstream/\n        allowedHosts: ['" + host + "', '[::1]:8443']");
+
+        final var repository = this.load(yaml).repositories().getFirst();
+
+        assertEquals(host, repository.publicUrl().getHost());
+        assertEquals(host, repository.upstreams().getFirst().url().getHost());
+        assertEquals(Set.of(host, "[::1]:8443"), repository.upstreams().getFirst().allowedHosts());
     }
 
     @Test
@@ -396,6 +424,7 @@ class ConfigLoaderTest {
             "https://ghcr.io/, pkg-containers.githubusercontent.com",
             "https://quay.io/, cdn.quay.io cdn01.quay.io cdn02.quay.io cdn03.quay.io cdn04.quay.io cdn05.quay.io "
                     + "cdn06.quay.io",
+            "https://plugins.gradle.org/m2/, plugins-artifacts.gradle.org repo.maven.apache.org",
             "https://repo.maven.apache.org/maven2/, ''", "https://registry.k8s.io/, ''",
             "https://pypi.org.example.org/, ''" })
     void knownRegistriesHaveTheirDownloadHosts(final String url, final String hosts) throws IOException {
@@ -451,7 +480,7 @@ class ConfigLoaderTest {
         assertEquals("hunter2", login.password().reveal());
         final var internal = config.repositories().getLast().upstreams().getFirst();
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
-        assertEquals(List.of(AddressRange.parse("192.168.1.0/24")), internal.privateAddresses());
+        assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
     }
 
     private static String with(final String target, final String replacement) {

@@ -46,8 +46,10 @@ final class TargetRules {
      *
      * @throws FetchDeniedException
      *             for any other URL; its message quotes nothing but {@code host:port}
+     * @throws IOException
+     *             for a URL with a character outside ASCII, which the client would send as another one
      */
-    String check(final URI url) throws FetchDeniedException {
+    String check(final URI url) throws IOException {
         // Without a host that URI can read, the rest of the URL could be anything.
         if (url.getHost() == null) {
             throw new FetchDeniedException("a URL without a host");
@@ -62,7 +64,15 @@ final class TargetRules {
         if (!this.allowed.contains(host)) {
             throw new FetchDeniedException(host + ": a host that is not allowed");
         }
+        requireAscii(url, host);
         return host;
+    }
+
+    /** The client would send any other character as another one. */
+    private static void requireAscii(final URI url, final String host) throws IOException {
+        if (url.toString().chars().anyMatch(c -> c > 0x7F)) {
+            throw new IOException(host + ": a URL with a character outside ASCII");
+        }
     }
 
     /** Whether this {@code host:port} is that of the upstream's URL, the only one that may get the login. */
@@ -74,7 +84,7 @@ final class TargetRules {
      * Where an answer redirects to, still to be checked. Empty for an answer that is none.
      *
      * @throws IOException
-     *             if the answer names several targets, or one that is no URI
+     *             if the answer names several targets, an empty one, or one that is no URI
      */
     @SuppressWarnings("PMD.PreserveStackTrace") // its text quotes the target
     static Optional<URI> redirect(final URI url, final HttpResponse response, final String host) throws IOException {
@@ -83,14 +93,14 @@ final class TargetRules {
             return Optional.empty();
         }
         final var unreadable = host + ": status " + response.getCode() + " with an unreadable Location";
-        if (locations.length > 1) {
+        final var location = locations[0].getValue();
+        if (locations.length > 1 || location.isEmpty()) {
             throw new IOException(unreadable);
         }
         try {
-            final var target = new URI(locations[0].getValue());
             // URI.resolve follows RFC 2396, which drops the last segment of the path before a bare query.
-            return Optional.of(locations[0].getValue().startsWith("?")
-                    ? URI.create(url.toString().split("[?#]", 2)[0] + target) : url.resolve(target));
+            return Optional.of(location.startsWith("?") ? new URI(url.toString().split("[?#]", 2)[0] + location)
+                    : url.resolve(new URI(location)));
         } catch (final URISyntaxException e) {
             throw new IOException(unreadable);
         }

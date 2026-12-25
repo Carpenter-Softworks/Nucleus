@@ -2,15 +2,13 @@ package de.vptr.nucleus.core.upstream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
-import java.security.GeneralSecurityException;
-import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +17,28 @@ class AddressGuardTest {
 
     private static InetAddress[] addresses(final String... literals) {
         return List.of(literals).stream().map(InetAddress::ofLiteral).toArray(InetAddress[]::new);
+    }
+
+    private static InetAddress[] twentyAddresses() {
+        return addresses(IntStream.rangeClosed(1, 20).mapToObj(i -> "93.184.216." + i).toArray(String[]::new));
+    }
+
+    @Test
+    void handsOverTheFirstSixteen() throws IOException {
+        final var found = twentyAddresses();
+
+        assertArrayEquals(Arrays.copyOf(found, 16), new AddressGuard(host -> found, List.of()).resolve("up.test"));
+    }
+
+    @Test
+    void refusesNameForAnAddressThatWouldNotBeTried() {
+        final var found = twentyAddresses();
+        found[19] = InetAddress.ofLiteral("10.0.0.1");
+        final var guard = new AddressGuard(host -> found, List.of());
+
+        final var refused = assertThrows(RefusedAddressException.class, () -> guard.resolve("up.test"));
+
+        assertEquals("up.test: 10.0.0.1 is not a public address", refused.getMessage());
     }
 
     @Test
@@ -32,20 +52,6 @@ class AddressGuardTest {
     void refusesOnePrivateAddressAmongPublicOnes() {
         final var guard = new AddressGuard(host -> addresses("93.184.215.14", "10.0.0.1"), TestUpstream.loopback());
 
-        final var refused = assertThrows(UnknownHostException.class, () -> guard.resolve("up.test"));
-
-        assertInstanceOf(FetchDeniedException.class, refused.getCause());
-    }
-
-    @Test
-    void refusesNameWithOneRefusedAddress() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
-                var client = new UpstreamClient(TestUpstream.upstream(server.url()), (host, cause) -> {
-                }, host -> addresses("127.0.0.1", "10.0.0.1"), Duration.ofSeconds(10), Duration.ofSeconds(10))) {
-            final var denied = assertThrows(FetchDeniedException.class, () -> client.get(server.url(), "*/*", 100));
-
-            assertEquals("up.test: an address that is not public", denied.getMessage());
-            assertEquals(0, server.connections());
-        }
+        assertThrows(RefusedAddressException.class, () -> guard.resolve("up.test"));
     }
 }

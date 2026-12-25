@@ -1,5 +1,10 @@
 package de.vptr.nucleus.core.upstream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -22,6 +27,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -44,6 +51,18 @@ final class TestUpstream implements Closeable {
         void answer(TestUpstream server, OutputStream out) throws IOException;
     }
 
+    /** Limits that no test reaches. */
+    static final Timeouts LONG = Timeouts.withBody(Duration.ofSeconds(30));
+
+    /** Where every server listens. */
+    static final InetAddress ADDRESS = InetAddress.ofLiteral("127.0.0.1");
+
+    /** Every name leads to the servers. */
+    static final Lookup LOOPBACK = host -> new InetAddress[] { ADDRESS };
+
+    static final RefusalListener IGNORE = (host, cause) -> {
+    };
+
     private static final Key KEY = Key.generate();
 
     private final ServerSocket socket;
@@ -51,12 +70,12 @@ final class TestUpstream implements Closeable {
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final List<Socket> accepted = new CopyOnWriteArrayList<>();
     private final AtomicInteger connections = new AtomicInteger();
+    private final Semaphore ended = new Semaphore(0);
     private final CountDownLatch closed = new CountDownLatch(1);
 
     TestUpstream(final Handler handler) throws IOException {
         this.handler = handler;
-        this.socket =
-                KEY.context().getServerSocketFactory().createServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        this.socket = KEY.context().getServerSocketFactory().createServerSocket(0, 50, ADDRESS);
         Thread.ofVirtual().start(this::accept);
     }
 
@@ -90,6 +109,45 @@ final class TestUpstream implements Closeable {
         out.flush();
     }
 
+    /** Sends the start, then the same piece again and again with a pause before each, until the client is gone. */
+    static void trickle(final OutputStream out, final String start, final String piece, final Duration pause)
+            throws IOException {
+        send(out, start);
+        while (true) {
+            pause(pause);
+            send(out, piece);
+        }
+    }
+
+    /** A server's slowness, never a way to wait for something. */
+    static void pause(final Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String text(final UpstreamAnswer answer) throws IOException {
+        return new String(answer.body().readAllBytes(), StandardCharsets.ISO_8859_1);
+    }
+
+    /** The URL answers with {@code content}. */
+    static void assertContent(final UpstreamClient client, final URI url) throws IOException {
+        try (var answer = client.get(url, "*/*", 100)) {
+            assertEquals("content", text(answer));
+        }
+    }
+
+    /** The failure of the request itself, whose text must be exactly this and carry nothing of the library's. */
+    static <T extends IOException> void assertFails(final Class<T> type, final String message,
+            final UpstreamClient client, final URI url) {
+        final var failure = assertThrows(type, () -> client.get(url, "*/*", 7));
+        assertEquals(type, failure.getClass());
+        assertEquals(message, failure.getMessage());
+        assertNull(failure.getCause());
+    }
+
     /** The server's certificate, for a client to trust. */
     static X509Certificate certificate() {
         return KEY.certificate();
@@ -114,9 +172,12 @@ final class TestUpstream implements Closeable {
 
     /** A client of this upstream whose names all lead to the loopback address. */
     static UpstreamClient clientOf(final Upstream upstream) throws GeneralSecurityException, IOException {
-        return new UpstreamClient(upstream, (host, cause) -> {
-        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10),
-                Duration.ofSeconds(10));
+        return new UpstreamClient(upstream, IGNORE, LOOPBACK, LONG);
+    }
+
+    /** {@link #LONG}, but with this limit for each read. */
+    static Timeouts reading(final Duration read) {
+        return new Timeouts(LONG.connect(), read, LONG.answer(), LONG.body());
     }
 
     URI url(final String host, final String path) {
@@ -131,16 +192,13 @@ final class TestUpstream implements Closeable {
         return this.socket.getLocalPort();
     }
 
-    /**
-     * A client of this server as {@code up.test}, with a short read timeout; all names lead to the loopback address.
-     */
-    UpstreamClient client(final Duration read) throws GeneralSecurityException, IOException {
-        return new UpstreamClient(upstream(this.url()), (host, cause) -> {
-        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10), read);
+    /** A client of this server as {@code up.test} with these time limits; all names lead to the loopback address. */
+    UpstreamClient client(final Timeouts timeouts) throws GeneralSecurityException, IOException {
+        return new UpstreamClient(upstream(this.url()), IGNORE, LOOPBACK, timeouts);
     }
 
     UpstreamClient client() throws GeneralSecurityException, IOException {
-        return this.client(Duration.ofSeconds(10));
+        return this.client(LONG);
     }
 
     /** The complete heads of the requests so far. */
@@ -150,6 +208,13 @@ final class TestUpstream implements Closeable {
 
     int connections() {
         return this.connections.get();
+    }
+
+    /** Waits until every connection accepted so far has ended. */
+    void awaitClosed() throws InterruptedException {
+        final var open = this.connections.get();
+        assertTrue(this.ended.tryAcquire(open, 30, TimeUnit.SECONDS), "a connection is still open");
+        this.ended.release(open);
     }
 
     /** Keeps a connection silent until the server is closed. */
@@ -187,6 +252,8 @@ final class TestUpstream implements Closeable {
         } catch (final IOException e) {
             // The client went away, or refused the certificate.
             return;
+        } finally {
+            this.ended.release();
         }
     }
 
@@ -226,7 +293,7 @@ final class TestUpstream implements Closeable {
                                     "-ext", "SAN=dns:localhost,dns:up.test,dns:cdn.test,dns:xn--bcher-kva.test",
                                     "-keystore", store.toString(), "-storetype", "PKCS12", "-storepass", password)
                                     .inheritIO().start();
-                    if (keytool.waitFor() != 0) {
+                    if (!keytool.waitFor(1, TimeUnit.MINUTES) || keytool.exitValue() != 0) {
                         throw new IllegalStateException("keytool failed");
                     }
                     return load(store, password.toCharArray());

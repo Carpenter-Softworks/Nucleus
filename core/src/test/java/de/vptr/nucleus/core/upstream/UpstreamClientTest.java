@@ -1,8 +1,11 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
+import static de.vptr.nucleus.core.upstream.TestUpstream.LONG;
+import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
+import static de.vptr.nucleus.core.upstream.TestUpstream.text;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -33,24 +36,32 @@ import de.vptr.nucleus.core.config.Upstream;
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamClientTest {
 
-    private static String text(final UpstreamAnswer answer) throws IOException {
-        return new String(answer.body().readAllBytes(), StandardCharsets.ISO_8859_1);
-    }
-
     /** A client with the real resolver and the given exceptions to the public addresses. */
     private static UpstreamClient realClient(final URI url, final List<AddressRange> permitted)
             throws GeneralSecurityException, IOException {
         return new UpstreamClient(
-                new Upstream(url, Optional.empty(), Set.of(), permitted, List.of(TestUpstream.certificate())),
-                (host, cause) -> {
-                });
+                new Upstream(url, Optional.empty(), Set.of(), permitted, List.of(TestUpstream.certificate())), IGNORE,
+                Duration.ofMinutes(1));
     }
 
     @Test
     void refusesNameThatResolvesToLoopback() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok("content"));
                 var client = realClient(server.url("localhost", "/"), List.of())) {
-            assertThrows(FetchDeniedException.class, () -> client.get(server.url("localhost", "/"), "*/*", 100));
+            assertFails(UpstreamUnavailableException.class, "localhost:" + server.port() + ": RefusedAddressException",
+                    client, server.url("localhost", "/"));
+
+            assertEquals(0, server.connections());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "127.0.0.1", "[::1]" })
+    void refusesAddressInTheUrl(final String address) throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+                var client = realClient(server.url(address, "/"), List.of())) {
+            assertFails(UpstreamUnavailableException.class, address + ":" + server.port() + ": RefusedAddressException",
+                    client, server.url(address, "/"));
 
             assertEquals(0, server.connections());
         }
@@ -69,10 +80,10 @@ class UpstreamClientTest {
     void connectsOnlyToTheCheckedAddresses() throws IOException, GeneralSecurityException {
         final var lookups = new AtomicInteger();
         try (var server = TestUpstream.answering(TestUpstream.ok("content"));
-                var client = new UpstreamClient(TestUpstream.upstream(server.url()), (host, cause) -> {
-                }, host -> new InetAddress[] {
-                        InetAddress.ofLiteral(lookups.incrementAndGet() == 1 ? "127.0.0.1" : "10.0.0.1") },
-                        Duration.ofSeconds(10), Duration.ofSeconds(10));
+                var client = new UpstreamClient(TestUpstream.upstream(server.url()), IGNORE,
+                        host -> new InetAddress[] { lookups.incrementAndGet() == 1 ? TestUpstream.ADDRESS
+                                : InetAddress.ofLiteral("10.0.0.1") },
+                        LONG);
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals("content", text(answer));
             assertEquals(1, lookups.get());
@@ -83,12 +94,11 @@ class UpstreamClientTest {
     void reachesHostWithUmlaut() throws IOException, GeneralSecurityException {
         final var lookups = new ArrayList<String>();
         try (var server = TestUpstream.answering(TestUpstream.ok("content"));
-                var client = new UpstreamClient(TestUpstream.upstream(server.url("xn--bcher-kva.test", "/")),
-                        (host, cause) -> {
-                        }, host -> {
+                var client = new UpstreamClient(TestUpstream.upstream(server.url("xn--bcher-kva.test", "/")), IGNORE,
+                        host -> {
                             lookups.add(host);
-                            return new InetAddress[] { InetAddress.getLoopbackAddress() };
-                        }, Duration.ofSeconds(10), Duration.ofSeconds(10));
+                            return new InetAddress[] { TestUpstream.ADDRESS };
+                        }, LONG);
                 var answer = client.get(server.url("xn--bcher-kva.test", "/"), "*/*", 100)) {
             assertEquals("content", text(answer));
             assertEquals(List.of("xn--bcher-kva.test"), lookups);
@@ -99,9 +109,8 @@ class UpstreamClientTest {
     @Test
     void triesTheNextAddress() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok("content"));
-                var client = new UpstreamClient(TestUpstream.upstream(server.url()), (host, cause) -> {
-                }, host -> new InetAddress[] { InetAddress.ofLiteral("127.0.0.2"), InetAddress.ofLiteral("127.0.0.1") },
-                        Duration.ofSeconds(10), Duration.ofSeconds(10));
+                var client = new UpstreamClient(TestUpstream.upstream(server.url()), IGNORE,
+                        host -> new InetAddress[] { InetAddress.ofLiteral("127.0.0.2"), TestUpstream.ADDRESS }, LONG);
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals("content", text(answer));
         }
@@ -151,28 +160,55 @@ class UpstreamClientTest {
         }
     }
 
+    /** The body, which is larger than allowed, is nobody's business: the status is what counts. */
     @ParameterizedTest
-    @ValueSource(ints = { 200, 206, 302, 401, 403, 404, 410 })
+    @ValueSource(ints = { 206, 302, 401, 403, 404, 410 })
     void returnsOtherAnswers(final int status) throws IOException, GeneralSecurityException {
         final var response = TestUpstream.response(status, "why", "Content-Length: 3", "X-Twice: a", "x-twice: b");
         try (var server = TestUpstream.answering(response);
                 var client = server.client();
-                var answer = client.get(server.url(), "*/*", 100)) {
+                var answer = client.get(server.url(), "*/*", 2)) {
             assertEquals(status, answer.status());
             assertEquals("a, b", answer.headers().get("x-twice"));
-            assertEquals(OptionalLong.of(3), answer.length());
-            assertEquals("why", text(answer));
+            assertEquals(OptionalLong.of(0), answer.length());
+            assertEquals("", text(answer));
+        }
+    }
+
+    @Test
+    void returnsOtherAnswerWithoutLengthOrChunks() throws IOException, GeneralSecurityException {
+        try (var server = new TestUpstream((self, out) -> {
+            TestUpstream.send(out, TestUpstream.response(404, "why", "Connection: close"));
+            out.close();
+        }); var client = server.client(); var answer = client.get(server.url(), "*/*", 2)) {
+            assertEquals(404, answer.status());
+            assertEquals("close", answer.headers().get("connection"));
+            assertEquals(OptionalLong.of(0), answer.length());
+            assertEquals("", text(answer));
         }
     }
 
     @Test
     void returnsBodilessAnswer() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.response(304, ""));
+        try (var server = TestUpstream.answering(TestUpstream.response(304, "", "ETag: \"a\""));
                 var client = server.client();
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(304, answer.status());
+            assertEquals("\"a\"", answer.headers().get("etag"));
             assertEquals(OptionalLong.of(0), answer.length());
             assertEquals("", text(answer));
+        }
+    }
+
+    @Test
+    void skipsInterimAnswer() throws IOException, GeneralSecurityException {
+        final var interim = TestUpstream.response(103, "", "Link: </style>");
+        try (var server = TestUpstream.answering(interim + TestUpstream.ok("content"));
+                var client = server.client();
+                var answer = client.get(server.url(), "*/*", 100)) {
+            assertEquals(200, answer.status());
+            assertEquals(Map.of("content-length", "7"), answer.headers());
+            assertEquals("content", text(answer));
         }
     }
 
@@ -206,11 +242,11 @@ class UpstreamClientTest {
     void hasNoConnectionLimitOfItsOwn() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
             final var open = new ArrayList<UpstreamAnswer>();
-            for (var i = 0; i < 8; i++) {
+            for (var i = 0; i < 26; i++) {
                 open.add(client.get(server.url(), "*/*", 100));
             }
 
-            assertEquals(8, server.connections());
+            assertEquals(26, server.connections());
             for (final var answer : open) {
                 assertEquals("content", text(answer));
                 answer.close();
@@ -250,19 +286,13 @@ class UpstreamClientTest {
             TestUpstream.send(out, TestUpstream.response(200, "", "Content-Length: " + content.length()));
             for (var i = 0; i < content.length(); i++) {
                 // In all longer than the read timeout, each pause far shorter.
-                pause(Duration.ofMillis(250));
+                TestUpstream.pause(Duration.ofMillis(250));
                 TestUpstream.send(out, content.substring(i, i + 1));
             }
-        }); var client = server.client(Duration.ofSeconds(2)); var answer = client.get(server.url(), "*/*", 100)) {
+        });
+                var client = server.client(TestUpstream.reading(Duration.ofSeconds(2)));
+                var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(content, text(answer));
-        }
-    }
-
-    private static void pause(final Duration duration) {
-        try {
-            Thread.sleep(duration);
-        } catch (final InterruptedException e) {
-            throw new IllegalStateException(e);
         }
     }
 }

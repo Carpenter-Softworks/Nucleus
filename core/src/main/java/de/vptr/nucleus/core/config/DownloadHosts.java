@@ -18,6 +18,8 @@ final class DownloadHosts {
             "registry-1.docker.io", Set.of("production.cloudfront.docker.com"),
             // A pull on 2026-12-25.
             "ghcr.io", Set.of("pkg-containers.githubusercontent.com"),
+            // Files of a plugin and of its dependency, 2026-12-25.
+            "plugins.gradle.org", Set.of("plugins-artifacts.gradle.org", "repo.maven.apache.org"),
             // A pull on 2026-12-25 (cdn01), and the OpenShift firewall guide.
             "quay.io", Set.of("cdn.quay.io", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io", "cdn04.quay.io",
                     "cdn05.quay.io", "cdn06.quay.io"));

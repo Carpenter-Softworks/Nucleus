@@ -14,8 +14,8 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.store.ResourceKey;
-import de.vptr.nucleus.core.upstream.CertificateListener;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
+import de.vptr.nucleus.core.upstream.RefusalListener;
 
 /**
  * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
@@ -30,9 +30,9 @@ import de.vptr.nucleus.core.upstream.FetchDeniedException;
  *
  * <p>
  * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
- * refused certificate, which ends with the host instead of a resource.
+ * refused address or certificate, which ends with the host instead of a resource.
  */
-public final class FillLog implements FillListener, CertificateListener {
+public final class FillLog implements FillListener, RefusalListener {
 
     private static final Logger LOG = Logger.getLogger(FillLog.class);
     private static final int MAX_REASONS = 10;
@@ -52,9 +52,9 @@ public final class FillLog implements FillListener, CertificateListener {
     }
 
     @Override
-    public void rejected(final String host, final IOException cause) {
-        // The message holds the whole chain already, so describe() would only put another class name in front.
-        warn("Security event, certificate refused: %.2000s; for %s".formatted(cause.getMessage(), host));
+    public void refused(final String host, final IOException cause) {
+        final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
+        warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
     }
 
     private static void warn(final String line) {

@@ -1,19 +1,19 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
+import static de.vptr.nucleus.core.upstream.TestUpstream.LONG;
+import static de.vptr.nucleus.core.upstream.TestUpstream.assertContent;
+import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -35,20 +35,6 @@ class UpstreamRedirectTest {
     private static final Optional<Credentials> LOGIN = Optional.of(new Credentials("user", new Secret("pässword")));
     /** {@code user:pässword} in UTF-8. */
     private static final String AUTHORIZATION = "Authorization: Basic dXNlcjpww6Rzc3dvcmQ=\r\n";
-
-    private static void assertContent(final UpstreamClient client, final URI url) throws IOException {
-        try (var answer = client.get(url, "*/*", 100)) {
-            assertEquals("content", new String(answer.body().readAllBytes(), StandardCharsets.ISO_8859_1));
-        }
-    }
-
-    private static <T extends IOException> void assertFails(final Class<T> type, final String message,
-            final UpstreamClient client, final URI url) {
-        final var failure = assertThrows(type, () -> client.get(url, "*/*", 100));
-        assertEquals(type, failure.getClass());
-        assertEquals(message, failure.getMessage());
-        assertNull(failure.getCause());
-    }
 
     private static String requestLine(final String head) {
         return head.substring(0, head.indexOf('\r'));
@@ -103,11 +89,10 @@ class UpstreamRedirectTest {
                 var other = TestUpstream.answering(TestUpstream.ok("content"));
                 var origin = new TestUpstream((self, out) -> TestUpstream.send(out,
                         TestUpstream.redirect(302, template.formatted(cdn.port(), other.port()))));
-                var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, LOGIN), (host, cause) -> {
-                }, host -> {
+                var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, LOGIN), IGNORE, host -> {
                     lookups.add(host);
-                    return new InetAddress[] { InetAddress.getLoopbackAddress() };
-                }, Duration.ofSeconds(10), Duration.ofSeconds(10))) {
+                    return new InetAddress[] { TestUpstream.ADDRESS };
+                }, LONG)) {
             final var target = URI.create(template.formatted(cdn.port(), other.port()));
             final var expected = message.formatted(cdn.port(), other.port());
 
@@ -128,10 +113,9 @@ class UpstreamRedirectTest {
     void admitsHostInAnyCase(final String url) throws IOException, GeneralSecurityException {
         final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of("cdn.test"),
                 List.of(), List.of());
-        try (var client = new UpstreamClient(upstream, (host, cause) -> {
-        }, host -> {
+        try (var client = new UpstreamClient(upstream, IGNORE, host -> {
             throw new UnknownHostException(host);
-        }, Duration.ofSeconds(10), Duration.ofSeconds(10))) {
+        }, LONG)) {
             final var failure =
                     assertThrows(UpstreamUnavailableException.class, () -> client.get(URI.create(url), "*/*", 100));
 
@@ -144,13 +128,13 @@ class UpstreamRedirectTest {
     void refusesAllowedHostWithPrivateAddress() throws IOException, GeneralSecurityException {
         try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
                 var origin = TestUpstream.answering(TestUpstream.redirect(302, cdn.url("cdn.test", "/").toString()));
-                var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, Optional.empty()), (host, cause) -> {
-                }, host -> new InetAddress[] {
-                        InetAddress.ofLiteral("up.test".equals(host) ? "127.0.0.1" : "10.0.0.1") },
-                        Duration.ofSeconds(10), Duration.ofSeconds(10))) {
+                var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, Optional.empty()), IGNORE,
+                        host -> new InetAddress[] {
+                                "up.test".equals(host) ? TestUpstream.ADDRESS : InetAddress.ofLiteral("10.0.0.1") },
+                        LONG)) {
             // The resolver, which refuses it, is given the name only.
-            assertFails(FetchDeniedException.class, "cdn.test: an address that is not public", client,
-                    origin.url("up.test", "/file"));
+            assertFails(UpstreamUnavailableException.class, "cdn.test:" + cdn.port() + ": RefusedAddressException",
+                    client, origin.url("up.test", "/file"));
             assertEquals(0, cdn.connections());
         }
     }
@@ -176,8 +160,8 @@ class UpstreamRedirectTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = { "Location: /signed url", "Location: https://[signed]/", "Location: /one\r\nLocation: /two" })
+    @ValueSource(strings = { "Location: ", "Location: /signed url", "Location: https://[signed]/",
+            "Location: /one\r\nLocation: /two" })
     void refusesUnreadableLocation(final String location) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.response(302, "", location, "Content-Length: 0"));
                 var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, Optional.empty()))) {
@@ -239,15 +223,37 @@ class UpstreamRedirectTest {
 
     @Test
     void unreachableRedirectTargetMeansUnavailable() throws IOException, GeneralSecurityException {
-        final int port;
-        try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            port = socket.getLocalPort();
+        try (var origin = new TestUpstream((self, out) -> TestUpstream.send(out,
+                TestUpstream.redirect(302, self.url("cdn.test", "/").toString())));
+                var client = new UpstreamClient(TestUpstream.upstream(origin, origin, Optional.empty()), IGNORE,
+                        host -> new InetAddress[] {
+                                "up.test".equals(host) ? TestUpstream.ADDRESS : InetAddress.ofLiteral("127.0.0.2") },
+                        LONG)) {
+            assertFails(UpstreamUnavailableException.class, "cdn.test:" + origin.port() + ": HttpHostConnectException",
+                    client, origin.url("up.test", "/file"));
         }
-        try (var origin = TestUpstream.answering(TestUpstream.redirect(302, "https://cdn.test:" + port + "/"));
-                var client = TestUpstream.clientOf(new Upstream(origin.url("up.test", "/"), Optional.empty(),
-                        Set.of("cdn.test:" + port), TestUpstream.loopback(), List.of(TestUpstream.certificate())))) {
-            assertFails(UpstreamUnavailableException.class, "cdn.test:" + port + ": HttpHostConnectException", client,
-                    origin.url("up.test", "/file"));
+    }
+
+    /** It would go out as another character, so the upstream would read another path than the one checked. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/ü", "/日" })
+    void refusesUrlOutsideAscii(final String path) throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+            assertFails(IOException.class, "up.test:" + server.port() + ": a URL with a character outside ASCII",
+                    client, server.url("up.test", path));
+            assertEquals(0, server.connections());
+        }
+    }
+
+    /** The server sends bytes: one for U+00FC here, and the two of U+03A9 in UTF-8, which arrive as two characters. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/ü", "/Î©" })
+    void refusesLocationOutsideAscii(final String path) throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, path), TestUpstream.ok("content"));
+                var client = server.client()) {
+            assertFails(IOException.class, "up.test:" + server.port() + ": a URL with a character outside ASCII",
+                    client, server.url());
+            assertEquals(1, server.requests().size());
         }
     }
 }

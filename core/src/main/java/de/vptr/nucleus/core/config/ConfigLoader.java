@@ -25,8 +25,12 @@ import java.util.stream.Collectors;
 /** Reads and checks the configuration file. */
 public final class ConfigLoader {
 
-    private static final String BAD_URL = "must be an https URL with a host and a valid port";
-    private static final String BAD_HOST = "must be a host or host:port, without a scheme, path, login or wildcard";
+    private static final String BAD_URL =
+            "must be an https URL with a valid host, without a final dot, and a valid port";
+    private static final String BAD_HOST =
+            "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    /** An IPv6 address, or labels as short as DNS takes them. No host in a certificate or a redirect ends in a dot. */
+    private static final Pattern HOST = Pattern.compile("(?i)\\[.*]|[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63})*");
     private static final int HTTPS_PORT = 443;
     private static final int MAX_PORT = 65_535;
 
@@ -226,7 +230,7 @@ public final class ConfigLoader {
     }
 
     private static boolean hasHttpsAddress(final URI url) {
-        return String.valueOf(url.getScheme()).matches("(?i)https") && url.getHost() != null && url.getPort() != 0
-                && url.getPort() <= MAX_PORT;
+        return String.valueOf(url.getScheme()).matches("(?i)https") && url.getHost() != null
+                && HOST.matcher(url.getHost()).matches() && url.getPort() != 0 && url.getPort() <= MAX_PORT;
     }
 }
