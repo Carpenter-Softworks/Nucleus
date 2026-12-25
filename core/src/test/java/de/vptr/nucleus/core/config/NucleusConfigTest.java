@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.net.URI;
 import java.nio.file.Path;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -20,6 +21,7 @@ class NucleusConfigTest {
 
     private static final Upstream UPSTREAM =
             new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final NucleusConfig CONFIG = new NucleusConfig(
             List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")),
@@ -44,7 +46,7 @@ class NucleusConfigTest {
     void keepsItsOwnLists() {
         final var upstreams = new ArrayList<>(List.of(UPSTREAM));
         final var repositories = new ArrayList<>(List.of(new Repository("npm", Format.NPM,
-                URI.create("https://npm.example.org/"), upstreams, Optional.empty())));
+                URI.create("https://npm.example.org/"), upstreams, Optional.empty(), FRESHNESS)));
         final var config = new NucleusConfig(repositories, STORE);
         upstreams.clear();
         repositories.clear();
@@ -66,6 +68,7 @@ class NucleusConfigTest {
     }
 
     private static Repository repository(final String publicUrl) {
-        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM), Optional.empty());
+        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM), Optional.empty(),
+                FRESHNESS);
     }
 }

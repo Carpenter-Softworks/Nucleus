@@ -34,15 +34,17 @@ public final class BlobRequest implements Closeable {
     }
 
     /**
-     * Opens the resource, for the caller to close. If the resource is not stored, this joins the fill that is under way
-     * for it or starts one, and waits until there is a byte to read or the fill is over. So content of up to 64 KiB, or
+     * Opens the resource, for the caller to close. If the resource is not stored and current, this joins the fill that
+     * is under way for it or starts one, and waits until there is a byte to read or the fill is over, but for a stale
+     * copy no longer than {@link FillLimits#refreshWait} from the start of the fill. So content of up to 64 KiB, or
      * without a declared length, is {@linkplain CacheFills verified} by the time this returns, and its failure is
      * thrown here. The index is searched before any of the {@link FillLimits} applies, so a request in that search does
      * not count as pending.
      *
      * @throws FillException
-     *             with {@link FillException.Reason#BUSY} if there is no place for this request, its reader or its fill,
-     *             or no room in the store for the content, {@link FillException.Reason#NOT_FOUND} if the upstream says
+     *             with {@link FillException.Reason#BUSY} if there is no place for this request or its reader or, with
+     *             no stale copy to serve, no place for its fill or no room in the store for the content, or if that was
+     *             evicted twice before it could be opened, {@link FillException.Reason#NOT_FOUND} if the upstream says
      *             that there is no such content, or {@link FillException.Reason#FAILED} if the fill failed otherwise;
      *             the next request tries again. Its message and cause can name a client, an upstream or a digest: they
      *             are for the log, never for the client
@@ -59,12 +61,13 @@ public final class BlobRequest implements Closeable {
     }
 
     /**
-     * Describes the resource without giving its content, as a HEAD request needs it. Stored content is described from
-     * the index, without taking a place for a reader or opening the file. If the resource is not stored, this joins the
-     * fill that is under way for it or starts one, and waits until the upstream declares more than 64 KiB, which gives
-     * a description without a digest, or until the fill is over. So content of up to 64 KiB, or without a declared
-     * length, is described once it is {@linkplain CacheFills verified}. If only descriptions asked for the fill,
-     * content declared longer than 64 KiB is not fetched at all.
+     * Describes the resource without giving its content, as a HEAD request needs it. Stored content that is current is
+     * described from the index, without taking a place for a reader or opening the file. If the resource is not stored
+     * and current, this joins the fill that is under way for it or starts one, and waits until the upstream declares
+     * more than 64 KiB, which gives a description without a digest, or until the fill is over. So content of up to 64
+     * KiB, or without a declared length, is described once it is {@linkplain CacheFills verified}. If only descriptions
+     * asked for the fill, content declared longer than 64 KiB is not fetched at all. A stale copy is waited for as in
+     * {@link #open}, and its refresh fetches the content, described only once it is published.
      *
      * @throws FillException
      *             as from {@link #open}

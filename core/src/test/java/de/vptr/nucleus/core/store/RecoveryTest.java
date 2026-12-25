@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,7 @@ class RecoveryTest {
 
     /** Immutable, so that each leaves a first use. */
     private static Resource resource(final String path) {
-        return new Resource(new ResourceKey("releases", "https://upstream.example", path), true,
+        return new Resource(new ResourceKey("releases", "https://upstream.example", path), Optional.empty(),
                 Verification.UNVERIFIED);
     }
 
@@ -187,7 +188,7 @@ class RecoveryTest {
         final var before = this.open();
         final var kept = resource("kept");
         final var damaged = resource("damaged");
-        final var replaced = new Resource(resource("replaced").key(), false, Verification.UNVERIFIED);
+        final var replaced = new Resource(resource("replaced").key(), BlobStoreTest.CHANGING, Verification.UNVERIFIED);
         store(before, kept, "kkkk");
         final var cut = store(before, damaged, "dddd").file();
         Files.writeString(cut, "d");
@@ -210,7 +211,7 @@ class RecoveryTest {
     @ParameterizedTest
     @ValueSource(strings = { "delete blobs/", "collect", "record opening" })
     void crashDuringRecoveryDoesNotMakeTheIndexLookLost(final String failing) throws IOException {
-        final var mutable = new Resource(resource("only").key(), false, Verification.UNVERIFIED);
+        final var mutable = new Resource(resource("only").key(), BlobStoreTest.CHANGING, Verification.UNVERIFIED);
         store(this.open(), mutable, "1111");
         this.index.evict(mutable.key());
         final var steps = this.failingAt(failing, new IOException(failing));
@@ -222,7 +223,7 @@ class RecoveryTest {
     /** A download of mutable content records no first use, so the index holds nothing when its publication fails. */
     @Test
     void crashInTheFirstPublicationDoesNotRefuseTheNextStart() throws IOException {
-        final var mutable = new Resource(resource("first").key(), false, Verification.UNVERIFIED);
+        final var mutable = new Resource(resource("first").key(), BlobStoreTest.CHANGING, Verification.UNVERIFIED);
         final var cause = new IOException("commit");
         final var steps = this.failingAt("commit", cause);
         final var crashing = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
@@ -238,7 +239,7 @@ class RecoveryTest {
     /** As after an eviction that stopped before it deleted the files. */
     @Test
     void collectionThatEmptiedTheIndexDoesNotRefuseTheNextStart() throws IOException {
-        final var mutable = new Resource(resource("only").key(), false, Verification.UNVERIFIED);
+        final var mutable = new Resource(resource("only").key(), BlobStoreTest.CHANGING, Verification.UNVERIFIED);
         store(this.open(), mutable, "1111");
         this.index.evict(mutable.key());
         this.index.collect();
@@ -345,7 +346,7 @@ class RecoveryTest {
     @ValueSource(booleans = { false, true })
     void refusedStartCreatesNoLayout(final boolean someShards) throws IOException {
         this.index.publish(resource("a").key(),
-                new CacheEntry(digest("aaaa"), 4, Verification.UNVERIFIED, Optional.empty()));
+                new CacheEntry(digest("aaaa"), 4, Verification.UNVERIFIED, Optional.empty(), Instant.now()));
         if (someShards) {
             Files.createDirectories(this.root.resolve("blobs/00"));
             Files.createDirectory(this.root.resolve("blobs/ff"));

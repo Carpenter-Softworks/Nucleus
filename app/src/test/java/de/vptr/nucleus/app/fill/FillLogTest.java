@@ -13,6 +13,7 @@ import java.security.GeneralSecurityException;
 import java.security.cert.CertificateException;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -24,6 +25,7 @@ import javax.xml.stream.XMLStreamException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -67,6 +69,28 @@ class FillLogTest {
         try (var client = new UpstreamClient(upstream, new FillLog(), Duration.ofMinutes(1))) {
             return assertThrows(FetchDeniedException.class,
                     () -> client.get(URI.create("http://upstream.example/"), "*/*", 1));
+        }
+    }
+
+    @Test
+    void namesTheCopyThatStandsInForFailedRefresh() {
+        try (var log = new LogCapture()) {
+            new FillLog().stale(KEY, Instant.parse("2026-12-25T10:11:12Z"),
+                    new IOException("The fill", new TimeoutException("too\nslow")));
+            assertEquals(
+                    List.of("WARN Refresh failed, serving the copy of 2026-12-25T10:11:12Z: IOException: The fill, "
+                            + "caused by TimeoutException: too?slow" + END),
+                    log.entries());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, kept", "false, dropped" })
+    void marksRemovalUpstreamAsSecurityEvent(final boolean kept, final String told) {
+        try (var log = new LogCapture()) {
+            new FillLog().gone(KEY, kept, new IOException("upstream.example: 404"));
+            assertEquals(List.of("WARN Security event, removed upstream, copy " + told
+                    + ": IOException: upstream.example: 404" + END), log.entries());
         }
     }
 

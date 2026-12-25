@@ -1,12 +1,13 @@
 package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
+import java.time.Instant;
 
 import de.vptr.nucleus.core.store.ResourceKey;
 
 /**
- * Hears of failed fills, for the log. A caller of {@link CacheFills} can also use it for a request that fails without a
- * failed fill, because the index or a stored file cannot be read.
+ * Hears of failed fills, of failed refreshes and of content that is gone, for the log. A caller of {@link CacheFills}
+ * can also use it for a request that fails without a failed fill, because the index or a stored file cannot be read.
  */
 @FunctionalInterface
 public interface FillListener {
@@ -24,4 +25,31 @@ public interface FillListener {
      *            and digests
      */
     void failed(ResourceKey key, IOException cause);
+
+    /**
+     * Called once for each refresh that failed and ended in the stored copy, before the requests are told, and for one
+     * that found no place until its requests had taken the copy. It is not called for a copy that is served because
+     * refreshes pause. Unless overridden, this counts as a failure.
+     *
+     * @param fetchedAt
+     *            when the copy that stands in was fetched
+     * @param cause
+     *            what went wrong, as for {@link #failed}
+     */
+    default void stale(final ResourceKey key, final Instant fetchedAt, final IOException cause) {
+        this.failed(key, cause);
+    }
+
+    /**
+     * Called once for each refresh in which the first mirror said that stored content is gone, before the requests are
+     * told. Unless overridden, this counts as a failure.
+     *
+     * @param kept
+     *            whether the copy is still served; otherwise its index entry is removed
+     * @param cause
+     *            the upstream's answer
+     */
+    default void gone(final ResourceKey key, final boolean kept, final IOException cause) {
+        this.failed(key, cause);
+    }
 }

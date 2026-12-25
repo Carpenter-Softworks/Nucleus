@@ -128,7 +128,7 @@ class UpstreamDeadlineTest {
                 var client = server.client(new Timeouts(LONG.connect(), LONG.read(), LONG.answer(), LIMIT));
                 var answer = client.get(server.url(), "*/*", 100_000)) {
             final var failure = assertTimeoutPreemptively(SAFETY,
-                    () -> assertThrows(IOException.class, () -> answer.body().readAllBytes()));
+                    () -> assertThrows(BrokenBodyException.class, () -> answer.body().readAllBytes()));
 
             assertEquals("up.test:" + server.port() + ": the body took too long", failure.getMessage());
             // Before the answer is closed, which would end the connection too.

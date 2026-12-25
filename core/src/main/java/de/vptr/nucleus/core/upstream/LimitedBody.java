@@ -45,7 +45,7 @@ final class LimitedBody extends InputStream {
         try {
             read = this.content.read(buffer, offset, length);
         } catch (final IOException | RuntimeException e) {
-            throw new IOException(this.host + ": "
+            throw new BrokenBodyException(this.host + ": "
                     + (this.timer.state() == State.SUCCESS ? "the body took too long" : e.getClass().getSimpleName()));
         }
         this.count += Math.max(read, 0);

@@ -5,12 +5,15 @@ import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.NoSuchFileException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
+import de.vptr.nucleus.core.config.Freshness.Currency;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Fill.Watcher;
 import de.vptr.nucleus.core.fill.FillException.Reason;
@@ -24,12 +27,17 @@ import de.vptr.nucleus.core.store.StoredBlob;
  * demand different things of the content share no fill. Safe for concurrent use.
  *
  * <p>
+ * Stored content that is no longer current is fetched again in the same way (ADR-23). If it is stale, not yet expired,
+ * a fill that fails for a passing reason ends with that copy, and a request that found it gets it once the fill has run
+ * for {@link FillLimits#refreshWait}, while the fill goes on. Such a fill passes nothing on as it arrives.
+ *
+ * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
  * {@link FillLimits#unwatchedBytes}. The exception is a fill that only {@linkplain BlobRequest#describe descriptions}
  * asked for: it ends once its upstream declares more than 64 KiB, with nothing read or stored, or once all of them have
- * left, and a later request starts a new one. A fill that still waits for a place when nobody waits for it any more is
- * given up at once. So no more fills wait for a place than requests are pending, apart from those on their way out. No
- * reader gets the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
+ * left, and a later request starts a new one. It goes on if one of them found a stale copy. A fill that still waits for
+ * a place is given up once nobody waits for it, or reads the copy in its place, any more. No reader gets the last 64
+ * KiB before the content is verified and published; {@link Content} says why that holds.
  *
  * <p>
  * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,
@@ -41,6 +49,8 @@ public final class CacheFills {
     private final BlobStore store;
     private final FillListener listener;
     private final Executor executor;
+    private final LongSupplier nanoClock;
+    private final long refreshWaitNanos;
     private final Fetcher fetcher;
     private final Quota pending;
     private final Quota readers;
@@ -70,7 +80,9 @@ public final class CacheFills {
         this.store = store;
         this.listener = listener;
         this.executor = executor;
-        this.fetcher = new Fetcher(store, limits, nanoClock);
+        this.nanoClock = nanoClock;
+        this.refreshWaitNanos = TimeUnit.NANOSECONDS.convert(limits.refreshWait());
+        this.fetcher = new Fetcher(store, limits, listener, nanoClock);
         this.pending = new Quota("places for pending requests", limits.pendingRequests());
         this.readers = new Quota("places for readers", limits.openReaders());
     }
@@ -82,7 +94,7 @@ public final class CacheFills {
      * @param client
      *            whom to charge for the fill if this request starts it: the client's network address without its port,
      *            after trusted proxies were evaluated. The request that starts a fill decides whose share it uses, and
-     *            everyone who joins shares its refusal if there is no place
+     *            everyone who joins shares its refusal if there is no place, or gets the stale copy
      * @param source
      *            used only if this request starts the fill
      */
@@ -119,9 +131,11 @@ public final class CacheFills {
     private BlobReader attempt(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
-        final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource, true);
+        final var current = Fetcher.ofCurrency(stored, Currency.CURRENT);
+        final var watcher =
+                current.isPresent() ? this.watch(resource, current.get()) : this.join(resource, true, stored);
         try {
-            if (stored.isPresent()) {
+            if (current.isPresent()) {
                 joined.accept(watcher);
             } else {
                 this.follow(watcher, resource, client, source, joined);
@@ -139,10 +153,11 @@ public final class CacheFills {
     Description describe(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
-        if (stored.isPresent()) {
-            return new Published(stored.get()).description();
+        final var current = Fetcher.ofCurrency(stored, Currency.CURRENT);
+        if (current.isPresent()) {
+            return new Published(current.get()).description();
         }
-        try (var watcher = this.join(resource, false)) {
+        try (var watcher = this.join(resource, false, stored)) {
             this.follow(watcher, resource, client, source, joined);
             return watcher.awaitBeyond(-1).description();
         }
@@ -161,22 +176,33 @@ public final class CacheFills {
     /** Stored content is read like that of a fill which is already over, and which nobody else shares. */
     private Watcher watch(final Resource resource, final StoredBlob blob) throws FillException {
         this.readers.take();
-        final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), this.fetcher::wakeWaitingFills);
+        // Without a copy to fall back to, nothing ever asks how long that is away.
+        final var over =
+                new Fill(resource, new ReentrantLock(), new HashMap<>(), this.fetcher::wakeWaitingFills, () -> 0);
         over.end(new Published(blob));
-        return over.watch(this.readers, true);
+        return over.watch(this.readers, true, Optional.empty());
     }
 
-    private Watcher join(final Resource resource, final boolean wantsContent) throws FillException {
+    /**
+     * Joins the fill for the resource, or makes one. The request keeps the stale copy that it found itself, not one
+     * that the fill holds: a request whose copy was evicted finds none and must not be given that file again.
+     */
+    private Watcher join(final Resource resource, final boolean wantsContent, final Optional<StoredBlob> stored)
+            throws FillException {
+        final var fallback = Fetcher.ofCurrency(stored, Currency.STALE).map(Published::new);
         this.lock.lock();
         try {
             this.pending.take();
-            return this.joinable
-                    .computeIfAbsent(resource,
-                            missing -> new Fill(missing, this.lock, this.joinable, this.fetcher::wakeWaitingFills))
-                    .watch(this.pending, wantsContent);
+            return this.joinable.computeIfAbsent(resource, this::newFill).watch(this.pending, wantsContent, fallback);
         } finally {
             this.lock.unlock();
         }
+    }
+
+    private Fill newFill(final Resource resource) {
+        final var created = this.nanoClock.getAsLong();
+        return new Fill(resource, this.lock, this.joinable, this.fetcher::wakeWaitingFills,
+                () -> this.refreshWaitNanos - (this.nanoClock.getAsLong() - created));
     }
 
     private void start(final Fill fill, final Resource resource, final String client, final ContentSource source) {
@@ -219,7 +245,7 @@ public final class CacheFills {
     // For tests:
 
     /**
-     * Requests in {@link BlobRequest#open} or {@link BlobRequest#describe} that found nothing stored and have nothing
+     * Requests in {@link BlobRequest#open} or {@link BlobRequest#describe} that found nothing current and have nothing
      * to read or to return yet.
      */
     int pendingRequests() {

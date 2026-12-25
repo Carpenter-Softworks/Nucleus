@@ -9,9 +9,11 @@ import java.util.Optional;
  * port, path ending in a slash), which matching the Host header relies on. Links to the repository are built from it.
  * For OCI, its path is an image-name prefix that clients send after {@code /v2/}, so a link is not simply resolved
  * against it. {@code upstreams} are mirrors of the same content, in the order they are asked. {@code quota}, if there
- * is one, is the most in bytes that the repository may take of the store.
+ * is one, is the most in bytes that the repository may take of the store. {@code freshness} says how long its content
+ * that can change is served without asking them again.
  */
-public record Repository(String name, Format format, URI publicUrl, List<Upstream> upstreams, Optional<Long> quota) {
+public record Repository(String name, Format format, URI publicUrl, List<Upstream> upstreams, Optional<Long> quota,
+        Freshness freshness) {
 
     public Repository {
         upstreams = List.copyOf(upstreams);

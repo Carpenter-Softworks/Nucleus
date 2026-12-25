@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+@SuppressWarnings("PMD.TooManyMethods") // one or more tests for each key of the file, and their helpers
 class ConfigLoaderTest {
 
     private static final String STORE = """
@@ -94,6 +96,9 @@ class ConfigLoaderTest {
     private static final String QUOTA = "200 GiB";
     private static final String BAD_DIRECTORY = ":11: store.directory: ";
     private static final String BAD_QUOTA = ":12: store.quota: ";
+    private static final String BAD_DURATION =
+            "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
+    private static final String BAD_REMOVAL = "must be stop or keep";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -148,8 +153,9 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n", ":1: configuration: unknown key; expected one of: repositories, store"),
-                arguments(with(FORMAT, "format: npm\n    ttl: 5"),
-                        ":4: repositories.npm: unknown key; expected one of: format, publicUrl, upstreams, quota"),
+                arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
+                        ":4: repositories.npm: unknown key; expected one of: "
+                                + "format, publicUrl, upstreams, quota, ttl, maxStale, whenRemoved"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
@@ -290,6 +296,48 @@ class ConfigLoaderTest {
         assertEquals(this.file + BAD_QUOTA + "is too large", this.loadInvalid(with(QUOTA, size)).getMessage());
     }
 
+    @Test
+    void refreshesByDefaultAfterTenMinutesAllowsSevenDaysMoreAndStopsWhatWasRemoved() throws IOException {
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false),
+                this.load(VALID).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0 seconds, PT0S", "1 second, PT1S", "1 seconds, PT1S", "90 second, PT1M30S", "1 minute, PT1M",
+            "45 minutes, PT45M", "1 hour, PT1H", "36 hours, PT36H", "1 day, P1D", "0 days, PT0S", "007 days, P7D",
+            "9999 days, P9999D" })
+    void readsEachDurationFromItsOwnKey(final String written, final Duration duration) throws IOException {
+        assertEquals(new Freshness(duration, Duration.ofDays(7), false),
+                this.load(withRepositoryKey("ttl: " + written)).repositories().getFirst().freshness());
+        assertEquals(new Freshness(Duration.ofMinutes(10), duration, false),
+                this.load(withRepositoryKey("maxStale: " + written)).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "stop, false", "keep, true" })
+    void readsWhatToDoWithRemovedContent(final String written, final boolean kept) throws IOException {
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), kept),
+                this.load(withRepositoryKey("whenRemoved: " + written)).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "10", "10minutes", "10  minutes", "10 minutes ", " 10 minutes", "10 min", "10 m",
+            "10 Minutes", "10 weeks", "10 milliseconds", "10 minutess", "10000 seconds", "-1 minutes", "+1 minutes",
+            "1.5 hours", "PT10M", "minutes", "1 hour 30 minutes" })
+    void refusesDuration(final String duration) throws IOException {
+        for (final var key : List.of("ttl", "maxStale")) {
+            assertEquals(this.file + ":4: repositories.npm." + key + ": " + BAD_DURATION,
+                    this.loadInvalid(withRepositoryKey(key + ": '" + duration + "'")).getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Stop", "KEEP", "delete", "true", "'keep '" })
+    void refusesWhatItCannotDoWithRemovedContent(final String written) throws IOException {
+        assertEquals(this.file + ":4: repositories.npm.whenRemoved: " + BAD_REMOVAL,
+                this.loadInvalid(withRepositoryKey("whenRemoved: " + written)).getMessage());
+    }
+
     /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """
@@ -418,9 +466,12 @@ class ConfigLoaderTest {
                 .map(value -> withKey("caFile: " + value));
         final var store = Stream.of(with(DIRECTORY, "hunter2"), with(DIRECTORY, "\"/hunter2\\0\""),
                 with(QUOTA, "hunter2"), with(QUOTA, "hunter2 GiB"), with("quota:", "hunter2:"));
+        final var freshness =
+                Stream.of("ttl: hunter2", "ttl: 1 hunter2", "maxStale: hunter2 days", "maxStale: [hunter2]",
+                        "whenRemoved: hunter2", "whenRemoved: {hunter2: x}").map(ConfigLoaderTest::withRepositoryKey);
         return Stream
                 .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials, store,
-                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                        freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -535,10 +586,16 @@ class ConfigLoaderTest {
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(Optional.of(20L << 30), maven.quota());
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
     }
 
     private static String with(final String target, final String replacement) {
         return VALID.replace(target, replacement);
+    }
+
+    /** {@link #VALID} with one more key for its repository, on line 4. */
+    private static String withRepositoryKey(final String line) {
+        return with(FORMAT, FORMAT + "\n    " + line);
     }
 
     /** {@link #VALID} with one more key for its upstream, on line 7. */

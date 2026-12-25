@@ -115,8 +115,7 @@ class LimitedFillTest {
         if (joining) {
             asked.awaitArrival();
         }
-        final var description = new FutureTask<>(cache.fills().request(other, "client", refused)::describe);
-        Thread.ofVirtual().start(description);
+        final var description = cache.describing(other, refused);
         if (joining) {
             cache.awaitParked(3);
             asked.open();
@@ -256,7 +255,8 @@ class LimitedFillTest {
                 Contents.sending(CONTENT, CONTENT))::open);
         cache.awaitParked(2);
         cache.awaitQueued();
-        final var free = new Resource(new ResourceKey("releases", upstream, "free"), true, Verification.UNVERIFIED);
+        final var free =
+                new Resource(new ResourceKey("releases", upstream, "free"), Optional.empty(), Verification.UNVERIFIED);
         assertArrayEquals(CONTENT,
                 new Request(cache.fills().request(free, client, Contents.sending(CONTENT, CONTENT))::open).body());
         held.end();
@@ -402,7 +402,7 @@ class LimitedFillTest {
         final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY);
         final var upstream = Contents.sending(CONTENT, CONTENT);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE);
+            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE, Duration.ZERO);
             final var hasty = new CacheFills(store, none, (key, cause) -> {
             }, executor);
             assertEquals("The fill took longer than PT0S",

@@ -685,11 +685,14 @@ a request gets when a bound is reached.
 
 Decision: running fills are bounded in total, per upstream and per client. A
 fill that finds no place waits for one up to a limit, and then everyone who
-waits for it gets a 503 with `Retry-After`. It is given up earlier if nobody
-waits for it any more; one that is running goes on, within a limit on its time
-and one on the bytes that nobody waited for. Requests that wait for their first
-byte and open readers are bounded in total, and one too many gets the 503 at
-once. By default the total and an upstream's share exceed a client's share.
+waits for it gets a 503 with `Retry-After`, or the stale copy where one can
+stand in
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+It is given up earlier if nobody waits for it any more; one that is running goes
+on, within a limit on its time and one on the bytes that nobody waited for.
+Requests that wait for their first byte and open readers are bounded in total,
+and one too many gets the 503 at once. By default the total and an upstream's
+share exceed a client's share.
 "Client" means the client's own network address until
 [#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13) brings
 identities.
@@ -750,11 +753,13 @@ HEAD of verified content gets the headers of GET. For missing content it starts
 a fill, which ends once the upstream declares more than 64 KiB. Without a
 declared length it downloads the content, but only for as long as a request
 waits. A fill that only HEADs asked for is thus the one kind that does not go on
-([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). Of
-the upstream's headers only the content type is stored and sent, so its `ETag`
-cannot end up on a rewritten body. Nothing verifies that type. Every body goes
-through a buffer, a direct one above 64 KiB, from a file opened before the head
-is sent. The zero-copy sending of
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), unless
+one of them found a stale copy
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+Of the upstream's headers only the content type is stored and sent, so its
+`ETag` cannot end up on a rewritten body. Nothing verifies that type. Every body
+goes through a buffer, a direct one above 64 KiB, from a file opened before the
+head is sent. The zero-copy sending of
 [ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)
 is not built yet
 ([#68](https://github.com/Carpenter-Softworks/Nucleus/issues/68)).
@@ -888,6 +893,8 @@ A fill gets the 503 of
 running downloads leave it no room, or if the disk would keep less than 1 GiB
 free once they have taken what they are promised, as far as the quota lets the
 files grow; content larger than a quota gets a 502, since waiting does not help.
+Where a stale copy can stand in, clients get that instead of the 503
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 The refusal itself evicts nothing, and hits are served all the while. The disk
 is checked again before each write, since it can fill up meanwhile: a running
 download is cut off rather than take the last GiB. A request whose content was
@@ -949,6 +956,97 @@ are then deleted at the next start.
 **Guard:** watcher: the lock file covers the directory only. Before a second
 instance, or a rolling restart that overlaps, is supported, move the exclusion
 into the database.
+
+## ADR-23: A stored copy stands in when a refresh fails for a passing reason
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: indexes, tags and snapshots change upstream, so a stored copy has to be
+fetched again at some point, and that can fail. The old copy keeps builds going,
+but it can also hide a lost login, a removal, or someone who blocks updates.
+
+Decision: an immutable resource is not fetched again while it is stored. Any
+other is current for its repository's `ttl` after its download was complete, and
+for `maxStale` after that it may stand in for a refresh that failed.
+
+Requests for content that is not current share one fill. While a copy may stand
+in, the fill holds all of the new content back until that is published, whatever
+its size, so it can still end in the copy. It does so if the upstreams could not
+be reached or answered 5xx or 429, if the body broke off, if a fallback mirror
+answered 404 or 410
+([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
+and if nucleus has no place or no room for the fill. A refused certificate or
+address counts as not reached
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
+Every other failure ends the fill as such: a 401 or 403, a wrong digest, a
+refused redirect, an unreadable index.
+
+Once a refresh has taken five seconds, requests get the stored copy, whatever
+the refresh ends in. It goes on, unless it still waits for a place in nucleus
+and nobody waits for it, or until more than 1 GiB came that nobody waited for. A
+HEAD does the same, and its refresh downloads the content.
+
+If the first mirror answers 404 or 410 for a stored copy, `whenRemoved` decides.
+`stop`, the default, deletes the index entry, so that a later outage cannot
+bring the content back. `keep` serves the copy for as long as that is the
+answer, whatever its age. Both are logged as security events. A 404 or 410 of
+the first mirror is remembered in memory for a minute, for at most 4096 paths.
+Only time, a restart or 4096 newer paths end that.
+
+After a refresh failed at all upstreams, with no answer, a 5xx or a 429, the
+repository's stale copies are served without asking again for 30 seconds. Then
+one refresh tries as soon as it has a place, and any answer to the repository
+ends the pause. Until one has a place, each request for a stale copy waits its
+five seconds. Content without a stale copy is asked for all the same, and its
+failures start no pause: clients choose those paths, and one that always fails
+would hold back every update.
+
+This narrows ADR-16, which serves stale content only after every upstream asked
+has failed: a slow refresh, the pause, a lack of places or room, and `keep` lead
+to it too.
+
+Rejected:
+
+- **Each request falling back by itself.** A refresh that fails late has already
+  given its clients new bytes.
+- **Serving stale at once and refreshing behind it.** Clients of a healthy
+  upstream would get old content, and nobody would see a 403 or 404.
+- **Keeping the entry after a removal.** The next outage would serve it again.
+- **Remembering missing paths in the database.** Clients choose the paths, and a
+  minute is not worth a write.
+- **Not asking a host at all for a while.** It would also help where the first
+  mirror is dead and the content is not stored. But a client that finds a path
+  on which an idle host stays silent could stop every new download from it.
+
+Consequences: a slow upstream can lead to a stale answer although it works. A
+failure that takes longer than five seconds, such as a 403, a wrong digest or a
+removal, is logged but does not reach the client, and during the pause nobody
+finds out. New content above 64 KiB is not streamed while an old copy can stand
+in. A dead first mirror delays each refresh and each file that is not stored by
+its timeout. Stored release files are not asked for again, so a takedown does
+not reach them; stopping those is
+[#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). Every refresh
+downloads all of the content. Clients are not told that content is stale.
+
+Who can block the upstream holds back updates until `maxStale` is over, and so
+does a client that uses up the upstream's rate limit. If a later mirror answers
+instead, what it has replaces the copy, even if it is older, for as long as the
+first one is blocked. A stale path on which the upstream keeps failing can win
+the one try after each pause and start the next one, which keeps the others
+stale. A clock that is set back makes copies seem younger.
+
+A fill is charged to the client that started it
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
+without a free place can leave everyone who joins its refresh with the stale
+copy. A request for content that is not current needs a place among the pending
+ones, so a client that takes all of them turns stored indexes into a 503. Both
+are [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61).
+
+Making room can evict a copy while its refresh runs; if that fails, its failure
+is what clients get. An entry that is ignored, because its file is missing or
+its level is below a raised minimum, is not deleted when the first mirror says
+that the content is gone. The numbers are estimates.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 

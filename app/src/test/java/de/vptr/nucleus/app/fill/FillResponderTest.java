@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Random;
 import java.util.UUID;
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -55,6 +57,7 @@ import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreLimits;
+import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -262,6 +265,37 @@ class FillResponderTest {
             client.response().assertVerified(SMALL);
         }
         this.assertLogged(0);
+    }
+
+    /** The content can change and is stale at once, so the second request refreshes it, which fails. */
+    @Test
+    void staleCopyIsAnsweredLikeAnyVerifiedContent() throws Exception {
+        final var stale = new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "index"),
+                Optional.of(new Freshness(Duration.ZERO, Duration.ofDays(1), false)), Verification.VERIFIED);
+        final var stored = this.serve(this.fills, stale, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of());
+        final var path = this.serve(this.fills, stale, () -> {
+            throw new UpstreamUnavailableException("upstream.example: 503");
+        }, new FillLog(), Map.of());
+        try (var client = this.connect()) {
+            this.store(client, stored, SMALL);
+            client.get(path);
+            client.response().assertVerified(SMALL);
+            this.awaitHandled();
+            client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
+            assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
+            this.awaitHandled();
+            client.request("HEAD", path);
+            assertEquals(Map.of("content-length", Integer.toString(SMALL.length), "etag", Capture.tag(SMALL),
+                    "accept-ranges", "bytes"), client.head().headers());
+            this.awaitHandled();
+        }
+        for (final var fill : this.fillThreads) {
+            fill.join();
+        }
+        // Only the first refresh asked: the upstream could not be reached, so the next ones did not try.
+        assertEquals(1, this.log.entries().size(), () -> this.log.entries().toString());
+        assertTrue(this.log.entries().getFirst().startsWith("WARN Refresh failed, serving the copy of "),
+                () -> this.log.entries().toString());
     }
 
     @Test
@@ -841,7 +875,7 @@ class FillResponderTest {
     }
 
     private static Resource resource() {
-        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), true,
+        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), Optional.empty(),
                 Verification.VERIFIED);
     }
 
@@ -894,7 +928,8 @@ class FillResponderTest {
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int pending, final int readers,
             final long unwatched) throws IOException {
         return new CacheFills(BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0)),
-                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
+                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched,
+                        Duration.ofHours(1)),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
 

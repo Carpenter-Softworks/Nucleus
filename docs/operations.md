@@ -47,8 +47,9 @@ Do not delete the row in `first_use`: that trusts whatever arrives next.
 ## Security events from fetching
 
 A message that starts with "Security event" says that nucleus refused something
-an upstream did. The same words further on can come from a client, which chooses
-the path at the end. Find out why before you change the configuration.
+an upstream did, or that an upstream no longer has what nucleus has stored. The
+same words further on can come from a client, which chooses the path at the end.
+Find out why before you change the configuration.
 
 - **A host that is not allowed:** the upstream sends downloads to a host that is
   not in its `allowedHosts`. Registries move to other hosts now and then. Check
@@ -61,13 +62,14 @@ the path at the end. Find out why before you change the configuration.
   the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
   but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
   wrong or tampered with. nucleus went on to the next mirror if there is one, so
-  the download may have worked.
+  the download may have worked, or clients got the copy it has stored.
 - **A certificate that was refused:** it has expired, belongs to another name or
   comes from an unknown CA. nucleus went on to the host's other addresses, then
-  to the next mirror if there is one, so the download may have worked. For a
-  registry of your own with a private CA, set `caFile` to the CA's certificate
-  as its operator gives it to you, never as the connection shows it. For a
-  public one, something may be intercepting the connection.
+  to the next mirror if there is one, so the download may have worked, or
+  clients got the copy it has stored. For a registry of your own with a private
+  CA, set `caFile` to the CA's certificate as its operator gives it to you,
+  never as the connection shows it. For a public one, something may be
+  intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
@@ -77,10 +79,62 @@ the path at the end. Find out why before you change the configuration.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack.
+- **Removed upstream:** the upstream says that content nucleus has stored is
+  gone. Somebody may have withdrawn it because it is compromised, or by mistake,
+  or a private registry answers like this because a login expired. The line says
+  whether the copy was kept or dropped, as the repository's `whenRemoved` has
+  it. If a login expired, renew it in the configuration. nucleus asks again
+  after a minute at the earliest, so content that comes back is served again,
+  and a copy that is kept logs this line up to once a minute. Release files that
+  are stored are not asked for again, so they are still served.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## When an upstream fails
+
+Stored release files need no upstream. Content that can change, such as an index
+or a tag, is asked for again once its `ttl` is over. For as long as `maxStale`
+allows, clients get the copy that nucleus has if
+
+- no upstream can be reached, or each of them answers 5xx or 429;
+- the download breaks off;
+- only a later mirror answers, and with a 404 or 410;
+- nucleus has no place or no room for the download;
+- the download takes longer than five seconds. It goes on, so a later request
+  gets the new content.
+
+After no upstream could be reached, or each answered 5xx or 429, the
+repository's copies are served without asking for 30 seconds at a time.
+
+Each download that fails like this logs a WARN line that starts with "Refresh
+failed, serving the copy of", then the time that copy was fetched, and the
+reason. One that is only slow logs nothing, and neither do the requests in those
+30 seconds. Clients are not told. This lists the copies that were used more than
+an hour after they were fetched and have not been replaced since:
+
+```sql
+SELECT repository, upstream, path, fetched_at FROM cache_entry c
+WHERE accessed_at > fetched_at + interval '1 hour'
+    AND NOT EXISTS (SELECT FROM first_use f
+        WHERE f.repository = c.repository AND f.path = c.path)
+ORDER BY fetched_at LIMIT 20;
+```
+
+So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
+more than an hour, put that in place of the hour. A copy stays in the list until
+it is fetched again. If the repository's upstreams or login have changed since,
+that never happens; `upstream` tells such entries apart. The database's clock
+and that of nucleus have to agree.
+
+Once `maxStale` is over, clients get an error, in most cases a 502. A longer
+`maxStale` makes copies usable again that are still stored.
+
+A 401 or 403 does not lead to the copy: clients get a 502, and a line that
+starts with "No content" names the status. If that answer takes longer than five
+seconds, clients get the copy and only the line tells. Check the login of that
+upstream.
 
 ## What survives a crash
 

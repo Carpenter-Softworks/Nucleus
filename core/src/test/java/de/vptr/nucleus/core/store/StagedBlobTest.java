@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -45,11 +45,12 @@ class StagedBlobTest {
     private static final String ABC_FILE = ABC_SHARD + "/" + ABC.hex();
 
     private static final Resource JAR = new Resource(new ResourceKey("releases", "https://upstream.example", "a/b.jar"),
-            true, Verification.UNVERIFIED);
+            Optional.empty(), Verification.UNVERIFIED);
     private static final Resource MIRRORED_JAR = new Resource(
-            new ResourceKey("releases", "https://other.example", "a/b.jar"), true, Verification.UNVERIFIED);
-    private static final Resource METADATA = new Resource(
-            new ResourceKey("releases", "https://upstream.example", "a/metadata.xml"), false, Verification.UNVERIFIED);
+            new ResourceKey("releases", "https://other.example", "a/b.jar"), Optional.empty(), Verification.UNVERIFIED);
+    private static final Resource METADATA =
+            new Resource(new ResourceKey("releases", "https://upstream.example", "a/metadata.xml"),
+                    BlobStoreTest.CHANGING, Verification.UNVERIFIED);
 
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
 
@@ -99,8 +100,9 @@ class StagedBlobTest {
         final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
         final var opening = steps.steps().size();
         final var stored = store(store, JAR, "abc", ABC);
-        assertEquals(new StoredBlob(new CacheEntry(ABC, 3, Verification.VERIFIED, Optional.empty()),
-                this.root.resolve(ABC_FILE)), stored);
+        assertEquals(new StoredBlob(
+                new CacheEntry(ABC, 3, Verification.VERIFIED, Optional.empty(), stored.entry().fetchedAt()),
+                this.root.resolve(ABC_FILE), Freshness.Currency.CURRENT), stored);
         assertEquals(Optional.of(stored), store.find(JAR));
         assertEquals("abc", Files.readString(stored.file()));
         final var publication = List.of("claim " + ABC, "sync file of 3", "rename to " + ABC_FILE,
@@ -164,7 +166,7 @@ class StagedBlobTest {
         Files.delete(first.file());
         assertThrows(UntrustedContentException.class, () -> store(store, JAR, "abd"));
         assertEquals(List.of(), this.filesIn(""));
-        assertEquals(first, store(store, JAR, "abc"));
+        assertEquals(first.file(), store(store, JAR, "abc").file());
     }
 
     @Test
@@ -187,7 +189,8 @@ class StagedBlobTest {
         assertEquals(List.of(first.file()), this.filesIn(""));
         assertEquals(Optional.of(first), store.find(JAR));
         assertEquals(Optional.of(second), store.find(METADATA));
-        assertNotEquals(first.entry(), second.entry(), "each resource keeps its own verification level");
+        assertNotEquals(first.entry().verification(), second.entry().verification(),
+                "each resource keeps its own verification level");
     }
 
     @Test
@@ -233,10 +236,7 @@ class StagedBlobTest {
             @Override
             void rename(final Path source, final Path target) throws IOException {
                 super.rename(source, target);
-                final var reader = Thread.ofVirtual().start(reading);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(reader.getState())) {
-                    Thread.onSpinWait();
-                }
+                SpaceTest.awaitParked(Thread.ofVirtual().start(reading));
             }
         };
         try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, files).stage(JAR, Set.of())) {

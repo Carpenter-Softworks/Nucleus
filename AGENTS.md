@@ -42,7 +42,8 @@ Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
 ## Store
 
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
-publications, and only `Recovery` does at start. Entries go before their files.
+publications, and only `Recovery` does at start. `BlobStore.forget` removes an
+index entry alone and leaves its file to `Space`. Entries go before their files.
 No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
@@ -86,6 +87,12 @@ Every request to an upstream goes through `UpstreamClient` in `core`'s
 checks this yet. An adapter asks the next mirror only after an
 `UpstreamUnavailableException`. Exception messages name hosts, never a path, a
 query, a header or the HTTP library's own text.
+
+An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
+unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
+404 or 410 of the first mirror with `FillException.notFound` and one of a later
+mirror with `notFoundAtFallback`. Its message for any other status names the
+status.
 
 ## Parsing
 

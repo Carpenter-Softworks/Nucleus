@@ -12,7 +12,7 @@ accepted = [
   # Waiting for code that is not built yet.
   { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
   { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
-  { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
+  { method = "de.vptr.nucleus.core.fill.FillException#notFoundAtFallback(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
   { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   { method = "de.vptr.nucleus.core.parse.ArchiveReader#content()", reason = "the p2 adapter, which reads JARs of metadata, is not built yet (#19)" },
   { method = "de.vptr.nucleus.core.parse.ArchiveReader#next()", reason = "the p2 adapter, which reads JARs of metadata, is not built yet (#19)" },

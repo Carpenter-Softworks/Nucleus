@@ -3,6 +3,8 @@ package de.vptr.nucleus.core.fill;
 import java.io.IOException;
 import java.io.Serial;
 
+import de.vptr.nucleus.core.config.Freshness;
+
 /** A request got no content, or not all of it. */
 public final class FillException extends IOException {
 
@@ -10,6 +12,7 @@ public final class FillException extends IOException {
     private static final long serialVersionUID = 1L;
 
     private final Reason reason;
+    private final boolean atFallback;
 
     /** Refuses a request because there is no place for it, its reader or its fill: {@link Reason#BUSY}. */
     FillException(final String message) {
@@ -17,23 +20,39 @@ public final class FillException extends IOException {
     }
 
     private FillException(final Reason reason, final String message) {
+        this(reason, message, false);
+    }
+
+    private FillException(final Reason reason, final String message, final boolean atFallback) {
         super(message);
         this.reason = reason;
+        this.atFallback = atFallback;
     }
 
     /** With what caused it: a store without room, or the failure of a shared fill, passed on to one of its requests. */
     FillException(final Reason reason, final String message, final Throwable cause) {
         super(message, cause);
         this.reason = reason;
+        this.atFallback = false;
     }
 
     /**
-     * For a {@link ContentSource} to throw when the upstream answers that the content does not exist, with 404 or 410:
-     * {@link Reason#NOT_FOUND}, which does not tell the two apart. That is an ordinary answer, so no
-     * {@link FillListener} hears of such a fill. Nothing is cached, so the next request fetches again.
+     * For {@link ContentSource#fetch} to throw, never for the body, when the first mirror answers that the content does
+     * not exist, with 404 or 410: {@link Reason#NOT_FOUND}, which does not tell the two apart. It is remembered for a
+     * minute, in which nobody asks the upstream again. If nothing is stored, that is an ordinary answer, of which no
+     * {@link FillListener} hears. For content that is stored it means that it was removed, and the resource's
+     * {@link Freshness#keepRemoved} says what becomes of the copy (ADR-23).
      */
     public static FillException notFound(final String message) {
         return new FillException(Reason.NOT_FOUND, message);
+    }
+
+    /**
+     * As {@link #notFound}, for the answer of a later mirror. It does not say that the content was removed: a stale
+     * copy stands in, and without one nothing is remembered.
+     */
+    public static FillException notFoundAtFallback(final String message) {
+        return new FillException(Reason.NOT_FOUND, message, true);
     }
 
     /** Tells a refusal, and content that does not exist, from a failure. */
@@ -41,11 +60,16 @@ public final class FillException extends IOException {
         return this.reason;
     }
 
+    /** Whether a later mirror than the first said that there is no such content. */
+    boolean atFallback() {
+        return this.atFallback;
+    }
+
     /** Why there is no content. */
     public enum Reason {
         /**
          * The {@link FillLimits} have no place for the request, its reader or its fill, or the store has no room for
-         * the content now; the same request can succeed later.
+         * the content now, or evicted it twice before it was opened; the same request can succeed later.
          */
         BUSY,
         /** The upstream says that there is no such content. */

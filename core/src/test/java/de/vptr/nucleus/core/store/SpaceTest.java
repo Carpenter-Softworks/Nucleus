@@ -17,6 +17,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -54,7 +55,7 @@ class SpaceTest {
     private Path root;
 
     private static Resource resource(final String repository, final String path) {
-        return new Resource(new ResourceKey(repository, "https://upstream.example", path), false,
+        return new Resource(new ResourceKey(repository, "https://upstream.example", path), BlobStoreTest.CHANGING,
                 Verification.UNVERIFIED);
     }
 
@@ -140,6 +141,13 @@ class SpaceTest {
         }
     }
 
+    /** Waits until the thread waits for something, or is over. */
+    static void awaitParked(final Thread thread) {
+        while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(thread.getState())) {
+            Thread.onSpinWait();
+        }
+    }
+
     @Test
     void oldestContentGoesFirst() throws IOException {
         final var store = this.open(30);
@@ -213,6 +221,50 @@ class SpaceTest {
     }
 
     @Test
+    void forgottenContentGoesBeforeAnythingIsEvicted() throws IOException {
+        final var store = this.open(20);
+        final var kept = resource("kept");
+        final var gone = resource("gone");
+        final var added = resource("added");
+        store(store, kept, "kkkkkkkk");
+        final var forgotten = store(store, gone, "gggggggg");
+        store.forget(gone.key());
+        store(store, added, "aaaaaaaa");
+        assertEquals(List.of("kept", "added"), found(store, kept, gone, added));
+        assertFalse(Files.exists(forgotten.file()));
+        this.assertConsistent();
+    }
+
+    /** Forgotten between a collection and the look that follows it, content would take room that nobody counts. */
+    @Test
+    void entryForgottenWhileRoomIsMadeStaysCounted() throws Exception {
+        final var kept = resource("kept");
+        final var changing = resource("changing");
+        final var opened = new CompletableFuture<BlobStore>();
+        final var forgetting = new FutureTask<Void>(() -> {
+            opened.join().forget(kept.key());
+            return null;
+        });
+        final var started = new AtomicBoolean();
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith("delete") && !started.getAndSet(true)) {
+                awaitParked(Thread.ofVirtual().start(forgetting));
+            }
+        });
+        final var store = BlobStore.open(this.root, steps, total(10), steps);
+        opened.complete(store);
+        store(store, changing, "11");
+        store(store, changing, "22");
+        store(store, kept, "kkkk");
+        store(store, resource("first"), "ffff");
+        forgetting.get();
+        store(store, resource("second"), "ssss");
+        try (var files = Files.walk(this.root.resolve("blobs"))) {
+            assertTrue(files.filter(Files::isRegularFile).mapToLong(file -> file.toFile().length()).sum() <= 10);
+        }
+    }
+
+    @Test
     void failedContentGivesItsRoomBack() throws IOException {
         final var store = this.open(10);
         final var jar = resource("jar");
@@ -245,7 +297,7 @@ class SpaceTest {
             if (step.startsWith("commit") && pending.getAndSet(false)) {
                 final var sha256 = new Digest(DigestAlgorithm.SHA256, step.substring(step.lastIndexOf(':') + 1));
                 this.index.publish(resource.key(),
-                        new CacheEntry(sha256, size, Verification.UNVERIFIED, Optional.empty()));
+                        new CacheEntry(sha256, size, Verification.UNVERIFIED, Optional.empty(), Instant.now()));
                 throw new IOException("commit");
             }
         });
@@ -412,10 +464,7 @@ class SpaceTest {
         });
         final var steps = new RecordingSteps(this.root, this.index, step -> {
             if (step.startsWith("commit") && holding.get()) {
-                final var evictor = Thread.ofVirtual().start(eviction);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(evictor.getState())) {
-                    Thread.onSpinWait();
-                }
+                awaitParked(Thread.ofVirtual().start(eviction));
             }
         });
         final var store = BlobStore.open(this.root, steps, total(12), steps);
