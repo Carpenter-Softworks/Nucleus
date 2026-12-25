@@ -11,10 +11,13 @@ import java.util.stream.Stream;
 import de.vptr.nucleus.core.digest.Digest;
 
 /** The content of the configuration file. The {@code deniedDigests} are for all repositories. */
-public record NucleusConfig(List<Repository> repositories, Store store, Set<Digest> deniedDigests) {
+public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store,
+        Set<Digest> deniedDigests) {
 
+    /** Copies the collections, so that nobody can change them later. */
     public NucleusConfig {
         repositories = List.copyOf(repositories);
+        tokens = List.copyOf(tokens);
         deniedDigests = Set.copyOf(deniedDigests);
     }
 

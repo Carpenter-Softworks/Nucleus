@@ -36,6 +36,7 @@ import javax.net.ssl.SSLContext;
 
 import de.vptr.nucleus.core.config.AddressRange;
 import de.vptr.nucleus.core.config.Credentials;
+import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 /**
@@ -189,6 +190,12 @@ public final class TestUpstream implements Closeable {
             final Optional<Credentials> credentials) {
         return new Upstream(origin.url("up.test", "/"), credentials, Set.of("cdn.test:" + cdn.port()), loopback(),
                 List.of(certificate()));
+    }
+
+    /** An upstream with a login, for tests that send nothing to it. */
+    public static Upstream loggingIn(final String url, final String user, final String password) {
+        return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
+                List.of(), List.of());
     }
 
     /** A client of this upstream whose names all lead to the loopback address. */

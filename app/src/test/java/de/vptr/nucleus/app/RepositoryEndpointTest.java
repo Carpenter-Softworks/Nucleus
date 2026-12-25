@@ -1,5 +1,7 @@
 package de.vptr.nucleus.app;
 
+import static de.vptr.nucleus.app.RepositoryUpstream.artifact;
+import static de.vptr.nucleus.app.RepositoryUpstream.sha1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -8,20 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.IntFunction;
 
 import jakarta.inject.Inject;
 
@@ -56,7 +55,7 @@ class RepositoryEndpointTest {
     private static final int LARGEST = 1 << 20;
     private static final int FILLS_PER_CLIENT = 8;
     private static final byte[] CONTENT = randomBytes(1024);
-    private static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
+    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
 
     @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
     RepositoryUpstream upstream;
@@ -70,12 +69,6 @@ class RepositoryEndpointTest {
     private LogCapture log;
     /** Every client of a test, closed after it. */
     private final List<WireClient> clients = new ArrayList<>();
-
-    /** A file of a release, by its path below the repository. */
-    private static String artifact() {
-        final var name = "a" + UUID.randomUUID().toString().replace("-", "");
-        return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
-    }
 
     @BeforeEach
     void open() throws SQLException {
@@ -103,7 +96,7 @@ class RepositoryEndpointTest {
 
     @Test
     void fetchesOnceAndServesFromTheStore() throws IOException {
-        final var file = this.publish("one", CONTENT);
+        final var file = this.upstream.publishArtifact("one", CONTENT);
         final var client = this.connect();
         client.request("GET", "/maven/" + file);
         client.response().assertComplete(CONTENT);
@@ -123,7 +116,7 @@ class RepositoryEndpointTest {
 
     @Test
     void answersHeadThatMisses() throws IOException {
-        final var file = this.publish("one", CONTENT);
+        final var file = this.upstream.publishArtifact("one", CONTENT);
         final var client = this.connect();
         client.request("HEAD", "/maven/" + file);
         assertHeadOf(CONTENT, client.head());
@@ -183,7 +176,7 @@ class RepositoryEndpointTest {
     @ParameterizedTest
     @ValueSource(strings = { "com/example/denied/1.0.1/denied-1.0.1.jar", "com/example/one-file/1.0/one-file-1.0.pom" })
     void servesWhatIsBesideDeniedPath(final String file) throws IOException {
-        this.publish("one", file, CONTENT);
+        this.upstream.publishArtifact("one", file, CONTENT);
         final var client = this.connect();
         client.request("GET", "/maven/" + file);
         client.response().assertComplete(CONTENT);
@@ -191,7 +184,7 @@ class RepositoryEndpointTest {
 
     @Test
     void asksTheSecondMirrorIfTheFirstIsUnavailable() throws IOException {
-        final var file = this.publish("two", CONTENT);
+        final var file = this.upstream.publishArtifact("two", CONTENT);
         this.upstream.refuse("/one/" + file, 503);
         final var client = this.connect();
         client.request("GET", "/maven/" + file);
@@ -218,11 +211,11 @@ class RepositoryEndpointTest {
     @Test
     void servesUpToTheLargestSizeOnly() throws IOException {
         final var largest = randomBytes(LARGEST);
-        final var file = this.publish("one", largest);
+        final var file = this.upstream.publishArtifact("one", largest);
         final var client = this.connect();
         client.request("GET", "/maven/" + file);
         client.response().assertComplete(largest);
-        final var larger = this.publish("one", randomBytes(LARGEST + 1));
+        final var larger = this.upstream.publishArtifact("one", randomBytes(LARGEST + 1));
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/maven/" + larger);
     }
 
@@ -233,26 +226,48 @@ class RepositoryEndpointTest {
     @ParameterizedTest
     @CsvSource({ "203.0.113.1, 203.0.113.2", "not-an-address-%d, 203.0.113.2", "2001:db8::1, 2001:db8::2" })
     void countsDownloadsByTheForwardedAddress(final String forwarded, final String another) throws Exception {
+        this.assertEightPlaces("maven", "one", i -> new String[] { "X-Forwarded-For: " + forwarded.formatted(i) },
+                "X-Forwarded-For: " + another);
+    }
+
+    /** Eight downloads of one token from two addresses fill its places, another token from one of them has its own. */
+    @Test
+    void countsDownloadsByTheToken() throws Exception {
+        final var login = AccessTest.basic(this.upstream.valid);
+        this.assertEightPlaces("restricted", "restricted",
+                i -> new String[] { login, "X-Forwarded-For: 203.0.113." + (1 + i % 2) },
+                AccessTest.basic(this.upstream.second), "X-Forwarded-For: 203.0.113.1");
+    }
+
+    /**
+     * Checks that eight downloads with these header fields are all that one client gets at once, and that a request
+     * with the {@code another} fields is another client's.
+     */
+    private void assertEightPlaces(final String repository, final String mirror, final IntFunction<String[]> fields,
+            final String... another) throws Exception {
         final var release = new CountDownLatch(1);
         final BlockingQueue<String> arrived = new LinkedBlockingQueue<>();
         final var downloads = new ArrayList<WireClient>();
+        final var below = "/" + repository + "/";
         try {
             for (var i = 0; i < FILLS_PER_CLIENT; i++) {
-                downloads.add(this.download(this.held(release, arrived), forwarded.formatted(i)));
+                downloads.add(this.download(below + this.held(mirror, release, arrived), fields.apply(i)));
             }
             for (var i = 0; i < FILLS_PER_CLIENT; i++) {
                 assertNotNull(arrived.poll(5, TimeUnit.SECONDS), "a download did not start");
             }
-            final var ninth = this.held(release, arrived);
-            downloads.add(this.download(ninth, forwarded.formatted(FILLS_PER_CLIENT)));
+            final var ninth = this.held(mirror, release, arrived);
+            downloads.add(this.download(below + ninth, fields.apply(FILLS_PER_CLIENT)));
             // Long enough for a request that may go on to reach the upstream, far shorter than the admission wait.
             assertNull(arrived.poll(1, TimeUnit.SECONDS), "a ninth download of one client started");
-            final var other = this.held(release, arrived);
-            downloads.add(this.download(other, another));
+            final var other = this.held(mirror, release, arrived);
+            downloads.add(this.download(below + other, another));
             assertEquals(other, arrived.poll(5, TimeUnit.SECONDS));
             release.countDown();
             for (final var client : downloads) {
-                client.response().assertComplete(CONTENT);
+                final var response = client.response();
+                // Content that was verified by then says private.
+                ("restricted".equals(repository) ? AccessTest.restricted(response) : response).assertComplete(CONTENT);
             }
             assertEquals(ninth, arrived.poll());
         } finally {
@@ -261,9 +276,9 @@ class RepositoryEndpointTest {
     }
 
     /** An artifact whose body the upstream holds back until the latch opens, after telling that it was asked. */
-    private String held(final CountDownLatch release, final BlockingQueue<String> arrived) {
-        final var file = this.publish("one", CONTENT);
-        this.upstream.answer("/one/" + file, exchange -> {
+    private String held(final String mirror, final CountDownLatch release, final BlockingQueue<String> arrived) {
+        final var file = this.upstream.publishArtifact(mirror, CONTENT);
+        this.upstream.answer("/" + mirror + "/" + file, exchange -> {
             exchange.sendResponseHeaders(200, CONTENT.length);
             exchange.getResponseBody().flush();
             arrived.add(file);
@@ -278,22 +293,10 @@ class RepositoryEndpointTest {
         return file;
     }
 
-    private WireClient download(final String file, final String forwarded) throws IOException {
+    private WireClient download(final String path, final String... fields) throws IOException {
         final var client = this.connect();
-        client.request("GET", "/maven/" + file, "X-Forwarded-For: " + forwarded);
+        client.request("GET", path, fields);
         return client;
-    }
-
-    /** Puts an artifact with its SHA-1 on a mirror and returns its path. */
-    private String publish(final String mirror, final byte[] content) {
-        final var file = artifact();
-        this.publish(mirror, file, content);
-        return file;
-    }
-
-    private void publish(final String mirror, final String file, final byte[] content) {
-        this.upstream.publish("/" + mirror + "/" + file, content);
-        this.upstream.publish("/" + mirror + "/" + file + ".sha1", sha1(content).getBytes(StandardCharsets.US_ASCII));
     }
 
     private void assertRefused(final String status, final String path) throws IOException {
@@ -304,7 +307,7 @@ class RepositoryEndpointTest {
         assertEquals(REFUSED, response.headers());
     }
 
-    private static void assertHeadOf(final byte[] content, final Capture response) {
+    static void assertHeadOf(final byte[] content, final Capture response) {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
                 "bytes", "etag", Capture.tag(content))), response.headers());
@@ -315,14 +318,6 @@ class RepositoryEndpointTest {
         final var client = new WireClient(this.url.getPort());
         this.clients.add(client);
         return client;
-    }
-
-    private static String sha1(final byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(content));
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static byte[] randomBytes(final int length) {

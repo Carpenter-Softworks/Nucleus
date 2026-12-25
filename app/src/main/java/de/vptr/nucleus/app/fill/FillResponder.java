@@ -10,6 +10,7 @@ import java.util.Optional;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response.Status;
 
+import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.fill.BlobReader;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -47,6 +48,7 @@ public final class FillResponder {
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
+    private static final String PRIVATE = "private";
     private static final Map<String,
             String> GUARDS = Map.of("X-Content-Type-Options", "nosniff", "Content-Security-Policy",
                     "default-src 'none'; sandbox", "Content-Disposition", "attachment", "Cross-Origin-Resource-Policy",
@@ -86,7 +88,8 @@ public final class FillResponder {
      * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
      * A shared cache is told to store neither a refusal nor content that is not verified yet, nor its head, whatever
      * {@code headers} say: nothing would correct that later, and the cache could complete a range from a beginning that
-     * was refused.
+     * was refused. Every other answer from a repository that needs a token is {@code private}, whatever {@code headers}
+     * say, because not every proxy's cache looks at {@code Authorization}.
      *
      * <p>
      * Content comes from third parties: a browser must not run it on the origin of nucleus, and a page of another site
@@ -106,13 +109,17 @@ public final class FillResponder {
      * The listener hears from here of what the constructor names, not of a failed fill or of a client that left. An
      * unchecked exception from the lookup is a defect and leaves as it is, which makes Quarkus answer with a 500.
      *
-     * @param client
-     *            whom to charge for a fill, see {@link CacheFills#request}
+     * @param grant
+     *            that the request may read the resource; it says whom to charge for a fill
      * @param headers
-     *            for the content, such as its type and how long it may be cached
+     *            for the content, such as its type; a {@code Cache-Control} counts only for verified content that
+     *            anyone may read
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
      */
-    public void send(final RoutingContext context, final Resource resource, final String client,
+    public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
+        final var client = client(grant, resource);
         final var request = context.request();
         final var response = context.response();
         final var blobRequest = this.fills.request(resource, client, source);
@@ -134,11 +141,11 @@ public final class FillResponder {
             description = reader == null ? blobRequest.describe() : reader.description();
         } catch (final IOException e) {
             this.report(resource, e);
-            refuse(response, e);
+            refuseFailed(context, e);
             return;
         }
         try (reader) {
-            final var answer = begin(context, head, description, headers);
+            final var answer = begin(context, grant, head, description, headers);
             if (reader == null || copy(reader, answer, response)) {
                 await(response.end());
             }
@@ -153,12 +160,21 @@ public final class FillResponder {
     }
 
     /**
-     * Answers a request that names nothing nucleus serves, with the same empty 404 as {@link #send} gives for content
-     * that the upstream does not have. The caller must not have begun the response. This blocks until it is over, so it
-     * must not run on the event loop.
+     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
+     * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
+     * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
      */
-    public static void notFound(final RoutingContext context) {
-        refuse(context.response(), Status.NOT_FOUND);
+    public static void refuse(final RoutingContext context, final Status status) {
+        final var response = context.response();
+        removeReserved(response);
+        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
+    }
+
+    private static String client(final Grant grant, final Resource resource) {
+        if (!grant.covers(resource.key())) {
+            throw new IllegalArgumentException("The grant does not cover this resource");
+        }
+        return grant.client();
     }
 
     /**
@@ -181,8 +197,8 @@ public final class FillResponder {
     }
 
     /** Sets status and header fields, which go out with the first bytes or with the end. */
-    private static Answer begin(final RoutingContext context, final boolean head, final Description description,
-            final Map<String, String> headers) {
+    private static Answer begin(final RoutingContext context, final Grant grant, final boolean head,
+            final Description description, final Map<String, String> headers) {
         final var request = context.request();
         final var response = context.response();
         final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
@@ -192,8 +208,8 @@ public final class FillResponder {
             description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
             headers.forEach(response::putHeader);
         }
-        if (description.sha256().isEmpty()) {
-            response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        if (description.sha256().isEmpty() || grant.isRestricted()) {
+            response.putHeader(HttpHeaders.CACHE_CONTROL, description.sha256().isEmpty() ? NO_STORE : PRIVATE);
         }
         removeReserved(response);
         answer.headers().forEach(response::putHeader);
@@ -229,22 +245,17 @@ public final class FillResponder {
         }
     }
 
-    private static void refuse(final HttpServerResponse response, final IOException failure) {
+    private static void refuseFailed(final RoutingContext context, final IOException failure) {
         final var reason = failure instanceof final FillException refusal ? refusal.reason() : Reason.FAILED;
         if (reason == Reason.BUSY) {
-            response.putHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+            context.response().putHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
-        refuse(response, switch (reason) {
+        refuse(context, switch (reason) {
             case BUSY -> Status.SERVICE_UNAVAILABLE;
             case NOT_FOUND -> Status.NOT_FOUND;
             case DENIED -> Status.FORBIDDEN;
             case FAILED -> Status.BAD_GATEWAY;
         });
-    }
-
-    private static void refuse(final HttpServerResponse response, final Status status) {
-        removeReserved(response);
-        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */

@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.maven;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +43,7 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
@@ -55,6 +57,8 @@ class MavenRepositoryTest {
     private static final String TYPE = "application/java-archive";
     private static final String NOT_FOUND = status(404);
     private static final int SIDECAR = 64 * 1024;
+    /** For content that can change, which this format does not serve. */
+    private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
 
     static String status(final int status) {
         return TestUpstream.response(status, "", "Content-Length: 0");
@@ -112,8 +116,8 @@ class MavenRepositoryTest {
     private static MavenRepository repository(final List<Upstream> mirrors, final long largestFile,
             final RefusalListener listener) throws GeneralSecurityException, IOException {
         return new MavenRepository(
-                new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"), mirrors,
-                        Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of()),
+                new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"),
+                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), FRESHNESS, Set.of()),
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
@@ -334,6 +338,38 @@ class MavenRepositoryTest {
                 assertFalse(other.immutable());
                 assertEquals(Verification.UNVERIFIED, other.minimum());
             }
+        }
+    }
+
+    /** ADR-17: what is cached stays under its key while the first mirror does. */
+    @Test
+    void keyChangesWithTheFirstMirrorOnly() throws Exception {
+        final var url = "https://one.example/";
+        final var first = TestUpstream.loggingIn(url, "user", "made-up");
+        final var publicUrl = "https://nucleus.example/maven/";
+        final var access = Set.of("ci");
+        final var quota = Optional.<Long>empty();
+        final var key = key(publicUrl, access, quota, first);
+
+        for (final var changed : List.of(TestUpstream.loggingIn(url, "user", "another"),
+                TestUpstream.loggingIn(url, "another", "made-up"),
+                TestUpstream.loggingIn("https://two.example/", "user", "made-up"))) {
+            assertNotEquals(key, key(publicUrl, access, quota, changed));
+        }
+        assertEquals(key, key(publicUrl, access, quota, first,
+                TestUpstream.loggingIn("https://two.example/", "user", "made-up")));
+        assertEquals(key, key(publicUrl, access, Optional.of(1L << 20), first));
+        assertEquals(key, key("https://other.example/m2/", access, quota, first));
+        assertEquals(key, key(publicUrl, Set.of("ci", "another"), quota, first));
+    }
+
+    /** What {@link #ARTIFACT} is cached under in a repository that is configured like this. */
+    private static ResourceKey key(final String publicUrl, final Set<String> access, final Optional<Long> quota,
+            final Upstream... mirrors) throws GeneralSecurityException, IOException {
+        try (var repository = new MavenRepository(new Repository("releases", Format.MAVEN, URI.create(publicUrl),
+                access, List.of(mirrors), quota, FRESHNESS, Set.of()), 1000, (host, cause) -> {
+                }, Duration.ofMinutes(1))) {
+            return repository.resource(ARTIFACT).key();
         }
     }
 

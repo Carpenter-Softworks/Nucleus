@@ -172,7 +172,9 @@ nucleus does not start with an entry that cannot be a path, such as
 `group:artifact:version`, `name@version` or one with a wildcard. If it refuses a
 path that the query shows, deny the path above it. It does not start with an
 empty list either: remove the key together with its last entry. It cannot tell a
-path that is only mistyped, so check each rule:
+path that is only mistyped, so check each rule. If the repository needs a token,
+add `-u any` and enter one that its `access` names. Without it, every request
+gets a 401 or 403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
   `.jar`. The answer is a 403. What nucleus never serves, such as a directory,
@@ -247,6 +249,57 @@ Compare each digest with the publisher's. The list holds the one on record, so
 for a wrong artifact it is the wrong one. Accept the publisher's as above,
 delete the wrong file from the clients' local repositories and caches, and
 rebuild what was built with it.
+
+## Tokens for clients
+
+nucleus stores only the SHA-256 of a token. Make one for each person, machine or
+CI system, so that you can withdraw each alone:
+
+```sh
+token="nucleus_$(openssl rand -hex 32)"
+printf 'token:  %s\n' "$token"
+printf 'sha256: %s\n' "$(printf %s "$token" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+unset token
+```
+
+Enter the hash and the last day under `tokens`, as in the
+[example](nucleus.example.yaml). Set the clients up first: an anonymous
+repository ignores tokens. Then put the token's name into `access` of each
+repository that it is to open, instead of `anonymous` and not beside it, and
+restart.
+
+For Maven, `settings.xml` needs a server with the same id as the mirror. This
+one takes the token from the environment variable `NUCLEUS_TOKEN`; the user name
+can be anything:
+
+```xml
+<server>
+  <id>nucleus</id>
+  <username>ci</username>
+  <password>${env.NUCLEUS_TOKEN}</password>
+</server>
+```
+
+To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
+which breaks off running downloads. The log then names each address that still
+sends it. To replace a token, add a second one under a new name to the same
+`access` lists and restart, and withdraw the old one once every client has the
+new one. If you delete an entry, delete its name in every `access` too. nucleus
+does not start with an empty `access` or `tokens`.
+
+All users of a token share its eight downloads of content that is not cached
+yet. A second token gives a large group of runners eight more. A third does not
+help with one upstream, from which nucleus runs 16 at most.
+
+The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
+of its own in front of a repository that needs a token.
+
+Cached files stay readable to everyone whom `access` names, also those that came
+through a login or a mirror that you removed since. So before you make a
+repository anonymous that ever had an upstream with `credentials`,
+`privateAddresses` or a secret in its URL, stop nucleus, run the `DELETE` under
+"After a mirror turned out to be compromised" for it, and start with the new
+`access`.
 
 ## When an upstream fails
 
@@ -422,14 +475,24 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, and for a 403 at most one an hour for each
-deny rule. It logs none for a 400, 404 or 421; Quarkus's access log shows those
+nucleus logs a WARN line for a 502, for a 403 (for a deny rule at most one an
+hour) and for a 401 to a request with a login. It logs none for a 400, 404, 421
+or a 401 to a request without one; Quarkus's access log shows those
 (`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
 files are still served.
 
-- **A 403:** a [deny rule](#denying-a-package-or-a-file) names the file or its
-  content, or the proxy refused the client, as the one in the Traefik example
-  does outside its address range.
+- **A 401 with a line "Refused a request":** the line ends with the reason.
+  "unknown password" can also mean that Maven's `NUCLEUS_TOKEN` is not set, or
+  that the proxy sent a login of its own.
+- **A 401 without a line:** no login arrived. The server in `settings.xml` needs
+  the id of the mirror, and the proxy has to pass `Authorization` on. By
+  default, Maven asks without a login first, so the access log always shows
+  some.
+- **A 403 with a line "Refused a request":** the token works, but the
+  repository's `access` does not name it.
+- **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
+  or its content, or the proxy refused the client, as the one in the Traefik
+  example does outside its address range.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
@@ -444,8 +507,10 @@ files are still served.
   proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients share its eight. If it counts 16 of one upstream, or 32 in all,
-  mirrors are slow or do not answer.
+  all clients without a token share its eight. If it counts eight of a token,
+  its users have taken them all; see "Tokens for clients". If it counts 16 of
+  one upstream, or 32 in all, mirrors are slow or do not answer, or too much is
+  fetched at once.
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full

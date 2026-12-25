@@ -26,7 +26,8 @@ class MavenRepositoriesTest {
 
     private static final List<Repository> REPOSITORIES = Stream.of("first", "second", "third")
             .map(name -> new Repository(name, Format.MAVEN, URI.create("https://maven.example.org/" + name + "/"),
-                    List.of(), Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of()))
+                    Set.of(Repository.ANONYMOUS), List.of(), Optional.empty(),
+                    new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of()))
             .toList();
 
     private final List<String> events = new ArrayList<>();

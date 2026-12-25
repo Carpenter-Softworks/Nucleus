@@ -12,7 +12,8 @@ comment](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-63
 ## ADR-1: Java 25 on the JVM with Quarkus
 
 **Status:** Accepted
-**Date:** 2026-10-24 (Quarkus from devkit's Quarkus parent: 2026-11-28)
+**Date:** 2026-10-24 (Quarkus from devkit's Quarkus parent: 2026-11-28; access
+without its security extensions: 2026-12-25)
 
 Context: the product is a long-running single-node streaming proxy. It moves
 multi-GB blobs, answers Range and HEAD requests, and parses untrusted XML, JSON
@@ -22,7 +23,7 @@ and supply-chain safety matter most. The project is developed with heavy LLM
 assistance behind strict gates, up to 100% line and branch coverage, so a
 language is only as good as the gates that exist for it.
 
-Decision: Java 25 on the JVM, with Quarkus for HTTP, security and database
+Decision: Java 25 on the JVM, with Quarkus for HTTP and database
 access. devkit's Java gates (Error Prone with NullAway, SpotBugs, PMD,
 Checkstyle, JaCoCo branch coverage, a license allowlist, plugin checksums)
 already exist and apply as they are, with one limit: the checksums cover only
@@ -33,6 +34,9 @@ Maven's JVM during the Quarkus build unverified and could defeat even that
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
+Quarkus's security extensions are used only where that decision allows them;
+nucleus checks its clients itself
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
 
 Rejected:
 
@@ -699,9 +703,9 @@ on, within a limit on its time and one on the bytes that nobody waited for.
 Requests that wait for their first byte and open readers are bounded in total,
 and one too many gets the 503 at once. By default the total and an upstream's
 share exceed a client's share.
-"Client" means the client's own network address until
-[#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13) brings
-identities.
+"Client" means the token that a request was let in with
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
+or without one the client's own network address.
 
 Rejected:
 
@@ -710,22 +714,22 @@ Rejected:
 - **Waiting without a limit.** Clients time out before they learn anything, and
   the queue grows.
 
-Consequences: the share of a client is only worth something if nucleus sees the
-client's address. Behind the TLS proxy
+Consequences: without a token, the share of a client is only worth something if
+nucleus sees the client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
-all clients share one client's places: eight by default, and a ninth download
-gets a 503 if none of them ends within ten seconds.
+such clients all share one client's places: eight by default, and a ninth
+download gets a 503 if none of them ends within ten seconds.
 [ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
-settles how nucleus gets the address and what counts as one client. The baseline
-sets its proxy up for that
+settles how nucleus gets the address. The baseline sets its proxy up for that
 ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)),
 and `docs/nucleus.example.yaml` asks it of any other proxy. Clients behind one
-NAT or CI runner share an address and so a share. A fill is charged to the
-client that started it, so a client without a free place can get a resource
-refused for everyone who joins its fill. That and what else one client can hold
-is [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers
-are estimates.
+NAT or CI runner share an address and so a share, and all users of one token
+share one wherever they are. A fill is charged to the client that started it, so
+a client without a free place can get a resource refused for everyone who joins
+its fill. That and what else one client can hold is
+[#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers are
+estimates.
 
 ## ADR-20: Ranges and conditions only for verified content
 
@@ -1169,9 +1173,9 @@ Decision:
 - **The largest file** is the smaller quota that applies, divided by one more
   than the downloads one upstream may run. So the downloads of one repository
   can never hold all the room, though those of two together can.
-- **A client** is its address, as a trusted proxy names it; an IPv6 client is
-  one address, not its /64. Only loopback is trusted unless the operator names a
-  proxy.
+- **A client** without a token is its address, as a trusted proxy names it; an
+  IPv6 client is one address, not its /64. Only loopback is trusted unless the
+  operator names a proxy.
 - **The upstream identity** names the first mirror and holds a slow hash over
   its URL, user name and password. It leaves out `allowedHosts`,
   `privateAddresses` and `caFile`, so that adding a download host or renewing a
@@ -1219,6 +1223,98 @@ differ by port only, if the proxy passes on a client's own. The headers on
 content do not protect a UI on the same host, whose `script-src 'self'` would
 admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
 
+## ADR-26: Access per repository, with tokens from the configuration file
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: nucleus fetches with the operator's logins, so whoever may read a
+repository reads what those logins can. Its clients are build tools, which can
+send a password but not follow a login page. There is no page for people yet.
+
+Decision: every repository states in `access` who may read it: `anonymous`, or
+tokens by name. There is no default, and a repository whose upstream has a login
+cannot be anonymous.
+
+A token is an entry in the configuration file: a name, the SHA-256 of the token
+and the last day it works. nucleus accepts only the form of the documented
+command, 32 random bytes; a password of another form never works, even if its
+hash is in the file. Clients send the token as the password of HTTP Basic; the
+user name is ignored. A missing, malformed, unknown or expired token gets a 401
+with a challenge, since Maven sends nothing without one, and a token that the
+repository does not list a 403. Both come before the file is looked at. An
+anonymous repository ignores credentials, which a proxy may have left in the
+request.
+
+The check gives a `Grant` for one repository. Only `AccessRules` creates one,
+and `FillResponder` sends no content without it. So the check comes before every
+hit, HEAD, range and download, before a stale copy
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason))
+and before a deny rule
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+test fails for an endpoint class that never calls the check, and for cache
+classes used outside `app.fill` and `app.store`.
+
+A token counts as one client for the limits of
+[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503), from
+whatever address it is used. Verified content of a repository that needs one is
+sent with `Cache-Control: private`, whatever the adapter asks for, because not
+every proxy's cache heeds `Authorization`.
+
+People do not log in to nucleus. The UI
+([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) gets a host
+name of its own and is off until one is configured. The TLS proxy asks for the
+login there. A token never opens the UI, and a login there never opens a
+repository.
+
+Rejected:
+
+- **A default for `access`.** A forgotten key would open the repository, or show
+  only as 401s in builds.
+- **A token for every client.** Public content needs none.
+- **Tokens issued over HTTP.** That is state authored through the application,
+  which
+  [ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)
+  rules out, and it needs a login for people first.
+- **A slow hash.** It protects passwords that people choose, and would cost time
+  on every request of a build.
+- **A 404 that hides the repository.** Maven would never send its token, and it
+  remembers a 404 after the access was corrected.
+- **Quarkus's security extensions.** Their hooks are reactive, which
+  [ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)
+  excludes, and nothing here needs them.
+- **A request filter.** It sees REST requests only, and an endpoint could still
+  use the cache without it.
+- **OIDC or local accounts.** They bring sessions and a write endpoint for a UI
+  that only shows status.
+
+Consequences: a Docker Hub login that is only there for the rate limit makes
+every client need a token. Whether a login that reads only public content may be
+an exception is for the OCI adapter to settle
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). Withdrawing a
+token takes a restart. Refusals are logged without a limit on the rate, and
+nothing logs which token read a file. A restricted repository loses what its
+adapter says about caching, a lifetime as well as a `no-store`. What a login
+fetched stays cached after the login is gone, so a repository that becomes
+anonymous opens that too, unless it is [deleted
+first](operations.md#tokens-for-clients). What `/v2/` answers on a host where
+only some repositories need a token is for the OCI adapter to settle
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
+cannot tell whether the proxy asked for a login: where a server block without
+one takes requests for any host, a client can send the UI's `Host` and any
+header through it. So #20 has to find a proof that a client cannot send.
+
+nucleus refuses `anonymous` only beside `credentials`. An upstream with
+`privateAddresses` can be a public one, and a secret in the path of a URL looks
+like any other path. So the operator has to decide there whether everyone who
+reaches nucleus may read what it fetches.
+
+**Premise:** every token is random, which the fast hash and the missing limit on
+attempts rely on.
+**Guard:** watcher: `AccessRulesTest`, `refusesAnUnknownPassword`: no other form
+is accepted. The form alone does not make a token random; the documented command
+does. Reopen this before nucleus accepts a token that people choose.
+
 ## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
 **Status:** Proposed
@@ -1233,10 +1329,10 @@ not notice when either is misconfigured.
 
 Decision: nucleus works behind any TLS proxy that alone reaches its port,
 overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
-passes `Host` on, and neither caches, compresses nor cuts ranges. With one of
-those three, Quarkus replaces the port in `Host`: a wrong port was accepted, and
-a `publicUrl` with a port of its own refused. Those that Traefik sets do no
-harm, since they name the port in `Host`.
+passes `Host` and `Authorization` on, and neither caches, compresses nor cuts
+ranges. With one of those three, Quarkus replaces the port in `Host`: a wrong
+port was accepted, and a `publicUrl` with a port of its own refused. Those that
+Traefik sets do no harm, since they name the port in `Host`.
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
@@ -1281,16 +1377,16 @@ Rejected:
   ([#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61)), a shorter
   one cuts off more content that has no declared length.
 
-Consequences: until
-[#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13), whoever reaches
-the proxy can use every private upstream, so it does not belong on the internet,
-and certificates through a public port 443 are not offered. Docker shows nucleus
-as healthy while the database is down. Caddy's volume holds a CA key that
-can impersonate any host to clients that trust it. nucleus closes a connection
-on which nothing moved for 30 minutes, also while it still works on the answer.
-The isolated networks need Docker Engine 28. Ending fills at shutdown and tests
-of content through the proxy are still open
-([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+Consequences: whoever reaches the proxy can read every repository whose `access`
+is `anonymous`
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
+so it does not belong on the internet, and certificates through a public port
+443 are not offered. Docker shows nucleus as healthy while the database is down.
+Caddy's volume holds a CA key that can impersonate any host to clients that
+trust it. nucleus closes a connection on which nothing moved for 30 minutes,
+also while it still works on the answer. The isolated networks need Docker
+Engine 28. Ending fills at shutdown and tests of content through the proxy are
+still open ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.

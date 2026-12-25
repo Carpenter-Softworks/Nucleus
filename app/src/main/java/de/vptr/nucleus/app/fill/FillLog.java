@@ -33,7 +33,7 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
  * resource, without the hash of its upstream's login. That comes last because a client chose its path, which could
  * otherwise pass for a reason or push the real one back. Control and formatting characters are replaced, so that
- * nothing in it breaks the line.
+ * nothing in it breaks the line. A refused request has a line of its own form.
  *
  * <p>
  * Messages are shortened, and some are left out. Of an {@link SQLException} only the SQL state is logged, because a
@@ -101,6 +101,11 @@ public final class FillLog implements FillListener, RefusalListener {
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
+    }
+
+    /** A request that may not read the repository. The reason must hold nothing that the client sent. */
+    public void accessRefused(final String repository, final String address, final String reason) {
+        warn("Refused a request for %s from %s: %s".formatted(repository, address, reason));
     }
 
     /** Whether a denial is to be logged now, which counts as logging it. */

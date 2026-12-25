@@ -32,6 +32,11 @@ public record Digest(DigestAlgorithm algorithm, String hex) {
         return new Digest(algorithm, HexFormat.of().formatHex(value));
     }
 
+    /** The SHA-256 digest of the content. */
+    public static Digest sha256Of(final byte[] content) {
+        return ofBytes(DigestAlgorithm.SHA256, DigestAlgorithm.SHA256.newMessageDigest().digest(content));
+    }
+
     /**
      * Parses a Subresource Integrity string, such as npm's {@code integrity}. As that specification asks, only the
      * strongest known algorithm counts and content may match any of its values, so the result holds one algorithm.

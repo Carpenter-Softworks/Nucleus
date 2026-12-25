@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.digest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
@@ -49,6 +50,11 @@ class DigestTest {
             assertEquals(Optional.empty(), Digest.parseChecksumFile(algorithm, hex.substring(2)));
             assertEquals(Optional.empty(), Digest.parseChecksumFile(algorithm, hex + "aa"));
         }
+    }
+
+    @Test
+    void hashesContent() {
+        assertEquals(SHA256, Digest.sha256Of("abc".getBytes(StandardCharsets.US_ASCII)));
     }
 
     /** As large as the largest checksum file, and made to be read again and again by a pattern that backtracks. */

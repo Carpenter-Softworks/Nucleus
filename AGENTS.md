@@ -57,13 +57,14 @@ files too, or every start with a new database is refused.
 ## Responses
 
 Adapters answer requests for content through `FillResponder`, which adds the
-headers against active content (ADR-25). No test checks this yet. `Answer` in
-`core` decides ranges, conditions and HEAD, and it alone sets the header fields
-in `Answer.HEADERS`. Content that is not verified yet is always sent whole; a
-GET of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes
-on the upstream's content type, or sets its own where the format defines one,
-and no other upstream header. It treats every upstream status but 200 as no
-content, a 206 included. Closing the body it hands over must not read the rest.
+headers against active content (ADR-25). `AccessBoundaryTest` checks this for
+cached content only. `Answer` in `core` decides ranges, conditions and HEAD, and
+it alone sets the header fields in `Answer.HEADERS`. Content that is not
+verified yet is always sent whole; a GET of it gets an `ETag` that matches
+nothing later (ADR-20). An adapter passes on the upstream's content type, or
+sets its own where the format defines one, and no other upstream header. It
+treats every upstream status but 200 as no content, a 206 included. Closing the
+body it hands over must not read the rest.
 
 An adapter maps every spelling of a resource that a client can send to one
 canonical path, percent-decoded and without a leading slash: deny rules and the
@@ -102,6 +103,17 @@ the rules on hosts, paths and methods, not every one: a header read by hand, a
 relative redirect, a Vert.x route or a method parameter named like the path's
 template variable, for example, passes. An adapter that rewrites URLs runs the
 cases of `LinkRequests.forgedHeaders` against its own endpoint.
+
+## Access
+
+Every repository states in `access` who may read it (ADR-26). An endpoint calls
+`AccessCheck` right after it found the repository and before it looks at the
+file; `FillResponder` needs the `Grant` that this returns. `AccessBoundaryTest`
+fails for an endpoint class that never calls the check, not for a single method
+that skips it, and for cache classes used outside `app.fill` and `app.store`. An
+endpoint that serves no repository, such as a health check, is exempted there by
+name, with the reason. Never log a token, its hash, or the user name sent with
+it.
 
 ## Upstream fetches
 

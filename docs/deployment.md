@@ -36,7 +36,8 @@ chmod 644 nucleus.yaml Caddyfile
 ```
 
 This replaces no file that is there. The containers can read the last two only
-if everyone may. `nucleus.yaml` holds no secrets.
+if everyone may. `nucleus.yaml` holds no secrets, unless you put one into the
+URL of an upstream: of the tokens for clients, it has only the hashes.
 
 Add to `.env`:
 
@@ -48,10 +49,10 @@ Add to `.env`:
 - `PROXY_ADDRESS`: this machine's IPv4 address in your own network. Without it,
   the proxy listens on every IPv4 address of the machine.
 
-Keep the proxy off the internet. Until
-[#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13), nucleus has no
-logins: whoever reaches the proxy can use every repository, those with private
-upstreams included. A port that Docker publishes bypasses ufw.
+Keep the proxy off the internet: whoever reaches it can read every repository
+whose `access` is `anonymous`. The others need a
+[token](operations.md#tokens-for-clients). A port that Docker publishes bypasses
+ufw.
 
 Edit `nucleus.yaml`: its comments describe every key. Leave `store.directory` at
 `/var/lib/nucleus`. A file that it names, such as a `caFile`, needs a mount in
@@ -153,7 +154,7 @@ services:
       traefik.http.routers.nucleus.entrypoints: websecure
       # For certificates from ACME: traefik.http.routers.nucleus.tls.certresolver, with its name.
       traefik.http.routers.nucleus.tls: "true"
-      # nucleus has no logins, so let only your own network in.
+      # Anyone who gets through can read the anonymous repositories, so let only your own network in.
       traefik.http.routers.nucleus.middlewares: nucleus-clients
       traefik.http.middlewares.nucleus-clients.ipallowlist.sourcerange: 192.168.1.0/24
 ```
@@ -190,8 +191,8 @@ ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$
 
 1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches nucleus, which
    refuses a wrong port. A 404 here is Traefik's own.
-2. `ask` prints `2 404`: nucleus accepts a configured host. From outside your
-   network it prints `2 403`.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token: nucleus
+   accepts a configured host. From outside your network it prints `2 403`.
 3. After `ask -H 'X-Forwarded-For: 203.0.113.7'`, the last line of
    `docker compose logs nucleus` has the address of the machine that asked, not
    the forged one and not Traefik's.
@@ -226,7 +227,8 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 1. `docker compose ps`: all three run, nucleus and postgres are healthy, and
    only the proxy publishes a port (`->`), on no address in `[ ]`. The start
    succeeded, and the port is open on IPv4 only.
-2. `ask` prints `2 404`: TLS works and nucleus accepts a configured host.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token: TLS works
+   and nucleus accepts a configured host.
 3. `ask -H 'Host: unknown.example.org'` prints `2 421`: the proxy passes unknown
    hosts on and nucleus refuses them.
 4. A wrong port, with headers that would make nucleus ignore it:
@@ -245,9 +247,9 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    docker compose logs --since 10s nucleus | grep check-proxy
    ```
 
-   `wget` reports the 404. The log line has the address that `hostname -i`
-   printed: nucleus takes the client's address from the proxy, and the proxy
-   overwrites a forged one.
+   `wget` reports the 404 or 401. The log line has the address that
+   `hostname -i` printed: nucleus takes the client's address from the proxy, and
+   the proxy overwrites a forged one.
 6. A forged client address, sent past the proxy:
 
    ```sh

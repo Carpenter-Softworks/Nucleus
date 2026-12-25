@@ -218,8 +218,10 @@ class StoreProducerTest {
 
     /** A configuration in which the repository {@code limited} may take 1 MiB and has a denied path. */
     private NucleusConfig config(final Path directory, final long quota) {
-        return new NucleusConfig(List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
-                repository("other", Optional.empty(), Set.of())), new Store(directory, quota), Set.of(DENIED));
+        return new NucleusConfig(
+                List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
+                        repository("other", Optional.empty(), Set.of())),
+                List.of(), new Store(directory, quota), Set.of(DENIED));
     }
 
     /** A store under the root, opened after the lock on the one before is released. */
@@ -232,8 +234,9 @@ class StoreProducerTest {
     }
 
     private static Repository repository(final String name, final Optional<Long> quota, final Set<String> deniedPaths) {
-        return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"), List.of(), quota,
-                new Freshness(Duration.ZERO, Duration.ZERO, false), deniedPaths);
+        return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"),
+                Set.of(Repository.ANONYMOUS), List.of(), quota, new Freshness(Duration.ZERO, Duration.ZERO, false),
+                deniedPaths);
     }
 
     /** Takes room for content of this length, and gives it back. */

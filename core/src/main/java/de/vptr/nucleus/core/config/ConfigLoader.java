@@ -54,16 +54,18 @@ public final class ConfigLoader {
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root = YamlNode.read(file).only("repositories", "store", "deniedDigests");
+        final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests");
+        final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
+        final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
         root.get("repositories").mapping().forEach((name, node) -> {
-            final var repository = repository(name, node, environment);
+            final var repository = repository(name, node, tokenNames, environment);
             final var owner = owners.putIfAbsent(repository.publicUrl(), name);
             if (owner != null) {
                 throw node.get("publicUrl").error("same URL as repository \"" + owner + "\"");
             }
             repositories.add(repository);
         });
-        return new NucleusConfig(repositories, store(root.get("store")),
+        return new NucleusConfig(repositories, tokens, store(root.get("store")),
                 DeniedContent.digests(root.find("deniedDigests")));
     }
 
@@ -99,12 +101,19 @@ public final class ConfigLoader {
         }
     }
 
-    private static Repository repository(final String name, final YamlNode node,
+    private static Repository repository(final String name, final YamlNode node, final Set<String> tokenNames,
             final Map<String, String> environment) {
-        node.only("format", "publicUrl", "upstreams", "quota", "ttl", "maxStale", "whenRemoved", "deniedPaths");
-        return new Repository(name, format(node.get("format")), url(node.get("publicUrl")),
-                upstreams(node.get("upstreams"), environment), node.find("quota").map(Quantities::size),
-                freshness(node), DeniedContent.paths(node.find("deniedPaths")));
+        node.only("format", "publicUrl", "access", "upstreams", "quota", "ttl", "maxStale", "whenRemoved",
+                "deniedPaths");
+        final var format = format(node.get("format"));
+        final var publicUrl = url(node.get("publicUrl"));
+        final var upstreams = upstreams(node.get("upstreams"), environment);
+        final var access = node.get("access");
+        final var repository = new Repository(name, format, publicUrl, AccessLoader.access(access, tokenNames),
+                upstreams, node.find("quota").map(Quantities::size), freshness(node),
+                DeniedContent.paths(node.find("deniedPaths")));
+        AccessLoader.checkLogins(access, repository);
+        return repository;
     }
 
     private static Format format(final YamlNode node) {

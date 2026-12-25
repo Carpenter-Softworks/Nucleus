@@ -2,10 +2,12 @@ package de.vptr.nucleus.app.fill;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -14,8 +16,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.InstantSource;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +38,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import jakarta.inject.Inject;
+import jakarta.ws.rs.core.Response.Status;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,7 +52,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
+import de.vptr.nucleus.core.access.AccessRules;
+import de.vptr.nucleus.core.access.Grant;
+import de.vptr.nucleus.core.config.AccessToken;
+import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
@@ -277,25 +288,31 @@ class FillResponderTest {
     }
 
     /** The content can change and is stale at once, so the second request refreshes it, which fails. */
-    @Test
-    void staleCopyIsAnsweredLikeAnyVerifiedContent() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void staleCopyIsAnsweredLikeAnyVerifiedContent(final boolean needsToken) throws Exception {
         final var stale = new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "index"),
                 Optional.of(new Freshness(Duration.ZERO, Duration.ofDays(1), false)), Verification.VERIFIED);
         final var stored = this.serve(this.fills, stale, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of());
-        final var path = this.serve(this.fills, stale, () -> {
+        final var grant = needsToken ? tokenGrant(stale) : grant(stale);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(context -> responder.send(context, grant, stale, () -> {
             throw new UpstreamUnavailableException("upstream.example: 503");
-        }, new FillLog(), Map.of());
+        }, Map.of()));
+        final var caching = needsToken ? Map.of("cache-control", "private") : Map.<String, String>of();
         try (var client = this.connect()) {
             this.store(client, stored, SMALL);
             client.get(path);
-            client.response().assertVerified(SMALL);
+            client.response().assertVerified(SMALL, caching);
             this.awaitHandled();
             client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
             assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
             this.awaitHandled();
             client.request("HEAD", path);
-            assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
-                    Capture.tag(SMALL), "accept-ranges", "bytes")), client.head().headers());
+            final var headers = Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
+                    Capture.tag(SMALL), "accept-ranges", "bytes"));
+            headers.putAll(caching);
+            assertEquals(headers, client.head().headers());
             this.awaitHandled();
         }
         for (final var fill : this.fillThreads) {
@@ -381,6 +398,36 @@ class FillResponderTest {
         }
         this.assertLogged(0);
         OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** Content that still arrives is no-store for everyone, see {@link Capture#assertArriving}. */
+    @Test
+    void contentThatNeedsTokenIsForNoSharedCache() throws Exception {
+        final var resource = resource();
+        final var grant = tokenGrant(resource);
+        final var upstream = new PausedUpstream(LARGE);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(
+                context -> responder.send(context, grant, resource, upstream, Map.of("Cache-Control", "public")));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.head().assertArriving(LARGE, Map.of());
+            upstream.resume();
+            client.rest();
+            this.awaitHandled();
+            for (final var field : Map.of("Accept: */*", 200, "Range: bytes=0-9", 206, "Range: bytes=9999999-", 416,
+                    "If-None-Match: " + Capture.tag(LARGE), 304).entrySet()) {
+                client.request("GET", path, field.getKey());
+                final var response = field.getValue() == 304 ? client.head() : client.response();
+                assertTrue(response.status().startsWith("HTTP/1.1 " + field.getValue()), response.status());
+                assertEquals("private", response.headers().get("cache-control"), response.status());
+                this.awaitHandled();
+            }
+            client.request("HEAD", path);
+            assertEquals("private", client.head().headers().get("cache-control"));
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
     }
 
     /** The request that starts the fill, and one that joins it. */
@@ -628,7 +675,7 @@ class FillResponderTest {
     void notFoundIsTheAnswerForContentThatDoesNotExist() throws Exception {
         final var unserved = this.handle(context -> {
             UNGUARDED.forEach(context.response()::putHeader);
-            FillResponder.notFound(context);
+            FillResponder.refuse(context, Status.NOT_FOUND);
         });
         final var missing = this.serve(this.fills, () -> {
             throw FillException.notFound("gone");
@@ -822,7 +869,8 @@ class FillResponderTest {
             client.get(this.handle(context -> {
                 context.response().putHeader("Content-Length", "9").write("begun").toCompletionStage()
                         .toCompletableFuture().join();
-                responder.send(context, resource(), "client", upstream, Map.of());
+                final var resource = resource();
+                responder.send(context, grant(resource), resource, upstream, Map.of());
             }));
             client.head();
             client.untilClosed().assertCutOff();
@@ -834,6 +882,25 @@ class FillResponderTest {
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
             client.response().assertVerified(SMALL);
         }
+    }
+
+    @Test
+    void grantForAnotherRepositoryIsRefusedBeforeAnythingIsDone() throws Exception {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var thrown = new CompletableFuture<String>();
+        try (var client = this.connect()) {
+            client.get(this.handle(context -> {
+                final var other = grant(resource());
+                thrown.complete(assertThrows(IllegalArgumentException.class,
+                        () -> responder.send(context, other, resource(), upstream, Map.of())).getMessage());
+                FillResponder.refuse(context, Status.NOT_FOUND);
+            }));
+            assertEquals(NOT_FOUND, client.response().raw());
+        }
+        assertEquals("The grant does not cover this resource", thrown.join());
+        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
     }
 
     @Test
@@ -906,7 +973,8 @@ class FillResponderTest {
             client.get(this.handle(context -> {
                 entered.countDown();
                 await(() -> context.response().closed());
-                responder.send(context, resource(), "client", upstream, Map.of());
+                final var resource = resource();
+                responder.send(context, grant(resource), resource, upstream, Map.of());
             }));
             entered.await();
         }
@@ -1041,6 +1109,28 @@ class FillResponderTest {
                         && entry.lines().count() == 1));
     }
 
+    /** For the repository of the resource, which anyone may read. */
+    private static Grant grant(final Resource resource) {
+        return grant(resource, Repository.ANONYMOUS, List.of(), List.of());
+    }
+
+    private static Grant grant(final Resource resource, final String access, final List<AccessToken> tokens,
+            final List<String> authorization) {
+        final var repository = new Repository(resource.key().repository(), Format.MAVEN,
+                URI.create("https://npm.example.org/"), Set.of(access), List.of(), Optional.empty(),
+                new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of());
+        return (Grant) new AccessRules(tokens, InstantSource.system()).check(repository, authorization, "client");
+    }
+
+    /** For the repository of the resource, which needs a token. */
+    private static Grant tokenGrant(final Resource resource) {
+        final var token = "nucleus_" + "0".repeat(64);
+        final var known =
+                new AccessToken("ci", Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)), LocalDate.MAX);
+        final var login = Base64.getEncoder().encodeToString((":" + token).getBytes(StandardCharsets.US_ASCII));
+        return grant(resource, "ci", List.of(known), List.of("Basic " + login));
+    }
+
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {
         return this.fills(cacheIndex, places, 9, readers, Long.MAX_VALUE);
     }
@@ -1085,7 +1175,7 @@ class FillResponderTest {
             List.of("accept-ranges", "content-length", "content-range", "etag", "last-modified", "transfer-encoding")
                     .forEach(name -> context.response().putHeader(name, "9"));
             context.response().putHeader("cache-control", "public");
-            responder.send(context, resource, "client", upstream, headers);
+            responder.send(context, grant(resource), resource, upstream, headers);
         });
     }
 
@@ -1095,7 +1185,7 @@ class FillResponderTest {
         final var resource = resource();
         return this.handle(context -> {
             UNGUARDED.forEach(context.response()::putHeader);
-            responder.send(context, resource, "client", upstream, Map.of("X-CONTENT-TYPE-OPTIONS", "adapter",
+            responder.send(context, grant(resource), resource, upstream, Map.of("X-CONTENT-TYPE-OPTIONS", "adapter",
                     "content-security-policy", "default-src *", "CONTENT-disposition", "inline"));
         });
     }
@@ -1103,7 +1193,7 @@ class FillResponderTest {
     private String serve(final CacheFills cache, final Resource resource, final ContentSource upstream,
             final FillListener listener, final Map<String, String> headers) {
         final var responder = new FillResponder(cache, listener);
-        return this.handle(context -> responder.send(context, resource, "client", upstream, headers));
+        return this.handle(context -> responder.send(context, grant(resource), resource, upstream, headers));
     }
 
     /** Serves a new resource. */
@@ -1133,7 +1223,7 @@ class FillResponderTest {
         final var responder = new FillResponder(this.fills, listener);
         return this.handle(context -> {
             context.addHeadersEndHandler(nothing -> this.truncateStored());
-            responder.send(context, resource, "client", upstream, Map.of());
+            responder.send(context, grant(resource), resource, upstream, Map.of());
         });
     }
 

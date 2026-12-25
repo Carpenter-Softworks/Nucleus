@@ -9,10 +9,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,13 +35,15 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 
+import de.vptr.nucleus.core.digest.Digest;
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
- * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, and
- * the repository {@code npm} of another format. Both are below paths of {@code npm.example.org}. A path without an
- * answer gets a 404. All files are in a temporary directory.
+ * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, the
+ * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, and the repository
+ * {@code npm} of another format. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
+ * All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -46,11 +52,41 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     record Seen(String path, Headers headers) {
     }
 
+    /** Tokens in the form nucleus accepts, made for this run. {@code restricted} lists all but {@link #unlisted}. */
+    final String valid = token();
+    /** It works as {@link #valid} does. */
+    final String second = token();
+    /** Its last day is over. */
+    final String expired = token();
+    /** It works, but {@code restricted} does not list it. */
+    final String unlisted = token();
+
     private final Map<String, HttpHandler> answers = new ConcurrentHashMap<>();
     private final List<Seen> requests = new CopyOnWriteArrayList<>();
     private Path directory;
     private HttpsServer server;
     private ExecutorService threads;
+
+    /** A token that no configuration knows, unless it is put there. */
+    static String token() {
+        final var bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return "nucleus_" + HexFormat.of().formatHex(bytes);
+    }
+
+    /** A file of a release, by its path below the repository. */
+    static String artifact() {
+        final var name = "a" + UUID.randomUUID().toString().replace("-", "");
+        return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
+    }
+
+    static String sha1(final byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(content));
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     @Override
     public Map<String, String> start() {
@@ -102,6 +138,19 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
             exchange.getResponseBody().write(body);
             exchange.close();
         });
+    }
+
+    /** Puts a new artifact with its SHA-1 on a mirror and returns its path below the repository. */
+    String publishArtifact(final String mirror, final byte[] content) {
+        final var file = artifact();
+        this.publishArtifact(mirror, file, content);
+        return file;
+    }
+
+    /** Puts an artifact with its SHA-1 on a mirror. */
+    void publishArtifact(final String mirror, final String file, final byte[] content) {
+        this.publish("/" + mirror + "/" + file, content);
+        this.publish("/" + mirror + "/" + file + ".sha1", sha1(content).getBytes(StandardCharsets.US_ASCII));
     }
 
     /** Answers requests for this path with this status and no body. */
@@ -174,6 +223,10 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return context;
     }
 
+    private static String hash(final String token) {
+        return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
+    }
+
     /** The quota of {@code releases} makes 1 MiB the largest artifact, a 17th of it. */
     private Path configuration() throws IOException {
         final var upstream = """
@@ -181,22 +234,41 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         privateAddresses: ['127.0.0.0/8', '::1/128']
                         caFile: '%s'
                 """.formatted(this.server.getAddress().getPort(), this.directory.resolve("ca.pem"));
-        return Files.writeString(this.directory.resolve("nucleus.yaml"), """
-                repositories:
-                  releases:
-                    format: maven
-                    publicUrl: https://npm.example.org/maven/
-                    quota: 17 MiB
-                    deniedPaths: [com/example/denied/1.0, com/example/one-file/1.0/one-file-1.0.jar]
-                    upstreams:
-                %s%s  npm:
-                    format: npm
-                    publicUrl: https://npm.example.org/npm/
-                    upstreams:
-                %sstore:
-                  directory: '%s'
-                  quota: 1 GiB
-                """.formatted(upstream.formatted("one"), upstream.formatted("two"), upstream.formatted("npm"),
-                this.directory.resolve("store")));
+        final var token = """
+                  %s:
+                    sha256: '%s'
+                    expires: %s
+                """;
+        return Files.writeString(this.directory.resolve("nucleus.yaml"),
+                """
+                        repositories:
+                          releases:
+                            format: maven
+                            publicUrl: https://npm.example.org/maven/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [com/example/denied/1.0, com/example/one-file/1.0/one-file-1.0.jar]
+                            upstreams:
+                        %s%s  restricted:
+                            format: maven
+                            publicUrl: https://npm.example.org/restricted/
+                            access: [valid, second, expired]
+                            deniedPaths: [com/example/denied/1.0]
+                            upstreams:
+                        %s  npm:
+                            format: npm
+                            publicUrl: https://npm.example.org/npm/
+                            access: [anonymous]
+                            upstreams:
+                        %sstore:
+                          directory: '%s'
+                          quota: 1 GiB
+                        tokens:
+                        %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
+                        upstream.formatted("restricted"), upstream.formatted("npm"), this.directory.resolve("store"),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        token.formatted("second", hash(this.second), "9999-12-31"),
+                        token.formatted("expired", hash(this.expired), "2000-01-01"),
+                        token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
     }
 }
