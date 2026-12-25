@@ -91,6 +91,14 @@ class AnswerTest {
                 answer(true, request, LENGTH, Optional.empty()));
     }
 
+    static Stream<Arguments> unverifiedContentIsAlwaysSentWhole() {
+        return Stream.of(arguments(Map.of()), arguments(Map.of("Range", "bytes=0-3")),
+                arguments(Map.of("Range", "bytes=10-")), arguments(Map.of("Range", "bytes=0-1,3-4")),
+                arguments(Map.of("Range", "junk")), arguments(Map.of("Range", "bytes=0-3", "If-Range", TAG)),
+                arguments(Map.of("Range", "bytes=0-3", "If-Range", "junk")), arguments(Map.of("If-None-Match", TAG)),
+                arguments(Map.of("If-None-Match", "*")));
+    }
+
     @Test
     void tagOfUnverifiedContentMatchesNothingLater() {
         final var tag = answer(false, Map.of(), LENGTH, Optional.empty()).headers().getOrDefault("ETag", "none");
@@ -100,14 +108,6 @@ class AnswerTest {
                 Optional.empty());
         assertEquals(LENGTH, again.count());
         assertNotEquals(tag, again.headers().get("ETag"));
-    }
-
-    static Stream<Arguments> unverifiedContentIsAlwaysSentWhole() {
-        return Stream.of(arguments(Map.of()), arguments(Map.of("Range", "bytes=0-3")),
-                arguments(Map.of("Range", "bytes=10-")), arguments(Map.of("Range", "bytes=0-1,3-4")),
-                arguments(Map.of("Range", "junk")), arguments(Map.of("Range", "bytes=0-3", "If-Range", TAG)),
-                arguments(Map.of("Range", "bytes=0-3", "If-Range", "junk")), arguments(Map.of("If-None-Match", TAG)),
-                arguments(Map.of("If-None-Match", "*")));
     }
 
     @ParameterizedTest
