@@ -1009,8 +1009,12 @@ for its timeout. Stored release files are not asked for again, so a takedown
 does not reach them; stopping those is
 [#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). A stale path on
 which the upstream keeps failing can win the one try after each pause, and the
-others then stay stale until the upstream answers for something else. Every
-refresh downloads all of the content. Clients are not told that content is
+others then stay stale until the upstream answers for something else. A fill is
+charged to the client that started it
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
+without a free place can leave everyone who joins its refresh with the stale
+copy; that is [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61).
+Every refresh downloads all of the content. Clients are not told that content is
 stale. The numbers are estimates.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
