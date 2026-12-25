@@ -60,14 +60,18 @@ repositories:
     # Optional, with the defaults shown: how long content that can change, such
     # as an index or a tag, is served without asking the upstream again. Release
     # files never change and are not asked for again while they are stored. All
-    # durations are whole seconds, minutes, hours or days.
+    # durations are whole seconds, minutes, hours or days, of up to four digits.
     ttl: 10 minutes
-    # How much longer it may be served while the upstream fails. Someone who can
-    # block the upstream can hold back updates for that long.
+    # How much longer it may be served while a refresh fails, takes more than five
+    # seconds or finds no place in nucleus. Someone who can block the upstream, or
+    # use up its rate limit through nucleus, can hold back updates for that long.
+    # If a later mirror answers instead and lags behind, clients get its older
+    # content for as long as that lasts.
     maxStale: 7 days
     # When the upstream says that such content is gone: stop serving it, or keep
-    # the copy. A private registry that answers 404 to an expired login looks the
-    # same, so keep can be the better choice there.
+    # the copy, however old it gets. A private registry that answers 404 to an
+    # expired login looks the same, so keep can be the better choice there. It
+    # then also serves the old content after a login was withdrawn on purpose.
     whenRemoved: stop
 
   npm:

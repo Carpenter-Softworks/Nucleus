@@ -62,13 +62,14 @@ Find out why before you change the configuration.
   the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
   but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
   wrong or tampered with. nucleus went on to the next mirror if there is one, so
-  the download may have worked.
+  the download may have worked, or clients got the copy it has stored.
 - **A certificate that was refused:** it has expired, belongs to another name or
   comes from an unknown CA. nucleus went on to the host's other addresses, then
-  to the next mirror if there is one, so the download may have worked. For a
-  registry of your own with a private CA, set `caFile` to the CA's certificate
-  as its operator gives it to you, never as the connection shows it. For a
-  public one, something may be intercepting the connection.
+  to the next mirror if there is one, so the download may have worked, or
+  clients got the copy it has stored. For a registry of your own with a private
+  CA, set `caFile` to the CA's certificate as its operator gives it to you,
+  never as the connection shows it. For a public one, something may be
+  intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
@@ -82,8 +83,10 @@ Find out why before you change the configuration.
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
-  it. Release files that are stored are not asked for again, so they are still
-  served.
+  it. If a login expired, renew it in the configuration. nucleus asks again
+  after a minute at the earliest, so content that comes back is served again,
+  and a copy that is kept logs this line up to once a minute. Release files that
+  are stored are not asked for again, so they are still served.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -92,30 +95,46 @@ with a firewall.
 ## When an upstream fails
 
 Stored release files need no upstream. Content that can change, such as an index
-or a tag, is asked for again once its `ttl` is over. If that fails because the
-upstream cannot be reached, answers 5xx or 429, or breaks off, nucleus serves
-the copy it has, for as long as `maxStale` allows. The same happens if only a
-later mirror answered, and with a 404 or 410, or if nucleus has no place or no
-room for the download. After such a refresh could not reach the upstream, the
+or a tag, is asked for again once its `ttl` is over. For as long as `maxStale`
+allows, clients get the copy that nucleus has if
+
+- no upstream can be reached, or each of them answers 5xx or 429;
+- the download breaks off;
+- only a later mirror answers, and with a 404 or 410;
+- nucleus has no place or no room for the download;
+- the download takes longer than five seconds. It goes on, so a later request
+  gets the new content.
+
+After no upstream could be reached, or each answered 5xx or 429, the
 repository's copies are served without asking for 30 seconds at a time.
 
-Each refresh that fails like this logs a WARN line that starts with "Refresh
+Each download that fails like this logs a WARN line that starts with "Refresh
 failed, serving the copy of", then the time that copy was fetched, and the
-reason. Clients are not told. This lists what was used more than an hour after
-it was fetched and has not been replaced since:
+reason. One that is only slow logs nothing, and neither do the requests in those
+30 seconds. Clients are not told. This lists the copies that were used more than
+an hour after they were fetched and have not been replaced since:
 
 ```sql
-SELECT repository, path, fetched_at FROM cache_entry
+SELECT repository, upstream, path, fetched_at FROM cache_entry c
 WHERE accessed_at > fetched_at + interval '1 hour'
-    AND (repository, path) NOT IN (SELECT repository, path FROM first_use)
+    AND NOT EXISTS (SELECT FROM first_use f
+        WHERE f.repository = c.repository AND f.path = c.path)
 ORDER BY fetched_at LIMIT 20;
 ```
 
-For a `ttl` of more than an hour, put that in place of the hour. Content stays
-in the list until somebody asks for it again.
+So it shows nothing in the first hour of an outage. For a `ttl` of more than an
+hour, put that in place of the hour. A copy stays in the list until somebody
+asks for it again, and longer if the repository's upstreams or login have
+changed since, which `upstream` tells apart. The database's clock and that of
+nucleus have to agree.
 
-A 401 or 403 is not hidden behind a copy: clients get a 502, and a line that
-starts with "No content" names the status. Check the login of that upstream.
+Once `maxStale` is over, clients get an error, in most cases a 502. A longer
+`maxStale` makes copies usable again that are still stored.
+
+A 401 or 403 does not lead to the copy: clients get a 502, and a line that
+starts with "No content" names the status. If that answer takes longer than five
+seconds, clients get the copy and only the line tells. Check the login of that
+upstream.
 
 ## What survives a crash
 
