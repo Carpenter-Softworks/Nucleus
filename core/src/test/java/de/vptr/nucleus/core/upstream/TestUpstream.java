@@ -1,0 +1,223 @@
+package de.vptr.nucleus.core.upstream;
+
+import java.io.Closeable;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
+import de.vptr.nucleus.core.config.AddressRange;
+import de.vptr.nucleus.core.config.Upstream;
+
+/**
+ * An HTTPS server on the loopback address that writes what a test tells it to, broken framing included. Its certificate
+ * is for {@code localhost} and {@code up.test}.
+ */
+@SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
+final class TestUpstream implements Closeable {
+
+    /** Answers one request on an open connection. */
+    @FunctionalInterface
+    interface Handler {
+        void answer(TestUpstream server, OutputStream out) throws IOException;
+    }
+
+    private static final Key KEY = Key.generate();
+
+    private final ServerSocket socket;
+    private final Handler handler;
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<Socket> accepted = new CopyOnWriteArrayList<>();
+    private final AtomicInteger connections = new AtomicInteger();
+    private final CountDownLatch closed = new CountDownLatch(1);
+
+    TestUpstream(final Handler handler) throws IOException {
+        this.handler = handler;
+        this.socket =
+                KEY.context().getServerSocketFactory().createServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        Thread.ofVirtual().start(this::accept);
+    }
+
+    /** A server that gives every request the same answer. */
+    static TestUpstream answering(final String response) throws IOException {
+        return new TestUpstream((server, out) -> send(out, response));
+    }
+
+    /** A head with these lines after the status line, followed by the body. */
+    static String response(final int status, final String body, final String... headers) {
+        return "HTTP/1.1 " + status + " Status\r\n"
+                + String.join("", List.of(headers).stream().map(header -> header + "\r\n").toList()) + "\r\n" + body;
+    }
+
+    static String ok(final String body) {
+        return response(200, body, "Content-Length: " + body.length());
+    }
+
+    static void send(final OutputStream out, final String text) throws IOException {
+        out.write(text.getBytes(StandardCharsets.ISO_8859_1));
+        out.flush();
+    }
+
+    /** The server's certificate, for a client to trust. */
+    static X509Certificate certificate() {
+        return KEY.certificate();
+    }
+
+    static List<AddressRange> loopback() {
+        return List.of(new AddressRange(InetAddress.ofLiteral("127.0.0.0"), 8),
+                new AddressRange(InetAddress.ofLiteral("::1"), 128));
+    }
+
+    /** An upstream that may be reached on the loopback address and trusts this server's certificate. */
+    static Upstream upstream(final URI url) {
+        return new Upstream(url, Optional.empty(), Set.of(), loopback(), List.of(certificate()));
+    }
+
+    /** A client with short timeouts whose names all lead to the loopback address. */
+    static UpstreamClient client(final Duration read) throws GeneralSecurityException, IOException {
+        return new UpstreamClient(upstream(URI.create("https://up.test/")), (host, cause) -> {
+        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10), read);
+    }
+
+    static UpstreamClient client() throws GeneralSecurityException, IOException {
+        return client(Duration.ofSeconds(10));
+    }
+
+    URI url(final String host, final String path) {
+        return URI.create("https://" + host + ":" + this.socket.getLocalPort() + path);
+    }
+
+    URI url() {
+        return this.url("up.test", "/file");
+    }
+
+    int port() {
+        return this.socket.getLocalPort();
+    }
+
+    /** The complete heads of the requests so far. */
+    List<String> requests() {
+        return this.requests;
+    }
+
+    int connections() {
+        return this.connections.get();
+    }
+
+    /** Keeps a connection silent until the server is closed. */
+    void stall() {
+        try {
+            this.closed.await();
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void accept() {
+        while (true) {
+            try {
+                final var connection = this.socket.accept();
+                this.connections.incrementAndGet();
+                this.accepted.add(connection);
+                Thread.ofVirtual().start(() -> this.serve(connection));
+            } catch (final IOException e) {
+                // close() ends the loop.
+                return;
+            }
+        }
+    }
+
+    private void serve(final Socket connection) {
+        try (connection) {
+            while (true) {
+                this.requests.add(readHead(connection.getInputStream()));
+                this.handler.answer(this, connection.getOutputStream());
+                if (connection.isClosed()) {
+                    return;
+                }
+            }
+        } catch (final IOException e) {
+            // The client went away, or refused the certificate.
+            return;
+        }
+    }
+
+    private static String readHead(final InputStream in) throws IOException {
+        final var head = new StringBuilder();
+        while (!head.toString().endsWith("\r\n\r\n")) {
+            final var next = in.read();
+            if (next < 0) {
+                throw new EOFException();
+            }
+            head.append((char) next);
+        }
+        return head.toString();
+    }
+
+    @Override
+    public void close() throws IOException {
+        this.closed.countDown();
+        this.socket.close();
+        for (final var connection : this.accepted) {
+            connection.close();
+        }
+    }
+
+    /** A key made for this run with the JDK's keytool, so that none is committed. */
+    private record Key(SSLContext context, X509Certificate certificate) {
+
+        static Key generate() {
+            try {
+                final var directory = Files.createTempDirectory("upstream-key");
+                final var store = directory.resolve("key.p12");
+                final var password = UUID.randomUUID().toString();
+                try {
+                    final var keytool =
+                            new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                                    "-genkeypair", "-keyalg", "EC", "-alias", "upstream", "-dname", "CN=localhost",
+                                    "-ext", "SAN=dns:localhost,dns:up.test", "-keystore", store.toString(),
+                                    "-storetype", "PKCS12", "-storepass", password).inheritIO().start();
+                    if (keytool.waitFor() != 0) {
+                        throw new IllegalStateException("keytool failed");
+                    }
+                    return load(store, password.toCharArray());
+                } finally {
+                    Files.deleteIfExists(store);
+                    Files.delete(directory);
+                }
+            } catch (final IOException | GeneralSecurityException | InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private static Key load(final Path file, final char[] password) throws IOException, GeneralSecurityException {
+            final var store = KeyStore.getInstance(file.toFile(), password);
+            final var keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            keys.init(store, password);
+            final var context = SSLContext.getInstance("TLS");
+            context.init(keys.getKeyManagers(), null, null);
+            return new Key(context, (X509Certificate) store.getCertificate("upstream"));
+        }
+    }
+}

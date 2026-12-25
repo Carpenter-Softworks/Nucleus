@@ -40,6 +40,7 @@
     <maven.compiler.release>25</maven.compiler.release>
 
     <!-- Other Dependencies & Plugins -->
+    <httpclient5.version>5.6.4</httpclient5.version>
     <junit.version>6.1.3</junit.version>
     <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
   </properties>
@@ -51,6 +52,13 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- For core. app takes HttpClient from the Quarkus BOM: keep httpclient5.version at the
+           version that BOM manages, and re-check it on every devkit bump. -->
+      <dependency>
+        <groupId>org.apache.httpcomponents.client5</groupId>
+        <artifactId>httpclient5</artifactId>
+        <version>${httpclient5.version}</version>
+      </dependency>
       <!-- For core. app takes JUnit from the Quarkus BOM: keep junit.version at the JUnit that
            BOM manages, and re-check it on every devkit bump. -->
       <dependency>

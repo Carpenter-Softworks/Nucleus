@@ -16,6 +16,7 @@ accepted = [
   { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
   { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex)", reason = "nothing sets up the store yet" },
+  { method = "de.vptr.nucleus.core.upstream.UpstreamClient#get(java.net.URI,java.lang.String,long)", reason = "no adapter calls it yet (#14)" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },
