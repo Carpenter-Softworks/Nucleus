@@ -122,11 +122,11 @@ WHERE accessed_at > fetched_at + interval '1 hour'
 ORDER BY fetched_at LIMIT 20;
 ```
 
-So it shows nothing in the first hour of an outage. For a `ttl` of more than an
-hour, put that in place of the hour. A copy stays in the list until somebody
-asks for it again, and longer if the repository's upstreams or login have
-changed since, which `upstream` tells apart. The database's clock and that of
-nucleus have to agree.
+So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
+more than an hour, put that in place of the hour. A copy stays in the list until
+it is fetched again. If the repository's upstreams or login have changed since,
+that never happens; `upstream` tells such entries apart. The database's clock
+and that of nucleus have to agree.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.

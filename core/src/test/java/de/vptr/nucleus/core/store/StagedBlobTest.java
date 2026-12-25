@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -237,10 +236,7 @@ class StagedBlobTest {
             @Override
             void rename(final Path source, final Path target) throws IOException {
                 super.rename(source, target);
-                final var reader = Thread.ofVirtual().start(reading);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(reader.getState())) {
-                    Thread.onSpinWait();
-                }
+                SpaceTest.awaitParked(Thread.ofVirtual().start(reading));
             }
         };
         try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, files).stage(JAR, Set.of())) {

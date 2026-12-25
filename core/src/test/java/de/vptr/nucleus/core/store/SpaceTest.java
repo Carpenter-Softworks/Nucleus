@@ -142,7 +142,7 @@ class SpaceTest {
     }
 
     /** Waits until the thread waits for something, or is over. */
-    private static void awaitParked(final Thread thread) {
+    static void awaitParked(final Thread thread) {
         while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(thread.getState())) {
             Thread.onSpinWait();
         }

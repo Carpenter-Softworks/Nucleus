@@ -109,7 +109,10 @@ final class Fetcher {
         return this.gone(resource, stored, refusal);
     }
 
-    /** The stored copy, if there was a stale one when the fill started and one can still stand in. */
+    /**
+     * The stored copy, if there was a stale one when the fill started and one can still stand in. An index that cannot
+     * be read ends the fill in place of the cause.
+     */
     private Content standIn(final Resource resource, final Optional<StoredBlob> stale, final IOException cause)
             throws IOException {
         // First: without a stale copy, readers may already have some of the new content. Such a fill must never end in
@@ -182,7 +185,7 @@ final class Fetcher {
         }
     }
 
-    /** Requests the content and tells the pauses whether the upstream answered. */
+    /** Requests the content, which ends the repository's pause unless the upstream could not be reached. */
     private UpstreamResponse ask(final String repository, final ContentSource source, final boolean refreshesStale)
             throws IOException {
         try {

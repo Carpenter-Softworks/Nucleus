@@ -1,16 +1,10 @@
 package de.vptr.nucleus.core.fill;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -21,7 +15,12 @@ class RefreshPausesTest {
     private static final long PAUSE = Duration.ofSeconds(30).toNanos();
 
     private final AtomicLong nanos = new AtomicLong(Long.MAX_VALUE - 1);
-    private final RefreshPauses pauses = new RefreshPauses(this.nanos::get);
+    private final RefreshPauses pauses = new RefreshPauses(() -> {
+        this.beforeTime.run();
+        return this.nanos.get();
+    });
+    private Runnable beforeTime = () -> {
+    };
 
     @Test
     void lettingOneTryBeginsTheNextPause() {
@@ -69,24 +68,15 @@ class RefreshPausesTest {
     }
 
     @Test
-    void onlyOneOfManyTries() throws InterruptedException, ExecutionException {
-        final var threads = 16;
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (var round = 0; round < 100; round++) {
-                this.pauses.unreachable("a");
-                this.nanos.addAndGet(PAUSE);
-                final var barrier = new CyclicBarrier(threads);
-                final Callable<Boolean> asking = () -> {
-                    barrier.await();
-                    return this.pauses.mayRefresh("a");
-                };
-                var tries = 0;
-                for (final var answer : executor
-                        .invokeAll(IntStream.range(0, threads).mapToObj(_ -> asking).toList())) {
-                    tries += answer.get() ? 1 : 0;
-                }
-                assertEquals(1, tries);
-            }
-        }
+    void onlyOneOfTwoThatAskAtOnceTries() {
+        this.pauses.unreachable("a");
+        this.nanos.addAndGet(PAUSE);
+        // Between the look at the pause and the claim.
+        this.beforeTime = () -> {
+            this.beforeTime = () -> {
+            };
+            assertTrue(this.pauses.mayRefresh("a"));
+        };
+        assertFalse(this.pauses.mayRefresh("a"));
     }
 }

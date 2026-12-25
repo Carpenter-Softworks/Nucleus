@@ -997,7 +997,8 @@ Only time, a restart or 4096 newer paths end that.
 After a refresh failed at all upstreams, with no answer, a 5xx or a 429, the
 repository's stale copies are served without asking again for 30 seconds. Then
 one refresh tries as soon as it has a place, and any answer to the repository
-ends the pause. Content without a stale copy is asked for all the same, and its
+ends the pause. Until one has a place, each request for a stale copy waits its
+five seconds. Content without a stale copy is asked for all the same, and its
 failures start no pause: clients choose those paths, and one that always fails
 would hold back every update.
 
@@ -1032,8 +1033,8 @@ Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
 first one is blocked. A stale path on which the upstream keeps failing can win
-the one try after each pause and start the next one. A clock that is set back
-makes copies seem younger.
+the one try after each pause and start the next one, which keeps the others
+stale. A clock that is set back makes copies seem younger.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
