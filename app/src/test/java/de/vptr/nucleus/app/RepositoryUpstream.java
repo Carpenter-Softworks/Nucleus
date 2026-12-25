@@ -35,9 +35,9 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
- * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, and the repository {@code npm} of
- * another format. Both are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are
- * in a temporary directory.
+ * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, and
+ * the repository {@code npm} of another format. Both are below paths of {@code npm.example.org}. A path without an
+ * answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -187,6 +187,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     format: maven
                     publicUrl: https://npm.example.org/maven/
                     quota: 17 MiB
+                    deniedPaths: [com/example/denied/1.0, com/example/one-file/1.0/one-file-1.0.jar]
                     upstreams:
                 %s%s  npm:
                     format: npm

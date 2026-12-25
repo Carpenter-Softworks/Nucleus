@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -34,7 +35,7 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * One Maven repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
  *
  * <p>
- * An artifact is checked against the strongest checksum file that the mirror it comes from has. Checksum files and
+ * An artifact is checked against the strongest checksum files that the mirror it comes from has. Checksum files and
  * signatures are passed on as they are, with no digest to check them, after a look at whether they are what their name
  * says.
  */
@@ -140,20 +141,28 @@ public final class MavenRepository implements Closeable {
     }
 
     /**
-     * The strongest checksum that the mirror has for the artifact, none if it has no readable checksum file. A failure
-     * to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's, which then is left. Beside
-     * a stronger one that was read it does not matter.
+     * The strongest checksums that the mirror has for the artifact, none if it has no readable checksum file. Of
+     * SHA-512 and SHA-256 it is every one there is: the artifact has to match both, and the store's deny rules know
+     * SHA-256 only. A failure to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's,
+     * which then is left. Beside a stronger one that was read it does not matter.
      */
     private static Set<Digest> checksumOf(final Mirrors.Mirror mirror, final String path) throws IOException {
+        final var digests = new HashSet<Digest>();
         for (final var algorithms : CHECKSUMS) {
             for (final var reply : ask(mirror, path, algorithms)) {
-                final var digest = reply.get();
-                if (digest.isPresent()) {
-                    return Set.of(digest.get());
+                try {
+                    reply.get().ifPresent(digests::add);
+                } catch (final IOException e) {
+                    if (digests.isEmpty()) {
+                        throw e;
+                    }
                 }
             }
+            if (!digests.isEmpty()) {
+                break;
+            }
         }
-        return Set.of();
+        return digests;
     }
 
     /**

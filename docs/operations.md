@@ -128,10 +128,11 @@ Clients then get a 403.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
-  files above 64 KiB: if the upstream does not announce the SHA-256, nucleus
-  knows it only at the end of the download. Each request then downloads the file
-  again, and clients get all of it but the last 64 KiB. That includes a stored
-  index, and a file that nucleus had stored and has evicted since.
+  files above 64 KiB: if the upstream does not announce the SHA-256, as Maven
+  Central mostly does not, nucleus knows it only at the end of the download.
+  Each request then downloads the file again, and clients get all of it but the
+  last 64 KiB. That includes a stored index, and a file that nucleus had stored
+  and has evicted since.
 - **For a container image, put the digest of its manifest into
   `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
   image can still be had by its digest and its other tags. Denying an index does
@@ -419,10 +420,13 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, and none for a 400, 404 or 421; Quarkus's
-access log shows those (`quarkus.http.access-log.enabled=true`). While an
-upstream is down, cached files are still served.
+nucleus logs a WARN line for a 502, and for a 403 at most one an hour for each
+deny rule. It logs none for a 400, 404 or 421; Quarkus's access log shows those
+(`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
+files are still served.
 
+- **A 403:** a [deny rule](#denying-a-package-or-a-file) names the file or its
+  content.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an

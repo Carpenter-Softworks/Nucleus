@@ -1139,13 +1139,17 @@ Decision:
 
 - **Served** are release artifacts, checksum files and signatures, recognised by
   the Maven layout. Everything else gets a 404 without asking the upstream.
-- **An artifact** is checked against the strongest checksum file its mirror has:
-  first SHA-512 and SHA-256, asked for at once, then SHA-1, then MD5. It must
-  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched, unless a
-  stronger one was read, fails the download as the artifact itself would: a 5xx,
-  a 429 or a failed connection leads to the next mirror, anything else, such as
-  a body that breaks off or is too long, to a 502. One that the mirror answers
-  with another status, or that cannot be read, counts as not offered.
+- **An artifact** is checked against the strongest checksum files its mirror
+  has: SHA-512 and SHA-256, asked for at once, otherwise SHA-1, otherwise MD5.
+  Where both strong ones are there, both must match, and the SHA-256 lets a deny
+  rule refuse the artifact before the download
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). It
+  must reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched,
+  unless a stronger one was read, fails the download as the artifact itself
+  would: a 5xx, a 429 or a failed connection leads to the next mirror, anything
+  else, such as a body that breaks off or is too long, to a 502. One that the
+  mirror answers with another status, or that cannot be read, counts as not
+  offered.
 - **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
   a check that they are what their name says. Their first use is not recorded
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):

@@ -165,6 +165,30 @@ class RepositoryEndpointTest {
         assertEquals(List.of("/one/" + file), this.upstream.paths());
     }
 
+    /** Everything below a denied version, and a denied file, in each spelling that is accepted. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/maven/com/example/denied/1.0/denied-1.0.jar",
+            "/maven/com/example/denied/1.0/denied-1.0-sources.jar", "/maven/com/example/denied/1.0/denied-1.0.pom.sha1",
+            "/maven/com/example/denied/1.0/denied-1.0.jar.asc", "/maven/com/example/denied/1.0/denied-1.0.jar?a=b",
+            "/maven/com/example/%64enied/1%2E0/denied-1%2e0.jar", "/m%61ven/com/example/denied/1.0/denied-1.0.jar",
+            "/maven/com/example/one-file/1.0/one-file-1.0.jar", "/maven/com/example/one-file/1.0/one-file-1.0%2Ejar" })
+    void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
+        this.assertRefused("HTTP/1.1 403 Forbidden", path);
+        final var client = this.connect();
+        client.request("HEAD", path);
+        assertEquals("HTTP/1.1 403 Forbidden", client.head().status());
+        assertEquals(List.of(), this.upstream.paths());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "com/example/denied/1.0.1/denied-1.0.1.jar", "com/example/one-file/1.0/one-file-1.0.pom" })
+    void servesWhatIsBesideDeniedPath(final String file) throws IOException {
+        this.publish("one", file, CONTENT);
+        final var client = this.connect();
+        client.request("GET", "/maven/" + file);
+        client.response().assertComplete(CONTENT);
+    }
+
     @Test
     void asksTheSecondMirrorIfTheFirstIsUnavailable() throws IOException {
         final var file = this.publish("two", CONTENT);
@@ -263,9 +287,13 @@ class RepositoryEndpointTest {
     /** Puts an artifact with its SHA-1 on a mirror and returns its path. */
     private String publish(final String mirror, final byte[] content) {
         final var file = artifact();
+        this.publish(mirror, file, content);
+        return file;
+    }
+
+    private void publish(final String mirror, final String file, final byte[] content) {
         this.upstream.publish("/" + mirror + "/" + file, content);
         this.upstream.publish("/" + mirror + "/" + file + ".sha1", sha1(content).getBytes(StandardCharsets.US_ASCII));
-        return file;
     }
 
     private void assertRefused(final String status, final String path) throws IOException {

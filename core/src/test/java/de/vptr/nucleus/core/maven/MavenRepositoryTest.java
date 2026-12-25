@@ -17,6 +17,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -159,16 +160,18 @@ class MavenRepositoryTest {
         }
     }
 
-    /** What comes of SHA-256 does not matter then. */
+    /** What comes of SHA-256 does not matter then, but if it is there it counts too. */
     @ParameterizedTest
     @ValueSource(ints = { 200, 404, 503 })
     void stopsAtSha512(final int sha256) throws Exception {
-        final var weaker = sha256 == 200 ? file(hex("SHA-256")) : status(sha256);
-        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512")),
-                "/" + JAR + ".sha256", weaker));
+        final var strongest = new Digest(DigestAlgorithm.SHA512, hex("SHA-512"));
+        final var other = sha256 == 200 ? file(hex("SHA-256")) : status(sha256);
+        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(strongest.hex()),
+                "/" + JAR + ".sha256", other));
                 var repository = repository(server);
                 var response = repository.source(ARTIFACT).fetch()) {
-            assertEquals(Set.of(new Digest(DigestAlgorithm.SHA512, hex("SHA-512"))), response.advertised());
+            assertEquals(sha256 == 200 ? Set.of(strongest, new Digest(DigestAlgorithm.SHA256, hex("SHA-256")))
+                    : Set.of(strongest), response.advertised());
             assertEquals(CONTENT, text(response));
             assertEquals(List.of("/" + JAR, "/" + JAR + ".sha512", "/" + JAR + ".sha256"), paths(server));
         }
@@ -446,6 +449,38 @@ class MavenRepositoryTest {
     private static FillException refusal(final CacheFills fills, final MavenRepository repository) {
         try (var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {
             return assertThrows(FillException.class, request::open);
+        }
+    }
+
+    /**
+     * The artifact's body never ends, so that only a refusal before the download gets an answer. SHA-512 alone would
+     * not tell the store what the content is.
+     */
+    @Test
+    void storeRefusesDeniedArtifactBeforeTheDownload(@TempDir final Path root) throws Exception {
+        final var fills = fills(root, new Digest(DigestAlgorithm.SHA256, hex("SHA-256")));
+        try (var server = TestUpstream.byHead((head, out) -> {
+            switch (requested(head)) {
+                case "/" + JAR + ".sha512" -> TestUpstream.send(out, file(hex("SHA-512")));
+                case "/" + JAR + ".sha256" -> TestUpstream.send(out, file(hex("SHA-256")));
+                default -> TestUpstream.trickle(out, TestUpstream.response(200, "", "Content-Length: 1000"), "x",
+                        Duration.ofMillis(50));
+            }
+        }); var repository = repository(server)) {
+            assertEquals(FillException.Reason.DENIED, refusal(fills, repository).reason());
+        }
+    }
+
+    /** Both have to match, so a mirror whose checksums contradict each other is not believed. */
+    @ParameterizedTest
+    @ValueSource(strings = { ".sha512", ".sha256" })
+    void storeRefusesArtifactIfOneStrongChecksumIsWrong(final String wrong, @TempDir final Path root) throws Exception {
+        final var files = new HashMap<>(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512")),
+                "/" + JAR + ".sha256", file(hex("SHA-256"))));
+        files.computeIfPresent("/" + JAR + wrong, (_, right) -> right.replaceAll("[0-9a-f]{64}", "0".repeat(64)));
+        final var fills = fills(root);
+        try (var server = serving(files); var repository = repository(server)) {
+            assertInstanceOf(UntrustedContentException.class, refusal(fills, repository).getCause());
         }
     }
 
