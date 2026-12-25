@@ -21,6 +21,7 @@ import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
@@ -162,17 +163,16 @@ class FillLogTest {
     }
 
     /**
-     * No thread goes on before all of them have read the clock, so they look for the last line's time together. That
-     * makes it likely, but no promise, that a look and a note which are two steps log more than once here: the threads
-     * can still run one after another from there.
+     * No thread goes on before all of them have read the clock. Even so, a look at the last line's time and a note of
+     * the new one that are two steps would only now and then log twice here.
      */
     @Test
     void logsDenialsThatComeAtOnceOnce() throws Exception {
         final var start = new CyclicBarrier(8);
         final var fillLog = new FillLog(() -> {
             try {
-                start.await();
-            } catch (final InterruptedException | BrokenBarrierException e) {
+                start.await(10, TimeUnit.SECONDS);
+            } catch (final InterruptedException | BrokenBarrierException | TimeoutException e) {
                 throw new IllegalStateException(e);
             }
             return 0;

@@ -70,8 +70,8 @@ public final class FillResponder {
      * <p>
      * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the
      * request or no room in the store for its content; a 403 if a deny rule names the resource's path or content, also
-     * where only a place or room was missing to replace stored content; a 404 if the upstream has no such content, also
-     * where it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
+     * where denied stored content could not be replaced for now; a 404 if the upstream has no such content, also where
+     * it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
      * without any response, since the head of a GET goes out with the first bytes. Every body goes through a buffer;
      * zero-copy sending is not built (#68).
      *

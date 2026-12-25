@@ -17,10 +17,11 @@ final class DeniedContent {
     private static final Pattern SHA256 = Pattern.compile("sha256:([0-9a-fA-F]{64})");
     /**
      * An empty segment or a dot segment, a wildcard, a comment or an encoded character, a space, which two entries on
-     * one line leave too, anything invisible, or a colon as in a URL, coordinates or a tag, but not in a digest.
+     * one line leave too, anything invisible, a version after an at sign or equals signs, or a colon as in a URL,
+     * coordinates or a tag, but not in the path of a digest.
      */
     private static final Pattern NOT_A_PATH =
-            Pattern.compile("(^|/)\\.{0,2}(/|\\z)|[*?#%\\\\\\p{Z}\\p{C}]|(?<!/sha(256|512)):");
+            Pattern.compile("(^|/)\\.{0,2}(/|\\z)|[*?#%\\\\\\p{Z}\\p{C}]|[^/]@|==|(?<!/sha(256|512)):");
 
     private DeniedContent() {
     }
@@ -42,7 +43,8 @@ final class DeniedContent {
             if (NOT_A_PATH.matcher(path).find()) {
                 throw node.error("must be a path within the repository, such as org/example/lib/1.4.2, without a "
                         + "leading slash, an empty or a dot segment, a space or an invisible character, any of "
-                        + "*?#%\\, or a colon other than in a digest");
+                        + "*?#%\\, == or an @ within a segment, or a colon other than after /sha256 or /sha512; a "
+                        + "digest alone belongs in deniedDigests");
             }
             return path;
         });

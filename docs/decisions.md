@@ -1073,11 +1073,12 @@ still stored when the rule is gone is served again. Stored content with a denied
 digest is refused if the resource is immutable. For any other resource the
 upstream is asked, since it may have replaced the content. If that fails for a
 passing reason, or for want of a place or room, the request is refused, however
-old the denied copy is. The store only marks such a copy as denied, and whoever
-looks it up must not serve it.
+old the denied copy is. Any other failure is answered as if nothing were stored:
+a 502, or a 404 if the content is gone and not kept. The store only marks such a
+copy as denied, and whoever looks it up must not serve it.
 
 New content that is denied is refused too, although an older copy may be stale;
-only the requests that waited five seconds get that one
+requests get that one only once the refresh has taken five seconds
 ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 A refusal is a 403, and no other mirror is asked. The log names the rule, at
 most once an hour for each repository and rule.
@@ -1106,7 +1107,7 @@ downloads it again and sends all but its last 64 KiB before it breaks off, and a
 HEAD can get a 200. So a path rule is the normal way to block a package, and a
 digest rule adds the same file under other paths. An immutable file that is
 stored is safe from that until it is evicted. Denied content is evicted like any
-other, and content under a denied path first, since nothing records its use.
+other, and content under a denied path sooner, since nothing records its use.
 Nothing remembers a denied digest either, so each request for a denied index or
 tag asks the upstream and counts against its rate limit. Path rules are only as
 good as the one canonical path an adapter gives each resource. One version on

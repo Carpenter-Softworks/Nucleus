@@ -46,7 +46,7 @@ public final class BlobRequest implements Closeable {
      *             no stale copy to serve, no place for its fill or no room in the store for the content, or if that was
      *             evicted twice before it could be opened, {@link FillException.Reason#NOT_FOUND} if the upstream says
      *             that there is no such content, {@link FillException.Reason#DENIED} if a deny rule names the
-     *             resource's path or content, also where only a place or room was missing to replace stored content, or
+     *             resource's path or content, also where denied stored content could not be replaced for now, or
      *             {@link FillException.Reason#FAILED} if the fill failed otherwise; the next request tries again. Its
      *             message and cause are for the log, never for the client
      * @throws AsynchronousCloseException

@@ -384,12 +384,13 @@ class ConfigLoaderTest {
             "..", "org/example/*", "org.example:lib:1.4.2", "https://repo.example.org/lib", "sha256:" + HEX,
             "org/exa\\u0007mple", "org/exa\\u0085mple", "org/exa\\u200Bmple", "org/exa\\u00A0mple", "org/lib ",
             "org/a org/b", "org/example/a\n      org/example/b", "org/example/lib#1", "org/example/1.?",
-            "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX })
+            "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX, "left-pad@1.4.2",
+            "@example/lib@1.4.2", "example==1.4.2" })
     void refusesDeniedPath(final String path) throws IOException {
-        assertEquals(
-                this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
-                        + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, a space or an "
-                        + "invisible character, any of *?#%\\, or a colon other than in a digest",
+        assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
+                + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, a space or an "
+                + "invisible character, any of *?#%\\, == or an @ within a segment, or a colon other than after "
+                + "/sha256 or /sha512; a digest alone belongs in deniedDigests",
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 
