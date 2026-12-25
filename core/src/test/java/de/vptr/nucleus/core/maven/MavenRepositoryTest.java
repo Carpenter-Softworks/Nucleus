@@ -3,7 +3,6 @@ package de.vptr.nucleus.core.maven;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,13 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -32,10 +29,8 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
@@ -44,16 +39,9 @@ import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
-import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
-import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
-import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
-import de.vptr.nucleus.core.store.BlobStore;
-import de.vptr.nucleus.core.store.DenyRules;
-import de.vptr.nucleus.core.store.InMemoryCacheIndex;
-import de.vptr.nucleus.core.store.StoreLimits;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
@@ -61,23 +49,23 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class MavenRepositoryTest {
 
-    private static final String JAR = "g/a/1/a-1.jar";
-    private static final MavenFile ARTIFACT = new MavenFile(JAR);
-    private static final String CONTENT = "the content of a jar";
+    static final String JAR = "g/a/1/a-1.jar";
+    static final MavenFile ARTIFACT = new MavenFile(JAR);
+    static final String CONTENT = "the content of a jar";
     private static final String TYPE = "application/java-archive";
     private static final String NOT_FOUND = status(404);
     private static final int SIDECAR = 64 * 1024;
 
-    private static String status(final int status) {
+    static String status(final int status) {
         return TestUpstream.response(status, "", "Content-Length: 0");
     }
 
-    private static String file(final String body, final String... more) {
+    static String file(final String body, final String... more) {
         final var headers = Stream.concat(Stream.of("Content-Length: " + body.length()), Stream.of(more));
         return TestUpstream.response(200, body, headers.toArray(String[]::new));
     }
 
-    private static String hex(final String algorithm) {
+    static String hex(final String algorithm) {
         try {
             return HexFormat.of().formatHex(
                     MessageDigest.getInstance(algorithm).digest(CONTENT.getBytes(StandardCharsets.US_ASCII)));
@@ -86,7 +74,7 @@ class MavenRepositoryTest {
         }
     }
 
-    private static String requested(final String head) {
+    static String requested(final String head) {
         return head.split(" ", -1)[1];
     }
 
@@ -96,7 +84,7 @@ class MavenRepositoryTest {
     }
 
     /** A server that answers each path with what is given for it, and every other with a 404. */
-    private static TestUpstream serving(final Map<String, String> answers) throws IOException {
+    static TestUpstream serving(final Map<String, String> answers) throws IOException {
         return TestUpstream
                 .byHead((head, out) -> TestUpstream.send(out, answers.getOrDefault(requested(head), NOT_FOUND)));
     }
@@ -113,7 +101,7 @@ class MavenRepositoryTest {
     }
 
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
-    private static MavenRepository repository(final TestUpstream server, final long largestFile, final String... roots)
+    static MavenRepository repository(final TestUpstream server, final long largestFile, final String... roots)
             throws GeneralSecurityException, IOException {
         final var mirrors = Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
                 .map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
@@ -129,7 +117,7 @@ class MavenRepositoryTest {
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
-    private static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
+    static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
         return repository(server, 1000);
     }
 
@@ -435,108 +423,6 @@ class MavenRepositoryTest {
                 final var failure = assertThrows(CompletionException.class, () -> repository.source(ARTIFACT).fetch());
 
                 assertSame(defect, failure.getCause());
-            }
-        }
-    }
-
-    private static CacheFills fills(final Path root, final Digest... denied) throws IOException {
-        return new CacheFills(BlobStore.open(root, new InMemoryCacheIndex(),
-                new StoreLimits(Long.MAX_VALUE, Map.of(), 0), new DenyRules(Set.of(denied), Map.of())),
-                FillLimits.defaults(), (key, cause) -> {
-                }, Thread::startVirtualThread);
-    }
-
-    private static FillException refusal(final CacheFills fills, final MavenRepository repository) {
-        try (var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {
-            return assertThrows(FillException.class, request::open);
-        }
-    }
-
-    /**
-     * The artifact's body never ends, so that only a refusal before the download gets an answer. SHA-512 alone would
-     * not tell the store what the content is.
-     */
-    @Test
-    void storeRefusesDeniedArtifactBeforeTheDownload(@TempDir final Path root) throws Exception {
-        final var fills = fills(root, new Digest(DigestAlgorithm.SHA256, hex("SHA-256")));
-        try (var server = TestUpstream.byHead((head, out) -> {
-            switch (requested(head)) {
-                case "/" + JAR + ".sha512" -> TestUpstream.send(out, file(hex("SHA-512")));
-                case "/" + JAR + ".sha256" -> TestUpstream.send(out, file(hex("SHA-256")));
-                default -> TestUpstream.trickle(out, TestUpstream.response(200, "", "Content-Length: 1000"), "x",
-                        Duration.ofMillis(50));
-            }
-        }); var repository = repository(server)) {
-            assertEquals(FillException.Reason.DENIED, refusal(fills, repository).reason());
-        }
-    }
-
-    /** Both have to match, so a mirror whose checksums contradict each other is not believed. */
-    @ParameterizedTest
-    @ValueSource(strings = { ".sha512", ".sha256" })
-    void storeRefusesArtifactIfOneStrongChecksumIsWrong(final String wrong, @TempDir final Path root) throws Exception {
-        final var files = new HashMap<>(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512")),
-                "/" + JAR + ".sha256", file(hex("SHA-256"))));
-        files.computeIfPresent("/" + JAR + wrong, (_, right) -> right.replaceAll("[0-9a-f]{64}", "0".repeat(64)));
-        final var fills = fills(root);
-        try (var server = serving(files); var repository = repository(server)) {
-            assertInstanceOf(UntrustedContentException.class, refusal(fills, repository).getCause());
-        }
-    }
-
-    /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */
-    @ParameterizedTest
-    @CsvSource({ "404, 1", "503, 4" })
-    void remembersOnlyWhatTheFirstMirrorDoesNotHave(final int first, final int requests, @TempDir final Path root)
-            throws Exception {
-        final var fills = fills(root);
-        try (var server = serving(Map.of("/one/" + JAR, status(first)));
-                var repository = repository(server, 1000, "/one/", "/two/")) {
-            for (var i = 0; i < 2; i++) {
-                assertEquals(FillException.Reason.NOT_FOUND, refusal(fills, repository).reason());
-            }
-            assertEquals(requests, server.requests().size());
-        }
-    }
-
-    /** The repository's own freshness, which is zero here, is for content that can change. */
-    @ParameterizedTest
-    @ValueSource(strings = { "", ".sha1", ".asc" })
-    void asksForStoredFilesOnlyOnce(final String suffix, @TempDir final Path root) throws Exception {
-        final var file = new MavenFile(JAR + suffix);
-        final var fills = fills(root);
-        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(hex("SHA-1")),
-                "/" + JAR + ".asc", file("-----BEGIN PGP SIGNATURE-----"))); var repository = repository(server)) {
-            var asked = 0;
-            for (var i = 0; i < 2; i++) {
-                try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
-                    request.open().close();
-                }
-                asked = i == 0 ? server.requests().size() : asked;
-            }
-            assertEquals(asked, server.requests().size());
-        }
-    }
-
-    private static Stream<String> checksums() {
-        return Stream.of(hex("SHA-1"), "0".repeat(40), "");
-    }
-
-    /** With the store and the fills that serve the artifact: only a right checksum lets it through. */
-    @ParameterizedTest
-    @MethodSource("checksums")
-    void storeRefusesArtifactWithoutRightChecksum(final String checksum, @TempDir final Path root) throws Exception {
-        final var files = checksum.isEmpty() ? Map.of("/" + JAR, file(CONTENT))
-                : Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(checksum));
-        final var fills = fills(root);
-        try (var server = serving(files);
-                var repository = repository(server);
-                var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {
-            if (checksum.equals(hex("SHA-1"))) {
-                request.open().close();
-            } else {
-                final var failure = assertThrows(FillException.class, request::open);
-                assertInstanceOf(UntrustedContentException.class, failure.getCause());
             }
         }
     }

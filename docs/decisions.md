@@ -1043,7 +1043,8 @@ does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
 first one is blocked. A stale path on which the upstream keeps failing can win
 the one try after each pause and start the next one, which keeps the others
-stale. A clock that is set back makes copies seem younger.
+stale. A clock that is set back makes copies seem younger, and those from after
+the new time count as expired, Maven's checksum files and signatures included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1212,11 +1213,11 @@ A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
 take more than its share. With forwarding headers evaluated, Quarkus reduces a
 repeated `Host` to its first value before nucleus sees it, and lets a trusted
-proxy's `X-Forwarded-Port` and `X-Forwarded-Proto` change its port, which can
-end in a 421, or in a client's choice among repositories that differ by port
-only, if the proxy passes on a client's own. The headers on content do not
-protect a UI on the same host, whose `script-src 'self'` would admit cached
-scripts: the UI needs a host that no `publicUrl` uses (#20).
+proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
+port, which can end in a 421, or in a client's choice among repositories that
+differ by port only, if the proxy passes on a client's own. The headers on
+content do not protect a UI on the same host, whose `script-src 'self'` would
+admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
 
 ## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
@@ -1231,11 +1232,11 @@ and nucleus has to see each client's address
 not notice when either is misconfigured.
 
 Decision: nucleus works behind any TLS proxy that alone reaches its port,
-overwrites `X-Forwarded-For`, removes every other `X-Forwarded` header, passes
-`Host` on, and neither caches, compresses nor cuts ranges. With
-`X-Forwarded-Proto`, `-Ssl` or `-Port`, Quarkus replaces the port in `Host`: a
-wrong port was accepted, and a `publicUrl` with a port of its own refused. Those
-that Traefik sets do no harm, since they name the port in `Host`.
+overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
+passes `Host` on, and neither caches, compresses nor cuts ranges. With one of
+those three, Quarkus replaces the port in `Host`: a wrong port was accepted, and
+a `publicUrl` with a port of its own refused. Those that Traefik sets do no
+harm, since they name the port in `Host`.
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is

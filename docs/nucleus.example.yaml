@@ -11,18 +11,18 @@
 # works too:
 # - quarkus.http.host: an address that only the proxy reaches, such as 127.0.0.1
 #   if both run on one machine. The default is every address. On loopback, every
-#   local user counts as the proxy.
+#   local user counts as the proxy. In a container, do not publish the port.
 # - quarkus.http.proxy.trusted-proxies: the proxy, by address or range. The
 #   default is 127.0.0.1 and ::1/128. Behind a proxy that is not named here, all
 #   clients share one client's limit of downloads. Write an IPv6 address with
 #   /128, since a bare one never matches, and never leave the setting empty, or
 #   every client is believed.
-# - The proxy overwrites X-Forwarded-For, removes every other X-Forwarded header
-#   (those that Traefik sets do no harm), passes Host on, and neither caches,
-#   compresses nor cuts ranges. If it appends to X-Forwarded-For, every client
-#   can choose its own address. With the other headers, a request can get a 421,
-#   or a client can choose among the repositories of one host by port. In nginx,
-#   all five lines together:
+# - The proxy overwrites X-Forwarded-For, removes X-Forwarded-Port, -Proto and
+#   -Ssl (those that Traefik sets do no harm), passes Host on, and neither
+#   caches, compresses nor cuts ranges. If it appends to X-Forwarded-For, every
+#   client can choose its own address. With one of the other three, a request can
+#   get a 421, or a client can choose among the repositories of one host by port.
+#   In nginx, all five lines together:
 #     proxy_set_header Host $http_host;
 #     proxy_set_header X-Forwarded-For $remote_addr;
 #     proxy_set_header X-Forwarded-Port "";
