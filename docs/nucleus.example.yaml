@@ -57,6 +57,18 @@ repositories:
     # Optional: the most this repository may take of the store. Content shared
     # with another repository counts in full in both.
     quota: 20 GiB
+    # Optional, with the defaults shown: how long content that can change, such
+    # as an index or a tag, is served without asking the upstream again. Release
+    # files never change and are not asked for again while they are stored. All
+    # durations are whole seconds, minutes, hours or days.
+    ttl: 10 minutes
+    # How much longer it may be served while the upstream fails. Someone who can
+    # block the upstream can hold back updates for that long.
+    maxStale: 7 days
+    # When the upstream says that such content is gone: stop serving it, or keep
+    # the copy. A private registry that answers 404 to an expired login looks the
+    # same, so keep can be the better choice there.
+    whenRemoved: stop
 
   npm:
     format: npm
