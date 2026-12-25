@@ -34,6 +34,8 @@ public final class ConfigLoader {
     private static final int HTTPS_PORT = 443;
     private static final int MAX_PORT = 65_535;
 
+    private static final Pattern SIZE = Pattern.compile("(0*[1-9][0-9]*) (MiB|GiB|TiB)");
+
     /** A character outside printable ASCII, an escape, an empty segment or a dot segment. */
     private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|%|//|/\\.\\.?(/|$)");
 
@@ -50,7 +52,8 @@ public final class ConfigLoader {
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        YamlNode.read(file).only("repositories").get("repositories").mapping().forEach((name, node) -> {
+        final var root = YamlNode.read(file).only("repositories", "store");
+        root.get("repositories").mapping().forEach((name, node) -> {
             final var repository = repository(name, node, environment);
             final var owner = owners.putIfAbsent(repository.publicUrl(), name);
             if (owner != null) {
@@ -58,14 +61,50 @@ public final class ConfigLoader {
             }
             repositories.add(repository);
         });
-        return new NucleusConfig(repositories);
+        return new NucleusConfig(repositories, store(root.get("store")));
+    }
+
+    private static Store store(final YamlNode node) {
+        node.only("directory", "quota");
+        return new Store(absolutePath(node.get("directory")), size(node.get("quota")));
+    }
+
+    /** A size such as {@code 20 GiB}, in bytes. */
+    private static long size(final YamlNode node) {
+        final var size = SIZE.matcher(node.text());
+        if (!size.matches()) {
+            throw node.error("must be a whole number of MiB, GiB or TiB above zero, such as 20 GiB");
+        }
+        final var unit = switch (size.group(2)) {
+            case "MiB" -> 1L << 20;
+            case "GiB" -> 1L << 30;
+            default -> 1L << 40;
+        };
+        try {
+            return Math.multiplyExact(Long.parseLong(size.group(1)), unit);
+        } catch (final NumberFormatException | ArithmeticException _) { // the former quotes the digits
+            throw node.error("is too large");
+        }
+    }
+
+    private static Path absolutePath(final YamlNode node) {
+        final var problem = "must be an absolute path";
+        try {
+            final var path = Path.of(node.text());
+            if (!path.isAbsolute()) {
+                throw node.error(problem);
+            }
+            return path;
+        } catch (final InvalidPathException _) { // its message quotes the path
+            throw node.error(problem);
+        }
     }
 
     private static Repository repository(final String name, final YamlNode node,
             final Map<String, String> environment) {
-        node.only("format", "publicUrl", "upstreams");
+        node.only("format", "publicUrl", "upstreams", "quota");
         return new Repository(name, format(node.get("format")), url(node.get("publicUrl")),
-                upstreams(node.get("upstreams"), environment));
+                upstreams(node.get("upstreams"), environment), node.find("quota").map(ConfigLoader::size));
     }
 
     private static Format format(final YamlNode node) {
@@ -137,17 +176,9 @@ public final class ConfigLoader {
                 throw node.error("names a file without a PEM certificate");
             }
             return certificates;
-        } catch (final IOException | InvalidPathException | CertificateException e) {
+        } catch (final IOException | CertificateException e) {
             throw unreadable(node, e);
         }
-    }
-
-    private static Path absolutePath(final YamlNode node) {
-        final var file = Path.of(node.text());
-        if (!file.isAbsolute()) {
-            throw node.error("must be an absolute path");
-        }
-        return file;
     }
 
     /** Names only the cause's class: it may quote the path or the file, either of which may be a misplaced secret. */
@@ -184,7 +215,7 @@ public final class ConfigLoader {
     private static Secret fromFile(final YamlNode node) {
         try {
             return secret(node, Files.readString(absolutePath(node)).replaceFirst("\\r?\\n\\z", ""));
-        } catch (final IOException | InvalidPathException e) {
+        } catch (final IOException e) {
             throw unreadable(node, e);
         }
     }

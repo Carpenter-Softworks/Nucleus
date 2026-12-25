@@ -8,6 +8,22 @@
 # link depends on forwarding headers. If you switch them on in Quarkus, name the
 # proxy in quarkus.http.proxy.trusted-proxies, since Quarkus otherwise believes
 # every client, and have the proxy overwrite them with the public host and port.
+
+# Where cached files are. Their index is in PostgreSQL.
+store:
+  # An absolute path on one file system, created if it is missing. Only one
+  # nucleus may use it. If its content and the database do not belong together,
+  # such as when a volume is not mounted, nucleus does not start: see
+  # operations.md.
+  directory: /var/lib/nucleus
+  # The most that content may take, downloads under way included: a whole number
+  # of MiB, GiB or TiB. When a download does not fit, what was not used for
+  # longest goes. No default, since only you know what else needs the disk. Stay
+  # more than 1 GiB below the disk's size: a download that would leave less than
+  # that free is refused. Content is only removed to keep to a quota, never to
+  # free the disk for something else.
+  quota: 200 GiB
+
 repositories:
   # The name: letters, digits and hyphens, starting with a letter or digit.
   maven:
@@ -37,6 +53,9 @@ repositories:
     upstreams:
       - url: https://repo.maven.apache.org/maven2/
       - url: https://maven-mirror.example.net/maven2/
+    # Optional: the most this repository may take of the store. Content shared
+    # with another repository counts in full in both.
+    quota: 20 GiB
 
   npm:
     format: npm

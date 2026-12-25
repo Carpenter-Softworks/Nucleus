@@ -39,6 +39,15 @@ REST needs it, called from a virtual thread and awaited; of vertx-web only
 `RoutingContext`, to learn that a response is over, and no routes (ADR-10); of
 Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
 
+## Store
+
+Only `Space` deletes blobs while nucleus runs, under the lock that excludes
+publications, and only `Recovery` does at start. Entries go before their files.
+No statement may delete from `first_use`. A test that records content in the
+shared test database, or opens a `BlobStore` on it, empties `cache_entry` and
+`blob` around itself (`IndexTables`), or a later start in that run can be
+refused.
+
 ## Responses
 
 Adapters answer requests for content through `FillResponder`. `Answer` in `core`

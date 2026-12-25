@@ -861,3 +861,52 @@ the next request opens new ones. Three jars join the closure of ADR-14.
 to an address in the URL, and connects to nothing but the addresses returned.
 **Guard:** watcher: `UpstreamClientTest`, `refusesNameThatResolvesToLoopback`,
 `refusesAddressInTheUrl` and `connectsOnlyToTheCheckedAddresses`.
+
+## ADR-22: The store makes room for fills, with one lock against publications
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: a blob that was renamed into place and has no entry yet looks like
+garbage, and content whose last entry is gone can be published again at that
+moment. Quotas have to hold while files grow.
+
+Decision: a publication holds a shared lock from before the rename until its
+entry is committed; removing index rows and their files holds it exclusively,
+rows first. A fill takes room before it writes: all of a declared length at
+once, otherwise with each chunk. If a quota has no room, the fill's own thread
+collects unreferenced content and then, if that is not enough, evicts what was
+not used for longest, until the quota is at most 90% full, or less if the fill
+needs it. Shared content counts in full in each repository and once overall.
+
+A fill that finds no room beside the running downloads, or that would leave less
+than 1 GiB of the disk free, gets the 503 of
+[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503); content
+larger than a quota gets a 502, since waiting does not help. Neither evicts
+anything for it, and hits are served all the while. A request whose content was
+evicted before it could be opened tries once more, and gets the same 503 if that
+happens again.
+
+Leftovers of a crash are removed before the store opens. A start is refused, and
+nothing deleted, if the index lists content and none of it is intact on disk, or
+if there is content on disk and the database is empty.
+
+Rejected:
+
+- **Locks in the database.** They would hold between processes, at the price of
+  a transaction kept open across disk syncs.
+- **A background collector with a grace period.** Quotas would be overrun
+  between its runs, and content published again at the wrong moment could still
+  be lost.
+- **Deleting the files when the database is empty.** An empty database most
+  likely means that the first-use history is lost, which the operator has to
+  know before every artifact is trusted anew.
+
+Consequences: a fill can wait for an eviction. Access times are recorded to the
+hour, so order within an hour is approximate. An evicted file that a client
+still reads keeps its disk space, which only the free-space check sees. Eviction
+never leaves an index entry pointing at a file it removed.
+
+**Premise:** one process uses a store directory and its database.
+**Guard:** watcher: before a second instance, or a rolling restart that
+overlaps, is supported, move the exclusion into the database.

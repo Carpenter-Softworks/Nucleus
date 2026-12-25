@@ -4,3 +4,7 @@ repositories:
     publicUrl: https://npm.example.org/
     upstreams:
       - url: https://registry.example.net/
+store:
+  # Below target/, so that a test run leaves nothing elsewhere on the machine.
+  directory: '${project.build.directory}/store'
+  quota: 1 GiB

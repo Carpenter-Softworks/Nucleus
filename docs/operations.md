@@ -81,3 +81,38 @@ the path at the end. Find out why before you change the configuration.
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## What survives a crash
+
+Once a client has received the last byte of a download, its content and its
+index entry survive a crash of nucleus, of PostgreSQL or of the machine, power
+loss included. This needs disks that honour a flush, and PostgreSQL with `fsync`
+and `synchronous_commit` on, which is its default. A crash loses at most
+downloads that were still running; they are fetched again. The first digest seen
+for an immutable path is committed before its content is stored, and neither
+eviction nor the clean-up at start removes it. Not promised: content altered in
+place with the same length is not noticed.
+
+## Starting with an empty store
+
+If the index lists content and none of it is intact in the store directory,
+nucleus refuses to start. Check first that the volume is mounted. If the files
+really are lost, or the database was restored without them, stop nucleus, run
+`BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` and start again.
+Never delete from `first_use`.
+
+## Starting with an empty database
+
+If the store directory holds content and nucleus's tables in the database are
+empty, nucleus refuses to start: the record of which bytes each artifact had
+first is probably lost with the database. Check first that nucleus uses the
+right database, then restore it from a backup. Only if there is none, empty the
+store directory and start again. From then on nucleus trusts the first bytes it
+sees for every artifact.
+
+## One nucleus per store
+
+Run only one nucleus on a store directory and on a database. A second one would
+remove the files and index entries of the first, and nucleus does not detect it.
+This includes an upgrade in which the new instance starts before the old one has
+stopped.
