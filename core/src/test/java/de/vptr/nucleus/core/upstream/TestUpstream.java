@@ -28,11 +28,12 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 import de.vptr.nucleus.core.config.AddressRange;
+import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Upstream;
 
 /**
  * An HTTPS server on the loopback address that writes what a test tells it to, broken framing included. Its certificate
- * is for {@code localhost} and {@code up.test}.
+ * is for {@code localhost}, {@code up.test}, {@code cdn.test} and {@code xn--bcher-kva.test}.
  */
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 final class TestUpstream implements Closeable {
@@ -62,6 +63,16 @@ final class TestUpstream implements Closeable {
     /** A server that gives every request the same answer. */
     static TestUpstream answering(final String response) throws IOException {
         return new TestUpstream((server, out) -> send(out, response));
+    }
+
+    /** A server that gives its requests these answers in turn, then the last one again. */
+    static TestUpstream inTurn(final String... responses) throws IOException {
+        return new TestUpstream(
+                (server, out) -> send(out, responses[Math.min(server.requests().size(), responses.length) - 1]));
+    }
+
+    static String redirect(final int status, final String target) {
+        return response(status, "", "Location: " + target, "Content-Length: 0");
     }
 
     /** A head with these lines after the status line, followed by the body. */
@@ -94,14 +105,18 @@ final class TestUpstream implements Closeable {
         return new Upstream(url, Optional.empty(), Set.of(), loopback(), List.of(certificate()));
     }
 
-    /** A client with short timeouts whose names all lead to the loopback address. */
-    static UpstreamClient client(final Duration read) throws GeneralSecurityException, IOException {
-        return new UpstreamClient(upstream(URI.create("https://up.test/")), (host, cause) -> {
-        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10), read);
+    /** An upstream at {@code up.test} on the first server, with the second server as {@code cdn.test}. */
+    static Upstream upstream(final TestUpstream origin, final TestUpstream cdn,
+            final Optional<Credentials> credentials) {
+        return new Upstream(origin.url("up.test", "/"), credentials, Set.of("cdn.test:" + cdn.port()), loopback(),
+                List.of(certificate()));
     }
 
-    static UpstreamClient client() throws GeneralSecurityException, IOException {
-        return client(Duration.ofSeconds(10));
+    /** A client of this upstream whose names all lead to the loopback address. */
+    static UpstreamClient clientOf(final Upstream upstream) throws GeneralSecurityException, IOException {
+        return new UpstreamClient(upstream, (host, cause) -> {
+        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10),
+                Duration.ofSeconds(10));
     }
 
     URI url(final String host, final String path) {
@@ -114,6 +129,18 @@ final class TestUpstream implements Closeable {
 
     int port() {
         return this.socket.getLocalPort();
+    }
+
+    /**
+     * A client of this server as {@code up.test}, with a short read timeout; all names lead to the loopback address.
+     */
+    UpstreamClient client(final Duration read) throws GeneralSecurityException, IOException {
+        return new UpstreamClient(upstream(this.url()), (host, cause) -> {
+        }, host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, Duration.ofSeconds(10), read);
+    }
+
+    UpstreamClient client() throws GeneralSecurityException, IOException {
+        return this.client(Duration.ofSeconds(10));
     }
 
     /** The complete heads of the requests so far. */
@@ -196,8 +223,9 @@ final class TestUpstream implements Closeable {
                     final var keytool =
                             new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
                                     "-genkeypair", "-keyalg", "EC", "-alias", "upstream", "-dname", "CN=localhost",
-                                    "-ext", "SAN=dns:localhost,dns:up.test", "-keystore", store.toString(),
-                                    "-storetype", "PKCS12", "-storepass", password).inheritIO().start();
+                                    "-ext", "SAN=dns:localhost,dns:up.test,dns:cdn.test,dns:xn--bcher-kva.test",
+                                    "-keystore", store.toString(), "-storetype", "PKCS12", "-storepass", password)
+                                    .inheritIO().start();
                     if (keytool.waitFor() != 0) {
                         throw new IllegalStateException("keytool failed");
                     }

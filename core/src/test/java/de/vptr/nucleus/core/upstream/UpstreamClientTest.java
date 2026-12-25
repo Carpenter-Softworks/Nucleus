@@ -80,6 +80,23 @@ class UpstreamClientTest {
     }
 
     @Test
+    void reachesHostWithUmlaut() throws IOException, GeneralSecurityException {
+        final var lookups = new ArrayList<String>();
+        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+                var client = new UpstreamClient(TestUpstream.upstream(server.url("xn--bcher-kva.test", "/")),
+                        (host, cause) -> {
+                        }, host -> {
+                            lookups.add(host);
+                            return new InetAddress[] { InetAddress.getLoopbackAddress() };
+                        }, Duration.ofSeconds(10), Duration.ofSeconds(10));
+                var answer = client.get(server.url("xn--bcher-kva.test", "/"), "*/*", 100)) {
+            assertEquals("content", text(answer));
+            assertEquals(List.of("xn--bcher-kva.test"), lookups);
+            assertTrue(server.requests().getFirst().contains("Host: xn--bcher-kva.test:" + server.port() + "\r\n"));
+        }
+    }
+
+    @Test
     void triesTheNextAddress() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok("content"));
                 var client = new UpstreamClient(TestUpstream.upstream(server.url()), (host, cause) -> {
@@ -93,7 +110,7 @@ class UpstreamClientTest {
     @Test
     void sendsExactlyTheseHeaders() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = TestUpstream.client();
+                var client = server.client();
                 var answer = client.get(server.url("up.test", "/a/b?c=d"), "text/html", 100)) {
             assertEquals(200, answer.status());
             assertEquals(
@@ -106,7 +123,7 @@ class UpstreamClientTest {
     @Test
     void sendsNoCookieBack() throws IOException, GeneralSecurityException {
         final var response = TestUpstream.response(200, "", "Content-Length: 0", "Set-Cookie: session=1");
-        try (var server = TestUpstream.answering(response); var client = TestUpstream.client()) {
+        try (var server = TestUpstream.answering(response); var client = server.client()) {
             try (var answer = client.get(server.url(), "*/*", 100)) {
                 assertEquals(Map.of("content-length", "0"), answer.headers());
             }
@@ -128,7 +145,7 @@ class UpstreamClientTest {
                     TestUpstream.response(200, "", "Content-Length: " + compressed.length, "Content-Encoding: gzip"));
             out.write(compressed);
             out.flush();
-        }); var client = TestUpstream.client(); var answer = client.get(server.url(), "*/*", 100)) {
+        }); var client = server.client(); var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals("gzip", answer.headers().get("content-encoding"));
             assertArrayEquals(compressed, answer.body().readAllBytes());
         }
@@ -139,7 +156,7 @@ class UpstreamClientTest {
     void returnsOtherAnswers(final int status) throws IOException, GeneralSecurityException {
         final var response = TestUpstream.response(status, "why", "Content-Length: 3", "X-Twice: a", "x-twice: b");
         try (var server = TestUpstream.answering(response);
-                var client = TestUpstream.client();
+                var client = server.client();
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(status, answer.status());
             assertEquals("a, b", answer.headers().get("x-twice"));
@@ -151,7 +168,7 @@ class UpstreamClientTest {
     @Test
     void returnsBodilessAnswer() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.response(304, ""));
-                var client = TestUpstream.client();
+                var client = server.client();
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(304, answer.status());
             assertEquals(OptionalLong.of(0), answer.length());
@@ -164,7 +181,7 @@ class UpstreamClientTest {
             "Transfer-Encoding: chunked\r\n\r\n7\r\ncontent\r\n0\r\n\r\n" })
     void acceptsContentOfExactlyTheLimit(final String rest) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering("HTTP/1.1 200 OK\r\n" + rest);
-                var client = TestUpstream.client();
+                var client = server.client();
                 var answer = client.get(server.url(), "*/*", 7)) {
             assertEquals("content", text(answer));
         }
@@ -172,7 +189,7 @@ class UpstreamClientTest {
 
     @Test
     void reusesConnectionThatWasReadToTheEnd() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = TestUpstream.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
             for (var i = 0; i < 2; i++) {
                 try (var answer = client.get(server.url(), "*/*", 100)) {
                     assertEquals('c', answer.body().read());
@@ -187,7 +204,7 @@ class UpstreamClientTest {
 
     @Test
     void hasNoConnectionLimitOfItsOwn() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = TestUpstream.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
             final var open = new ArrayList<UpstreamAnswer>();
             for (var i = 0; i < 8; i++) {
                 open.add(client.get(server.url(), "*/*", 100));
@@ -217,7 +234,7 @@ class UpstreamClientTest {
             } finally {
                 written.complete(sent);
             }
-        }); var client = TestUpstream.client()) {
+        }); var client = server.client()) {
             try (var answer = client.get(server.url(), "*/*", length)) {
                 assertEquals(0, answer.body().read());
             }
@@ -236,9 +253,7 @@ class UpstreamClientTest {
                 pause(Duration.ofMillis(250));
                 TestUpstream.send(out, content.substring(i, i + 1));
             }
-        });
-                var client = TestUpstream.client(Duration.ofSeconds(2));
-                var answer = client.get(server.url(), "*/*", 100)) {
+        }); var client = server.client(Duration.ofSeconds(2)); var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(content, text(answer));
         }
     }

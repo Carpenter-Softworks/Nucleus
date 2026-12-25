@@ -1,0 +1,98 @@
+package de.vptr.nucleus.core.upstream;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.HttpResponse;
+
+import de.vptr.nucleus.core.config.Upstream;
+
+/**
+ * Which URLs of an upstream may be fetched, and where a redirect leads. A URL is read through {@link URI}'s parts, from
+ * which the client takes its destination too, so what is checked is what is connected to.
+ */
+final class TargetRules {
+
+    private static final int HTTPS_PORT = 443;
+    private static final Set<Integer> REDIRECTS = Set.of(301, 302, 303, 307, 308);
+
+    private final String origin;
+    private final Set<String> allowed;
+
+    TargetRules(final Upstream upstream) {
+        this.origin = hostAndPort(upstream.url());
+        // The configuration leaves the default port out.
+        this.allowed = Stream
+                .concat(Stream.of(this.origin),
+                        upstream.allowedHosts().stream()
+                                .map(host -> host.matches(".*:\\d+") ? host : host + ":" + HTTPS_PORT))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The {@code host:port} of a URL with a host, as it is compared and shown. */
+    private static String hostAndPort(final URI url) {
+        return url.getHost().toLowerCase(Locale.ROOT) + ":" + (url.getPort() < 0 ? HTTPS_PORT : url.getPort());
+    }
+
+    /**
+     * The {@code host:port} of a URL that may be fetched.
+     *
+     * @throws FetchDeniedException
+     *             for any other URL; its message quotes nothing but {@code host:port}
+     */
+    String check(final URI url) throws FetchDeniedException {
+        // Without a host that URI can read, the rest of the URL could be anything.
+        if (url.getHost() == null) {
+            throw new FetchDeniedException("a URL without a host");
+        }
+        final var host = hostAndPort(url);
+        if (!String.valueOf(url.getScheme()).matches("(?i)https")) {
+            throw new FetchDeniedException(host + ": not https");
+        }
+        if (url.getRawUserInfo() != null) {
+            throw new FetchDeniedException(host + ": a login in the URL");
+        }
+        if (!this.allowed.contains(host)) {
+            throw new FetchDeniedException(host + ": a host that is not allowed");
+        }
+        return host;
+    }
+
+    /** Whether this {@code host:port} is that of the upstream's URL, the only one that may get the login. */
+    boolean isOrigin(final String host) {
+        return this.origin.equals(host);
+    }
+
+    /**
+     * Where an answer redirects to, still to be checked. Empty for an answer that is none.
+     *
+     * @throws IOException
+     *             if the answer names several targets, or one that is no URI
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace") // its text quotes the target
+    static Optional<URI> redirect(final URI url, final HttpResponse response, final String host) throws IOException {
+        final var locations = response.getHeaders(HttpHeaders.LOCATION);
+        if (!REDIRECTS.contains(response.getCode()) || locations.length == 0) {
+            return Optional.empty();
+        }
+        final var unreadable = host + ": status " + response.getCode() + " with an unreadable Location";
+        if (locations.length > 1) {
+            throw new IOException(unreadable);
+        }
+        try {
+            final var target = new URI(locations[0].getValue());
+            // URI.resolve follows RFC 2396, which drops the last segment of the path before a bare query.
+            return Optional.of(locations[0].getValue().startsWith("?")
+                    ? URI.create(url.toString().split("[?#]", 2)[0] + target) : url.resolve(target));
+        } catch (final URISyntaxException e) {
+            throw new IOException(unreadable);
+        }
+    }
+}

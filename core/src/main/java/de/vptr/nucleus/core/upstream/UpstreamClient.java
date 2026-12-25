@@ -5,16 +5,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,6 +42,7 @@ import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
+import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Upstream;
 
 /** Fetches from one upstream and its allowed hosts. Safe for concurrent use. */
@@ -48,8 +52,11 @@ public final class UpstreamClient implements Closeable {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
     private static final int MAX_REASONS = 10;
+    private static final int MAX_REDIRECTS = 5;
 
     private final CloseableHttpClient client;
+    private final TargetRules targets;
+    private final Optional<Credentials> credentials;
 
     /** Trusts the upstream's own certificate authorities if it names any, else the JVM's. */
     public UpstreamClient(final Upstream upstream, final CertificateListener listener)
@@ -59,6 +66,8 @@ public final class UpstreamClient implements Closeable {
 
     UpstreamClient(final Upstream upstream, final CertificateListener listener, final Lookup lookup,
             final Duration connect, final Duration read) throws GeneralSecurityException, IOException {
+        this.targets = new TargetRules(upstream);
+        this.credentials = upstream.credentials();
         final var tls = new DefaultClientTlsStrategy(tlsContext(upstream.authorities()),
                 HostnameVerificationPolicy.BUILTIN, null);
         final var connections = PoolingHttpClientConnectionManagerBuilder.create()
@@ -112,6 +121,10 @@ public final class UpstreamClient implements Closeable {
 
     /**
      * Returns the final answer, whatever its status, except 5xx and 429. The caller closes it.
+     * <p>
+     * Only https URLs of the upstream's own {@code host:port} and of its allowed hosts are fetched, and redirects are
+     * followed under the same rule, at most five of them. The upstream's login goes to the {@code host:port} of its URL
+     * only, and no longer once a redirect has led elsewhere.
      *
      * @param accept
      *            the {@code Accept} header
@@ -125,17 +138,39 @@ public final class UpstreamClient implements Closeable {
      *             if the answer cannot be used
      */
     public UpstreamAnswer get(final URI url, final String accept, final long maxBytes) throws IOException {
-        final var host = url.getHost() + ":" + (url.getPort() < 0 ? 443 : url.getPort());
-        final var request = new HttpGet(url);
-        request.setHeader(HttpHeaders.ACCEPT, accept);
-        request.setHeader(HttpHeaders.ACCEPT_ENCODING, "identity");
-        final var response = this.send(request, host);
-        try {
-            return answer(request, response, host, maxBytes);
-        } catch (final IOException e) {
+        var target = url;
+        var atOrigin = true;
+        for (var redirects = 0;; redirects++) {
+            final var host = this.targets.check(target);
+            // Never true again after one request elsewhere, which could choose what the login is sent for.
+            atOrigin &= this.targets.isOrigin(host);
+            final var request = new HttpGet(target);
+            request.setHeader(HttpHeaders.ACCEPT, accept);
+            request.setHeader(HttpHeaders.ACCEPT_ENCODING, "identity");
+            if (atOrigin) {
+                this.credentials.ifPresent(login -> request.setHeader(HttpHeaders.AUTHORIZATION, basic(login)));
+            }
+            final var response = this.send(request, host);
+            try {
+                final var next = TargetRules.redirect(target, response, host);
+                if (next.isEmpty()) {
+                    return answer(request, response, host, maxBytes);
+                }
+                if (redirects == MAX_REDIRECTS) {
+                    throw new IOException(host + ": more than five redirects");
+                }
+                target = next.get();
+            } catch (final IOException e) {
+                request.cancel();
+                throw e;
+            }
             request.cancel();
-            throw e;
         }
+    }
+
+    private static String basic(final Credentials login) {
+        return "Basic " + Base64.getEncoder()
+                .encodeToString((login.username() + ":" + login.password().reveal()).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Sends the request and reads the head of the answer. */

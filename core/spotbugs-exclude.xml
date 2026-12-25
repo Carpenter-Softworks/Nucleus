@@ -13,4 +13,11 @@
     <Method name="allowedHost" />
     <Bug pattern="IMPROPER_UNICODE" />
   </Match>
+  <!-- Hosts are compared in their ASCII form, before the client is called. This only turns back what
+       the client did to that form, and decides nothing. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.upstream.AddressGuard" />
+    <Method name="resolve" />
+    <Bug pattern="IMPROPER_UNICODE" />
+  </Match>
 </FindBugsFilter>

@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.upstream;
 
+import java.net.IDN;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
@@ -33,10 +34,12 @@ final class AddressGuard extends SystemDefaultDnsResolver {
      */
     @Override
     public InetAddress[] resolve(final String host) throws UnknownHostException {
-        final var addresses = this.lookup.lookup(host);
+        // The client passes on the Unicode form of an "xn--" name, which DNS does not know.
+        final var name = IDN.toASCII(host);
+        final var addresses = this.lookup.lookup(name);
         if (Arrays.stream(addresses).anyMatch(this::isRefused)) {
-            final var refused = new UnknownHostException(host);
-            refused.initCause(new FetchDeniedException(host + ": an address that is not public"));
+            final var refused = new UnknownHostException(name);
+            refused.initCause(new FetchDeniedException(name + ": an address that is not public"));
             throw refused;
         }
         return addresses;

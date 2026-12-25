@@ -22,6 +22,7 @@ import javax.net.ssl.SSLHandshakeException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Upstream;
@@ -36,6 +37,12 @@ class UpstreamFailureTest {
             throws GeneralSecurityException, IOException {
         return new UpstreamClient(upstream, (host, cause) -> this.rejected.add(host + " " + cause.getMessage()),
                 host -> new InetAddress[] { InetAddress.getLoopbackAddress() }, connect, LONG);
+    }
+
+    /** The upstream of this server, which may also send to {@code other.test}, a name its certificate is not for. */
+    private static Upstream otherAllowed(final TestUpstream server) {
+        return new Upstream(server.url(), Optional.empty(), Set.of("other.test:" + server.port()),
+                TestUpstream.loopback(), List.of(TestUpstream.certificate()));
     }
 
     /** The failure of the request itself, whose text must be exactly this and carry nothing of the library's. */
@@ -75,7 +82,7 @@ class UpstreamFailureTest {
     @Test
     void reportsCertificateForAnotherName() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = this.client(TestUpstream.upstream(server.url()), LONG)) {
+                var client = this.client(otherAllowed(server), LONG)) {
             final var url = server.url("other.test", "/");
 
             assertFails(UpstreamUnavailableException.class, "other.test:" + server.port() + ": SSLHandshakeException",
@@ -105,9 +112,8 @@ class UpstreamFailureTest {
     void reportsCertificateOfEachAddress() throws IOException, GeneralSecurityException {
         final var loopback = InetAddress.getLoopbackAddress();
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = new UpstreamClient(TestUpstream.upstream(server.url()),
-                        (host, cause) -> this.rejected.add(host), host -> new InetAddress[] { loopback, loopback },
-                        LONG, LONG)) {
+                var client = new UpstreamClient(otherAllowed(server), (host, cause) -> this.rejected.add(host),
+                        host -> new InetAddress[] { loopback, loopback }, LONG, LONG)) {
             assertThrows(UpstreamUnavailableException.class, () -> client.get(server.url("other.test", "/"), "*/*", 7));
 
             assertEquals(Collections.nCopies(2, "other.test:" + server.port()), this.rejected);
@@ -136,7 +142,7 @@ class UpstreamFailureTest {
     @Test
     void silentHeadMeansUnavailable() throws IOException, GeneralSecurityException {
         try (var server = new TestUpstream((self, out) -> self.stall());
-                var client = TestUpstream.client(Duration.ofSeconds(1))) {
+                var client = server.client(Duration.ofSeconds(1))) {
             assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": SocketTimeoutException",
                     client, server.url());
         }
@@ -146,7 +152,7 @@ class UpstreamFailureTest {
     @ValueSource(ints = { 500, 503, 429 })
     void serverErrorsMeanUnavailable(final int status) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.response(status, "why", "Content-Length: 3"));
-                var client = TestUpstream.client()) {
+                var client = server.client()) {
             assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": status " + status, client,
                     server.url());
         }
@@ -157,9 +163,21 @@ class UpstreamFailureTest {
             "HTTP/1.1 200 OK\r\nContent-Length: signed-url\r\n\r\n",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: signed-url\r\n\r\n" })
     void malformedHeadIsNoConnectionError(final String head) throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(head); var client = TestUpstream.client()) {
+        try (var server = TestUpstream.answering(head); var client = server.client()) {
             assertFails(IOException.class, "up.test:" + server.port() + ": ClientProtocolException", client,
                     server.url());
+        }
+    }
+
+    /** The library's default limits, which nothing else here checks: too many lines, and one that is too long. */
+    @ParameterizedTest
+    @CsvSource({ "101, 1", "1, 8192" })
+    void refusesHugeHead(final int lines, final int length) throws IOException, GeneralSecurityException {
+        final var head = ("X: " + "a".repeat(length) + "\r\n").repeat(lines);
+        try (var server = TestUpstream.answering("HTTP/1.1 200 OK\r\n" + head + "Content-Length: 0\r\n\r\n");
+                var client = server.client()) {
+            assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": MessageConstraintException",
+                    client, server.url());
         }
     }
 
@@ -168,7 +186,7 @@ class UpstreamFailureTest {
         try (var server = new TestUpstream((self, out) -> {
             TestUpstream.send(out, TestUpstream.response(200, "content", "Connection: close"));
             out.close();
-        }); var client = TestUpstream.client()) {
+        }); var client = server.client()) {
             assertFails(IOException.class,
                     "up.test:" + server.port() + ": status 200 with neither a length nor chunking", client,
                     server.url());
@@ -177,7 +195,7 @@ class UpstreamFailureTest {
 
     @Test
     void refusesTooLargeContentThatIsDeclared() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("contents")); var client = TestUpstream.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.ok("contents")); var client = server.client()) {
             assertFails(IOException.class, "up.test:" + server.port() + ": status 200 with a body larger than allowed",
                     client, server.url());
         }
@@ -187,7 +205,7 @@ class UpstreamFailureTest {
     void refusesTooLargeContentThatIsCounted() throws IOException, GeneralSecurityException {
         final var response = TestUpstream.response(200, "8\r\ncontents\r\n0\r\n\r\n", "Transfer-Encoding: chunked");
         try (var server = TestUpstream.answering(response);
-                var client = TestUpstream.client();
+                var client = server.client();
                 var answer = client.get(server.url(), "*/*", 7)) {
             assertBodyFails(answer, "up.test:" + server.port() + ": a body larger than allowed");
         }
@@ -199,7 +217,7 @@ class UpstreamFailureTest {
         try (var server = new TestUpstream((self, out) -> {
             TestUpstream.send(out, "HTTP/1.1 200 OK\r\n" + rest);
             out.close();
-        }); var client = TestUpstream.client(); var answer = client.get(server.url(), "*/*", 100)) {
+        }); var client = server.client(); var answer = client.get(server.url(), "*/*", 100)) {
             final var failure = assertThrows(IOException.class, () -> answer.body().readAllBytes());
 
             assertTrue(String.valueOf(failure.getMessage()).matches("up.test:\\d+: \\w+Exception"), failure.toString());
@@ -212,9 +230,7 @@ class UpstreamFailureTest {
         try (var server = new TestUpstream((self, out) -> {
             TestUpstream.send(out, TestUpstream.response(200, "con", "Content-Length: 10"));
             self.stall();
-        });
-                var client = TestUpstream.client(Duration.ofSeconds(1));
-                var answer = client.get(server.url(), "*/*", 100)) {
+        }); var client = server.client(Duration.ofSeconds(1)); var answer = client.get(server.url(), "*/*", 100)) {
             assertBodyFails(answer, "up.test:" + server.port() + ": SocketTimeoutException");
         }
     }
