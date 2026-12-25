@@ -141,6 +141,13 @@ class SpaceTest {
         }
     }
 
+    /** Waits until the thread waits for something, or is over. */
+    private static void awaitParked(final Thread thread) {
+        while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(thread.getState())) {
+            Thread.onSpinWait();
+        }
+    }
+
     @Test
     void oldestContentGoesFirst() throws IOException {
         final var store = this.open(30);
@@ -241,10 +248,7 @@ class SpaceTest {
         final var started = new AtomicBoolean();
         final var steps = new RecordingSteps(this.root, this.index, step -> {
             if (step.startsWith("delete") && !started.getAndSet(true)) {
-                final var forgetter = Thread.ofVirtual().start(forgetting);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(forgetter.getState())) {
-                    Thread.onSpinWait();
-                }
+                awaitParked(Thread.ofVirtual().start(forgetting));
             }
         });
         final var store = BlobStore.open(this.root, steps, total(10), steps);
@@ -460,10 +464,7 @@ class SpaceTest {
         });
         final var steps = new RecordingSteps(this.root, this.index, step -> {
             if (step.startsWith("commit") && holding.get()) {
-                final var evictor = Thread.ofVirtual().start(eviction);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(evictor.getState())) {
-                    Thread.onSpinWait();
-                }
+                awaitParked(Thread.ofVirtual().start(eviction));
             }
         });
         final var store = BlobStore.open(this.root, steps, total(12), steps);

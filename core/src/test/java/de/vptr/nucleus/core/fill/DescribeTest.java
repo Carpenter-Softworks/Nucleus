@@ -1,6 +1,8 @@
 package de.vptr.nucleus.core.fill;
 
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
+import static de.vptr.nucleus.core.fill.Stored.UNUSED;
+import static de.vptr.nucleus.core.fill.TestCache.describing;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,7 +21,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.junit.jupiter.api.Test;
@@ -39,21 +40,12 @@ class DescribeTest {
 
     private static final byte[] CONTENT = Contents.ofLength(2 * HOLD_BACK + 1000);
     private static final Optional<String> TYPE = Optional.of("application/java-archive");
-    private static final ContentSource UNUSED = () -> {
-        throw new IOException("There must be no fetch");
-    };
 
     @TempDir
     private Path root;
 
     private static BlobRequest request(final TestCache cache, final ContentSource source) {
         return cache.fills().request(TestCache.JAR, "client", source);
-    }
-
-    private static FutureTask<Description> describing(final BlobRequest request) {
-        final var description = new FutureTask<>(request::describe);
-        Thread.ofVirtual().start(description);
-        return description;
     }
 
     /** The same upstream, which gives a content type. */

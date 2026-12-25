@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.fill;
 
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
+import static de.vptr.nucleus.core.fill.Stored.UNUSED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -56,9 +57,6 @@ class FillRaceTest {
     private static final int QUOTA = 256 * 1024;
     private static final byte[] CONTENT = Contents.ofLength(HOLD_BACK + 1000);
     private static final byte[] CORRUPTED = Contents.corrupted(CONTENT);
-    private static final ContentSource UNUSED = () -> {
-        throw new IOException("There must be no second fetch");
-    };
 
     @TempDir
     private Path root;
@@ -233,9 +231,7 @@ class FillRaceTest {
                 }
                 return Contents.sending(CONTENT, CONTENT).fetch();
             };
-            final var description =
-                    new FutureTask<>(cache.fills().request(TestCache.JAR, "client", upstream)::describe);
-            Thread.ofVirtual().start(description);
+            final var description = cache.describing(TestCache.JAR, upstream);
             final var reading = new Request(() -> {
                 meet(barrier);
                 return cache.open(upstream);
@@ -260,8 +256,7 @@ class FillRaceTest {
             final var barrier = new CyclicBarrier(3);
             final var upstream = new FedUpstream(OptionalLong.empty(), Contents.sha256(CONTENT));
             final var describer = cache.fills().request(TestCache.JAR, "client", upstream);
-            final var description = new FutureTask<>(describer::describe);
-            Thread.ofVirtual().start(description);
+            final var description = TestCache.describing(describer);
             upstream.send(CONTENT, 0, 1);
             cache.awaitParked(1);
             feedRest(upstream, barrier);
@@ -322,9 +317,7 @@ class FillRaceTest {
                         cache.fills().request(resources[victim % 2], "client", Contents.sending(CONTENT, CONTENT));
                 final var delay = random.nextInt(500_000);
                 if (random.nextBoolean()) {
-                    final var description = new FutureTask<>(request::describe);
-                    Thread.ofVirtual().start(description);
-                    descriptions.add(description);
+                    descriptions.add(TestCache.describing(request));
                 } else {
                     calledOff.add(new Request(request::open));
                 }

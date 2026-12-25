@@ -115,8 +115,7 @@ class LimitedFillTest {
         if (joining) {
             asked.awaitArrival();
         }
-        final var description = new FutureTask<>(cache.fills().request(other, "client", refused)::describe);
-        Thread.ofVirtual().start(description);
+        final var description = cache.describing(other, refused);
         if (joining) {
             cache.awaitParked(3);
             asked.open();

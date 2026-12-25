@@ -97,7 +97,7 @@ class ConfigLoaderTest {
     private static final String BAD_DIRECTORY = ":11: store.directory: ";
     private static final String BAD_QUOTA = ":12: store.quota: ";
     private static final String BAD_DURATION =
-            "must be a whole number of up to four digits of " + "seconds, minutes, hours or days, such as 10 minutes";
+            "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
     private static final String BAD_REMOVAL = "must be stop or keep";
 
     private static final Map<String, String> ENVIRONMENT =
