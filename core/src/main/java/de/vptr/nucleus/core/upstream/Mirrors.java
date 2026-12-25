@@ -1,0 +1,144 @@
+package de.vptr.nucleus.core.upstream;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.net.URI;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import de.vptr.nucleus.core.config.Upstream;
+
+/** The mirrors of one repository, asked in order (ADR-16). Safe for concurrent use. */
+public final class Mirrors implements Closeable {
+
+    /** What to ask a mirror for. It may take several requests, which then all go to the same mirror. */
+    @FunctionalInterface
+    public interface Question<T> {
+
+        /**
+         * Asks this mirror. It closes what it opened before it throws.
+         *
+         * @throws UpstreamUnavailableException
+         *             if the next mirror may be asked
+         * @throws IOException
+         *             if the search ends here
+         */
+        T ask(Mirror mirror) throws IOException;
+    }
+
+    /** Makes the client of one mirror. Tests pass their own resolver and time limits this way. */
+    @FunctionalInterface
+    interface Clients {
+        UpstreamClient of(Upstream upstream) throws GeneralSecurityException, IOException;
+    }
+
+    /** One of the mirrors. */
+    public static final class Mirror {
+
+        private final URI url;
+        private final UpstreamClient client;
+
+        private Mirror(final URI url, final UpstreamClient client) {
+            this.url = url;
+            this.client = client;
+        }
+
+        /**
+         * As {@link UpstreamClient#get}, for a path below this mirror's URL.
+         *
+         * @param path
+         *            a canonical path relative to the repository, without a leading slash. It is sent as it is
+         */
+        public UpstreamAnswer get(final String path, final String accept, final long maxBytes) throws IOException {
+            // Not URI.resolve, which reads "a:b/c" as a URL with the scheme "a". The mirror's URL ends in a slash.
+            return this.client.get(URI.create(this.url + path), accept, maxBytes);
+        }
+
+        /** The host of the mirror's URL, with the port if the URL names one. For messages. */
+        public String host() {
+            return this.url.getRawAuthority();
+        }
+    }
+
+    private final String identity;
+    private final List<Mirror> inOrder = new ArrayList<>();
+
+    /**
+     * Takes about 0.1 s, for the identity.
+     *
+     * @param upstreams
+     *            at least one, in the order they are asked
+     * @param bodyTime
+     *            as for {@link UpstreamClient}
+     */
+    public Mirrors(final List<Upstream> upstreams, final RefusalListener listener, final Duration bodyTime)
+            throws GeneralSecurityException, IOException {
+        this(upstreams, upstream -> new UpstreamClient(upstream, listener, bodyTime));
+    }
+
+    Mirrors(final List<Upstream> upstreams, final Clients clients) throws GeneralSecurityException, IOException {
+        this.identity = UpstreamIdentity.of(upstreams);
+        try {
+            for (final var upstream : upstreams) {
+                this.inOrder.add(new Mirror(upstream.url(), clients.of(upstream)));
+            }
+        } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {
+            this.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Puts the question to the mirrors in order until one does not fail with an {@link UpstreamUnavailableException}.
+     * Whatever else it returns or throws ends the search.
+     *
+     * @throws UpstreamUnavailableException
+     *             if every mirror was unavailable. With several mirrors it names all their failures and has them as
+     *             suppressed exceptions
+     */
+    public <T> T ask(final Question<T> question) throws IOException {
+        final var failures = new ArrayList<UpstreamUnavailableException>();
+        for (final var mirror : this.inOrder) {
+            try {
+                return question.ask(mirror);
+            } catch (final UpstreamUnavailableException e) {
+                failures.add(e);
+            }
+        }
+        if (failures.size() == 1) {
+            throw failures.getFirst();
+        }
+        final var all = new UpstreamUnavailableException(
+                failures.stream().map(Throwable::getMessage).collect(Collectors.joining("; ")));
+        failures.forEach(all::addSuppressed);
+        throw all;
+    }
+
+    /**
+     * What content from these mirrors is cached under, for {@code ResourceKey.upstream()}. It changes with the URL, the
+     * login or the order of the mirrors (ADR-17). It names the first mirror's host and holds no credential in readable
+     * form.
+     */
+    public String identity() {
+        return this.identity;
+    }
+
+    /** Closes every client, with the answers that are still open. */
+    @Override
+    public void close() throws IOException {
+        closeAll(this.inOrder.stream().map(mirror -> mirror.client).iterator());
+    }
+
+    /** Closes each of them, also after one has thrown. */
+    static void closeAll(final Iterator<? extends Closeable> rest) throws IOException {
+        if (rest.hasNext()) {
+            try (Closeable _ = rest.next()) {
+                closeAll(rest);
+            }
+        }
+    }
+}
