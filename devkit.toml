@@ -10,16 +10,7 @@ commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 [java.unused-methods]
 accepted = [
   # Waiting for code that is not built yet.
-  { method = "de.vptr.nucleus.app.PathFilter#path(io.vertx.ext.web.RoutingContext)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.config.NucleusConfig#find(java.util.List,java.lang.String)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.config.NucleusConfig#largestFile(de.vptr.nucleus.core.config.Repository,int)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.app.fill.FillResponder#notFound(io.vertx.ext.web.RoutingContext)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
   { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
-  { method = "de.vptr.nucleus.core.maven.MavenFile#of(java.lang.String)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.maven.MavenRepository#resource(de.vptr.nucleus.core.maven.MavenFile)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.maven.MavenRepository#source(de.vptr.nucleus.core.maven.MavenFile)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },

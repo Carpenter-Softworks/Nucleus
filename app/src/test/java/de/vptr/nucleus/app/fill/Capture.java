@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * @param raw
  *            one character for each byte
  */
-record Capture(String raw) {
+public record Capture(String raw) {
 
     static final String BLANK_LINE = "\r\n\r\n";
     /** The tag that content gets while it arrives, a new one for each response. */
@@ -32,7 +32,7 @@ record Capture(String raw) {
     /**
      * The header fields of every response with content, or about it: the {@code others}, and those against running it.
      */
-    static Map<String, String> ofContent(final Map<String, String> others) {
+    public static Map<String, String> ofContent(final Map<String, String> others) {
         final var headers = new HashMap<>(others);
         headers.put("x-content-type-options", "nosniff");
         headers.put("content-security-policy", "default-src 'none'; sandbox");
@@ -41,7 +41,7 @@ record Capture(String raw) {
     }
 
     /** The strong tag that verified content gets. */
-    static String tag(final byte[] content) {
+    public static String tag(final byte[] content) {
         try {
             return "\"" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content)) + "\"";
         } catch (final NoSuchAlgorithmException e) {
@@ -49,16 +49,16 @@ record Capture(String raw) {
         }
     }
 
-    String status() {
+    public String status() {
         return this.raw.lines().findFirst().orElse("");
     }
 
-    String body() {
+    public String body() {
         return this.raw.substring(this.raw.indexOf(BLANK_LINE) + BLANK_LINE.length());
     }
 
     /** The header fields by name in lower case. Fails if there are two of one name. */
-    Map<String, String> headers() {
+    public Map<String, String> headers() {
         final var headers = new HashMap<String, String>();
         this.raw.substring(0, this.raw.indexOf(BLANK_LINE)).lines().skip(1).forEach(line -> {
             final var colon = line.indexOf(':');
@@ -78,7 +78,7 @@ record Capture(String raw) {
      * Checks that this is a 200 with the whole content, and with the header fields of content that was still arriving
      * or with those of verified content, and no others.
      */
-    void assertComplete(final byte[] content) {
+    public void assertComplete(final byte[] content) {
         assertEquals("HTTP/1.1 200 OK", this.status());
         if (tag(content).equals(this.headers().get("etag"))) {
             assertEquals(verified(content, 0, content.length), this.headers());
@@ -92,7 +92,7 @@ record Capture(String raw) {
      * Checks that the header fields are those of content that was still arriving, and the {@code others}, and that a
      * client cannot continue the content with a part of a later response.
      */
-    void assertArriving(final byte[] content, final Map<String, String> others) {
+    public void assertArriving(final byte[] content, final Map<String, String> others) {
         final var headers = this.headers();
         final var tag = headers.remove("etag");
         assertNotNull(tag, "no ETag");
@@ -103,14 +103,14 @@ record Capture(String raw) {
     }
 
     /** Checks that this is a 200 with the whole content and the header fields of verified content, and no others. */
-    void assertVerified(final byte[] content) {
+    public void assertVerified(final byte[] content) {
         assertEquals("HTTP/1.1 200 OK", this.status());
         assertEquals(verified(content, 0, content.length), this.headers());
         assertArrayEquals(content, this.bodyBytes());
     }
 
     /** Checks that this is a 206 with the bytes {@code from} to before {@code to} of the content. */
-    void assertPart(final byte[] content, final int from, final int to) {
+    public void assertPart(final byte[] content, final int from, final int to) {
         assertEquals("HTTP/1.1 206 Partial Content", this.status());
         assertEquals(verified(content, from, to), this.headers());
         assertArrayEquals(Arrays.copyOfRange(content, from, to), this.bodyBytes());

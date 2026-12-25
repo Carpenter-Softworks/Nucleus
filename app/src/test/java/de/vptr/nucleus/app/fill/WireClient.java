@@ -11,14 +11,14 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** A client on a plain socket, because an HTTP client hides what is on the wire. Every read has a timeout. */
-final class WireClient implements Closeable {
+public final class WireClient implements Closeable {
 
     private static final int TIMEOUT_MILLIS = 5000;
 
     private final Socket socket;
     private final ByteArrayOutputStream received = new ByteArrayOutputStream();
 
-    WireClient(final int port) throws IOException {
+    public WireClient(final int port) throws IOException {
         this.socket = new Socket(InetAddress.getLoopbackAddress(), port);
         this.socket.setSoTimeout(TIMEOUT_MILLIS);
     }
@@ -29,7 +29,7 @@ final class WireClient implements Closeable {
     }
 
     /** Requests one path, with any method and further header fields, each as {@code name: value}. */
-    void request(final String method, final String path, final String... fields) throws IOException {
+    public void request(final String method, final String path, final String... fields) throws IOException {
         this.write(message(method, path, fields));
     }
 
@@ -44,7 +44,7 @@ final class WireClient implements Closeable {
     }
 
     /** Receives the head of the next response and nothing after it, so it also works for one without a body. */
-    Capture head() throws IOException {
+    public Capture head() throws IOException {
         this.received.reset();
         while (!this.capture().raw().endsWith(Capture.BLANK_LINE)) {
             final var next = this.socket.getInputStream().read();
@@ -63,7 +63,7 @@ final class WireClient implements Closeable {
     }
 
     /** Receives the next response, as much as it declares. */
-    Capture response() throws IOException {
+    public Capture response() throws IOException {
         this.head();
         return this.rest();
     }

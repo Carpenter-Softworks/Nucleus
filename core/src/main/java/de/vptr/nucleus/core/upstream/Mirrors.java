@@ -134,7 +134,7 @@ public final class Mirrors implements Closeable {
     }
 
     /** Closes each of them, also after one has thrown. */
-    static void closeAll(final Iterator<? extends Closeable> rest) throws IOException {
+    public static void closeAll(final Iterator<? extends Closeable> rest) throws IOException {
         if (rest.hasNext()) {
             try (Closeable _ = rest.next()) {
                 closeAll(rest);
