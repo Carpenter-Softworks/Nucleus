@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.store;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
@@ -56,17 +58,19 @@ class BlobStoreTest {
             }
         });
         BlobStore.open(this.root, steps, ROOMY, steps);
-        assertEquals(List.of("sync directory /blobs", "sync directory /"), steps.steps());
+        assertEquals(List.of("sync directory /blobs", "sync directory /", "collect"), steps.steps());
         assertTrue(Files.isDirectory(this.root.resolve("blobs/00")));
         assertTrue(Files.isDirectory(this.root.resolve("blobs/ff")));
     }
 
     @Test
-    void reopeningKeepsBlobsAndLeftoverFiles() throws IOException {
+    void reopeningKeepsBlobsAndRemovesLeftoverFiles() throws IOException {
         final var stored = store(BlobStore.open(this.root, this.index, ROOMY));
-        final var leftover = Files.createFile(this.root.resolve("tmp/leftover"));
-        assertEquals(Optional.of(stored), BlobStore.open(this.root, this.index, ROOMY).find(JAR));
-        assertTrue(Files.exists(leftover));
+        final var leftover = Files.createFile(this.root.resolve("tmp").resolve(UUID.randomUUID().toString()));
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        assertEquals(Optional.of(stored), store.find(JAR));
+        assertFalse(Files.exists(leftover));
+        assertEquals(new Recovered(1, 0, 0), store.recovered());
     }
 
     @Test
@@ -79,6 +83,29 @@ class BlobStoreTest {
         store(store);
         assertEquals(Optional.of(stored), store.find(JAR));
         assertArrayEquals(CONTENT, Files.readAllBytes(stored.file()));
+    }
+
+    @Test
+    void fileOfAnotherSizeIsNotFound() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var stored = store(store);
+        for (final var content : List.of(new byte[CONTENT.length - 1], new byte[CONTENT.length + 1])) {
+            Files.write(stored.file(), content);
+            assertEquals(Optional.empty(), store.find(JAR));
+        }
+        store(store);
+        assertEquals(Optional.of(stored), store.find(JAR));
+    }
+
+    /** Only a missing file is a miss: an unreadable store is a failure, not a reason to fetch again. */
+    @Test
+    void fileThatCannotBeLookedAtIsAnError() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var stored = store(store);
+        Files.delete(stored.file());
+        // A link to itself, which no user may follow.
+        Files.createSymbolicLink(stored.file(), stored.file());
+        assertThrows(IOException.class, () -> store.find(JAR));
     }
 
     /** The entry is only passed over, so that it counts again if the minimum is lowered. */

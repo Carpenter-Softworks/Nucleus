@@ -245,26 +245,32 @@ class CacheFillsTest {
     }
 
     /**
-     * Someone cuts off the file as soon as it is published: neither an earlier nor a later reader takes that for the
-     * end.
+     * Someone cuts off the file once the later reader has found it, and before either reader reads that far: neither
+     * takes that for the end.
      */
     @Test
     void damagedFileDoesNotEndNormally() throws Exception {
         final var cache = new TestCache(this.root);
-        cache.index().afterPublish(() -> {
-            try (var file = FileChannel.open(cache.filesIn("blobs").getFirst(), StandardOpenOption.WRITE)) {
-                file.truncate(RELEASED);
-            }
-        });
         final var upstream = new FedUpstream(CONTENT);
+        cache.index().afterPublish(() -> truncate(cache));
         final var early = cache.request(upstream);
         upstream.send(CONTENT);
         cache.awaitParked(1);
         upstream.end();
         early.failure(EOFException.class);
-        final var late = cache.request(upstream).failure(EOFException.class);
+        // Whole again, so that the later request finds it.
+        Files.write(cache.filesIn("blobs").getFirst(), CONTENT);
+        final var reader = cache.open(upstream);
+        truncate(cache);
+        final var late = new Request(() -> reader).failure(EOFException.class);
         assertEquals("The file has no byte at " + RELEASED + " of " + CONTENT.length, late.getMessage());
         cache.assertNothingLeft();
+    }
+
+    private static void truncate(final TestCache cache) throws IOException {
+        try (var file = FileChannel.open(cache.filesIn("blobs").getFirst(), StandardOpenOption.WRITE)) {
+            file.truncate(RELEASED);
+        }
     }
 
     @Test

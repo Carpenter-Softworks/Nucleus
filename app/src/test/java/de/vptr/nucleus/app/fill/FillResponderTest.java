@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
@@ -125,16 +128,19 @@ class FillResponderTest {
         }
     }
 
+    /** Opening a store refuses or drops entries whose files another test had, so the shared tables are emptied. */
     @BeforeEach
-    void open() throws IOException {
+    void open() throws IOException, SQLException {
+        IndexTables.empty(this.dataSource);
         this.fills = this.fills(this.index, 9, 1);
         this.log = new LogCapture();
     }
 
     @AfterEach
-    void close() {
+    void close() throws SQLException {
         this.endpoint.clear();
         this.log.close();
+        IndexTables.empty(this.dataSource);
     }
 
     @ParameterizedTest
@@ -565,8 +571,7 @@ class FillResponderTest {
 
     @Test
     void damagedFileIsCutOffAndLoggedOnce() throws Exception {
-        final var path = this.serve(this.fills, new PausedUpstream(LARGE).resume());
-        this.publishDamaged(path);
+        final var path = this.serveDamaged(new FillLog());
         try (var client = this.connect()) {
             client.get(path);
             client.head();
@@ -577,8 +582,7 @@ class FillResponderTest {
 
     @Test
     void damagedPartIsCutOff() throws Exception {
-        final var path = this.serve(this.fills, new PausedUpstream(LARGE).resume());
-        this.publishDamaged(path);
+        final var path = this.serveDamaged(new FillLog());
         try (var client = this.connect()) {
             client.request("GET", path, "Range: bytes=50000-199999");
             client.head();
@@ -612,13 +616,10 @@ class FillResponderTest {
     /** Quarkus can end the response as soon as it has the thread back, so the connection must be closed by then. */
     @Test
     void keepsTheThreadUntilTheConnectionIsClosed() throws Exception {
-        final var resource = resource();
-        final var upstream = new PausedUpstream(LARGE).resume();
-        this.publishDamaged(this.serve(this.fills, resource, upstream, new FillLog(), Map.of()));
         final var closing = new CountDownLatch(1);
         final var release = new CountDownLatch(1);
         // The responder reports the damage on its own thread, just before it closes the connection.
-        final var path = this.serve(this.fills, resource, upstream, (key, cause) -> {
+        final var path = this.serveDamaged((key, cause) -> {
             final var blocked = new CountDownLatch(1);
             Vertx.currentContext().runOnContext(nothing -> {
                 blocked.countDown();
@@ -626,7 +627,7 @@ class FillResponderTest {
             });
             await(blocked);
             closing.countDown();
-        }, Map.of());
+        });
         try (var client = this.connect()) {
             try {
                 client.get(path);
@@ -937,18 +938,30 @@ class FillResponderTest {
         this.handlings.take().thread().join();
     }
 
-    /** Gets the content once, and then takes most of it away from the published file. */
-    private void publishDamaged(final String path) throws Exception {
+    /**
+     * Stores content and returns a path that serves it from a file which loses most of itself once the reader is open,
+     * as the head of the response is about to go out: a file damaged before that would be fetched again.
+     */
+    private String serveDamaged(final FillListener listener) throws Exception {
+        final var resource = resource();
+        final var upstream = new PausedUpstream(LARGE).resume();
         try (var client = this.connect()) {
-            client.get(path);
-            client.response();
+            this.store(client, this.serve(this.fills, resource, upstream, new FillLog(), Map.of()), LARGE);
         }
-        this.awaitHandled();
-        try (var files = Files.walk(this.root.resolve("blobs"))) {
-            try (var file = FileChannel.open(files.filter(Files::isRegularFile).findFirst().orElseThrow(),
-                    StandardOpenOption.WRITE)) {
-                file.truncate(100_000);
-            }
+        final var responder = new FillResponder(this.fills, listener);
+        return this.handle(context -> {
+            context.addHeadersEndHandler(nothing -> this.truncateStored());
+            responder.send(context, resource, "client", upstream, Map.of());
+        });
+    }
+
+    private void truncateStored() {
+        try (var files = Files.walk(this.root.resolve("blobs"));
+                var file = FileChannel.open(files.filter(Files::isRegularFile).findFirst().orElseThrow(),
+                        StandardOpenOption.WRITE)) {
+            file.truncate(100_000);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 }

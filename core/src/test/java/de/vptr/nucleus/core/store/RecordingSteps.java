@@ -54,6 +54,12 @@ final class RecordingSteps extends FileOps implements CacheIndex {
     }
 
     @Override
+    void delete(final Path file) throws IOException {
+        this.record("delete " + this.root.relativize(file));
+        super.delete(file);
+    }
+
+    @Override
     public Optional<CacheEntry> find(final ResourceKey key) throws IOException {
         return this.index.find(key);
     }
