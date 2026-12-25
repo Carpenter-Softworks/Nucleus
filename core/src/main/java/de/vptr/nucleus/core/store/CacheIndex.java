@@ -2,6 +2,8 @@ package de.vptr.nucleus.core.store;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.SequencedMap;
+import java.util.Set;
 
 import de.vptr.nucleus.core.digest.Digest;
 
@@ -12,7 +14,10 @@ import de.vptr.nucleus.core.digest.Digest;
  */
 public interface CacheIndex {
 
-    /** Finds the entry published under exactly this key. It does not say whether the file still exists. */
+    /**
+     * Finds the entry published under exactly this key. It does not say whether the file still exists. It records the
+     * access, to the hour; a failure to record it does not fail the search.
+     */
     Optional<CacheEntry> find(ResourceKey key) throws IOException;
 
     /**
@@ -28,4 +33,23 @@ public interface CacheIndex {
 
     /** Records the entry under the key, replacing the previous one. The file must already be durable in its place. */
     void publish(ResourceKey key, CacheEntry entry) throws IOException;
+
+    /**
+     * The content that entries refer to, each digest once with its size, unused for longest first: of one repository,
+     * or of all without one. The most recent use of any of those entries counts for the content, and a publication is a
+     * use.
+     */
+    SequencedMap<Digest, Long> contents(Optional<String> repository) throws IOException;
+
+    /** Removes the entries for these contents, in one repository or in all. The history stays. */
+    void drop(Optional<String> repository, Set<Digest> contents) throws IOException;
+
+    /**
+     * Forgets all content no entry refers to and returns it, for the caller to delete the files. The caller must keep
+     * publications out.
+     */
+    Set<Digest> collect() throws IOException;
+
+    /** Whether nothing was ever recorded: no content and no first use. */
+    boolean isBlank() throws IOException;
 }

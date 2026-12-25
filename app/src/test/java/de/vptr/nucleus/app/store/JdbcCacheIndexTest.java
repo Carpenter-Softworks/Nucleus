@@ -1,16 +1,22 @@
 package de.vptr.nucleus.app.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.net.ConnectException;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -22,6 +28,10 @@ import javax.sql.DataSource;
 
 import jakarta.inject.Inject;
 
+import org.eclipse.microprofile.config.ConfigProvider;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -29,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
@@ -37,10 +48,15 @@ import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.ResourceKey;
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
+import io.agroal.api.security.NamePrincipal;
+import io.agroal.api.security.SimplePassword;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 
-/** The database outlives each test, so every test uses a repository and digests of its own. */
+/**
+ * The database outlives each test, so every test uses a repository and digests of its own. What a method says about all
+ * content needs the entries and blobs to be emptied too.
+ */
 @QuarkusTest
 @Timeout(10)
 class JdbcCacheIndexTest {
@@ -58,6 +74,12 @@ class JdbcCacheIndexTest {
     private final ResourceKey key = new ResourceKey(this.repository, "first upstream", "a/b.jar");
     private final ResourceKey sameKeyElsewhere = new ResourceKey(this.repository, "second upstream", "a/b.jar");
     private final ResourceKey otherPath = new ResourceKey(this.repository, "first upstream", "a/c.jar");
+
+    @BeforeEach
+    @AfterEach
+    void emptyTables() throws SQLException {
+        IndexTables.empty(this.dataSource);
+    }
 
     @ParameterizedTest
     @EnumSource(Verification.class)
@@ -248,6 +270,180 @@ class JdbcCacheIndexTest {
             final var refused = assertInstanceOf(SQLException.class, failure.getCause());
             assertInstanceOf(ConnectException.class, refused.getCause());
         }
+    }
+
+    @Test
+    void contentsListWhatWasUnusedForLongestFirst() throws Exception {
+        final var oldest = new CacheEntry(randomSha256(), 3, Verification.VERIFIED, Optional.empty());
+        final var newest = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        final var middle = new CacheEntry(randomSha256(), 2, Verification.VERIFIED, Optional.empty());
+        this.index.publish(this.key, newest);
+        this.index.publish(this.sameKeyElsewhere, oldest);
+        this.index.publish(this.otherPath, middle);
+        this.accessedAgo(this.key, "1 day");
+        this.accessedAgo(this.sameKeyElsewhere, "3 days");
+        this.accessedAgo(this.otherPath, "2 days");
+        final var contents = this.index.contents(Optional.empty());
+        assertEquals(List.of(oldest.sha256(), middle.sha256(), newest.sha256()), List.copyOf(contents.keySet()));
+        assertEquals(List.of(3L, 2L, 1L), List.copyOf(contents.values()));
+        this.index.find(this.sameKeyElsewhere);
+        assertEquals(List.of(middle.sha256(), newest.sha256(), oldest.sha256()),
+                List.copyOf(this.index.contents(Optional.empty()).keySet()));
+        this.accessedAgo(this.otherPath, "4 days");
+        this.index.publish(this.otherPath, middle);
+        assertEquals(List.of(newest.sha256(), oldest.sha256(), middle.sha256()),
+                List.copyOf(this.index.contents(Optional.empty()).keySet()));
+    }
+
+    @Test
+    void sharedContentIsListedOncePerScope() throws Exception {
+        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        final var own = new CacheEntry(randomSha256(), 2, Verification.VERIFIED, Optional.empty());
+        final var elsewhere = this.otherRepository();
+        this.index.publish(this.key, shared);
+        this.index.publish(this.otherPath, own);
+        this.index.publish(this.sameKeyElsewhere, shared);
+        this.index.publish(elsewhere, shared);
+        this.accessedAgo(this.key, "4 days");
+        this.accessedAgo(this.otherPath, "2 days");
+        this.accessedAgo(this.sameKeyElsewhere, "3 days");
+        this.accessedAgo(elsewhere, "1 day");
+        final var all = this.index.contents(Optional.empty());
+        assertEquals(Map.of(shared.sha256(), 1L, own.sha256(), 2L), all);
+        assertEquals(List.of(own.sha256(), shared.sha256()), List.copyOf(all.keySet()));
+        assertEquals(List.of(shared.sha256(), own.sha256()),
+                List.copyOf(this.index.contents(Optional.of(this.repository)).keySet()));
+        assertEquals(Map.of(shared.sha256(), 1L), this.index.contents(Optional.of(elsewhere.repository())));
+        assertEquals(Map.of(), this.index.contents(Optional.of("a repository without entries")));
+    }
+
+    @Test
+    void dropKeepsToItsRepository() throws Exception {
+        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        final var other = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        final var elsewhere = this.otherRepository();
+        this.index.publish(this.key, shared);
+        this.index.publish(this.sameKeyElsewhere, shared);
+        this.index.publish(this.otherPath, other);
+        this.index.publish(elsewhere, shared);
+        this.index.drop(Optional.of(this.repository), Set.of());
+        assertEquals(Optional.of(shared), this.index.find(this.key));
+        this.index.drop(Optional.of(this.repository), Set.of(shared.sha256()));
+        assertEquals(Optional.empty(), this.index.find(this.key));
+        assertEquals(Optional.empty(), this.index.find(this.sameKeyElsewhere));
+        assertEquals(Optional.of(other), this.index.find(this.otherPath));
+        assertEquals(Optional.of(shared), this.index.find(elsewhere));
+        this.index.drop(Optional.empty(), Set.of(shared.sha256(), other.sha256()));
+        assertEquals(Optional.empty(), this.index.find(this.otherPath));
+        assertEquals(Optional.empty(), this.index.find(elsewhere));
+    }
+
+    @Test
+    void collectReturnsOnlyWhatNoEntryRefersTo() throws Exception {
+        final var replaced = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        this.index.publish(this.key, replaced);
+        this.index.publish(this.otherPath, shared);
+        this.index.publish(this.sameKeyElsewhere, shared);
+        assertEquals(Set.of(), this.index.collect());
+        this.index.publish(this.key, shared);
+        assertEquals(Set.of(replaced.sha256()), this.index.collect());
+        assertEquals(Set.of(), this.index.collect());
+        assertEquals(Optional.of(shared), this.index.find(this.key));
+    }
+
+    @Test
+    void historySurvivesDropAndCollect() throws Exception {
+        final var first = randomSha256();
+        this.index.claimFirstUse(this.key, first);
+        this.index.publish(this.key, new CacheEntry(first, 1, Verification.VERIFIED, Optional.empty()));
+        this.index.drop(Optional.empty(), Set.of(first));
+        assertEquals(Set.of(first), this.index.collect());
+        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+    }
+
+    /**
+     * The shared database holds first uses of other tests, which nothing may delete, so this one has a schema of its
+     * own.
+     */
+    @Test
+    void firstUseAloneIsNotBlank() throws Exception {
+        final var schema = "blank_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway.configure().dataSource(this.dataSource).schemas(schema).load().migrate();
+        try (var pool = pool("SET search_path TO " + schema)) {
+            final var blank = new JdbcCacheIndex(pool);
+            assertTrue(blank.isBlank());
+            blank.claimFirstUse(this.key, randomSha256());
+            assertFalse(blank.isBlank());
+        }
+        this.index.publish(this.key, new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty()));
+        assertFalse(this.index.isBlank());
+    }
+
+    @Test
+    void accessIsRecordedAtMostOncePerHour() throws Exception {
+        this.index.publish(this.key, new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty()));
+        this.accessedAgo(this.key, "59 minutes");
+        final var recent = this.accessedAt(this.key);
+        this.index.find(this.key);
+        assertEquals(recent, this.accessedAt(this.key));
+        this.accessedAgo(this.key, "61 minutes");
+        final var outdated = this.accessedAt(this.key);
+        this.index.find(this.key);
+        final var recorded = this.accessedAt(this.key);
+        assertTrue(recorded.isAfter(outdated.plus(Duration.ofHours(1))), () -> outdated + " then " + recorded);
+        this.index.find(this.key);
+        assertEquals(recorded, this.accessedAt(this.key));
+    }
+
+    @Test
+    void hitIsServedAlthoughItsAccessCannotBeRecorded() throws Exception {
+        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty());
+        this.index.publish(this.key, entry);
+        this.accessedAgo(this.key, "2 hours");
+        final var outdated = this.accessedAt(this.key);
+        try (var readOnly = pool("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY"); var log = new LogCapture()) {
+            assertEquals(Optional.of(entry), new JdbcCacheIndex(readOnly).find(this.key));
+            // read_only_sql_transaction
+            assertEquals(List.of("WARN The access to a cached resource could not be recorded: SQL state 25006"),
+                    log.entries());
+        }
+        assertEquals(outdated, this.accessedAt(this.key));
+    }
+
+    private ResourceKey otherRepository() {
+        return new ResourceKey(UUID.randomUUID().toString(), "first upstream", "a/b.jar");
+    }
+
+    private void accessedAgo(final ResourceKey entry, final String age) throws SQLException {
+        assertEquals(1, this.update("""
+                UPDATE cache_entry SET accessed_at = now() - ?::interval
+                WHERE repository = ? AND upstream = ? AND path = ?
+                """, age, entry.repository(), entry.upstream(), entry.path()));
+    }
+
+    private Instant accessedAt(final ResourceKey entry) throws SQLException {
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "SELECT accessed_at FROM cache_entry WHERE repository = ? AND upstream = ? AND path = ?")) {
+            statement.setString(1, entry.repository());
+            statement.setString(2, entry.upstream());
+            statement.setString(3, entry.path());
+            try (var rows = statement.executeQuery()) {
+                return rows.next() ? rows.getTimestamp(1).toInstant() : fail("no entry under " + entry);
+            }
+        }
+    }
+
+    /** A pool of its own on the test database, whose connections run this statement first. */
+    private static AgroalDataSource pool(final String initialSql) throws SQLException {
+        final var config = ConfigProvider.getConfig();
+        return AgroalDataSource.from(new AgroalDataSourceConfigurationSupplier().connectionPoolConfiguration(
+                pool -> pool.maxSize(1).connectionFactoryConfiguration(connections -> connections.initialSql(initialSql)
+                        .jdbcUrl(config.getValue("quarkus.datasource.jdbc.url", String.class))
+                        .principal(new NamePrincipal(config.getValue("quarkus.datasource.username", String.class)))
+                        .credential(
+                                new SimplePassword(config.getValue("quarkus.datasource.password", String.class))))));
     }
 
     private void publishTogether(final List<ResourceKey> keys, final List<CacheEntry> entries) throws Exception {

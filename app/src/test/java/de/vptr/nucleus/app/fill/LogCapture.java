@@ -10,18 +10,19 @@ import org.jboss.logmanager.LogContext;
 import org.jboss.logmanager.formatters.PatternFormatter;
 
 /** Collects what anyone logs at WARN or above while this is open, as it would be written, stack traces included. */
-final class LogCapture extends Handler implements AutoCloseable {
+public final class LogCapture extends Handler implements AutoCloseable {
 
     private final List<String> entries = new CopyOnWriteArrayList<>();
 
-    LogCapture() {
+    /** Starts collecting. */
+    public LogCapture() {
         super();
         this.setFormatter(new PatternFormatter("%p %s%e"));
         this.setLevel(Level.WARNING);
         LogContext.getLogContext().getLogger("").addHandler(this);
     }
 
-    List<String> entries() {
+    public List<String> entries() {
         return this.entries;
     }
 
