@@ -149,6 +149,13 @@ WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
 ORDER BY repository, path;
 ```
 
+With the compose file, save it outside the checkout and run it with:
+
+```sh
+docker compose cp ~/find.sql postgres:/tmp/find.sql
+docker compose exec postgres psql -X -U nucleus -f /tmp/find.sql nucleus
+```
+
 For a file at hand, `sha256sum` gives the digest. If nucleus never had the
 package, look up another one of the same format to see what its paths look like.
 
