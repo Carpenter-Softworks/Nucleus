@@ -1117,9 +1117,9 @@ so a repository that becomes anonymous opens that too, unless it is [deleted
 first](operations.md#tokens-for-clients). What `/v2/` answers on a host where
 only some repositories need a token is for the OCI adapter to settle
 ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
-cannot tell whether the proxy asked for a login: a client can send the UI's
-`Host` and any header through every server block that passes them on. So #20 has
-to find a proof that a client cannot send.
+cannot tell whether the proxy asked for a login: where a server block without
+one takes requests for any host, a client can send the UI's `Host` and any
+header through it. So #20 has to find a proof that a client cannot send.
 
 **Premise:** every token is random, which the fast hash and the missing limit on
 attempts rely on.

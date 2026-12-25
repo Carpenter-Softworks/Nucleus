@@ -41,9 +41,9 @@ store:
   # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
   quota: 200 GiB
 
-# Optional: tokens that clients read with, each under a name of letters, digits
-# and hyphens. Make them as operations.md describes; nucleus accepts no other
-# form.
+# Optional: tokens that clients read with, each under a name like a
+# repository's, but not anonymous. Make them as operations.md describes; nucleus
+# accepts no other form.
 tokens:
   ci:
     # The SHA-256 of the token, never the token. No token has this one.

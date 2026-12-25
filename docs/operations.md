@@ -143,10 +143,10 @@ unset token
 ```
 
 Enter the hash and the last day under `tokens`, as in the
-[example](nucleus.example.yaml). Put the token's name into `access` of each
+[example](nucleus.example.yaml). Set the clients up first: an anonymous
+repository ignores tokens. Then put the token's name into `access` of each
 repository that it is to open, instead of `anonymous` and not beside it, and
-restart. An anonymous repository ignores tokens, so set the clients up before
-you close it.
+restart.
 
 For Maven, `settings.xml` needs a server with the same id as the mirror. This
 one takes the token from the environment variable `NUCLEUS_TOKEN`; the user name
@@ -176,10 +176,12 @@ of its own in front of a repository that needs a token. If it caches, it must
 not ignore `Cache-Control`, and you have to empty its cache after you close a
 repository that was anonymous.
 
-Before you make a repository anonymous that ever had an upstream with
-`credentials` or `privateAddresses`, stop nucleus and run the `DELETE` under
-"After a mirror turned out to be compromised" for it. The cache still holds what
-was fetched that way, and everyone could read it.
+Cached files stay readable to everyone whom `access` names, also those that came
+through a login or a mirror that you removed since. So before you make a
+repository anonymous that ever had an upstream with `credentials`,
+`privateAddresses` or a secret in its URL, stop nucleus, run the `DELETE` under
+"After a mirror turned out to be compromised" for it, and start with the new
+`access`.
 
 ## What survives a crash
 
@@ -226,16 +228,17 @@ are deleted without a warning.
 ## When a client gets no file
 
 nucleus logs a WARN line for a 502, a 403 and a 401 to a request with a login,
-and none for a 400, 404, 421 or a request without a login; Quarkus's access log
-shows those (`quarkus.http.access-log.enabled=true`). While an upstream is down,
+and none for a 400, 404, 421 or a 401 to one without; Quarkus's access log shows
+those (`quarkus.http.access-log.enabled=true`). While an upstream is down,
 cached files are still served.
 
 - **A 401 with a line "Refused a request":** the line ends with the reason.
   "unknown password" can also mean that Maven's `NUCLEUS_TOKEN` is not set, or
   that the proxy sent a login of its own.
 - **A 401 without a line:** no login arrived. The server in `settings.xml` needs
-  the id of the mirror, and the proxy has to pass `Authorization` on. Maven's
-  first request never has a login, so the access log always shows some.
+  the id of the mirror, and the proxy has to pass `Authorization` on. By
+  default, Maven asks without a login first, so the access log always shows
+  some.
 - **A 403:** the token works, but the repository's `access` does not name it.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
@@ -251,10 +254,10 @@ cached files are still served.
   proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients without a token share its eight. If it names a token, its users
-  share those eight; see "Tokens for clients". If it counts 16 of one upstream,
-  or 32 in all, mirrors are slow or do not answer, or too much is fetched at
-  once.
+  all clients without a token share its eight. If it counts eight of a token,
+  its users have taken them all; see "Tokens for clients". If it counts 16 of
+  one upstream, or 32 in all, mirrors are slow or do not answer, or too much is
+  fetched at once.
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full

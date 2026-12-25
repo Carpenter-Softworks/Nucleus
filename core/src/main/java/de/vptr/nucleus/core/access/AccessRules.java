@@ -25,7 +25,7 @@ public final class AccessRules {
     /** Gives no space back, so that a hostile value is read once and not once for each of its spaces. */
     private static final Pattern BASIC = Pattern.compile("basic ++(.*)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TOKEN = Pattern.compile("nucleus_[0-9a-f]{64}");
-    /** Not logged: Maven sends a request without a login before it logs in. */
+    /** Not logged: by default, Maven asks without a login first. */
     private static final Refusal NO_LOGIN = new Refusal(UNAUTHORIZED, Optional.empty());
     private static final Refusal MALFORMED = refusal(UNAUTHORIZED, "the Authorization header is not one Basic login");
     private static final Refusal UNKNOWN = refusal(UNAUTHORIZED, "unknown password");
@@ -60,8 +60,8 @@ public final class AccessRules {
     }
 
     private Access judge(final Repository repository, final String password) {
-        // Without this, the file could hold the hash of a password that somebody chose, which a fast hash does not
-        // protect.
+        // Without this, a password that somebody chose would work if its hash is in the file, and this fast hash does
+        // not protect it.
         if (!TOKEN.matcher(password).matches()) {
             return UNKNOWN;
         }

@@ -94,10 +94,10 @@ class NucleusConfigTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "anonymous, true", "ci, false" })
+    @CsvSource({ "anonymous, true", "ci, false", "anonymous ci, false" })
     void isAnonymousOnlyIfAccessSaysSo(final String access, final boolean anonymous) {
-        final var repository = new Repository("npm", Format.NPM, URI.create("https://npm.example.org/"), Set.of(access),
-                List.of(UPSTREAM), Optional.empty());
+        final var repository = new Repository("npm", Format.NPM, URI.create("https://npm.example.org/"),
+                Set.of(access.split(" ")), List.of(UPSTREAM), Optional.empty());
         assertEquals(anonymous, repository.isAnonymous());
     }
 
