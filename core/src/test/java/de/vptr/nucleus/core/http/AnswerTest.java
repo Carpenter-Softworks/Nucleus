@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.util.Map;
@@ -83,9 +84,22 @@ class AnswerTest {
     @ParameterizedTest
     @MethodSource
     void unverifiedContentIsAlwaysSentWhole(final Map<String, String> request) {
-        final var headers = Map.of("Content-Length", "10");
-        assertEquals(new Answer(200, 0, LENGTH, headers), answer(false, request, LENGTH, Optional.empty()));
-        assertEquals(new Answer(200, 0, 0, headers), answer(true, request, LENGTH, Optional.empty()));
+        final var got = answer(false, request, LENGTH, Optional.empty());
+        final var tag = got.headers().getOrDefault("ETag", "none");
+        assertEquals(new Answer(200, 0, LENGTH, Map.of("Content-Length", "10", "ETag", tag)), got);
+        assertEquals(new Answer(200, 0, 0, Map.of("Content-Length", "10")),
+                answer(true, request, LENGTH, Optional.empty()));
+    }
+
+    @Test
+    void tagOfUnverifiedContentMatchesNothingLater() {
+        final var tag = answer(false, Map.of(), LENGTH, Optional.empty()).headers().getOrDefault("ETag", "none");
+        assertEquals(WHOLE, get(Map.of("Range", "bytes=3-", "If-Range", tag)));
+        assertEquals(WHOLE, get(Map.of("If-None-Match", tag)));
+        final var again = answer(false, Map.of("Range", "bytes=3-", "If-Range", tag, "If-None-Match", tag), LENGTH,
+                Optional.empty());
+        assertEquals(LENGTH, again.count());
+        assertNotEquals(tag, again.headers().get("ETag"));
     }
 
     static Stream<Arguments> unverifiedContentIsAlwaysSentWhole() {

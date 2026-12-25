@@ -84,7 +84,8 @@ final class Fill {
      * Tells the readers that more of the content was written, if that released any of it.
      *
      * @throws IOException
-     *             if nobody has watched for more than the given number of bytes; nobody can join any more then
+     *             if nobody watches the fill and either no request ever wanted the content or more than the given
+     *             number of bytes came unwatched; nobody can join any more then
      */
     void advance(final int count, final long unwatchedLimit) throws IOException {
         this.lock.lock();
@@ -95,9 +96,11 @@ final class Fill {
                 this.changed.signalAll();
             }
             this.unwatchedBytes += this.watchers == 0 ? count : 0;
-            if (this.unwatchedBytes > unwatchedLimit) {
+            final var needless = this.watchers == 0 && !this.wanted;
+            if (needless || this.unwatchedBytes > unwatchedLimit) {
                 this.joinable.remove(this.resource, this);
-                throw new IOException("Given up after " + this.unwatchedBytes + " bytes that nobody waited for");
+                throw needless ? new GivenUpException()
+                        : new IOException("Given up after " + this.unwatchedBytes + " bytes that nobody waited for");
             }
         } finally {
             this.lock.unlock();

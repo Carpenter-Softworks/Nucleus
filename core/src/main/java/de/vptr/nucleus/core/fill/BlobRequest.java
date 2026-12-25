@@ -63,8 +63,8 @@ public final class BlobRequest implements Closeable {
      * the index, without taking a place for a reader or opening the file. If the resource is not stored, this joins the
      * fill that is under way for it or starts one, and waits until the upstream declares more than 64 KiB, which gives
      * a description without a digest, or until the fill is over. So content of up to 64 KiB, or without a declared
-     * length, is described once it is {@linkplain CacheFills verified}. Of a fill that only descriptions asked for, the
-     * content above 64 KiB is not fetched.
+     * length, is described once it is {@linkplain CacheFills verified}. If only descriptions asked for the fill,
+     * content declared longer than 64 KiB is not fetched at all.
      *
      * @throws FillException
      *             as from {@link #open}

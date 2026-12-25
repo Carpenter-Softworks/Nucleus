@@ -38,7 +38,10 @@ public final class JdbcCacheIndex implements CacheIndex {
             RETURNING sha256
             """;
 
-    /** PostgreSQL checks the foreign key at the end of the statement, when both rows are there. */
+    /**
+     * PostgreSQL checks the foreign key at the end of the statement, when both rows are there. A missing content type
+     * is passed as an empty text, because the parameters of a query hold no null.
+     */
     private static final String PUBLISH = """
             WITH stored AS (INSERT INTO blob (sha256, size) VALUES (?, ?) ON CONFLICT DO NOTHING)
             INSERT INTO cache_entry (sha256, repository, upstream, path, verification, content_type)

@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * What a server put on the wire for a client, from the first byte of a response.
@@ -25,6 +26,8 @@ import java.util.Map;
 record Capture(String raw) {
 
     static final String BLANK_LINE = "\r\n\r\n";
+    /** The tag that content gets while it arrives, a new one for each response. */
+    private static final Pattern ARRIVING = Pattern.compile("\"arriving-[0-9a-f-]{36}\"");
 
     /** The strong tag that verified content gets. */
     static String tag(final byte[] content) {
@@ -66,10 +69,32 @@ record Capture(String raw) {
      */
     void assertComplete(final byte[] content) {
         assertEquals("HTTP/1.1 200 OK", this.status());
-        final var arriving = Map.of("content-length", Integer.toString(content.length));
-        if (!arriving.equals(this.headers())) {
+        if (tag(content).equals(this.headers().get("etag"))) {
             assertEquals(verified(content, 0, content.length), this.headers());
+        } else {
+            this.assertArriving(content, Map.of());
         }
+        assertArrayEquals(content, this.bodyBytes());
+    }
+
+    /**
+     * Checks that the header fields are those of content that was still arriving, and the {@code others}, and that a
+     * client cannot continue the content with a part of a later response.
+     */
+    void assertArriving(final byte[] content, final Map<String, String> others) {
+        final var headers = this.headers();
+        final var tag = headers.remove("etag");
+        assertNotNull(tag, "no ETag");
+        assertTrue(ARRIVING.matcher(tag).matches(), tag);
+        final var expected = new HashMap<>(others);
+        expected.put("content-length", Integer.toString(content.length));
+        assertEquals(expected, headers);
+    }
+
+    /** Checks that this is a 200 with the whole content and the header fields of verified content, and no others. */
+    void assertVerified(final byte[] content) {
+        assertEquals("HTTP/1.1 200 OK", this.status());
+        assertEquals(verified(content, 0, content.length), this.headers());
         assertArrayEquals(content, this.bodyBytes());
     }
 
@@ -81,23 +106,21 @@ record Capture(String raw) {
     }
 
     /**
-     * Checks that this content is cut off, that its declared length was that of the whole, and that nothing but content
-     * followed the head.
+     * Checks that this content, which was still arriving, is cut off, that its declared length was that of the whole,
+     * and that nothing but content followed the head.
      */
     void assertCutOffWithin(final byte[] content) {
         this.assertCutOff();
-        assertEquals(content.length, this.contentLength());
+        this.assertArriving(content, Map.of());
         this.assertBeginningOf(content);
     }
 
     /**
-     * Checks that every client can tell that this content is not complete, and that nothing was said that would let one
-     * continue it. That the connection was closed after it is for the one who made the capture to see.
+     * Checks that every client can tell that this content is not complete. That the connection was closed after it is
+     * for the one who made the capture to see.
      */
     void assertCutOff() {
         assertTrue(this.raw.startsWith("HTTP/1.1 200 "), "status");
-        assertFalse(this.headers().containsKey("etag"), "ETag");
-        assertFalse(this.headers().containsKey("accept-ranges"), "Accept-Ranges");
         this.assertUnfinished();
     }
 

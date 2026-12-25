@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -25,12 +26,13 @@ import de.vptr.nucleus.core.digest.Digest;
 public record Answer(int status, long offset, long count, Map<String, String> headers) {
 
     /**
-     * The header fields that only this class decides, so an adapter must set none of them. {@code Last-Modified} is
-     * never sent and is listed so that no adapter sends it either: {@code If-Modified-Since} is ignored, and mirrors
-     * can disagree about the date of equal bytes.
+     * The header fields that only this class decides, so an adapter must set none of them. Two are never sent, and are
+     * listed so that no adapter sends them either: {@code Last-Modified}, because {@code If-Modified-Since} is ignored
+     * and mirrors can disagree about the date of equal bytes, and {@code Transfer-Encoding}, which would contradict the
+     * length.
      */
     public static final Set<String> HEADERS =
-            Set.of("Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified");
+            Set.of("Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified", "Transfer-Encoding");
 
     /**
      * One range with at least one position. A number of more than 18 digits could overflow, and does not match.
@@ -44,10 +46,11 @@ public record Answer(int status, long offset, long count, Map<String, String> he
 
     /**
      * Decides status, part and header fields. Without a digest the content is not verified: 200 with all of it,
-     * whatever was asked.
+     * whatever was asked, and for a GET an {@code ETag} that no other response has. Several ranges, a malformed one and
+     * any range of empty content are ignored, and so is one whose {@code If-Range} is not exactly the {@code ETag}.
      *
      * @param head
-     *            whether the request is a HEAD rather than a GET
+     *            whether the request is a HEAD rather than a GET; a HEAD ignores {@code Range}
      * @param requestHeader
      *            the value of a request header by its name; the values of a repeated header joined by {@code ", "}
      * @param length
@@ -58,13 +61,16 @@ public record Answer(int status, long offset, long count, Map<String, String> he
     public static Answer to(final boolean head, final Function<String, Optional<String>> requestHeader,
             final long length, final Optional<Digest> sha256) {
         if (sha256.isEmpty()) {
-            return content(200, head, 0, length, new HashMap<>());
+            // A client that continues a refused download sends the tag in If-Range, and so gets everything anew. pip,
+            // for one, continues without If-Range if there was no tag, and mixes the two.
+            return content(200, head, 0, length,
+                    head ? Map.of() : Map.of("ETag", "\"arriving-" + UUID.randomUUID() + "\""));
         }
         final var tag = "\"" + sha256.get().hex() + "\"";
         if (requestHeader.apply("If-None-Match").filter(value -> matches(value, tag)).isPresent()) {
             return new Answer(304, 0, 0, Map.of("ETag", tag));
         }
-        final var headers = new HashMap<>(Map.of("ETag", tag, "Accept-Ranges", "bytes"));
+        final var headers = Map.of("ETag", tag, "Accept-Ranges", "bytes");
         // A 416 for empty content would break older Maven clients for good.
         final var ranged = !head && length > 0 && requestHeader.apply("If-Range").map(tag::equals).orElse(true);
         return requestHeader.apply("Range").filter(range -> ranged).flatMap(range -> part(range, length, headers))
@@ -94,14 +100,16 @@ public record Answer(int status, long offset, long count, Map<String, String> he
             return Optional.of(new Answer(416, 0, 0, Map.of("Content-Range", "bytes */" + length)));
         }
         final var end = Math.min(to, length - 1);
-        headers.put("Content-Range", "bytes %d-%d/%d".formatted(from, end, length));
-        return Optional.of(content(206, false, from, end - from + 1, headers));
+        final var partial = new HashMap<>(headers);
+        partial.put("Content-Range", "bytes " + from + "-" + end + "/" + length);
+        return Optional.of(content(206, false, from, end - from + 1, partial));
     }
 
     /** An answer that describes content: a HEAD names its length and sends none of it. */
     private static Answer content(final int status, final boolean head, final long offset, final long count,
             final Map<String, String> headers) {
-        headers.put("Content-Length", Long.toString(count));
-        return new Answer(status, offset, head ? 0 : count, headers);
+        final var complete = new HashMap<>(headers);
+        complete.put("Content-Length", Long.toString(count));
+        return new Answer(status, offset, head ? 0 : count, complete);
     }
 }

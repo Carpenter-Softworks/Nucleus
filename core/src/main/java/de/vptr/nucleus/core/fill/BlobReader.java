@@ -49,14 +49,15 @@ public final class BlobReader implements Closeable {
      * @throws IndexOutOfBoundsException
      *             if the part is not within the content
      * @throws IllegalStateException
-     *             if the content is not verified and the part ends before it does: a response of that part would be
-     *             complete without the last bytes, which are held back until the content is verified
+     *             if the content is not verified and the part is not all of it: a response of that part could be
+     *             complete without the last bytes, which are held back until the content is verified, and a client
+     *             could continue a refused download with it
      */
     public void select(final long offset, final long count) {
         final var length = this.description.length();
         Objects.checkFromIndexSize(offset, count, length);
-        if (this.description.sha256().isEmpty() && offset + count < length) {
-            throw new IllegalStateException("Content that is not verified cannot end before its " + length + " bytes");
+        if (this.description.sha256().isEmpty() && count < length) {
+            throw new IllegalStateException("Content that is not verified is read whole, all " + length + " bytes");
         }
         this.position = offset;
         this.end = offset + count;
@@ -78,16 +79,14 @@ public final class BlobReader implements Closeable {
         if (this.position == this.end) {
             return -1;
         }
-        // Beyond it, if the selected part starts in what is held back.
-        if (this.position >= this.released) {
+        if (this.position == this.released) {
             this.released = this.watcher.awaitBeyond(this.position).released();
         }
         final var window = target.slice(target.position(),
                 (int) Math.min(target.remaining(), Math.min(this.released, this.end) - this.position));
         final var count = this.channel.read(window, this.position);
         if (count < 0) {
-            throw new EOFException(
-                    "The file ends after " + this.position + " of " + this.description.length() + " bytes");
+            throw new EOFException("The file has no byte at " + this.position + " of " + this.description.length());
         }
         target.position(target.position() + count);
         this.position += count;

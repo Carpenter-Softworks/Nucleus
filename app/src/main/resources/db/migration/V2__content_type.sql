@@ -1,2 +1,2 @@
--- The media type to send with the content, as the upstream gave it. NULL: none is sent.
-ALTER TABLE cache_entry ADD COLUMN content_type text;
+-- The media type that the upstream gave, which nothing verifies. NULL: it gave none, or none that is usable.
+ALTER TABLE cache_entry ADD COLUMN content_type text CHECK (content_type ~ '^[!-~][ -~]{0,254}$');

@@ -263,7 +263,7 @@ class CacheFillsTest {
         upstream.end();
         early.failure(EOFException.class);
         final var late = cache.request(upstream).failure(EOFException.class);
-        assertEquals("The file ends after " + RELEASED + " of " + CONTENT.length + " bytes", late.getMessage());
+        assertEquals("The file has no byte at " + RELEASED + " of " + CONTENT.length, late.getMessage());
         cache.assertNothingLeft();
     }
 

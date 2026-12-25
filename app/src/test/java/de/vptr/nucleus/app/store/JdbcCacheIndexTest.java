@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
@@ -115,6 +116,31 @@ class JdbcCacheIndexTest {
                 INSERT INTO cache_entry (sha256, repository, upstream, path, verification)
                 VALUES (?, ?, 'first upstream', 'a/b.jar', 'VERIFIED')
                 """, hex, this.repository));
+        assertEquals(Optional.of(entry), this.index.find(this.key));
+    }
+
+    /** A line break, nothing, blanks, a leading space, and one character too many. */
+    @ParameterizedTest
+    @MethodSource
+    void unusableContentTypeIsRefused(final String type) throws Exception {
+        final var hex = randomSha256().hex();
+        assertEquals(1, this.update("INSERT INTO blob (sha256, size) VALUES (?, 1)", hex));
+        final var refused = assertThrows(SQLException.class, () -> this.update("""
+                INSERT INTO cache_entry (sha256, repository, upstream, path, verification, content_type)
+                VALUES (?, ?, 'first upstream', 'a/b.jar', 'VERIFIED', ?)
+                """, hex, this.repository, type));
+        // check_violation
+        assertEquals("23514", refused.getSQLState());
+    }
+
+    static Stream<String> unusableContentTypeIsRefused() {
+        return Stream.of("text/plain\r\nSet-Cookie: a=b", "text/plain\n", "", "   ", " text/plain", "a".repeat(256));
+    }
+
+    @Test
+    void longestContentTypeIsKept() throws Exception {
+        final var entry = entryOfType(randomSha256(), Optional.of("a".repeat(255)));
+        this.index.publish(this.key, entry);
         assertEquals(Optional.of(entry), this.index.find(this.key));
     }
 

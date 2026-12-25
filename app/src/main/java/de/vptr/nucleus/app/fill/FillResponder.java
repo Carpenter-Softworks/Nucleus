@@ -42,6 +42,7 @@ public final class FillResponder {
     private static final int CHUNK = 64 * 1024;
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
+    private static final String NO_STORE = "no-store";
 
     private final CacheFills fills;
     private final FillListener listener;
@@ -56,10 +57,11 @@ public final class FillResponder {
     }
 
     /**
-     * Sends the resource and returns when the response is over. A HEAD gets the head that a GET would get, without
-     * downloading a large resource for it. A GET of verified content can ask for a range of it, or whether it changed:
-     * {@link Answer} decides status, part and header fields for both (ADR-20). Content that is not verified yet is
-     * always sent whole and without a validator. Any other method counts as a GET, so the caller must accept none.
+     * Sends the resource and returns when the response is over. A HEAD, for which Quarkus REST calls a GET method too,
+     * gets the head that a GET would get. A large missing resource is not downloaded for it if the upstream declares a
+     * length. A GET of verified content can ask for a range of it, or whether it changed: {@link Answer} decides
+     * status, part and header fields for both (ADR-20). Content that is not verified yet is always sent whole. Any
+     * other method counts as a GET, so the caller must accept none.
      *
      * <p>
      * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the
@@ -69,10 +71,11 @@ public final class FillResponder {
      *
      * <p>
      * The caller must not have begun the response and must leave it alone afterwards. Headers it set on the response go
-     * out with every answer. The {@code headers} given here go out with a 200, 206 or 304 only, because a shared cache
-     * could store a refusal that carries the content's {@code Cache-Control}. The content type that the upstream gave
-     * is sent with a 200 or 206, unless {@code headers} give one. The fields in {@link Answer#HEADERS} are not the
-     * caller's to set: unless the answer is a refusal, they are removed and only those of {@link Answer} are sent.
+     * out with every answer, except for those named here. The content type that the upstream gave and the
+     * {@code headers} given here, which can replace it, go out with a 200, 206 or 304 only. The fields in
+     * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
+     * A shared cache is told to store neither a refusal nor the head of content that is not verified yet, since nothing
+     * would correct that later.
      *
      * <p>
      * This blocks for as long as the upstream and the client take, so it belongs on a virtual thread. A client that
@@ -105,19 +108,19 @@ public final class FillResponder {
             blobRequest.close();
         }
         final var head = HttpMethod.HEAD.equals(request.method());
-        final Optional<BlobReader> opened;
+        // A HEAD has no reader, and nothing to copy.
+        final BlobReader reader;
         final Description description;
         try {
-            opened = head ? Optional.empty() : Optional.of(blobRequest.open());
-            description = opened.isPresent() ? opened.get().description() : blobRequest.describe();
+            reader = head ? null : blobRequest.open();
+            description = reader == null ? blobRequest.describe() : reader.description();
         } catch (final IOException e) {
             this.report(resource, e);
             refuse(response, e);
             return;
         }
-        try (var reader = opened.orElse(null)) {
-            final var answer = begin(context, description, headers);
-            // A HEAD has no reader, and nothing to copy.
+        try (reader) {
+            final var answer = begin(context, head, description, headers);
             if (reader == null || copy(reader, answer, response)) {
                 await(response.end());
             }
@@ -139,7 +142,9 @@ public final class FillResponder {
     private static boolean copy(final BlobReader reader, final Answer answer, final HttpServerResponse response)
             throws IOException {
         reader.select(answer.offset(), answer.count());
-        final var buffer = ByteBuffer.allocateDirect((int) Math.min(CHUNK, answer.count()));
+        // A direct buffer pays off only if it is used often, and only a garbage collection gives its memory back.
+        final var buffer =
+                answer.count() > CHUNK ? ByteBuffer.allocateDirect(CHUNK) : ByteBuffer.allocate((int) answer.count());
         var connected = true;
         while (connected && reader.read(buffer.clear()) >= 0) {
             // The buffer is filled again only after the write is over.
@@ -149,24 +154,28 @@ public final class FillResponder {
     }
 
     /** Sets status and header fields, which go out with the first bytes or with the end. */
-    private static Answer begin(final RoutingContext context, final Description description,
+    private static Answer begin(final RoutingContext context, final boolean head, final Description description,
             final Map<String, String> headers) {
         final var request = context.request();
         final var response = context.response();
-        final var answer = Answer.to(HttpMethod.HEAD.equals(request.method()), name -> header(request, name),
-                description.length(), description.sha256());
-        final var status = answer.status();
-        if (status == Status.OK.getStatusCode() || status == Status.PARTIAL_CONTENT.getStatusCode()) {
+        final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
+        if (answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode()) {
+            // With a 304 too: the type can have changed while the content, and so the ETag, stayed the same.
             description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
-        }
-        if (status != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode()) {
             headers.forEach(response::putHeader);
         }
-        // The names of Vert.x's header fields have no case.
-        Answer.HEADERS.forEach(response.headers()::remove);
+        if (head && description.sha256().isEmpty()) {
+            response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        }
+        removeReserved(response);
         answer.headers().forEach(response::putHeader);
-        response.setStatusCode(status);
+        response.setStatusCode(answer.status());
         return answer;
+    }
+
+    /** The names of Vert.x's header fields have no case. */
+    private static void removeReserved(final HttpServerResponse response) {
+        Answer.HEADERS.forEach(response.headers()::remove);
     }
 
     private static Optional<String> header(final HttpServerRequest request, final String name) {
@@ -201,7 +210,8 @@ public final class FillResponder {
     }
 
     private static void refuse(final HttpServerResponse response, final Status status) {
-        await(response.setStatusCode(status.getStatusCode()).end());
+        removeReserved(response);
+        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */

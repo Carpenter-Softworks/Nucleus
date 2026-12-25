@@ -43,7 +43,7 @@ final class WireClient implements Closeable {
         this.socket.getOutputStream().write(requests.getBytes(StandardCharsets.US_ASCII));
     }
 
-    /** Receives the head of the next response and nothing after it, so it does not wait for a body there is none of. */
+    /** Receives the head of the next response and nothing after it, so it also works for one without a body. */
     Capture head() throws IOException {
         this.received.reset();
         while (!this.capture().raw().endsWith(Capture.BLANK_LINE)) {

@@ -23,10 +23,10 @@ import de.vptr.nucleus.core.store.StoredBlob;
  * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
  * {@link FillLimits#unwatchedBytes}. The exception is a fill that only {@linkplain BlobRequest#describe descriptions}
- * asked for: it ends once its upstream declares more than 64 KiB, with nothing read or stored, and a later request
- * starts a new one. One that still waits for a place when nobody waits for it any more is given up at once. So no more
- * fills wait for a place than requests are pending, apart from those on their way out. No reader gets the last 64 KiB
- * before the content is verified and published; {@link Content} says why that holds.
+ * asked for: it ends once its upstream declares more than 64 KiB, with nothing read or stored, or once all of them have
+ * left, and a later request starts a new one. A fill that still waits for a place when nobody waits for it any more is
+ * given up at once. So no more fills wait for a place than requests are pending, apart from those on their way out. No
+ * reader gets the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
  *
  * <p>
  * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,

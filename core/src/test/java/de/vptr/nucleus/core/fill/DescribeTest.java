@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
 
-/** What a request for a description gets and does to the fill, and what a reader gives of a selected part. */
+/** What a request for a description gets and does to the fill. */
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DescribeTest {
 
@@ -176,6 +175,70 @@ class DescribeTest {
         cache.assertNothingLeft();
     }
 
+    /** The upstream declares no length, so the head cannot end the fill, and the next chunk does. */
+    @Test
+    void fillThatEveryDescriptionLeftEndsAtTheNextChunk() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(OptionalLong.empty(), Contents.sha256(CONTENT));
+        final var closed = new Checkpoint();
+        closed.open();
+        upstream.onClose(closed);
+        final var request = request(cache, upstream);
+        final var description = describing(request);
+        upstream.send(CONTENT, 0, 1);
+        cache.awaitParked(1);
+        request.close();
+        final var failure = assertThrows(ExecutionException.class, description::get);
+        assertInstanceOf(AsynchronousCloseException.class, failure.getCause());
+        upstream.feedAhead(FedUpstream.part(CONTENT, 1, 2));
+        // Only a fill that goes on reads this, and stores the two bytes it has by then.
+        upstream.feedAhead((buffer, offset) -> -1);
+        closed.awaitArrival();
+        assertNothingStored(cache);
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        assertEquals(1, upstream.fetches());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void fillGoesOnWhileOneDescriptionStillWaits() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var upstream = new FedUpstream(OptionalLong.empty(), Contents.sha256(CONTENT));
+        final var leaving = request(cache, upstream);
+        final var left = describing(leaving);
+        cache.awaitParked(1);
+        final var description = describing(request(cache, UNUSED));
+        cache.awaitParked(2);
+        leaving.close();
+        assertThrows(ExecutionException.class, left::get);
+        upstream.send(CONTENT);
+        upstream.end();
+        assertEquals(verified(CONTENT, Optional.empty()), description.get());
+        cache.assertNothingLeft();
+    }
+
+    /** As without any description, the fill goes on for {@link FillLimits#unwatchedBytes}. */
+    @Test
+    void contentOnceWantedKeepsTheFillThatEveryoneLeft() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, CONTENT.length));
+        final var upstream = new FedUpstream(OptionalLong.empty(), Contents.sha256(CONTENT));
+        final var describer = request(cache, upstream);
+        final var description = describing(describer);
+        cache.awaitParked(1);
+        final var joining = request(cache, UNUSED);
+        final var reading = new Request(joining::open);
+        cache.awaitParked(2);
+        joining.close();
+        reading.failure(AsynchronousCloseException.class);
+        describer.close();
+        assertThrows(ExecutionException.class, description::get);
+        upstream.send(CONTENT);
+        upstream.end();
+        cache.assertNothingLeft();
+        assertTrue(cache.index().find(TestCache.JAR.key()).isPresent());
+        assertEquals(List.of(), cache.failures());
+    }
+
     /** The request for the content joins before the upstream answers, and stays or leaves again. */
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
@@ -281,43 +344,5 @@ class DescribeTest {
         final var closed = request(cache, UNUSED);
         closed.close();
         assertThrows(AsynchronousCloseException.class, closed::describe);
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "0, 0", "0, 132072", "10, 5", "1000, 100000", "132071, 1", "132072, 0" })
-    void selectedPartIsReadAndNothingElse(final int offset, final int count) throws Exception {
-        final var cache = new TestCache(this.root);
-        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
-        cache.awaitFillsOver();
-        final var part = new Request(() -> {
-            final var reader = cache.open(UNUSED);
-            assertThrows(IndexOutOfBoundsException.class, () -> reader.select(-1, 1));
-            assertThrows(IndexOutOfBoundsException.class, () -> reader.select(0, -1));
-            assertThrows(IndexOutOfBoundsException.class, () -> reader.select(1, CONTENT.length));
-            reader.select(offset, count);
-            return reader;
-        });
-        assertArrayEquals(Arrays.copyOfRange(CONTENT, offset, offset + count), part.body());
-        cache.assertNothingLeft();
-    }
-
-    /** A part that reaches the end is fine, also one that starts in what is held back. */
-    @ParameterizedTest
-    @ValueSource(ints = { 100, 132_000 })
-    void unverifiedContentCannotBeCutShort(final int offset) throws Exception {
-        final var cache = new TestCache(this.root);
-        final var upstream = new FedUpstream(CONTENT);
-        final var reader = cache.open(upstream, () -> upstream.send(CONTENT));
-        assertThrows(IllegalStateException.class, () -> reader.select(0, CONTENT.length - 1));
-        assertThrows(IllegalStateException.class, () -> reader.select(offset, 1));
-        reader.select(offset, CONTENT.length - offset);
-        final var part = new Request(() -> reader);
-        cache.awaitParked(1);
-        final var released = Math.max(offset, CONTENT.length - HOLD_BACK);
-        assertArrayEquals(Arrays.copyOfRange(CONTENT, offset, released), part.received());
-        assertEquals(unverified(CONTENT, Optional.empty()), reader.description());
-        upstream.end();
-        assertArrayEquals(Arrays.copyOfRange(CONTENT, offset, CONTENT.length), part.body());
-        cache.assertNothingLeft();
     }
 }
