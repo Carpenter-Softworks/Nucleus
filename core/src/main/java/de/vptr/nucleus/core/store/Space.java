@@ -18,15 +18,16 @@ import de.vptr.nucleus.core.digest.Digest;
 
 /**
  * The room that content takes in the store, and what removes it while nucleus runs. There is a tally for the whole
- * store and one for each repository with a quota: what running downloads have taken is arriving, and what is stored is
- * an upper bound, exact after each look into the index and only ever too high in between.
+ * store and one for each repository with a quota. A running download is promised room at once and takes it as its bytes
+ * arrive, and only that removes content for it. What is promised never passes a limit, so removing everything else
+ * always suffices for it. What is stored is an upper bound, exact after each look into the index and only ever too high
+ * in between, with the one exception that {@code collect} names.
  *
  * <p>
  * A read-write lock keeps removal from publication: otherwise content whose last entry is gone could be published again
  * while it is collected, and the new entry would point at a deleted file. A publication holds the shared side from
- * before the rename until its entry is committed; removing rows and files holds the exclusive side, rows first. Lock
- * order: the monitor first, then the exclusive side. So whoever holds the shared side must not take the monitor:
- * {@link Reservation#keep} and {@link Reservation#giveBack} are called only after that side is released.
+ * before the rename until its entry is committed and counted; removing rows and files holds the exclusive side, rows
+ * first. Lock order: the read-write lock first, then the monitor, never the other way.
  */
 final class Space {
 
@@ -88,40 +89,40 @@ final class Space {
 
     /**
      * Removes unreferenced content and then, if the tally still lacks room, what was not used for longest, until a
-     * tenth of its limit is free.
+     * tenth of its limit is free. The caller holds the exclusive side and the monitor.
      */
     private void makeRoom(final Tally tally, final long more) throws IOException {
-        final var exclusive = this.lock.writeLock();
-        exclusive.lock();
-        try {
-            this.collect();
-            final var contents = this.look(tally);
-            final var room = tally.limit - tally.arriving - more;
-            if (tally.stored > room) {
-                final var target = Math.min(room, tally.limit - tally.limit / 10);
-                final var oldest = contents.entrySet().iterator();
-                final var victims = new HashSet<Digest>();
-                var left = tally.stored;
-                while (left > target) {
-                    final var victim = oldest.next();
-                    victims.add(victim.getKey());
-                    left -= victim.getValue();
-                }
+        this.collect();
+        final var contents = this.look(tally);
+        final var room = tally.limit - tally.written - more;
+        if (tally.stored > room) {
+            final var target = Math.max(0, room - tally.limit / 10);
+            final var oldest = contents.entrySet().iterator();
+            final var victims = new HashSet<Digest>();
+            var left = tally.stored;
+            while (left > target) {
+                final var victim = oldest.next();
+                victims.add(victim.getKey());
+                left -= victim.getValue();
+            }
+            try {
                 this.index.drop(tally.repository, victims);
                 this.collect();
-                // Only now: the bound must hold if the entries or the files stay.
-                tally.stored = left;
+            } catch (final IOException e) {
+                // The index may have forgotten them: the next collection finds out which still have an entry.
+                this.unsettled.addAll(victims);
+                throw e;
             }
-        } finally {
-            exclusive.unlock();
+            // Only now: the bound must hold if the entries or the files stay.
+            tally.stored = left;
         }
     }
 
     /**
      * Deletes the content that no entry refers to, and what is left of earlier failures. If a file cannot be deleted,
      * no room is made until it can be, since it still takes its own. Not covered: if the index forgets content and then
-     * reports a failure, nobody knows which files it was, and they stay, uncounted, until the next start. The caller
-     * holds the exclusive side.
+     * reports a failure, only what an eviction dropped is known. Other files stay, uncounted, until the next start. The
+     * caller holds the exclusive side.
      */
     private void collect() throws IOException {
         if (!this.unsettled.isEmpty()) {
@@ -141,83 +142,131 @@ final class Space {
         private final Optional<String> repository;
         private final long limit;
         private long stored;
-        private long arriving;
+        private long promised;
+        private long written;
 
         private Tally(final Optional<String> repository, final long limit) {
             this.repository = repository;
             this.limit = limit;
         }
+
+        private boolean hasRoomFor(final long more) {
+            return this.stored <= this.limit - this.written - more;
+        }
     }
 
     /**
-     * The room that one piece of content has taken while it arrives, settled by {@link #keep} or {@link #giveBack}. It
-     * belongs to the one thread that writes the content.
+     * The room that one piece of content is promised and has taken while it arrives, settled by {@link #keep} or
+     * {@link #giveBack}. It belongs to the one thread that writes the content.
      */
     final class Reservation {
 
         private final List<Tally> tallies;
-        private long taken;
+        private long promised;
+        private long written;
 
         private Reservation(final List<Tally> tallies) {
             this.tallies = tallies;
         }
 
         /**
-         * Takes room for so many bytes in all, unless that much is taken already. This removes other content if it has
-         * to, which the caller waits for.
+         * Promises room for so many bytes in all, unless that much is promised already. This removes nothing.
+         *
+         * @throws StoreFullException
+         *             if the running downloads or the disk leave no room
+         * @throws IOException
+         *             if the content is larger than a limit
+         */
+        void promise(final long size) throws IOException {
+            // Without the monitor, which is held while content is removed: only this thread changes the promise.
+            if (size <= this.promised) {
+                return;
+            }
+            synchronized (Space.this.monitor) {
+                final var more = size - this.promised;
+                this.refuseWhatNoRemovalHelps(size, more);
+                this.refuseWhatTheDiskCannotHold(more);
+                this.tallies.forEach(tally -> tally.promised += more);
+                this.promised = size;
+            }
+        }
+
+        /**
+         * Takes room for so many more bytes, before they are written. This removes other content if it has to, which
+         * the caller waits for.
          *
          * @throws StoreFullException
          *             if the running downloads or the disk leave no room
          * @throws IOException
          *             if the content is larger than a limit, or removing content fails
          */
-        void require(final long size) throws IOException {
-            // Without the monitor, so that content which has its room does not wait while another's removes content.
-            if (size <= this.taken) {
-                return;
-            }
+        void take(final long more) throws IOException {
+            this.promise(this.written + more);
             synchronized (Space.this.monitor) {
-                final var more = size - this.taken;
-                this.refuseWhatNoRemovalHelps(size, more);
-                for (final var tally : this.tallies) {
-                    if (tally.stored > tally.limit - tally.arriving - more) {
-                        Space.this.makeRoom(tally, more);
+                if (this.tallies.stream().allMatch(tally -> tally.hasRoomFor(more))) {
+                    this.count(more);
+                    return;
+                }
+            }
+            final var exclusive = Space.this.lock.writeLock();
+            exclusive.lock();
+            try {
+                synchronized (Space.this.monitor) {
+                    for (final var tally : this.tallies) {
+                        if (!tally.hasRoomFor(more)) {
+                            Space.this.makeRoom(tally, more);
+                        }
                     }
+                    this.count(more);
                 }
-                // Bytes already written count twice here, so this refuses early rather than late.
-                if (Space.this.files.usableSpace(Space.this.blobs) - Space.this.total.arriving
-                        - more < Space.this.reserve) {
-                    throw new StoreFullException("Taking " + more + " more bytes would leave less than "
-                            + Space.this.reserve + " bytes of disk free");
-                }
-                this.tallies.forEach(tally -> tally.arriving += more);
-                this.taken = size;
+            } finally {
+                exclusive.unlock();
             }
         }
 
-        /** Both before anything is removed, and as differences, since a sum could wrap. */
+        private void count(final long more) {
+            this.tallies.forEach(tally -> tally.written += more);
+            this.written += more;
+        }
+
+        /** Both as differences, since a sum could wrap. */
         private void refuseWhatNoRemovalHelps(final long size, final long more) throws IOException {
             if (this.tallies.stream().anyMatch(tally -> size > tally.limit)) {
                 throw new IOException("The content takes " + size + " bytes, more than a quota allows");
             }
-            if (this.tallies.stream().anyMatch(tally -> more > tally.limit - tally.arriving)) {
+            if (this.tallies.stream().anyMatch(tally -> more > tally.limit - tally.promised)) {
                 throw new StoreFullException("Running downloads leave no room for " + more + " more bytes");
             }
         }
 
-        /** Counts what was taken as stored from now on. */
+        private void refuseWhatTheDiskCannotHold(final long more) throws StoreFullException {
+            final var all = Space.this.total;
+            // What the files can still grow by: the promised bytes not yet written, but no further than the limit, from
+            // where on something goes for every byte. Below zero after the limit was lowered: making room frees disk.
+            final var growth = Math.min(all.promised + more - all.written, all.limit - all.stored - all.written);
+            if (growth > Space.this.files.usableSpace(Space.this.blobs) - Space.this.reserve) {
+                throw new StoreFullException("Taking " + more + " more bytes would leave less than "
+                        + Space.this.reserve + " bytes of disk free");
+            }
+        }
+
+        /** Counts what was written as stored from now on, and ends the promise. */
         void keep() {
             synchronized (Space.this.monitor) {
-                this.tallies.forEach(tally -> tally.stored += this.taken);
+                this.tallies.forEach(tally -> tally.stored += this.written);
                 this.giveBack();
             }
         }
 
-        /** Gives back what is still taken: nothing, once it was kept or given back. */
+        /** Gives back what is still promised and taken: nothing, once it was kept or given back. */
         void giveBack() {
             synchronized (Space.this.monitor) {
-                this.tallies.forEach(tally -> tally.arriving -= this.taken);
-                this.taken = 0;
+                this.tallies.forEach(tally -> {
+                    tally.promised -= this.promised;
+                    tally.written -= this.written;
+                });
+                this.promised = 0;
+                this.written = 0;
             }
         }
     }

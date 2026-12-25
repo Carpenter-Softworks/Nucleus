@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -22,9 +24,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -41,6 +44,7 @@ import de.vptr.nucleus.core.digest.Verification;
 
 /** What the store's limits remove, and what they refuse. */
 @Timeout(10)
+@SuppressWarnings("PMD.TooManyMethods") // one test for each rule of the limits and each way removal can fail
 class SpaceTest {
 
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
@@ -112,6 +116,29 @@ class SpaceTest {
         }
     }
 
+    /** A disk of so many bytes, of which each file under the root takes its own. */
+    private FileOps disk(final long capacity) {
+        return new FileOps() {
+            @Override
+            long usableSpace(final Path directory) {
+                try (var files = Files.walk(SpaceTest.this.root)) {
+                    return capacity
+                            - files.filter(Files::isRegularFile).mapToLong(file -> file.toFile().length()).sum();
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        };
+    }
+
+    /** Parks between two looks, so that a virtual thread which waits here keeps no other off its CPU. */
+    private static void awaitState(final Thread thread, final Thread.State state) {
+        while (thread.getState() != state) {
+            assertNotEquals(Thread.State.TERMINATED, thread.getState());
+            LockSupport.parkNanos(1000);
+        }
+    }
+
     @Test
     void oldestContentGoesFirst() throws IOException {
         final var store = this.open(30);
@@ -124,7 +151,7 @@ class SpaceTest {
         store(store, c, "cccccccccc");
         assertTrue(store.find(a).isPresent());
         store(store, d, "dddddddddd");
-        assertEquals(List.of("a", "c", "d"), found(store, a, b, c, d));
+        assertEquals(List.of("a", "d"), found(store, a, b, c, d));
         this.assertConsistent();
     }
 
@@ -135,7 +162,7 @@ class SpaceTest {
         for (var i = 0; i < resources.length; i++) {
             store(store, resources[i], String.valueOf((char) ('A' + i)));
         }
-        assertEquals(19, found(store, resources).size());
+        assertEquals(18, found(store, resources).size());
         assertEquals(Optional.empty(), store.find(resources[1]));
         this.assertConsistent();
     }
@@ -378,7 +405,7 @@ class SpaceTest {
         final var opened = new CompletableFuture<BlobStore>();
         final var eviction = new FutureTask<Void>(() -> {
             try (var staged = opened.join().stage(resource("other"), Set.of())) {
-                staged.expect(4);
+                write(staged, "eeee");
             }
             return null;
         });
@@ -399,31 +426,232 @@ class SpaceTest {
         eviction.get();
         assertEquals("xxxx", Files.readString(stored.file()));
         assertEquals(Optional.of(stored), store.find(again));
+        assertTrue(store.find(changing).isPresent(), "8 of 12 bytes are stored, so nothing had to go for 4 more");
+        this.assertConsistent();
+    }
+
+    /**
+     * A third download holds the monitor, so that the publication stops where it counts its content. Another download,
+     * which has to remove something, must still be kept out then: it would find the entry and not count it.
+     */
+    @Test
+    void removalStaysOutUntilPublishedContentIsCounted() throws Exception {
+        final var changing = resource("changing");
+        final var holding = new AtomicBoolean();
+        final var release = new CountDownLatch(1);
+        final var disk = new FileOps() {
+            @Override
+            long usableSpace(final Path directory) {
+                if (holding.getAndSet(false)) {
+                    try {
+                        release.await();
+                    } catch (final InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return Long.MAX_VALUE;
+            }
+        };
+        final var opened = new CompletableFuture<BlobStore>();
+        final var eviction = new FutureTask<Void>(() -> {
+            try (var staged = opened.join().stage(resource("other"), Set.of())) {
+                write(staged, "eeee");
+            }
+            return null;
+        });
+        final var evictor = Thread.ofVirtual().unstarted(eviction);
+        final var third = new FutureTask<Void>(() -> {
+            try (var staged = opened.join().stage(resource("third"), Set.of())) {
+                staged.expect(1);
+            }
+            return null;
+        });
+        final var holder = Thread.ofVirtual().unstarted(third);
+        final var arming = new AtomicBoolean();
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith("commit") && arming.get()) {
+                evictor.start();
+                awaitState(evictor, Thread.State.WAITING);
+                holding.set(true);
+                holder.start();
+                awaitState(holder, Thread.State.WAITING);
+            }
+        });
+        final var store = BlobStore.open(this.root, steps, total(12), disk);
+        opened.complete(store);
+        store(store, changing, "xxxx");
+        store(store, changing, "yyyy");
+        arming.set(true);
+        final var publication = new FutureTask<>(() -> store(store, resource("again"), "xxxx"));
+        final var publisher = Thread.ofVirtual().unstarted(publication);
+        publisher.start();
+        try {
+            awaitState(publisher, Thread.State.BLOCKED);
+            assertEquals(Thread.State.WAITING, evictor.getState());
+        } finally {
+            release.countDown();
+        }
+        publication.get();
+        eviction.get();
+        third.get();
+        assertTrue(store.find(changing).isPresent());
         this.assertConsistent();
     }
 
     @Test
-    void contentThatHoldsItsRoomDoesNotWaitForRemoval() throws IOException {
-        final var running = new CompletableFuture<StagedBlob>();
+    void contentGoesAsBytesArrive() throws IOException {
+        final var store = this.open(10);
+        final var a = resource("a");
+        final var b = resource("b");
+        store(store, a, "aaaaa");
+        store(store, b, "bbbbb");
+        try (var staged = store.stage(resource("new"), Set.of())) {
+            staged.expect(6);
+            assertEquals(List.of("a", "b"), found(store, a, b), "a declared length alone removes nothing");
+            write(staged, "123");
+            assertEquals(List.of("b"), found(store, b, a));
+            write(staged, "456");
+            assertEquals(List.of(), found(store, a, b));
+            staged.publish(Optional.empty());
+        }
+        assertEquals(List.of("new"), found(store, resource("new")));
+        this.assertConsistent();
+    }
+
+    @Test
+    void declaredLengthAloneEvictsNothing() throws IOException {
+        final var store = this.open(100);
+        store(store, resource("a"), "aaaa");
+        store(store, resource("other", "b"), "bbbb");
+        try (var staged = store.stage(resource("large"), Set.of())) {
+            staged.expect(100);
+        }
+        assertEquals(List.of("a", "b"), found(store, resource("a"), resource("other", "b")));
+    }
+
+    @Test
+    void refusalForLackOfDiskEvictsNothing() throws IOException {
+        final var disk = new FileOps() {
+            @Override
+            long usableSpace(final Path directory) {
+                return 5;
+            }
+        };
+        final var store = BlobStore.open(this.root, this.index, total(100), disk);
+        store(store, resource("a"), "aaaa");
+        store(store, resource("b"), "bbbb");
+        store(store, resource("c"), "cccc");
+        try (var staged = store.stage(resource("large"), Set.of())) {
+            assertFull(staged, 100);
+        }
+        assertEquals(List.of("a", "b", "c"), found(store, resource("a"), resource("b"), resource("c")));
+    }
+
+    /** The disk has 10 bytes free and the download is 50 long: the content that goes for it makes the rest. */
+    @Test
+    void fullStoreOnNearlyFullDiskTakesContentThatOldContentMakesRoomFor() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, total(100), this.disk(110));
+        for (var i = 0; i < 10; i++) {
+            store(store, resource("r" + i), String.valueOf(i).repeat(10));
+        }
+        try (var staged = store.stage(resource("large"), Set.of())) {
+            staged.expect(50);
+            for (var i = 0; i < 5; i++) {
+                write(staged, "llllllllll");
+            }
+            staged.publish(Optional.empty());
+        }
+        assertEquals(List.of("large"), found(store, resource("large")));
+        this.assertConsistent();
+    }
+
+    @Test
+    void writtenBytesCountOnceAgainstTheDisk() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, total(1000), this.disk(100));
+        try (var running = store.stage(resource("running"), Set.of());
+                var next = store.stage(resource("next"), Set.of());
+                var last = store.stage(resource("last"), Set.of())) {
+            running.expect(60);
+            write(running, "r".repeat(60));
+            next.expect(40);
+            assertFull(last, 1);
+        }
+    }
+
+    /** 30 bytes of the disk are free and 50 are to stay so, which only removing what is over the limit reaches. */
+    @Test
+    void loweredLimitOnFullDiskLetsContentInAndFreesTheDisk() throws IOException {
+        final var before = this.open(100);
+        final var resources = IntStream.range(0, 10).mapToObj(i -> resource("r" + i)).toArray(Resource[]::new);
+        for (var i = 0; i < resources.length; i++) {
+            store(before, resources[i], String.valueOf(i).repeat(10));
+        }
+        final var disk = this.disk(130);
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(20, Map.of(), 50), disk);
+        store(store, resource("new"), "nnnnn");
+        assertEquals(List.of("r9"), found(store, resources));
+        assertEquals(115, disk.usableSpace(this.root));
+        this.assertConsistent();
+    }
+
+    /** Each removal makes room for the chunk that needs it and a tenth of the limit beside, so for 11 chunks. */
+    @Test
+    void downloadInFullStoreRemovesContentOncePerTenthOfTheLimit() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
-            if (step.startsWith("drop")) {
-                CompletableFuture.runAsync(() -> {
-                    try {
-                        write(running.join(), "rr");
-                    } catch (final IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                }).orTimeout(5, TimeUnit.SECONDS).join();
+        });
+        final var store = BlobStore.open(this.root, steps, total(100), steps);
+        for (var i = 0; i < 100; i++) {
+            store(store, resource("r" + i), String.valueOf((char) i));
+        }
+        try (var staged = store.stage(resource("growing"), Set.of())) {
+            for (var i = 0; i < 50; i++) {
+                write(staged, "g");
+            }
+        }
+        assertEquals(5, steps.steps().stream().filter(step -> step.startsWith("drop")).count());
+    }
+
+    @Test
+    void temporaryFileThatCannotBeDeletedKeepsItsRoom() throws IOException {
+        final var store = this.open(10);
+        final var staged = store.stage(resource("stuck"), Set.of());
+        write(staged, "123456");
+        try (var files = Files.list(this.root.resolve("tmp"))) {
+            // A directory with something in it, which cannot be deleted as a file.
+            final var file = files.findFirst().orElseThrow();
+            Files.delete(file);
+            Files.createFile(Files.createDirectory(file).resolve("inside"));
+        }
+        assertThrows(DirectoryNotEmptyException.class, staged::close);
+        try (var next = store.stage(resource("next"), Set.of())) {
+            assertFull(next, 5);
+        }
+        store(store, resource("small"), "abcd");
+    }
+
+    /** The index does what it was asked and fails all the same: dropping the entries, or forgetting their content. */
+    @ParameterizedTest
+    @ValueSource(strings = { "drop", "collect" })
+    void victimsOfRemovalThatFailedAfterTakingEffectGoNextTime(final String failing) throws IOException {
+        final var oldest = new CompletableFuture<Digest>();
+        final var dropping = new AtomicBoolean();
+        final var pending = new AtomicBoolean(true);
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            dropping.compareAndSet(false, step.startsWith("drop"));
+            if (dropping.get() && step.startsWith(failing) && pending.getAndSet(false)) {
+                if ("drop".equals(failing)) {
+                    this.index.drop(Optional.empty(), Set.of(oldest.join()));
+                } else {
+                    this.index.collect();
+                }
+                throw new IOException(failing);
             }
         });
-        final var store = BlobStore.open(this.root, steps, total(8), steps);
-        store(store, resource("old"), "oooo");
-        try (var staged = store.stage(resource("running"), Set.of())) {
-            staged.expect(2);
-            running.complete(staged);
-            store(store, resource("new"), "nnnn");
-            assertEquals(2, staged.size());
-        }
+        final var store = BlobStore.open(this.root, steps, total(10), steps);
+        oldest.complete(store(store, resource("a"), "aaaaa").entry().sha256());
+        store(store, resource("b"), "bbbbb");
+        assertThrows(IOException.class, () -> store(store, resource("c"), "c"));
+        store(store, resource("d"), "d");
         this.assertConsistent();
     }
 

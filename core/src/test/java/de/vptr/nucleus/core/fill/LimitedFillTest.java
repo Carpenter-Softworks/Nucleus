@@ -93,6 +93,44 @@ class LimitedFillTest {
         cache.assertNothingLeft();
     }
 
+    /** A description is refused as the content would be, alone or in the fill of a request for that. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void descriptionOfRefusedContentGetsTheRefusal(final boolean joining) throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(2, 9, 9, Long.MAX_VALUE),
+                new StoreLimits(CONTENT.length + 1, Map.of(), 0));
+        final var held = new FedUpstream(CONTENT);
+        final var running = cache.request(held);
+        held.send(CONTENT);
+        final var asked = new Checkpoint();
+        final ContentSource refused = () -> {
+            if (joining) {
+                asked.run();
+            }
+            return Contents.sending(CONTENT, CONTENT).fetch();
+        };
+        final var other = TestCache.resource("other");
+        final var reading = joining ? Optional.of(new Request(cache.fills().request(other, "client", refused)::open))
+                : Optional.<Request>empty();
+        if (joining) {
+            asked.awaitArrival();
+        }
+        final var description = new FutureTask<>(cache.fills().request(other, "client", refused)::describe);
+        Thread.ofVirtual().start(description);
+        if (joining) {
+            cache.awaitParked(3);
+            asked.open();
+        }
+        final var failure = assertThrows(ExecutionException.class, description::get).getCause();
+        assertEquals(Reason.BUSY, assertInstanceOf(FillException.class, failure).reason());
+        if (reading.isPresent()) {
+            assertEquals(Reason.BUSY, reading.get().failure(FillException.class).reason());
+        }
+        held.end();
+        assertArrayEquals(CONTENT, running.body());
+        cache.assertNothingLeft();
+    }
+
     @Test
     void contentLargerThanTheStoreFails() throws Exception {
         final var small = Contents.ofLength(1000);

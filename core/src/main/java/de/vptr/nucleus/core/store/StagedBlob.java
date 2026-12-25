@@ -22,8 +22,9 @@ import de.vptr.nucleus.core.digest.Verification;
  * {@link #size} may be called from any thread; everything else belongs to the one thread that writes.
  *
  * <p>
- * The content takes room in the store before it is written, all at once with {@link #expect} or else with each
- * {@link #write}, and gives it back when it is closed without having been published.
+ * Room in the store is promised to the content, all at once with {@link #expect} or else with each {@link #write}, and
+ * taken as the bytes are written, which removes other content if it has to. Closing content that was not published
+ * gives the room back, unless its file cannot be deleted.
  *
  * <p>
  * The content ends with {@link #publish}, {@link #close} or a failed {@link #expect} or {@link #write}. A call of
@@ -66,32 +67,35 @@ public final class StagedBlob implements Closeable {
     }
 
     /**
-     * Takes room for all of the content before it arrives, so that content which cannot fit fails at once. It waits for
-     * whatever has to be removed for it.
+     * Promises room for all of the content before it arrives, so that content which cannot fit fails at once. Nothing
+     * is removed for it: that happens as the bytes are written.
      *
      * @param length
      *            the content's length, or 0 if nobody knows it
      * @throws StoreFullException
      *             if there is no room now
      * @throws IOException
-     *             if the content is larger than a limit, or making room fails
+     *             if the content is larger than a limit
      */
     public void expect(final long length) throws IOException {
         this.end();
-        this.reservation.require(length);
+        this.reservation.promise(length);
         this.ended.set(false);
     }
 
     /**
-     * Appends the next bytes of the content, after taking room for those that have none yet.
+     * Appends the next bytes of the content, after taking room for them. This removes other content if it has to, which
+     * the caller waits for.
      *
      * @throws StoreFullException
      *             if there is no room now
+     * @throws IOException
+     *             if the content is larger than a limit, or making room or writing fails
      */
     public void write(final byte[] buffer, final int offset, final int length) throws IOException {
         final var source = ByteBuffer.wrap(buffer, offset, length);
         this.end();
-        this.reservation.require(this.size.get() + length);
+        this.reservation.take(length);
         while (source.hasRemaining()) {
             this.channel.write(source);
         }
@@ -157,20 +161,24 @@ public final class StagedBlob implements Closeable {
             this.index.publish(key, entry);
             this.space.published(sha256);
         } finally {
-            publication.unlock();
-            // After a failure too: the content may or may not be there.
+            // After a failure too: the content may or may not be there. Before the release, so that removal never sees
+            // the entry without its count.
             this.reservation.keep();
+            publication.unlock();
         }
         return new StoredBlob(entry, blob);
     }
 
-    /** Ends writing and deletes the content unless it reached the blob directory. Closing again has no effect. */
+    /**
+     * Ends writing and deletes the content unless it reached the blob directory. Closing again after that has no
+     * effect.
+     */
     @Override
     public void close() throws IOException {
         this.ended.set(true);
         try (this.channel) {
             Files.deleteIfExists(this.staged);
-        } finally {
+            // Not in a finally: a file that cannot be deleted still takes its room, until the next start.
             this.reservation.giveBack();
         }
     }

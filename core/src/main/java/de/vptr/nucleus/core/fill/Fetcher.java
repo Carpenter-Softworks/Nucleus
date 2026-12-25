@@ -70,6 +70,8 @@ final class Fetcher {
 
     private Content receive(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start)
             throws IOException {
+        // Before anything is described, so that content which is refused is described to nobody.
+        staged.expect(response.length().orElse(0));
         // Shorter content releases nothing before its publication, and a description of it can wait for the digest.
         if (response.length().orElse(0) > Arriving.HOLD_BACK) {
             final var arriving = new Arriving(staged, response.length().getAsLong(), response.contentType());
@@ -78,8 +80,6 @@ final class Fetcher {
             }
             fill.arriving(arriving);
         }
-        // Only here: a fill that only a description asked for has ended above, and must evict nothing.
-        staged.expect(response.length().orElse(0));
         this.copy(response, staged, fill, start);
         // Before the publication, so that a body which fails here is still refused.
         response.body().close();

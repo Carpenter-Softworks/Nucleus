@@ -48,6 +48,8 @@ class FillRaceTest {
 
     private static final int ROUNDS = 200;
     private static final long SEED = 7;
+    /** Of 400 requests under eviction: far fewer than are served, far more than by a store that refuses most. */
+    private static final int MIN_SERVED = 200;
     /** The store's limit where content has to go. */
     private static final int QUOTA = 256 * 1024;
     private static final byte[] CONTENT = Contents.ofLength(HOLD_BACK + 1000);
@@ -346,22 +348,27 @@ class FillRaceTest {
         final var cache = new TestCache(this.root, TestCache.queueing(4, 4, 4), new StoreLimits(QUOTA, Map.of(), 0));
         final var clients = IntStream.range(0, 16).mapToObj(client -> new FutureTask<>(() -> {
             final var random = new Random(SEED + client);
+            var served = 0;
             for (var round = 0; round < 25; round++) {
                 final var wanted = random.nextInt(contents.size());
                 // Every other content comes without a declared length.
-                assertServedOrFull(cache, TestCache.resource("r" + wanted), contents.get(wanted), wanted % 2 == 0);
+                served += assertServedOrFull(cache, TestCache.resource("r" + wanted), contents.get(wanted),
+                        wanted % 2 == 0) ? 1 : 0;
             }
-            return client;
+            return served;
         })).toList();
         clients.forEach(client -> Thread.ofVirtual().start(client));
+        var served = 0;
         for (final var client : clients) {
             try {
-                client.get();
+                served += client.get();
             } catch (final ExecutionException e) {
                 throw new AssertionError("With seed " + SEED, e);
             }
         }
         cache.assertNothingLeft();
+        final var total = served;
+        assertTrue(total >= MIN_SERVED, () -> "With seed " + SEED + ": only " + total + " requests served");
         assertEquals(List.of(), cache.errors());
         assertTrue(
                 cache.failures().stream().allMatch(
@@ -381,17 +388,20 @@ class FillRaceTest {
         cache.assertNothingLeft();
     }
 
-    private static void assertServedOrFull(final TestCache cache, final Resource resource, final byte[] content,
+    /** Returns whether the content was served. */
+    private static boolean assertServedOrFull(final TestCache cache, final Resource resource, final byte[] content,
             final boolean declared) throws Exception {
         final ContentSource upstream = () -> new UpstreamResponse(new ByteArrayInputStream(content),
                 declared ? OptionalLong.of(content.length) : OptionalLong.empty(), Optional.empty(),
                 Set.of(Contents.sha256(content)));
         final var request = new Request(cache.fills().request(resource, "client", upstream)::open);
-        if (request.succeeded()) {
+        final var served = request.succeeded();
+        if (served) {
             assertArrayEquals(content, request.body());
         } else {
             assertEquals(Reason.BUSY, request.failure(FillException.class).reason());
         }
+        return served;
     }
 
     /** Reads at most so many times and returns whether that was enough to reach the end. */
