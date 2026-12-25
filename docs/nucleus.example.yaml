@@ -75,8 +75,8 @@ repositories:
     whenRemoved: stop
     # Optional: what this repository does not serve. This is the way to block a
     # package. Each path covers itself and everything below it: here, all files of
-    # one version. Without wildcards. See "Denying a package or a file" in
-    # operations.md.
+    # one version. Without wildcards. Quote a path that starts with @. See "Denying
+    # a package or a file" in operations.md.
     deniedPaths:
       - org/example/compromised-lib/1.4.2
 
@@ -138,7 +138,8 @@ repositories:
         # caFile: /etc/nucleus/registry-ca.pem
 
 # Optional, in addition to deniedPaths: files that no repository serves under any
-# path, by their SHA-256. Not enough alone: if the upstream does not announce the
-# SHA-256 of a file, clients get all of it but the last 64 KiB.
+# path, by their SHA-256. Not enough alone for files above 64 KiB: if the upstream
+# does not announce the SHA-256, clients get all of such a file but the last 64
+# KiB.
 deniedDigests:
   - sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad

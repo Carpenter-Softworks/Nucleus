@@ -97,51 +97,73 @@ with a firewall.
 ## Denying a package or a file
 
 Deleting a compromised file does not help, since the next request fetches it
-again. Deny it in the configuration and restart nucleus. Clients then get a 403,
-and no upstream is asked for a denied path.
+again. Deny it in the [configuration](nucleus.example.yaml) and restart nucleus.
+Clients then get a 403.
 
 - **`deniedPaths` of a repository is the way to block a package.** Each path
-  covers itself and everything below it, by whole segments:
-  `org/example/lib/1.4.2` covers that version, but not `1.4.20`. A version on
-  PyPI can take one entry for each of its files.
+  covers itself and everything below it, by whole segments and in its exact
+  case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
+  upstream is asked for it. A version on PyPI or in a p2 repository can take one
+  entry for each of its files.
 - **`deniedDigests` adds the same file under other paths and in other
-  repositories.** It is not enough alone. If the upstream does not announce the
-  SHA-256 of a file, nucleus knows it only at the end of the download: each
-  request then downloads the file again, and clients get all of it but the last
-  64 KiB.
+  repositories.** Use both if you know the digest. It covers exactly these
+  bytes, and it is not enough alone for files above 64 KiB: if the upstream does
+  not announce the SHA-256, nucleus knows it only at the end of the download.
+  Each request then downloads the file again, and clients get all of it but the
+  last 64 KiB. That includes a file that nucleus had stored and has evicted
+  since.
+- **For a container image, deny the digest of its manifest.** That covers all of
+  its tags. If only a tag is denied, the image can still be had by its digest
+  and its other tags. Denying an index does not deny the images it lists: deny
+  their digests too, or the image's whole name by its path.
 
 The paths are those in the log, which are not always those of the URLs. This
-finds the path and the digest of what nucleus has or once had. Save it as
-`find.sql` and run it with `psql -X -f find.sql`:
+finds the path and the digest of what nucleus has stored, and of release files
+that it once had. Save it as `find.sql` and run it with `psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
-\prompt 'Part of the path, or 64 hex digits: ' wanted
+\prompt 'Part of the path, or the SHA-256: ' wanted
 SELECT repository, path, sha256 FROM first_use
-WHERE sha256 = lower(:'wanted') OR strpos(path, :'wanted') > 0
+WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
 UNION
 SELECT repository, path, sha256 FROM cache_entry
-WHERE sha256 = lower(:'wanted') OR strpos(path, :'wanted') > 0
+WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
 ORDER BY repository, path;
 ```
 
-For a file at hand, `sha256sum` gives the digest.
+For a file at hand, `sha256sum` gives the digest. If nucleus never had the
+package, look up another one of the same format to see what its paths look like.
 
-To check a rule, ask for a denied file with `curl -I`: the answer is a 403. The
-log then has a line that starts with "Security event, no content" and names the
-rule. It comes with the first request, and then at most once an hour for each
-repository and rule. If nucleus also failed to fetch new content in place of a
-denied index or tag, the line ends with that failure, which did not cause the
-denial.
+nucleus does not start with an entry that cannot be a path, such as
+`group:artifact:version` or one with a wildcard, nor with an empty list: remove
+the key together with its last entry. It cannot tell a path that is only
+mistyped, so check each rule:
+
+- **A path:** ask for a file below it with `curl -I`. The answer is a 403.
+- **A digest:** download the file. The answer is a 403, or the download breaks
+  off. `curl -I` alone can get a 200.
+
+The log then has a line that starts with "Security event, no content" and names
+the rule. It comes with the first request, and then at most once an hour for
+each repository and rule. For an index or tag that is denied by its digest,
+nucleus asks the upstream for new content with every request, and clients get
+that once there is some. If there is none because the upstream failed, the same
+line says how.
 
 A rule does not reach
 
-- the caches of your clients, and clients that have another source;
+- the caches of your clients;
+- clients that have another source. Container clients can be set up to ask the
+  registry itself once nucleus refuses;
 - metadata, which can still list a denied version. A client that picks it fails
-  until its user pins another one;
-- the images that a denied OCI index lists. Deny them too.
+  until its user pins another one.
 
-Content that is stored stays, and is served again once the rule is gone.
+A rule removes nothing. What is still stored once the rule is gone is served
+again, but until then it can be evicted like anything else. If the first file
+under a path was the bad one, a digest rule keeps that path blocked, even when
+the upstream has the right file by now: to get that, follow
+[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 
 ## When an upstream fails
 

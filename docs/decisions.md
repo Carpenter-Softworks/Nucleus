@@ -1025,9 +1025,10 @@ removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
 its timeout. Stored release files are not asked for again, so a takedown does
-not reach them; stopping those is
-[#12](https://github.com/Carpenter-Softworks/Nucleus/issues/12). Every refresh
-downloads all of the content. Clients are not told that content is stale.
+not reach them; stopping those takes a deny rule
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
+Every refresh downloads all of the content. Clients are not told that content is
+stale.
 
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
@@ -1048,7 +1049,7 @@ is what clients get. An entry that is ignored, because its file is missing or
 its level is below a raised minimum, is not deleted when the first mirror says
 that the content is gone. The numbers are estimates.
 
-## ADR-24: Deny rules are applied by the store, and stored content stays
+## ADR-24: Deny rules are applied by the store and remove nothing
 
 **Status:** Proposed
 **Date:** 2026-12-25
@@ -1066,12 +1067,20 @@ its download if the upstream announces that digest, otherwise at its end, and
 never claims the first-use history
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
 
-Stored content stays, as below a raised minimum
-([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so removing a
-rule brings it back. For an immutable resource it is refused; for any other the
-upstream is asked, since it may have replaced the content. The client gets a
-403, no other mirror is asked and no stale copy is served. The log names the
-rule, at most once an hour for each repository and rule.
+A rule removes nothing, as a raised minimum does not
+([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so what is
+still stored when the rule is gone is served again. Stored content with a denied
+digest is refused if the resource is immutable. For any other resource the
+upstream is asked, since it may have replaced the content. If that fails for a
+passing reason, or for want of a place or room, the request is refused, however
+old the denied copy is. The store only marks such a copy as denied, and whoever
+looks it up must not serve it.
+
+New content that is denied is refused too, although an older copy may be stale;
+only the requests that waited five seconds get that one
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+A refusal is a 403, and no other mirror is asked. The log names the rule, at
+most once an hour for each repository and rule.
 
 Rejected:
 
@@ -1083,7 +1092,8 @@ Rejected:
 - **Checks in the fills or the adapters.** Each new way to a client could forget
   them.
 - **Package coordinates and wildcards.** Coordinates need a translation for each
-  format, and a wrong pattern matches nothing without a sign.
+  format, and a wrong pattern matches nothing without a sign. A mistyped path
+  does too, so entries that cannot be a path stop the start.
 - **SHA-1 and SHA-512 rules.** The index holds SHA-256 only, so such a rule
   would not reach stored content.
 - **Holding back all content without an announced SHA-256 while a digest rule
@@ -1094,10 +1104,16 @@ Consequences: a rule needs a restart. A digest rule alone does not keep content
 from clients if the upstream does not announce its SHA-256: each request
 downloads it again and sends all but its last 64 KiB before it breaks off, and a
 HEAD can get a 200. So a path rule is the normal way to block a package, and a
-digest rule adds the same file under other paths. Path rules are only as good as
-the one canonical path an adapter gives each resource. One version on PyPI can
-take a rule for each of its files. Metadata can list a version that is then
-refused.
+digest rule adds the same file under other paths. An immutable file that is
+stored is safe from that until it is evicted. Denied content is evicted like any
+other, and content under a denied path first, since nothing records its use.
+Nothing remembers a denied digest either, so each request for a denied index or
+tag asks the upstream and counts against its rate limit. Path rules are only as
+good as the one canonical path an adapter gives each resource. One version on
+PyPI can take a rule for each of its files. A denied tag leaves the image
+reachable by its digest and its other tags; the digest of its manifest covers
+them all, since content of up to 64 KiB is never sent before it is checked.
+Metadata can list a version that is then refused.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 
