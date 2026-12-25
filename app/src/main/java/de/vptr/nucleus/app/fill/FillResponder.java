@@ -84,7 +84,7 @@ public final class FillResponder {
      * A shared cache is told to store neither a refusal nor content that is not verified yet, nor its head, whatever
      * {@code headers} say: nothing would correct that later, and the cache could complete a range from a beginning that
      * was refused. Every other answer from a repository that needs a token is {@code private}, whatever {@code headers}
-     * say, because a proxy's cache need not look at {@code Authorization}.
+     * say, because not every proxy's cache looks at {@code Authorization}.
      *
      * <p>
      * Content comes from third parties: a browser must not run it on the origin of nucleus, and a page of another site
@@ -107,7 +107,8 @@ public final class FillResponder {
      * @param grant
      *            that the request may read the resource; it says whom to charge for a fill
      * @param headers
-     *            for the content, such as its type and how long it may be cached
+     *            for the content, such as its type; a {@code Cache-Control} counts only for verified content that
+     *            anyone may read
      * @throws IllegalArgumentException
      *             if the grant is for another repository than the resource's, before anything is done
      */

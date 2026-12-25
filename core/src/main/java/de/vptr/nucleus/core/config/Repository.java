@@ -25,6 +25,6 @@ public record Repository(String name, Format format, URI publicUrl, Set<String> 
     }
 
     public boolean isAnonymous() {
-        return this.access.contains(ANONYMOUS);
+        return this.access.equals(Set.of(ANONYMOUS));
     }
 }

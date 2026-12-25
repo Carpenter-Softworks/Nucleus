@@ -384,6 +384,7 @@ class FillResponderTest {
             assertEquals("private", client.head().headers().get("cache-control"));
         }
         assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
     }
 
     /** The request that starts the fill, and one that joins it. */
@@ -813,6 +814,7 @@ class FillResponderTest {
         }
         assertEquals("The grant does not cover this resource", thrown.join());
         assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
     }
 
     @Test

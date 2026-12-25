@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -23,6 +21,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -31,7 +30,6 @@ import de.vptr.nucleus.core.config.AccessToken;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
-import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.store.ResourceKey;
 
 class AccessRulesTest {
@@ -111,6 +109,14 @@ class AccessRulesTest {
                 Named.of("no colon", List.of("Basic " + encoded(TOKEN))));
     }
 
+    /** Made to be read again and again by a pattern that backtracks: a dot does not match the last character. */
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void readsHostileHeaderInLinearTime() {
+        assertRefused(401, "the Authorization header is not one Basic login",
+                check(RESTRICTED, "Basic" + " ".repeat(200_000) + "\u0085"));
+    }
+
     @ParameterizedTest
     @MethodSource("unknownPasswords")
     void refusesAnUnknownPassword(final String password) {
@@ -161,13 +167,7 @@ class AccessRulesTest {
     }
 
     private static AccessToken accessToken(final String name, final String password) {
-        try {
-            final var sha256 =
-                    MessageDigest.getInstance("SHA-256").digest(password.getBytes(StandardCharsets.ISO_8859_1));
-            return new AccessToken(name, Digest.ofBytes(DigestAlgorithm.SHA256, sha256), LAST_DAY);
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return new AccessToken(name, Digest.sha256Of(password.getBytes(StandardCharsets.ISO_8859_1)), LAST_DAY);
     }
 
     private static String token() {

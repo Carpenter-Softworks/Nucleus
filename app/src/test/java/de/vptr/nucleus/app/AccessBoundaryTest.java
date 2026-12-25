@@ -6,6 +6,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.HttpHeaders;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +23,9 @@ import io.vertx.ext.web.RoutingContext;
 
 /**
  * No later code may answer a request without {@link AccessCheck}, or reach cached content past it. The first rule looks
- * at a class as a whole: an endpoint with one method that calls the check and another that does not passes.
+ * at a class as a whole: an endpoint with one method that calls the check and another that does not passes. This
+ * catches the usual ways, not every one: a Vert.x route, a filter that answers or SQL on the index's tables, for
+ * example, passes.
  *
  * <p>
  * An endpoint that serves no repository, such as a health check, is exempted by name in that rule, with
@@ -30,8 +33,9 @@ import io.vertx.ext.web.RoutingContext;
  */
 class AccessBoundaryTest {
 
-    private static final ArchRule ENDPOINTS_CHECK_ACCESS = classes().that().areAnnotatedWith(Path.class).should()
-            .callMethod(AccessCheck.class, "check", RoutingContext.class, Repository.class, String.class)
+    private static final ArchRule ENDPOINTS_CHECK_ACCESS = classes()
+            .that().areAnnotatedWith(Path.class).should().callMethod(AccessCheck.class, "check", RoutingContext.class,
+                    HttpHeaders.class, Repository.class, String.class)
             .because("an endpoint asks who may read the repository (ADR-26)");
 
     private static final ArchRule CACHE_STAYS_BEHIND_THE_GRANT = noClasses().that()

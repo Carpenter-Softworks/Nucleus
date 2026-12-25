@@ -32,8 +32,9 @@ public class AccessCheck {
      * The grant for the request, or empty if it is refused: then the response is over when this returns, so it must not
      * run on the event loop.
      */
-    public Optional<Grant> check(final RoutingContext context, final Repository repository, final String address) {
-        final var authorization = context.request().headers().getAll(HttpHeaders.AUTHORIZATION);
+    public Optional<Grant> check(final RoutingContext context, final HttpHeaders headers, final Repository repository,
+            final String address) {
+        final var authorization = headers.getRequestHeader(HttpHeaders.AUTHORIZATION);
         return switch (this.rules.check(repository, authorization, address)) {
             case final Grant grant -> Optional.of(grant);
             case final Refusal refusal -> {

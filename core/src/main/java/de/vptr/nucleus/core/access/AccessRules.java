@@ -22,7 +22,8 @@ public final class AccessRules {
 
     private static final int UNAUTHORIZED = 401;
     private static final int FORBIDDEN = 403;
-    private static final Pattern BASIC = Pattern.compile("basic +(.*)", Pattern.CASE_INSENSITIVE);
+    /** Gives no space back, so that a hostile value is read once and not once for each of its spaces. */
+    private static final Pattern BASIC = Pattern.compile("basic ++(.*)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TOKEN = Pattern.compile("nucleus_[0-9a-f]{64}");
     /** Not logged: Maven sends a request without a login before it logs in. */
     private static final Refusal NO_LOGIN = new Refusal(UNAUTHORIZED, Optional.empty());
@@ -59,8 +60,8 @@ public final class AccessRules {
     }
 
     private Access judge(final Repository repository, final String password) {
-        // A password that somebody chose would not match any hash of a token anyway, unless its hash is in the file.
-        // The pattern is checked so that such a password never works, since this fast hash does not protect it.
+        // Without this, the file could hold the hash of a password that somebody chose, which a fast hash does not
+        // protect.
         if (!TOKEN.matcher(password).matches()) {
             return UNKNOWN;
         }

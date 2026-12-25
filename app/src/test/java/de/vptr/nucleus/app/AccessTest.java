@@ -98,9 +98,10 @@ class AccessTest {
     /** Whether the file is cached, exists, is missing or is none that nucleus serves makes no difference. */
     @ParameterizedTest
     @CsvSource({ "none, 401 Unauthorized,", "wrong, 401 Unauthorized, unknown password",
+            "twice, 401 Unauthorized, the Authorization header is not one Basic login",
             "expired, 401 Unauthorized, token expired has expired",
             "unlisted, 403 Forbidden, token unlisted is not listed in access" })
-    void refusesWithoutToken(final String token, final String status, final String reason)
+    void refusesBeforeLookingAtTheFile(final String token, final String status, final String reason)
             throws IOException, SQLException {
         final var cached = this.upstream.publishArtifact("restricted", CONTENT);
         try (var client = this.connect()) {
@@ -197,14 +198,15 @@ class AccessTest {
         return new Capture(response.raw().replaceFirst("(?i)cache-control: private\r\n", ""));
     }
 
-    /** The header field with which a request of this kind logs in, if it does. */
+    /** The header field or fields with which a request of this kind logs in, if it does. */
     private Optional<String> login(final String kind) {
         return Optional.ofNullable(switch (kind) {
-            case "wrong" -> RepositoryUpstream.token();
-            case "expired" -> this.upstream.expired;
-            case "unlisted" -> this.upstream.unlisted;
+            case "wrong" -> basic(RepositoryUpstream.token());
+            case "twice" -> basic(this.upstream.valid) + "\r\n" + basic(this.upstream.valid);
+            case "expired" -> basic(this.upstream.expired);
+            case "unlisted" -> basic(this.upstream.unlisted);
             default -> null;
-        }).map(AccessTest::basic);
+        });
     }
 
     private static Map<String, String> refusal(final String status) {

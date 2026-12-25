@@ -52,7 +52,7 @@ public class RepositoryEndpoint {
         // Not host(), which would let a client with a made-up address choose whose share it uses.
         final var address = Objects.requireNonNullElse(context.request().remoteAddress().hostAddress(), "unknown");
         this.config.find(headers.getRequestHeader(HttpHeaders.HOST), path).ifPresentOrElse(
-                repository -> this.access.check(context, repository, address)
+                repository -> this.access.check(context, headers, repository, address)
                         .ifPresent(grant -> this.send(context, grant, repository, path)),
                 () -> FillResponder.refuse(context, Status.NOT_FOUND));
     }

@@ -14,7 +14,7 @@ import java.util.stream.IntStream;
  *            link is the bottleneck
  * @param fillsPerClient
  *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
- *            take every place there. Clients behind one NAT or CI runner share an address, and so this share
+ *            take every place there
  * @param fillsPerUpstream
  *            fills running at once from one upstream: half of all, so that one repository's slow upstream cannot take
  *            every place

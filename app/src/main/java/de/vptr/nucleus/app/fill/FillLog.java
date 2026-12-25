@@ -18,8 +18,8 @@ import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 
 /**
- * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
- * resource, without the hash of its upstream's login. That comes last because a client chose its path, which could
+ * Logs each failed fill at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then
+ * the resource, without the hash of its upstream's login. That comes last because a client chose its path, which could
  * otherwise pass for a reason or push the real one back. Control and formatting characters are replaced, so that
  * nothing in it breaks the line.
  *

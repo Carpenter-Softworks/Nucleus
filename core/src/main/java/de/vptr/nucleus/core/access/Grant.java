@@ -15,7 +15,7 @@ public final class Grant implements Access {
         this.restricted = restricted;
     }
 
-    /** Whom to charge for a download: the token, or without one the client's address. */
+    /** Whom to charge for a download: the token's name, or without a token the client's address. It is logged. */
     public String client() {
         return this.client;
     }
