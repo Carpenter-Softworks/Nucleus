@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.fill.FillException.Reason;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Resource;
 
 /** What a request for a description gets and does to the fill. */
@@ -297,7 +298,9 @@ class DescribeTest {
     @ParameterizedTest
     @EnumSource(Reason.class)
     void failureReachesTheDescription(final Reason reason) throws Exception {
-        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
+        final var rules = new DenyRules(Set.of(), Map.of("releases", Set.of("other")));
+        final var open = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE));
+        final var cache = reason == Reason.DENIED ? open.restartedWith(rules) : open;
         final var small = new byte[1];
         final var holder = new FedUpstream(CONTENT);
         final Optional<Request> running = reason == Reason.BUSY ? Optional.of(cache.request(holder)) : Optional.empty();
@@ -307,6 +310,7 @@ class DescribeTest {
             case NOT_FOUND -> () -> {
                 throw FillException.notFound("404");
             };
+            case DENIED -> UNUSED;
             case FAILED -> Contents.sending(Contents.corrupted(small), small);
         };
         final var request = cache.fills().request(TestCache.resource("other"), "client", source);

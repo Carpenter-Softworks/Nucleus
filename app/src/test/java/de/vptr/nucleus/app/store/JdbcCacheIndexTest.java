@@ -631,7 +631,8 @@ class JdbcCacheIndexTest {
     }
 
     private static String randomText(final int length) {
-        return ThreadLocalRandom.current().ints(length, '!', '~' + 1)
+        // Without slashes: a resource key refuses the empty and dot segments that they could make.
+        return ThreadLocalRandom.current().ints('!', '~' + 1).filter(character -> character != '/').limit(length)
                 .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
     }
 

@@ -29,7 +29,10 @@ public final class FillException extends IOException {
         this.atFallback = atFallback;
     }
 
-    /** With what caused it: a store without room, or the failure of a shared fill, passed on to one of its requests. */
+    /**
+     * With what caused it: a store without room, a deny rule, or the failure of a shared fill, passed on to one of its
+     * requests.
+     */
     FillException(final Reason reason, final String message, final Throwable cause) {
         super(message, cause);
         this.reason = reason;
@@ -74,6 +77,8 @@ public final class FillException extends IOException {
         BUSY,
         /** The upstream says that there is no such content. */
         NOT_FOUND,
+        /** A deny rule names the resource's path or its content (ADR-24). */
+        DENIED,
         /**
          * The fill went wrong, as the cause says, which includes reaching its duration or its unwatched bytes, and
          * content that is larger than a limit of the store.

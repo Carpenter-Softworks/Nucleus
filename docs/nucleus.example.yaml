@@ -73,6 +73,12 @@ repositories:
     # expired login looks the same, so keep can be the better choice there. It
     # then also serves the old content after a login was withdrawn on purpose.
     whenRemoved: stop
+    # Optional: what this repository does not serve. This is the way to block a
+    # package. Each path covers itself and everything below it: here, all files of
+    # one version. Without wildcards. See "Denying a package or a file" in
+    # operations.md.
+    deniedPaths:
+      - org/example/compromised-lib/1.4.2
 
   npm:
     format: npm
@@ -130,3 +136,9 @@ repositories:
         privateAddresses:
           - 192.168.1.20/32
         # caFile: /etc/nucleus/registry-ca.pem
+
+# Optional, in addition to deniedPaths: files that no repository serves under any
+# path, by their SHA-256. Not enough alone: if the upstream does not announce the
+# SHA-256 of a file, clients get all of it but the last 64 KiB.
+deniedDigests:
+  - sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad

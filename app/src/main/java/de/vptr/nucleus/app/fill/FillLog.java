@@ -2,9 +2,15 @@ package de.vptr.nucleus.app.fill;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -18,6 +24,7 @@ import com.fasterxml.jackson.core.JacksonException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.RefusalListener;
@@ -38,6 +45,10 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
  * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
  * and the one for a refused address or certificate, which ends with the host instead of a resource.
+ *
+ * <p>
+ * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the
+ * first failure of a repository and rule, and after that at most once an hour.
  */
 public final class FillLog implements FillListener, RefusalListener {
 
@@ -46,10 +57,29 @@ public final class FillLog implements FillListener, RefusalListener {
     /** CR and LF are in {@code \p{C}} too, but find-sec-bugs looks for them by name. */
     private static final String UNSAFE = "[\r\n\\p{C}\\p{Zl}\\p{Zp}]";
     private static final String OWN_CODE = "de.vptr.nucleus.";
+    private static final long HOUR = Duration.ofHours(1).toNanos();
+
+    private final LongSupplier nanoClock;
+    /** When a denial was last logged, by repository and rule. Only configured rules get in, which bounds it. */
+    private final ConcurrentMap<List<String>, Long> denials = new ConcurrentHashMap<>();
+
+    /** Logs to the class's logger. */
+    public FillLog() {
+        this(System::nanoTime);
+    }
+
+    FillLog(final LongSupplier nanoClock) {
+        this.nanoClock = nanoClock;
+    }
 
     @Override
     public void failed(final ResourceKey key, final IOException cause) {
-        final var refused = chain(cause).anyMatch(
+        final var denial =
+                chain(cause).filter(DeniedException.class::isInstance).map(DeniedException.class::cast).findFirst();
+        if (denial.isPresent() && !this.isDue(key.repository(), denial.get().rule())) {
+            return;
+        }
+        final var refused = denial.isPresent() || chain(cause).anyMatch(
                 reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
         warn(refused ? "Security event, no content" : "No content", cause, key);
     }
@@ -68,6 +98,21 @@ public final class FillLog implements FillListener, RefusalListener {
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
+    }
+
+    /** Whether a denial is to be logged now, which counts as logging it. */
+    private boolean isDue(final String repository, final String rule) {
+        final var now = this.nanoClock.getAsLong();
+        final var due = new AtomicBoolean();
+        this.denials.compute(List.of(repository, rule), (_, last) -> {
+            // Not one ternary, which would unbox the last time and box it again.
+            if (last == null || now - last >= HOUR) {
+                due.set(true);
+                return now;
+            }
+            return last;
+        });
+        return due.get();
     }
 
     private static void warn(final String event, final IOException cause, final ResourceKey key) {

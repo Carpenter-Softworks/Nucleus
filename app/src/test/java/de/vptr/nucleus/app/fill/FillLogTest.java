@@ -17,8 +17,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import javax.xml.stream.XMLStreamException;
@@ -32,6 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.UpstreamClient;
@@ -103,6 +108,72 @@ class FillLogTest {
                 assertTrue(entry.startsWith("WARN Security event, no content: ") && entry.endsWith(END), entry);
                 assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
             }
+        }
+    }
+
+    /** A refusal as the fills and requests report it. */
+    private static IOException denial(final String rule) {
+        return new IOException("A deny rule names the resource", new DeniedException(rule));
+    }
+
+    private static ResourceKey key(final String repository, final String path) {
+        return new ResourceKey(repository, "https://upstream.example", path);
+    }
+
+    @Test
+    void namesTheRuleAsSecurityEvent() {
+        assertEquals("WARN Security event, no content: IOException: A deny rule names the resource, caused by "
+                + "DeniedException: A deny rule names a" + END, log(KEY, denial("a")));
+    }
+
+    @Test
+    void logsOneDenialOfRuleEachHour() {
+        final var nanos = new AtomicLong(Long.MAX_VALUE - 1);
+        final var fillLog = new FillLog(nanos::get);
+        try (var log = new LogCapture()) {
+            for (var i = 0; i < 5; i++) {
+                fillLog.failed(key("releases", "a/" + i), denial("a"));
+            }
+            assertEquals(1, log.entries().size());
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.failed(KEY, denial("a"));
+            assertEquals(1, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.failed(KEY, denial("a"));
+            fillLog.failed(KEY, denial("a"));
+            assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void eachRuleOfEachRepositoryHasLinesOfItsOwn() {
+        final var fillLog = new FillLog(() -> 0);
+        try (var log = new LogCapture()) {
+            fillLog.failed(KEY, denial("a"));
+            fillLog.failed(KEY, denial("b"));
+            fillLog.failed(key("snapshots", "a"), denial("a"));
+            assertEquals(3, log.entries().size());
+            // Other failures are not held back.
+            fillLog.failed(KEY, new IOException("reset"));
+            fillLog.failed(KEY, new IOException("reset"));
+            assertEquals(5, log.entries().size());
+        }
+    }
+
+    @Test
+    void logsDenialsThatComeAtOnceOnce() throws Exception {
+        final var fillLog = new FillLog(() -> 0);
+        final var start = new CyclicBarrier(8);
+        try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var calls = IntStream.range(0, start.getParties()).mapToObj(i -> executor.submit(() -> {
+                start.await();
+                fillLog.failed(KEY, denial("a"));
+                return null;
+            })).toList();
+            for (final var call : calls) {
+                call.get();
+            }
+            assertEquals(1, log.entries().size());
         }
     }
 

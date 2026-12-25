@@ -22,6 +22,7 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +41,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
 @SuppressWarnings("PMD.TooManyMethods") // one or more tests for each key of the file, and their helpers
 class ConfigLoaderTest {
@@ -99,6 +103,7 @@ class ConfigLoaderTest {
     private static final String BAD_DURATION =
             "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
     private static final String BAD_REMOVAL = "must be stop or keep";
+    private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -152,10 +157,11 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "? [format]\n    : npm"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
-                arguments("repository: {}\n", ":1: configuration: unknown key; expected one of: repositories, store"),
+                arguments("repository: {}\n",
+                        ":1: configuration: unknown key; expected one of: repositories, store, deniedDigests"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: "
-                                + "format, publicUrl, upstreams, quota, ttl, maxStale, whenRemoved"),
+                                + "format, publicUrl, upstreams, quota, ttl, maxStale, whenRemoved, deniedPaths"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
@@ -338,6 +344,51 @@ class ConfigLoaderTest {
                 this.loadInvalid(withRepositoryKey("whenRemoved: " + written)).getMessage());
     }
 
+    @Test
+    void deniesNothingByDefault() throws IOException {
+        final var config = this.load(VALID);
+        assertEquals(Set.of(), config.deniedDigests());
+        assertEquals(Set.of(), config.repositories().getFirst().deniedPaths());
+    }
+
+    @Test
+    void readsDeniedDigestsInEitherCase() throws IOException {
+        final var other = "f".repeat(64);
+        final var yaml = VALID + "deniedDigests: [sha256:%s, sha256:%s, 'sha256:%s']%n".formatted(HEX,
+                HEX.toUpperCase(Locale.ROOT), other);
+        assertEquals(Set.of(new Digest(DigestAlgorithm.SHA256, HEX), new Digest(DigestAlgorithm.SHA256, other)),
+                this.load(yaml).deniedDigests());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { HEX, "sha256:" + HEX + "0", "sha256:0123", "SHA256:" + HEX, "sha512:" + HEX + HEX,
+            "sha256-" + HEX, "org/example/lib" })
+    void refusesDeniedDigest(final String digest) throws IOException {
+        assertEquals(this.file + ":13: deniedDigests[0]: must be sha256: and 64 hex digits",
+                this.loadInvalid(VALID + "deniedDigests: ['" + digest + "']\n").getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "org/example/lib/1.4.2, org/example/lib/1.4.2", "org/example/lib/, org/example/lib",
+            "left-pad, left-pad", "@example/lib, @example/lib",
+            "library/app/manifests/sha256:ab, " + "library/app/manifests/sha256:ab",
+            ".hidden/..a/b.., .hidden/..a/b.." })
+    void readsDeniedPathWithoutTrailingSlash(final String written, final String path) throws IOException {
+        assertEquals(Set.of(path), this.load(withRepositoryKey("deniedPaths: ['" + written + "']")).repositories()
+                .getFirst().deniedPaths());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/org/example", "/", "org//example", "org/example//", "./org", "org/./lib", "org/lib/..",
+            "..", "org/example/*", "org.example:lib:1.4.2", "https://repo.example.org/lib", "sha256:" + HEX,
+            "org/exa\\u0007mple", "org/exa\\u0085mple" })
+    void refusesDeniedPath(final String path) throws IOException {
+        assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
+                + "org/example/lib/1.4.2, without a wildcard, a leading slash, an empty or a dot segment, or a colon "
+                + "in its first segment",
+                this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
+    }
+
     /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """
@@ -469,9 +520,15 @@ class ConfigLoaderTest {
         final var freshness =
                 Stream.of("ttl: hunter2", "ttl: 1 hunter2", "maxStale: hunter2 days", "maxStale: [hunter2]",
                         "whenRemoved: hunter2", "whenRemoved: {hunter2: x}").map(ConfigLoaderTest::withRepositoryKey);
+        final var denied = Stream.concat(
+                Stream.of("hunter2", "[sha256:hunter2]", "[[hunter2]]")
+                        .map(value -> VALID + "deniedDigests: " + value + "\n"),
+                Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
+                        .map(value -> withRepositoryKey("deniedPaths: " + value)));
         return Stream
-                .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials, store,
-                        freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                .of(denied, hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)),
+                        credentials, store, freshness,
+                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -587,6 +644,10 @@ class ConfigLoaderTest {
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
+        assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());
+        assertEquals(Set.of(
+                new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
+                config.deniedDigests());
     }
 
     private static String with(final String target, final String replacement) {

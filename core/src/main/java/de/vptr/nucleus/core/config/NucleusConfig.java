@@ -3,13 +3,17 @@ package de.vptr.nucleus.core.config;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Stream;
 
-/** The content of the configuration file. */
-public record NucleusConfig(List<Repository> repositories, Store store) {
+import de.vptr.nucleus.core.digest.Digest;
+
+/** The content of the configuration file. No repository serves content with one of the {@code deniedDigests}. */
+public record NucleusConfig(List<Repository> repositories, Store store, Set<Digest> deniedDigests) {
 
     public NucleusConfig {
         repositories = List.copyOf(repositories);
+        deniedDigests = Set.copyOf(deniedDigests);
     }
 
     /**

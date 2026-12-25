@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -84,7 +85,7 @@ class StagedBlobTest {
     }
 
     private BlobStore open() throws IOException {
-        return BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY);
+        return BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES);
     }
 
     private List<Path> filesIn(final String directory) throws IOException {
@@ -97,7 +98,7 @@ class StagedBlobTest {
     void publicationTakesItsStepsInOrder() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
+        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps);
         final var opening = steps.steps().size();
         final var stored = store(store, JAR, "abc", ABC);
         assertEquals(new StoredBlob(
@@ -113,6 +114,25 @@ class StagedBlobTest {
                 "a blob that exists is replaced all the same");
     }
 
+    @Test
+    void deniedContentFoundAtTheEndClaimsNothingAndNeverReachesTheBlobs() throws IOException {
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+        });
+        final var store =
+                BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, new DenyRules(Set.of(ABC), Map.of()), steps);
+        final var opening = steps.steps().size();
+        try (var staged = store.stage(JAR, Set.of())) {
+            write(staged, "abc");
+            assertEquals(ABC.toString(),
+                    assertThrows(DeniedException.class, () -> staged.publish(Optional.empty())).rule());
+        }
+        assertEquals(List.of(), steps.steps().subList(opening, steps.steps().size()));
+        assertEquals(List.of(), this.filesIn("staging"));
+        assertEquals(List.of(), this.filesIn("blobs"));
+        // Nothing was claimed, so the path is free for other content.
+        assertEquals(ABD, store(store, JAR, "abd").entry().sha256());
+    }
+
     /** The state before {@code close} is what a crash at that step leaves; {@code close} may remove only the file. */
     @ParameterizedTest
     @CsvSource({ "claim, true, false, false", "sync file, true, true, false", "rename, true, true, false",
@@ -125,7 +145,8 @@ class StagedBlobTest {
                 throw cause;
             }
         });
-        try (var content = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps).stage(JAR, Set.of())) {
+        try (var content = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps)
+                .stage(JAR, Set.of())) {
             write(content, "abc");
             assertSame(cause, assertThrows(IOException.class, () -> content.publish(Optional.empty())));
             assertEquals(staged ? 1 : 0, this.filesIn("staging").size());
@@ -173,7 +194,7 @@ class StagedBlobTest {
     void mutableResourceTakesNewContentWithoutClaiming() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
+        final var store = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps);
         final var first = store(store, METADATA, "abc");
         final var second = store(store, METADATA, "abd");
         assertEquals(Optional.of(second), store.find(METADATA));
@@ -220,7 +241,8 @@ class StagedBlobTest {
                 read.add(reading.resultNow());
             }
         });
-        try (var staged = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps).stage(JAR, Set.of())) {
+        try (var staged = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps)
+                .stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());
@@ -239,7 +261,8 @@ class StagedBlobTest {
                 SpaceTest.awaitParked(Thread.ofVirtual().start(reading));
             }
         };
-        try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, files).stage(JAR, Set.of())) {
+        try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, files)
+                .stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());

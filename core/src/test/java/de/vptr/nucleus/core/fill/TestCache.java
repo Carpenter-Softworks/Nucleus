@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
@@ -21,6 +22,7 @@ import java.util.function.BooleanSupplier;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreLimits;
@@ -31,8 +33,9 @@ final class TestCache implements Executor {
     static final Resource JAR = resource("a/b.jar");
     /** Limits that no test reaches. */
     static final StoreLimits ROOMY = new StoreLimits(Long.MAX_VALUE, Map.of(), 0);
+    static final DenyRules NO_RULES = new DenyRules(Set.of(), Map.of());
 
-    private final HookedIndex index = new HookedIndex();
+    private final HookedIndex index;
     private final AtomicLong nanos = new AtomicLong();
     private final List<IOException> failures = new CopyOnWriteArrayList<>();
     private final List<Stale> stale = new CopyOnWriteArrayList<>();
@@ -40,6 +43,7 @@ final class TestCache implements Executor {
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final List<Thread> threads = new CopyOnWriteArrayList<>();
     private final Path root;
+    private final FillLimits limits;
     private final CacheFills fills;
     private volatile Runnable beforeExecute = () -> {
     };
@@ -66,11 +70,23 @@ final class TestCache implements Executor {
     }
 
     TestCache(final Path root, final FillLimits limits, final StoreLimits room) throws IOException {
+        this(root, limits, room, NO_RULES, new HookedIndex());
+    }
+
+    private TestCache(final Path root, final FillLimits limits, final StoreLimits room, final DenyRules rules,
+            final HookedIndex index) throws IOException {
         this.root = root;
-        this.fills = new CacheFills(BlobStore.open(root, this.index, room), limits, this.listener(), this, () -> {
+        this.limits = limits;
+        this.index = index;
+        this.fills = new CacheFills(BlobStore.open(root, index, room, rules), limits, this.listener(), this, () -> {
             this.beforeClockRead.run();
             return this.nanos.get();
         });
+    }
+
+    /** A cache that takes over the directory and the index with these rules, as after a restart. */
+    TestCache restartedWith(final DenyRules rules) throws IOException {
+        return new TestCache(this.root, this.limits, ROOMY, rules, this.index);
     }
 
     static Resource resource(final String path) {

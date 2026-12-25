@@ -42,9 +42,12 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Store;
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreFullException;
@@ -57,6 +60,7 @@ import io.quarkus.test.junit.QuarkusTest;
 class StoreProducerTest {
 
     private static final long MIB = 1L << 20;
+    private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
     private static final String REMOVED = " Opening the store removed %d temporary files, %d files that no entry "
             + "referred to, and the entries of %d contents whose file was missing or of another size";
 
@@ -118,6 +122,16 @@ class StoreProducerTest {
         final var unlimited = this.open(Long.MAX_VALUE);
         assertEquals("Taking 4611686018427387904 more bytes would leave less than 1073741824 bytes of disk free",
                 assertThrows(StoreFullException.class, () -> expect(unlimited, "other", 1L << 62)).getMessage());
+    }
+
+    @Test
+    void denyRulesComeFromTheConfiguration() throws IOException {
+        final var store = this.open(MIB);
+        assertEquals("denied",
+                assertThrows(DeniedException.class, () -> store.find(resource("limited", "denied/a"))).rule());
+        assertDoesNotThrow(() -> store.find(resource("other", "denied/a")));
+        assertEquals(DENIED.toString(),
+                assertThrows(DeniedException.class, () -> store.stage(resource("other", "a"), Set.of(DENIED))).rule());
     }
 
     @Test
@@ -202,11 +216,10 @@ class StoreProducerTest {
         }
     }
 
-    /** A configuration in which the repository {@code limited} may take 1 MiB. */
+    /** A configuration in which the repository {@code limited} may take 1 MiB and has a denied path. */
     private NucleusConfig config(final Path directory, final long quota) {
-        return new NucleusConfig(
-                List.of(repository("limited", Optional.of(MIB)), repository("other", Optional.empty())),
-                new Store(directory, quota));
+        return new NucleusConfig(List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
+                repository("other", Optional.empty(), Set.of())), new Store(directory, quota), Set.of(DENIED));
     }
 
     /** A store under the root, opened after the lock on the one before is released. */
@@ -218,9 +231,9 @@ class StoreProducerTest {
         return store;
     }
 
-    private static Repository repository(final String name, final Optional<Long> quota) {
+    private static Repository repository(final String name, final Optional<Long> quota, final Set<String> deniedPaths) {
         return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"), List.of(), quota,
-                new Freshness(Duration.ZERO, Duration.ZERO, false));
+                new Freshness(Duration.ZERO, Duration.ZERO, false), deniedPaths);
     }
 
     /** Takes room for content of this length, and gives it back. */

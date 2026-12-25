@@ -46,6 +46,8 @@ class BlobStoreTest {
     /** Limits that no test reaches. */
     static final StoreLimits ROOMY = new StoreLimits(Long.MAX_VALUE, Map.of(), 0);
 
+    static final DenyRules NO_RULES = new DenyRules(Set.of(), Map.of());
+
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
 
     @TempDir
@@ -67,7 +69,7 @@ class BlobStoreTest {
                 }
             }
         });
-        BlobStore.open(this.root, steps, ROOMY, steps);
+        BlobStore.open(this.root, steps, ROOMY, NO_RULES, steps);
         assertEquals(List.of("collect", "sync directory /blobs", "sync directory /", "record opening"), steps.steps());
         assertTrue(Files.isDirectory(this.root.resolve("blobs/00")));
         assertTrue(Files.isDirectory(this.root.resolve("blobs/ff")));
@@ -75,9 +77,9 @@ class BlobStoreTest {
 
     @Test
     void reopeningKeepsBlobsAndRemovesLeftoverFiles() throws IOException {
-        final var stored = store(BlobStore.open(this.root, this.index, ROOMY));
+        final var stored = store(BlobStore.open(this.root, this.index, ROOMY, NO_RULES));
         final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         assertEquals(Optional.of(stored), store.find(JAR));
         assertFalse(Files.exists(leftover));
         assertEquals(new Recovered(1, 0, 0), store.recovered());
@@ -85,7 +87,7 @@ class BlobStoreTest {
 
     @Test
     void missingFileIsNotFoundUntilTheNextPublication() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         assertEquals(Optional.empty(), store.find(JAR));
         final var stored = store(store);
         Files.delete(stored.file());
@@ -97,7 +99,7 @@ class BlobStoreTest {
 
     @Test
     void fileOfAnotherSizeIsNotFound() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var stored = store(store);
         for (final var content : List.of(new byte[CONTENT.length - 1], new byte[CONTENT.length + 1])) {
             Files.write(stored.file(), content);
@@ -110,7 +112,7 @@ class BlobStoreTest {
     /** Only a missing file is a miss: an unreadable store is a failure, not a reason to fetch again. */
     @Test
     void fileThatCannotBeLookedAtIsAnError() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var stored = store(store);
         Files.delete(stored.file());
         // A link to itself, which no user may follow.
@@ -121,7 +123,7 @@ class BlobStoreTest {
     /** The entry is only passed over, so that it counts again if the minimum is lowered. */
     @Test
     void raisedMinimumHidesWhatWasStoredBelowIt() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var stored = store(store);
         final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED,
                 Optional.empty(), Instant.now());
@@ -144,7 +146,7 @@ class BlobStoreTest {
             void syncDirectory(final Path directory) {
             }
         };
-        final var store = BlobStore.open(this.root, this.index, ROOMY, unsynced);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES, unsynced);
         final var found = Optional.of(store(store).file());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publisher = executor.submit(() -> {
@@ -162,7 +164,7 @@ class BlobStoreTest {
 
     @Test
     void equalContentPublishedAtOnceIsStoredOnce() throws Exception {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var start = new CyclicBarrier(8);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publications = IntStream.range(0, start.getParties()).mapToObj(i -> executor.submit(() -> {
@@ -182,7 +184,7 @@ class BlobStoreTest {
 
     @Test
     void publicationRecordsWhenItWasFetched() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         final var fetchedAt = store(store).entry().fetchedAt();
         assertFalse(fetchedAt.isBefore(before));
@@ -192,7 +194,7 @@ class BlobStoreTest {
     /** Stored content is found whatever its age. */
     @Test
     void contentThatCanChangeAgesFromCurrentToStaleToExpired() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var hour = Duration.ofHours(1);
         final var metadata = new Resource(KEY, Optional.of(new Freshness(hour, hour, false)), Verification.UNVERIFIED);
         store(store);
@@ -204,7 +206,7 @@ class BlobStoreTest {
 
     @Test
     void contentJustPublishedIsCurrentEvenWithoutAnyTimeToLive() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var metadata = new Resource(KEY, Optional.of(new Freshness(Duration.ZERO, Duration.ofHours(1), false)),
                 Verification.UNVERIFIED);
         try (var staged = store.stage(metadata, Set.of())) {
@@ -215,7 +217,7 @@ class BlobStoreTest {
 
     @Test
     void contentThatNeverChangesIsCurrentAtAnyAge() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         store(store);
         this.index.age(KEY, Duration.ofDays(100_000));
         assertEquals(Optional.of(Currency.CURRENT), store.find(JAR).map(StoredBlob::currency));
@@ -223,7 +225,7 @@ class BlobStoreTest {
 
     @Test
     void forgettingRemovesTheEntryAndKeepsTheFileAndTheHistory() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var stored = store(store);
         store.forget(KEY);
         assertEquals(Optional.empty(), store.find(JAR));
@@ -232,9 +234,89 @@ class BlobStoreTest {
         assertEquals(stored.entry().sha256(), this.index.claimFirstUse(KEY, other));
     }
 
+    private BlobStore open(final DenyRules rules) throws IOException {
+        return BlobStore.open(this.root, this.index, ROOMY, rules);
+    }
+
+    private static DenyRules denying(final Digest... digests) {
+        return new DenyRules(Set.of(digests), Map.of());
+    }
+
+    private static DenyRules denyingPath(final String path) {
+        return new DenyRules(Set.of(), Map.of(KEY.repository(), Set.of(path)));
+    }
+
+    /** The index would fail the test if it were read. */
+    @Test
+    void deniedPathIsRefusedBeforeTheIndexIsRead() throws IOException {
+        final var unreadable = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith("find ")) {
+                throw new IOException("The index was read");
+            }
+        });
+        final var store = BlobStore.open(this.root, unreadable, ROOMY, denyingPath("a"), unreadable);
+        final var failure = assertThrows(DeniedException.class, () -> store.find(JAR));
+        assertEquals("a", failure.rule());
+        assertEquals("A deny rule names a", failure.getMessage());
+    }
+
+    /** Neither its level nor a missing file makes it a resource to fetch again. */
+    @Test
+    void deniedContentThatNeverChangesIsRefused() throws IOException {
+        final var stored = store(this.open(NO_RULES));
+        final var sha256 = stored.entry().sha256();
+        final var store = this.open(denying(sha256));
+        final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
+        for (final var resource : List.of(JAR, strict)) {
+            assertEquals(sha256.toString(), assertThrows(DeniedException.class, () -> store.find(resource)).rule());
+        }
+        Files.delete(stored.file());
+        assertThrows(DeniedException.class, () -> store.find(JAR));
+    }
+
+    @Test
+    void deniedContentThatCanChangeIsFoundAsDeniedWhateverItsAge() throws IOException {
+        final var hour = Duration.ofHours(1);
+        final var metadata = new Resource(KEY, Optional.of(new Freshness(hour, hour, false)), Verification.UNVERIFIED);
+        final var stored = store(this.open(NO_RULES));
+        final var store = this.open(denying(stored.entry().sha256()));
+        for (var age = 0; age < 3; age++) {
+            assertEquals(Optional.of(Currency.DENIED), store.find(metadata).map(StoredBlob::currency));
+            this.index.age(KEY, hour);
+        }
+        // Level and file count as for any content.
+        assertEquals(Optional.empty(), store.find(new Resource(KEY, metadata.freshness(), Verification.VERIFIED)));
+        Files.delete(stored.file());
+        assertEquals(Optional.empty(), store.find(metadata));
+    }
+
+    @Test
+    void storedContentIsFoundAgainWithoutTheRule() throws IOException {
+        final var stored = store(this.open(NO_RULES));
+        for (final var rules : List.of(denying(stored.entry().sha256()), denyingPath(KEY.path()))) {
+            assertThrows(DeniedException.class, () -> this.open(rules).find(JAR));
+            assertEquals(Optional.of(stored), this.open(NO_RULES).find(JAR));
+        }
+    }
+
+    /** Also where the level would be refused. */
+    @Test
+    void deniedPathOrAdvertisedDigestIsNotStaged() throws IOException {
+        final var sha256 = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
+        final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
+        final var byPath = this.open(denyingPath(KEY.path()));
+        assertEquals(KEY.path(), assertThrows(DeniedException.class, () -> byPath.stage(strict, Set.of())).rule());
+        final var byDigest = this.open(denying(sha256));
+        assertEquals(sha256.toString(),
+                assertThrows(DeniedException.class, () -> byDigest.stage(JAR, Set.of(sha256))).rule());
+        try (var staged = Files.list(this.root.resolve("staging"))) {
+            assertEquals(0, staged.count());
+        }
+    }
+
     @Test
     void levelBelowTheMinimumIsRefusedWithoutCreatingFiles() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var sha1 = new Digest(DigestAlgorithm.SHA1, "00".repeat(20));
         final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
