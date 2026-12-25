@@ -27,11 +27,14 @@ import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
+import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.UpstreamClient;
 
 class FillLogTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
+    private static final Upstream UPSTREAM =
+            new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
@@ -57,9 +60,7 @@ class FillLogTest {
 
     /** Only the client can make one, so it is asked for a URL that it refuses before any connection. */
     private static IOException denied() throws GeneralSecurityException, IOException {
-        final var upstream =
-                new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
-        try (var client = new UpstreamClient(upstream, new FillLog(), Duration.ofMinutes(1))) {
+        try (var client = new UpstreamClient(UPSTREAM, new FillLog(), Duration.ofMinutes(1))) {
             return assertThrows(FetchDeniedException.class,
                     () -> client.get(URI.create("http://upstream.example/"), "*/*", 1));
         }
@@ -102,10 +103,14 @@ class FillLogTest {
 
     /** In the resource, and in the message of a refusal that counts the downloads of one upstream. */
     @Test
-    void leavesOutTheHashOfTheLogin() {
-        final var identity = KEY.upstream() + "#" + "0f".repeat(32);
-        assertEquals(START + "IOException: 16 from " + KEY.upstream() + END,
-                log(new ResourceKey(KEY.repository(), identity, KEY.path()), new IOException("16 from " + identity)));
+    void leavesOutTheHashOfTheLogin() throws GeneralSecurityException, IOException {
+        try (var mirrors = new Mirrors(List.of(UPSTREAM), new FillLog(), Duration.ofMinutes(1))) {
+            final var identity = mirrors.identity();
+            final var entry =
+                    log(new ResourceKey("releases", identity, "a/b.jar"), new IOException("16 from " + identity));
+            assertEquals(START + "IOException: 16 from upstream.example"
+                    + "; for ResourceKey[repository=releases, upstream=upstream.example, path=a/b.jar]", entry);
+        }
     }
 
     static Stream<IOException> wrappedSqlExceptions() {

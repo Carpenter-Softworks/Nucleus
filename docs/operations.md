@@ -99,9 +99,9 @@ has cached for the repository, with its name in place of `maven`:
 DELETE FROM cache_entry WHERE repository = 'maven';
 ```
 
-Everything is then fetched again, and a file whose bytes are not those that
-nucleus saw first is refused. Such a file came from the bad mirror either now or
-then: settle it as described under "Accepting changed bytes for an immutable
+Everything is then fetched again. An artifact whose bytes are not those that
+nucleus saw first is refused: most likely the first ones came from the bad
+mirror. Settle it as described under "Accepting changed bytes for an immutable
 coordinate". Without this step, a mirror that is cleaned up and named again also
 gets its old files back.
 
@@ -153,6 +153,8 @@ nucleus logs a WARN line for a 502, and none for a 400, 404 or 421; Quarkus's
 access log shows those (`quarkus.http.access-log.enabled=true`). While an
 upstream is down, cached files are still served.
 
+- **A 400:** the path is not in plain form; the answer says what that means. A
+  proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port` or `X-Forwarded-Proto` that does not fit `publicUrl`. The
   example configuration has the lines for nginx.
@@ -160,12 +162,13 @@ upstream is down, cached files are still served.
   name begins with their artifact and version, no `maven-metadata.xml` and no
   snapshot. After a mirror's 404 it asks no other. Maven remembers a 404 for a
   day; `mvn -U` asks again.
-- **A download that breaks off** was refused too: larger files are sent while
-  they are checked. The log says why.
+- **A download that breaks off** was most likely refused too: larger files are
+  sent while they are checked, and the log then says why. Without a line, the
+  proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients share its eight. If it counts 16 of one upstream, a mirror is slow
-  or does not answer.
+  all clients share its eight. If it counts 16 of one upstream, or 32 in all,
+  mirrors are slow or do not answer.
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full

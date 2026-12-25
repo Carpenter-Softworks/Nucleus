@@ -966,11 +966,11 @@ Decision:
   the Maven layout. Everything else gets a 404 without asking the upstream.
 - **An artifact** is checked against the strongest checksum file its mirror has:
   first SHA-512 and SHA-256, asked for at once, then SHA-1, then MD5. It must
-  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched fails the
-  download as the artifact itself would: a 5xx, a 429 or a failed connection
-  leads to the next mirror, anything else, such as a body that breaks off or is
-  too long, to a 502. One that the mirror answers with another status, or that
-  cannot be read, counts as not offered.
+  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched, unless a
+  stronger one was read, fails the download as the artifact itself would: a 5xx,
+  a 429 or a failed connection leads to the next mirror, anything else, such as
+  a body that breaks off or is too long, to a 502. One that the mirror answers
+  with another status, or that cannot be read, counts as not offered.
 - **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
   a check that they are what their name says. Their first use is not recorded
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
@@ -1012,8 +1012,9 @@ and a client that asks for its checksum file causes another; a missing one costs
 one. Central takes about ten times as long to say that a checksum file does not
 exist as to send one, so the first build through an empty nucleus is several
 times slower than from Central itself. Later ones are several times faster.
-Versions, those of plugins included, must be fixed, and a plugin cannot be
-called by its prefix, since `maven-metadata.xml` is not served.
+Versions, those of plugins included, must be fixed, and a plugin that the POM
+does not name cannot be called by its prefix, since `maven-metadata.xml` is not
+served.
 
 A new password, and a mirror added or moved, make nucleus fetch that repository
 again. Whoever reads the database can try out weak passwords against the hash,
@@ -1025,6 +1026,7 @@ client choose its address, and a client with a whole /64 of IPv6 addresses can
 take more than its share. With forwarding headers evaluated, Quarkus reduces a
 repeated `Host` to its first value before nucleus sees it, and lets a trusted
 proxy's `X-Forwarded-Port` and `X-Forwarded-Proto` change its port, which can
-end in a 421. The headers on content do not protect a UI on the same host, whose
-`script-src 'self'` would admit cached scripts: the UI needs a host that no
-`publicUrl` uses (#20).
+end in a 421, or in a client's choice among repositories that differ by port
+only, if the proxy passes on a client's own. The headers on content do not
+protect a UI on the same host, whose `script-src 'self'` would admit cached
+scripts: the UI needs a host that no `publicUrl` uses (#20).

@@ -41,7 +41,7 @@ public final class FillLog implements FillListener, RefusalListener {
     private static final String UNSAFE = "[\r\n\\p{C}\\p{Zl}\\p{Zp}]";
     private static final String OWN_CODE = "de.vptr.nucleus.";
     /** The hash in {@code Mirrors.identity()}. A weak password could be found with it. */
-    private static final String IDENTITY_HASH = "#[0-9a-f]{64}";
+    private static final String IDENTITY_HASH = "#[0-9a-f]{32}";
 
     @Override
     public void failed(final ResourceKey key, final IOException cause) {

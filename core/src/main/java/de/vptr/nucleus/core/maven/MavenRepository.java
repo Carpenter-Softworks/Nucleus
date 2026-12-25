@@ -27,6 +27,7 @@ import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.UpstreamAnswer;
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 
 /**
  * One Maven repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
@@ -39,7 +40,7 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
 public final class MavenRepository implements Closeable {
 
     /** The most that a checksum file or a signature may hold. */
-    private static final int MAX_SIDECAR = 64 * 1024;
+    private static final int MAX_SIDECAR = UpstreamClient.SMALL_BODY;
     /**
      * The strongest first. The two strong ones are asked for at once: Maven Central mostly has neither, and takes about
      * ten times as long to say so as to send a file.

@@ -15,8 +15,8 @@ import de.vptr.nucleus.core.config.Upstream;
  * The text that names a repository's mirrors in the cache key: the first mirror's host, {@code +n} if {@code n} more
  * follow, {@code #} and a hash over URL, user name and password of each, in order.
  * <p>
- * The text ends up in the log and the database, where whoever reads it could try passwords against the hash. The hash
- * is slow on purpose, so that each try costs. A change to this form makes every installation fetch everything again.
+ * The text ends up in the database, where whoever reads it could try passwords against the hash. The hash is slow on
+ * purpose, so that each try costs. A change to this form makes every installation fetch everything again.
  */
 final class UpstreamIdentity {
 

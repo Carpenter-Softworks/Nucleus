@@ -14,8 +14,8 @@ upstream, and hosting your own packages is out of scope
 Pre-alpha. nucleus serves release artifacts, checksum files and signatures of
 Maven repositories. It does not serve `maven-metadata.xml` or snapshots yet, so
 a build has to fix every version, those of its plugins included, and a plugin
-called on the command line needs its full name and version. The other formats
-can be configured but are not served yet.
+that the POM does not name needs its full name and version on the command line.
+The other formats can be configured but are not served yet.
 
 nucleus asks nobody for a login yet
 ([#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13)): whoever

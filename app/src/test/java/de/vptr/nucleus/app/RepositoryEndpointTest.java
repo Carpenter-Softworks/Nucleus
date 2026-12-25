@@ -94,9 +94,7 @@ class RepositoryEndpointTest {
         IndexTables.empty(this.dataSource);
     }
 
-    /**
-     * Every test that sends from another address than these replaces the setting. Quarkus believes all if it is empty.
-     */
+    /** A test that needs an untrusted peer replaces the setting. Quarkus believes every peer if it is empty. */
     @Test
     void trustsLoopbackOnlyAsShipped() {
         assertEquals("127.0.0.1,::1/128",

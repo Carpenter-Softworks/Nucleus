@@ -55,13 +55,14 @@ import de.vptr.nucleus.core.config.Upstream;
 /** Fetches from one upstream and its allowed hosts. Safe for concurrent use. */
 public final class UpstreamClient implements Closeable {
 
+    /** A body for which no more bytes than this are allowed gets 60 s, whatever the client's {@code bodyTime}. */
+    public static final int SMALL_BODY = 64 * 1024;
+
     private static final int MAX_REASONS = 10;
     private static final int MAX_REDIRECTS = 5;
     private static final TimeValue MAX_IDLE = TimeValue.ofMinutes(1);
     /** How much of a body that nobody needs is read, to keep the connection. */
     private static final int MAX_UNNEEDED = 8 * 1024;
-    /** A body for which no more than this is allowed gets no longer than the head of an answer. */
-    private static final int SMALL_BODY = 64 * 1024;
     /** What a connection attempt finds in the context of its request. */
     private static final String REQUEST = "nucleus.request";
     private static final String HOST = "nucleus.host";
@@ -80,7 +81,7 @@ public final class UpstreamClient implements Closeable {
      *
      * @param bodyTime
      *            the longest a body may take, however steadily it arrives: the {@code fillDuration} of the fills. A
-     *            body for which at most 64 KiB are allowed gets 60 s instead
+     *            body for which at most {@link #SMALL_BODY} bytes are allowed gets 60 s instead
      */
     public UpstreamClient(final Upstream upstream, final RefusalListener listener, final Duration bodyTime)
             throws GeneralSecurityException, IOException {
