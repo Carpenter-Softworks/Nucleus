@@ -1,0 +1,131 @@
+name: nucleus
+
+services:
+  nucleus:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The database password, and the tokens for upstreams that nucleus.yaml names.
+    env_file: .env
+    environment:
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/nucleus
+      QUARKUS_DATASOURCE_USERNAME: nucleus
+      NUCLEUS_CONFIG_FILE: /etc/nucleus/nucleus.yaml
+      # The alias on the network front. On 0.0.0.0, every user of this host could reach nucleus
+      # without the proxy, through the network outbound.
+      QUARKUS_HTTP_HOST: nucleus-front
+      # Takes the client's address from the proxy, and from nobody else.
+      QUARKUS_HTTP_PROXY_PROXY_ADDRESS_FORWARDING: "true"
+      QUARKUS_HTTP_PROXY_ALLOW_X_FORWARDED: "true"
+      QUARKUS_HTTP_PROXY_TRUSTED_PROXIES: proxy
+      QUARKUS_HTTP_ACCESS_LOG_ENABLED: "true"
+      QUARKUS_HTTP_ACCESS_LOG_EXCLUDE_PATTERN: /docker-healthcheck
+    volumes:
+      - store:/var/lib/nucleus
+      # The long form, so that a missing file is an error and not a new, empty directory.
+      - type: bind
+        source: ./nucleus.yaml
+        target: /etc/nucleus/nucleus.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      front:
+        aliases: [nucleus-front]
+      database:
+      outbound:
+    healthcheck:
+      # The port opens only after the database migration and the opening of the store. No publicUrl
+      # has a host with an underscore, so nucleus answers 421.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/nucleus-front/8080 &&
+          printf 'GET /docker-healthcheck HTTP/1.1\r\nHost: health_check\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q '^HTTP/1.1 421 '
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # A silent database alone stops a start only after 20 s, and a migration can take long.
+      start_period: 60s
+      start_interval: 1s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+
+  postgres:
+    # application.properties pins the same image for Dev Services.
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nucleus
+      POSTGRES_DB: nucleus
+      POSTGRES_PASSWORD: ${QUARKUS_DATASOURCE_PASSWORD:?set QUARKUS_DATASOURCE_PASSWORD in deploy/.env}
+    volumes:
+      - database:/var/lib/postgresql
+    networks:
+      - database
+    healthcheck:
+      # Over TCP, since the server that runs the image's init scripts listens on the socket only.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, nucleus, -d, nucleus]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  proxy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    environment:
+      PROXY_HOSTS: ${PROXY_HOSTS:-}
+      # Empty counts as set for Caddy, so the default has to be here too.
+      PROXY_TLS: ${PROXY_TLS:-internal}
+    ports:
+      # IPv4 only. Docker hands IPv6 connections on from an address of its own, so all those clients
+      # would share the limit of one.
+      - "0.0.0.0:443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Docker creates the directory if it is missing, which is fine with Caddy's own CA.
+      - ./certs:/certs:ro
+      - proxy-data:/data
+    networks:
+      - inbound
+      - front
+    read_only: true
+    # Caddy saves a copy of its configuration here.
+    tmpfs:
+      - /config
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+
+# The host has no address in the internal networks, so nothing on it reaches what listens there.
+networks:
+  inbound:
+  front:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  database:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outbound:
+
+volumes:
+  store:
+  database:
+  proxy-data:
