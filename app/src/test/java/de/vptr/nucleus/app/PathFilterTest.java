@@ -16,8 +16,8 @@ import io.quarkus.test.junit.QuarkusTest;
 @QuarkusTest
 class PathFilterTest extends LinkRequests {
 
-    private static final String REFUSAL = "nucleus accepts only paths in plain form: no empty or dot segments, and no "
-            + "character that needs an escape.";
+    private static final String REFUSAL = "nucleus accepts only paths in plain form: no empty or dot segments, no "
+            + "semicolon, no character that needs an escape, and at most 1000 characters.";
 
     @ParameterizedTest
     @ValueSource(strings = { "/x/../link", "/li%2Fnk", "//link", "/./link", "/%2e/link", "/link;x", "/link%3Bx",
@@ -51,8 +51,7 @@ class PathFilterTest extends LinkRequests {
     }
 
     @ParameterizedTest
-    @CsvSource({ "/stored/a, /stored/a", "/stored/a%41/, /stored/aA/", "/st%6Fred/%40s?q=1, /stored/@s",
-            "/stored/forgotten, The request has no checked path." })
+    @CsvSource({ "/stored/a, /stored/a", "/stored/a%41/, /stored/aA/", "/st%6Fred/%40s?q=1, /stored/@s" })
     void resourceGetsTheStoredPath(final String target, final String body) throws IOException {
         final var response = this.getTarget(target, ACCEPTED_HOST);
         assertTrue(response.startsWith("HTTP/1.1 200 ") && response.endsWith("\r\n\r\n" + body), response);

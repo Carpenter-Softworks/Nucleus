@@ -83,8 +83,9 @@ class FillResponderTest {
     private static final String NOT_FOUND = "HTTP/1.1 404 Not Found\r\n" + REFUSAL;
     private static final String BAD_GATEWAY = "HTTP/1.1 502 Bad Gateway\r\n" + REFUSAL;
     private static final String UNAVAILABLE = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 30\r\n" + REFUSAL;
-    private static final Map<String, String> UNGUARDED = Map.of("x-content-type-options", "filter",
-            "Content-SECURITY-policy", "script-src *", "content-disposition", "inline");
+    private static final Map<String, String> UNGUARDED =
+            Map.of("x-content-type-options", "filter", "Content-SECURITY-policy", "script-src *", "content-disposition",
+                    "inline", "Cross-origin-resource-POLICY", "cross-origin");
 
     @Inject
     CacheIndex index;
@@ -411,7 +412,7 @@ class FillResponderTest {
             upstream.resume();
             client.get(path);
             final var got = client.response();
-            assertEquals("public", got.headers().get("cache-control"));
+            assertEquals("no-store", got.headers().get("cache-control"));
             assertArrayEquals(LARGE, got.body().getBytes(StandardCharsets.ISO_8859_1));
         }
         assertEquals(2, upstream.fetches());
@@ -419,20 +420,19 @@ class FillResponderTest {
     }
 
     @Test
-    void onlyHeadOfArrivingContentIsNotToBeStored() throws Exception {
+    void arrivingContentIsNotToBeStored() throws Exception {
         final var cache = this.fills(this.index, 9, 2);
         final var upstream = new PausedUpstream(LARGE);
         final var path = this.serve(cache, upstream, Map.of("Cache-Control", "public"));
         final var length = Integer.toString(LARGE.length);
-        final var given = Map.of("cache-control", "public");
         try (var starter = this.connect(); var client = this.connect()) {
             starter.get(path);
-            starter.head().assertArriving(LARGE, given);
+            starter.head().assertArriving(LARGE, Map.of());
             client.request("HEAD", path);
             assertEquals(Capture.ofContent(Map.of("content-length", length, "cache-control", "no-store")),
                     client.head().headers());
             client.get(path);
-            client.head().assertArriving(LARGE, given);
+            client.head().assertArriving(LARGE, Map.of());
             upstream.resume();
             for (final var each : List.of(starter, client)) {
                 assertArrayEquals(LARGE, each.rest().body().getBytes(StandardCharsets.ISO_8859_1));
@@ -525,7 +525,7 @@ class FillResponderTest {
             first.get(this.serve(full, upstream, headers));
             final var head = first.head().raw();
             assertTrue(head.contains("\r\nContent-Type: text/plain\r\n"), head);
-            assertTrue(head.contains("\r\nCache-Control: public\r\n"), head);
+            assertTrue(head.contains("\r\nCache-Control: no-store\r\n"), head);
             second.get(this.servePrepared(full, new PausedUpstream(SMALL).resume(), headers));
             assertEquals(UNAVAILABLE, second.response().raw());
             second.get(this.servePrepared(this.fills, Fault.CORRUPT.upstream(SMALL).resume(), headers));

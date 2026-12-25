@@ -25,11 +25,13 @@ import java.util.concurrent.locks.LockSupport;
 
 import jakarta.inject.Inject;
 
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
@@ -49,7 +51,6 @@ import io.quarkus.test.junit.QuarkusTest;
 @QuarkusTest
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-@SuppressWarnings("PMD.AvoidUsingHardCodedIP") // The addresses of clients are what is tested.
 class RepositoryEndpointTest {
 
     private static final int LARGEST = 1 << 20;
@@ -91,6 +92,15 @@ class RepositoryEndpointTest {
         this.clients.clear();
         this.log.close();
         IndexTables.empty(this.dataSource);
+    }
+
+    /**
+     * Every test that sends from another address than these replaces the setting. Quarkus believes all if it is empty.
+     */
+    @Test
+    void trustsLoopbackOnlyAsShipped() {
+        assertEquals("127.0.0.1,::1/128",
+                ConfigProvider.getConfig().getValue("quarkus.http.proxy.trusted-proxies", String.class));
     }
 
     @Test
@@ -199,8 +209,8 @@ class RepositoryEndpointTest {
      * name a client of its own.
      */
     @ParameterizedTest
-    @ValueSource(strings = { "203.0.113.1", "not-an-address-%d" })
-    void countsDownloadsByTheForwardedAddress(final String forwarded) throws Exception {
+    @CsvSource({ "203.0.113.1, 203.0.113.2", "not-an-address-%d, 203.0.113.2", "2001:db8::1, 2001:db8::2" })
+    void countsDownloadsByTheForwardedAddress(final String forwarded, final String another) throws Exception {
         final var release = new CountDownLatch(1);
         final BlockingQueue<String> arrived = new LinkedBlockingQueue<>();
         final var downloads = new ArrayList<WireClient>();
@@ -216,7 +226,7 @@ class RepositoryEndpointTest {
             // Long enough for a request that may go on to reach the upstream, far shorter than the admission wait.
             assertNull(arrived.poll(1, TimeUnit.SECONDS), "a ninth download of one client started");
             final var other = this.held(release, arrived);
-            downloads.add(this.download(other, "203.0.113.2"));
+            downloads.add(this.download(other, another));
             assertEquals(other, arrived.poll(5, TimeUnit.SECONDS));
             release.countDown();
             for (final var client : downloads) {

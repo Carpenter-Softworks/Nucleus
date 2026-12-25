@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import jakarta.ws.rs.Priorities;
@@ -29,20 +30,19 @@ public class PathFilter {
         final var path = RequestPath.canonical(context.request().path());
         path.ifPresent(canonical -> context.put(PATH, canonical));
         return path.isPresent() ? Optional.empty()
-                : Optional.of(Response.status(Response.Status.BAD_REQUEST).type(MediaType.TEXT_PLAIN_TYPE).entity(
-                        "nucleus accepts only paths in plain form: no empty or dot segments, and no character that "
-                                + "needs an escape.")
+                : Optional.of(Response.status(Response.Status.BAD_REQUEST).type(MediaType.TEXT_PLAIN_TYPE)
+                        .entity("nucleus accepts only paths in plain form: no empty or dot segments, no semicolon, no "
+                                + "character that needs an escape, and at most 1000 characters.")
                         .build());
     }
 
     /**
      * The canonical path of the request, with its leading slash.
      *
-     * @throws IllegalStateException
+     * @throws NullPointerException
      *             if the request did not pass this filter
      */
     static String path(final RoutingContext context) {
-        return Optional.<String>ofNullable(context.get(PATH))
-                .orElseThrow(() -> new IllegalStateException("The request has no checked path."));
+        return Objects.requireNonNull(context.<String>get(PATH), "The request has no checked path.");
     }
 }

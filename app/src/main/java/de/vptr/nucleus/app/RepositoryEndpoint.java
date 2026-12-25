@@ -16,8 +16,8 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of every repository, which the {@code Host} header and the path name. A GET method, which Quarkus
- * REST calls for HEAD too.
+ * Serves the content of the Maven repositories, which the {@code Host} header and the path name; other formats are not
+ * served yet. A GET method, which Quarkus REST calls for HEAD too.
  */
 @Path("")
 public class RepositoryEndpoint {
@@ -35,10 +35,9 @@ public class RepositoryEndpoint {
     }
 
     /** Sends the file, or an empty 404 if the request names none that nucleus serves. */
-    // No parameter named like the template variable: Quarkus REST would fill it with the path as the client wrote it,
-    // which PathFilter has not checked.
+    // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET
-    @Path("{path:.*}")
+    @Path("{request-path:.*}")
     @RunOnVirtualThread
     public void get(@Context final HttpHeaders headers, @Context final RoutingContext context) {
         final var path = PathFilter.path(context);

@@ -13,7 +13,7 @@ import jakarta.ws.rs.core.Context;
 import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
-/** Hosts what a test does with its requests, as the production endpoints will: on a virtual thread. */
+/** Hosts what a test does with its requests, on a virtual thread. */
 @Path("/fills/{name}")
 @Singleton
 public class FillEndpoint {

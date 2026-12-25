@@ -19,8 +19,9 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
 
 /**
  * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
- * resource. That comes last because a client chose its path, which could otherwise pass for a reason or push the real
- * one back. Control and formatting characters are replaced, so that nothing in it breaks the line.
+ * resource, without the hash of its upstream's login. That comes last because a client chose its path, which could
+ * otherwise pass for a reason or push the real one back. Control and formatting characters are replaced, so that
+ * nothing in it breaks the line.
  *
  * <p>
  * Messages are shortened, and some are left out. Of an {@link SQLException} only the SQL state is logged, because a
@@ -39,6 +40,8 @@ public final class FillLog implements FillListener, RefusalListener {
     /** CR and LF are in {@code \p{C}} too, but find-sec-bugs looks for them by name. */
     private static final String UNSAFE = "[\r\n\\p{C}\\p{Zl}\\p{Zp}]";
     private static final String OWN_CODE = "de.vptr.nucleus.";
+    /** The hash in {@code Mirrors.identity()}. A weak password could be found with it. */
+    private static final String IDENTITY_HASH = "#[0-9a-f]{64}";
 
     @Override
     public void failed(final ResourceKey key, final IOException cause) {
@@ -58,7 +61,7 @@ public final class FillLog implements FillListener, RefusalListener {
     }
 
     private static void warn(final String line) {
-        LOG.warn(line.replaceAll(UNSAFE, "?"));
+        LOG.warn(line.replaceAll(IDENTITY_HASH, "").replaceAll(UNSAFE, "?"));
     }
 
     /** The exception and its causes, which can form a circle. */

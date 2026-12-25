@@ -25,7 +25,8 @@ import io.quarkus.test.junit.TestProfile;
 @TestProfile(ForgedHeadersTest.UntrustedPeer.class)
 class ForgedHeadersTest extends LinkRequests {
 
-    private static final String REFUSAL = "The Host of this request matches no publicUrl in the nucleus configuration.";
+    private static final String REFUSAL = "The Host of this request matches no publicUrl in the nucleus configuration. "
+            + "X-Forwarded-Port and X-Forwarded-Proto from a trusted proxy change its port.";
 
     @ParameterizedTest
     @MethodSource("forgedHeaders")
@@ -55,7 +56,7 @@ class ForgedHeadersTest extends LinkRequests {
 
     @ParameterizedTest
     @ValueSource(strings = { "X-Forwarded-Host: npm.example.org", "Host: " + FORGED_NAME + "\r\n" + ACCEPTED_HOST })
-    void refusesMissingAndRepeatedHost(final String headers) throws IOException {
+    void refusesMissingAndForgedFirstHost(final String headers) throws IOException {
         final var response = this.get(headers);
         assertTrue(response.matches("(?s)HTTP/1\\.1 4(00|21) .*"), response);
         assertFalse(response.contains(FORGED_NAME) || response.contains(LINK), response);
@@ -70,7 +71,7 @@ class ForgedHeadersTest extends LinkRequests {
         assertFalse(response.contains(FORGED_NAME), response);
     }
 
-    /** Trusts a documentation address only, so not the test's own. */
+    /** Trusts a documentation address only, so not the test's own, which the shipped setting trusts. */
     // Quarkus needs its public constructor, and the address is what is tested.
     @SuppressWarnings({ "PMD.PublicMemberInNonPublicType", "PMD.AvoidUsingHardCodedIP" })
     public static class UntrustedPeer implements QuarkusTestProfile {

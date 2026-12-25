@@ -37,6 +37,7 @@ public record Capture(String raw) {
         headers.put("x-content-type-options", "nosniff");
         headers.put("content-security-policy", "default-src 'none'; sandbox");
         headers.put("content-disposition", "attachment");
+        headers.put("cross-origin-resource-policy", "same-origin");
         return headers;
     }
 
@@ -98,6 +99,8 @@ public record Capture(String raw) {
         assertNotNull(tag, "no ETag");
         assertTrue(ARRIVING.matcher(tag).matches(), tag);
         final var expected = ofContent(others);
+        // Whatever the adapter said.
+        expected.put("cache-control", "no-store");
         expected.put("content-length", Integer.toString(content.length));
         assertEquals(expected, headers);
     }

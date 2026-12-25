@@ -100,6 +100,14 @@ class FillLogTest {
                 log(new IOException("100% wrong", new ExecutionException("closed", new TimeoutException()))));
     }
 
+    /** In the resource, and in the message of a refusal that counts the downloads of one upstream. */
+    @Test
+    void leavesOutTheHashOfTheLogin() {
+        final var identity = KEY.upstream() + "#" + "0f".repeat(32);
+        assertEquals(START + "IOException: 16 from " + KEY.upstream() + END,
+                log(new ResourceKey(KEY.repository(), identity, KEY.path()), new IOException("16 from " + identity)));
+    }
+
     static Stream<IOException> wrappedSqlExceptions() {
         final var refused = refusedLogin();
         return Stream.of(new IOException(refused), new IOException(new IllegalStateException(refused)),
