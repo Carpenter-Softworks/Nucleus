@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -35,6 +37,8 @@ final class Space {
     private final Tally total;
     private final Map<String, Tally> repositories = new HashMap<>();
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    /** Content whose file may be there without an entry, since a publication or a deletion did not complete. */
+    private final Set<Digest> unsettled = ConcurrentHashMap.newKeySet();
     /** Guards the tallies and the reservations. */
     private final Object monitor = new Object();
 
@@ -56,6 +60,16 @@ final class Space {
     /** The shared side of the lock, for a publication to hold. */
     Lock publication() {
         return this.lock.readLock();
+    }
+
+    /** Says that a file is about to be there without an entry. The caller holds the shared side. */
+    void publishing(final Digest sha256) {
+        this.unsettled.add(sha256);
+    }
+
+    /** Says that the entry is committed. The caller has held the shared side since {@link #publishing}. */
+    void published(final Digest sha256) {
+        this.unsettled.remove(sha256);
     }
 
     /** Room for new content of the repository, none of it taken yet. */
@@ -94,20 +108,31 @@ final class Space {
                     left -= victim.getValue();
                 }
                 this.index.drop(tally.repository, victims);
-                // Only now: the bound must hold if the entries stay.
-                tally.stored = left;
                 this.collect();
+                // Only now: the bound must hold if the entries or the files stay.
+                tally.stored = left;
             }
         } finally {
             exclusive.unlock();
         }
     }
 
-    /** Deletes the content that no entry refers to. The caller holds the exclusive side. */
+    /**
+     * Deletes the content that no entry refers to, and what is left of earlier failures. If a file cannot be deleted,
+     * no room is made until it can be, since it still takes its own. Not covered: if the index forgets content and then
+     * reports a failure, nobody knows which files it was, and they stay, uncounted, until the next start. The caller
+     * holds the exclusive side.
+     */
     private void collect() throws IOException {
-        for (final var sha256 : this.index.collect()) {
+        if (!this.unsettled.isEmpty()) {
+            // Published again since, or the commit that failed took effect.
+            this.unsettled.removeAll(this.index.contents(Optional.empty()).keySet());
+        }
+        this.unsettled.addAll(this.index.collect());
+        for (final var sha256 : this.unsettled) {
             this.files.delete(BlobStore.shard(this.blobs, sha256).resolve(sha256.hex()));
         }
+        this.unsettled.clear();
     }
 
     /** What one limit covers. */

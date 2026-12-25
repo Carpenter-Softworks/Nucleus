@@ -11,7 +11,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.Lock;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Digester;
@@ -39,7 +38,7 @@ public final class StagedBlob implements Closeable {
     private final Resource resource;
     private final Verification verification;
     private final Digester digester;
-    private final Lock publication;
+    private final Space space;
     private final Space.Reservation reservation;
     private final FileChannel channel;
     private final AtomicLong size = new AtomicLong();
@@ -60,7 +59,7 @@ public final class StagedBlob implements Closeable {
         this.staged = staged;
         this.resource = resource;
         this.digester = new Digester(advertised);
-        this.publication = space.publication();
+        this.space = space;
         this.reservation = space.reservation(resource.key().repository());
         this.file = staged;
         this.channel = FileChannel.open(staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -149,13 +148,16 @@ public final class StagedBlob implements Closeable {
         final var blob = shard.resolve(sha256.hex());
         final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType);
         // Until the entry is committed, or removal could take the blob for one that nothing refers to.
-        this.publication.lock();
+        final var publication = this.space.publication();
+        publication.lock();
         try {
+            this.space.publishing(sha256);
             this.moveTo(blob);
             this.files.syncDirectory(shard);
             this.index.publish(key, entry);
+            this.space.published(sha256);
         } finally {
-            this.publication.unlock();
+            publication.unlock();
             // After a failure too: the content may or may not be there.
             this.reservation.keep();
         }

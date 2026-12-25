@@ -3,7 +3,6 @@ package de.vptr.nucleus.core.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -211,23 +210,70 @@ class SpaceTest {
         this.assertConsistent();
     }
 
-    /** The commit takes effect and fails all the same, so the content is there and has to count. */
+    /** A store of ten bytes in which the first commit, one for the resource, takes effect and fails all the same. */
+    private BlobStore failingAfterCommit(final Resource resource, final long size) throws IOException {
+        final var pending = new AtomicBoolean(true);
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith("commit") && pending.getAndSet(false)) {
+                final var sha256 = new Digest(DigestAlgorithm.SHA256, step.substring(step.lastIndexOf(':') + 1));
+                this.index.publish(resource.key(),
+                        new CacheEntry(sha256, size, Verification.UNVERIFIED, Optional.empty()));
+                throw new IOException("commit");
+            }
+        });
+        return BlobStore.open(this.root, steps, total(10), steps);
+    }
+
     @Test
     void failedPublicationCountsAsStored() throws IOException {
         final var jar = resource("jar");
-        final var failing = new AtomicBoolean(true);
-        final var cause = new IOException("commit");
-        final var steps = new RecordingSteps(this.root, this.index, step -> {
-            if (step.startsWith("commit") && failing.getAndSet(false)) {
-                final var sha256 = new Digest(DigestAlgorithm.SHA256, step.substring(step.lastIndexOf(':') + 1));
-                this.index.publish(jar.key(), new CacheEntry(sha256, 8, Verification.UNVERIFIED, Optional.empty()));
-                throw cause;
-            }
-        });
-        final var store = BlobStore.open(this.root, steps, total(10), steps);
-        assertSame(cause, assertThrows(IOException.class, () -> store(store, jar, "12345678")));
+        final var store = this.failingAfterCommit(jar, 8);
+        assertThrows(IOException.class, () -> store(store, jar, "12345678"));
         store(store, resource("next"), "abcdefgh");
         assertEquals(Optional.empty(), store.find(jar));
+        this.assertConsistent();
+    }
+
+    /** The replaced content alone makes enough room. */
+    @Test
+    void contentWhoseCommitTookEffectStays() throws IOException {
+        final var jar = resource("jar");
+        final var store = this.failingAfterCommit(jar, 4);
+        assertThrows(IOException.class, () -> store(store, jar, "1234"));
+        store(store, resource("changing"), "xx");
+        store(store, resource("changing"), "yy");
+        store(store, resource("next"), "abc");
+        assertEquals(List.of("jar"), found(store, jar));
+        this.assertConsistent();
+    }
+
+    /** A store of ten bytes in which the first step that starts like this fails, without effect. */
+    private BlobStore failingOnce(final String failing) throws IOException {
+        final var pending = new AtomicBoolean(true);
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith(failing) && pending.getAndSet(false)) {
+                throw new IOException(failing);
+            }
+        });
+        return BlobStore.open(this.root, steps, total(10), steps);
+    }
+
+    /** Both files lost their entries before the first deletion failed, and still take their room. */
+    @Test
+    void filesLeftByFailedDeletionGoNextTime() throws IOException {
+        final var store = this.failingOnce("delete");
+        store(store, resource("a"), "aaaaa");
+        store(store, resource("b"), "bbbbb");
+        assertThrows(IOException.class, () -> store(store, resource("large"), "llllllllll"));
+        store(store, resource("small"), "s");
+        this.assertConsistent();
+    }
+
+    @Test
+    void fileLeftByFailedPublicationGoesNextTime() throws IOException {
+        final var store = this.failingOnce("commit");
+        assertThrows(IOException.class, () -> store(store, resource("jar"), "12345678"));
+        store(store, resource("next"), "abcdefgh");
         this.assertConsistent();
     }
 
