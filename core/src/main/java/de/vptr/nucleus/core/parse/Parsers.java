@@ -1,0 +1,118 @@
+package de.vptr.nucleus.core.parse;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+
+import javax.xml.XMLConstants;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+
+/**
+ * Streaming readers for XML and JSON from an upstream, with limits. The limits are at least about three times the
+ * largest values measured on 2026-12-25: for JSON a document of 78.7 MB, a string of 259,296 characters, nesting 7, a
+ * number of 9 characters and a name of 158; for XML a document of 46 MB, depth 7, 6 attributes, a name of 18, 46
+ * different names and at most 16 KB read for one item.
+ *
+ * <p>
+ * A document can be refused after content of it was already handed out: use nothing from it until its end was reached
+ * without an exception.
+ *
+ * <p>
+ * The parsers' exception messages can quote the document: do not log them or pass them on.
+ */
+public final class Parsers {
+
+    static final long MAX_JSON_BYTES = 256L << 20;
+    static final int MAX_JSON_STRING = 4 << 20;
+    static final int MAX_JSON_DEPTH = 100;
+    static final int MAX_JSON_NUMBER = 100;
+    static final int MAX_JSON_NAME = 10_000;
+    static final long MAX_XML_BYTES = 128L << 20;
+    static final int MAX_XML_DEPTH = 100;
+    static final int MAX_XML_ATTRIBUTES = 100;
+    static final int MAX_XML_NAME = 1000;
+    static final int MAX_XML_NAMES = 1000;
+    static final int MAX_XML_ITEM = 1 << 20;
+
+    // Without the name cache, which can keep over 100 MB of long names in this shared factory after a document.
+    private static final JsonFactory JSON =
+            JsonFactory.builder().disable(JsonFactory.Feature.CANONICALIZE_FIELD_NAMES)
+                    .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(MAX_JSON_STRING)
+                            .maxNestingDepth(MAX_JSON_DEPTH).maxNumberLength(MAX_JSON_NUMBER)
+                            .maxNameLength(MAX_JSON_NAME).build())
+                    .build();
+
+    private Parsers() {
+    }
+
+    /**
+     * A reader that refuses any DOCTYPE, and XML 1.1. It holds the document to {@link #MAX_XML_BYTES} bytes,
+     * {@link #MAX_XML_DEPTH} nested elements, {@link #MAX_XML_ATTRIBUTES} attributes per element, {@link #MAX_XML_NAME}
+     * characters per name (an attribute's prefix and local name each), {@link #MAX_XML_NAMES} different names and about
+     * {@link #MAX_XML_ITEM} bytes per item: one tag with its attributes, one comment, CDATA section, processing
+     * instruction or run of white space outside the root, and the text that {@link XMLStreamReader#getElementText()}
+     * joins, counted there in characters. One text can arrive in several pieces.
+     *
+     * <p>
+     * It does not handle namespaces: an element's name comes as written (<code>p:groupId</code>), an attribute's in
+     * prefix and local name, and <code>xmlns</code> declarations are attributes. Looking up an attribute by its local
+     * name ignores the prefix, so <code>x:location</code> can answer for <code>location</code>: a caller that acts on
+     * one checks {@link XMLStreamReader#getAttributePrefix}.
+     *
+     * <p>
+     * Closing the reader does not close the stream, so the caller does.
+     *
+     * @throws XMLStreamException
+     *             from here or from the reader, for a document that exceeds a limit or cannot be read
+     */
+    public static XMLStreamReader xml(final InputStream content) throws XMLStreamException {
+        // The JDK's own, and one per call: factories are not specified as thread-safe.
+        final var factory = XMLInputFactory.newDefaultFactory();
+        // "deny" refuses every DOCTYPE. SUPPORT_DTD=false alone would only skip it.
+        factory.setProperty("jdk.xml.dtd.support", "deny");
+        // With namespaces, one tag takes as many declarations as fit into it before anything can count them.
+        factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, false);
+        // A second line of defence: no external entity can be declared without a DOCTYPE, which is already refused.
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setProperty("jdk.xml.maxElementDepth", MAX_XML_DEPTH);
+        factory.setProperty("jdk.xml.elementAttributeLimit", MAX_XML_ATTRIBUTES);
+        factory.setProperty("jdk.xml.maxXMLNameLimit", MAX_XML_NAME);
+        // No limit: these also count built-in references such as &lt;, and at their default of 100,000 the metadata of
+        // an Eclipse release is refused. Without a DOCTYPE no other entity can exist, and the document limit holds.
+        factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", 0);
+        factory.setProperty("jdk.xml.totalEntitySizeLimit", 0);
+        final var item = new BoundedStream(new BoundedStream(content, MAX_XML_BYTES), MAX_XML_ITEM);
+        final var reader = factory.createXMLStreamReader(item);
+        // The JDK reads 1.1 with other code, which ignores the limit on depth and handles namespaces regardless.
+        if ("1.1".equals(reader.getVersion())) {
+            throw new XMLStreamException("XML 1.1 is not read");
+        }
+        return new LimitedReader(reader, item);
+    }
+
+    /**
+     * A parser for UTF-8 that holds the document to {@link #MAX_JSON_BYTES} bytes, {@link #MAX_JSON_DEPTH} nesting
+     * levels, {@link #MAX_JSON_STRING} characters per string, {@link #MAX_JSON_NUMBER} digits per number and
+     * {@link #MAX_JSON_NAME} characters per name. A string's length is only checked when the string is read. Duplicate
+     * names in an object and a second document after the first are passed on. Clients such as npm take the last of two
+     * equal names, so the caller has to decide: Jackson's own check would keep every name of an object. Closing the
+     * parser closes the stream.
+     *
+     * @throws IOException
+     *             from here or from the parser, for a document that exceeds a limit or cannot be read
+     */
+    public static JsonParser json(final InputStream content) throws IOException {
+        // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. Read
+        // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
+        return JSON.createParser(new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES), UTF_8.newDecoder()));
+    }
+}

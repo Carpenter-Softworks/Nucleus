@@ -87,6 +87,18 @@ checks this yet. An adapter asks the next mirror only after an
 `UpstreamUnavailableException`. Exception messages name hosts, never a path, a
 query, a header or the HTTP library's own text.
 
+## Parsing
+
+XML, JSON and ZIP from an upstream are read only with the readers of `core`'s
+`parse` package, which have limits (ADR-28). `ParserFenceTest` catches the usual
+ways around them, not every one. A further format or compression gets its reader
+there, with a limit on the unpacked bytes and tests at each limit; a writer is
+made there too, since the fence bans Jackson's factories everywhere else. Parse
+only what has to be read or rewritten; everything else is passed on byte for
+byte. Use nothing from a document or an archive until its end was reached
+without an exception. The message of a parser's exception can quote the
+document: never log it or pass it on.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
@@ -118,13 +130,15 @@ tests alone do not count.
 - devkit is pinned in `devkit.toml`. Never edit `devkitw`; a bump copies the new
   one in (`make lint` verifies it). The GitHub mirror (`mirror` in
   `devkit.toml`) must carry the new signed tag before CI can fetch it. A bump
-  also checks that `junit.version` in the root pom matches the JUnit the Quarkus
-  BOM manages, that `httpclient5.version` there matches its HttpClient 5, and
-  that the tag in `app/src/test/resources/testcontainers.properties` is the one
-  Testcontainers asks for. Renovate (`renovate.json`) proposes each bump as one
-  pull request moving `devkit.toml` and both parent versions; copying the new
-  `devkitw`, the upgrade steps in `.devkit/README.md` and the three checks stay
-  by hand on that pull request.
+  also checks that `junit.version` and `httpclient5.version` in the root pom
+  match the versions the Quarkus BOM manages, that `jackson-core.version` there
+  is the version `app` gets (`jackson.version` in devkit's Quarkus parent, which
+  can be ahead of the BOM), and that the tag in
+  `app/src/test/resources/testcontainers.properties` is the one Testcontainers
+  asks for. Renovate (`renovate.json`) proposes each bump as one pull request
+  moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
+  upgrade steps in `.devkit/README.md` and these checks stay by hand on that
+  pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.
