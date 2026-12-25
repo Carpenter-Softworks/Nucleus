@@ -36,8 +36,8 @@ public final class ConfigLoader {
 
     private static final Pattern SIZE = Pattern.compile("(0*[1-9][0-9]*) (MiB|GiB|TiB)");
 
-    /** A character outside printable ASCII, an escape, an empty segment or a dot segment. */
-    private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|%|//|/\\.\\.?(/|$)");
+    /** A character outside printable ASCII, an escape, a semicolon, an empty segment or a dot segment. */
+    private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|[%;]|//|/\\.\\.?(/|$)");
 
     private ConfigLoader() {
     }

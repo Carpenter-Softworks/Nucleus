@@ -1,6 +1,7 @@
 package de.vptr.nucleus.app.fixture;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import jakarta.ws.rs.DELETE;
@@ -8,12 +9,16 @@ import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.PATCH;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.UriInfo;
+
+import org.jboss.resteasy.reactive.RestPath;
 
 import io.vertx.core.http.HttpConnection;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.net.HostAndPort;
+import io.vertx.ext.web.RoutingContext;
 
 /**
  * Deliberate violations of the request fences, never scanned as production code. Without a {@code @Path}, Quarkus
@@ -57,6 +62,42 @@ public final class RequestBoundaryFixture {
 
     public static Supplier<String> schemeViaReference(final HttpServerRequest request) {
         return request::scheme;
+    }
+
+    public static String path(final HttpServerRequest request) {
+        return request.path();
+    }
+
+    public static String uri(final HttpServerRequest request) {
+        return request.uri();
+    }
+
+    public static String pathViaSubtype(final RequestSubtype request) {
+        return request.path();
+    }
+
+    public static Supplier<String> uriViaReference(final HttpServerRequest request) {
+        return request::uri;
+    }
+
+    public static String normalizedPath(final RoutingContext context) {
+        return context.normalizedPath();
+    }
+
+    public static String contextPathParam(final RoutingContext context) {
+        return context.pathParam("name");
+    }
+
+    public static Map<String, String> contextPathParams(final RoutingContext context) {
+        return context.pathParams();
+    }
+
+    public static String restPath(@RestPath final String name) {
+        return name;
+    }
+
+    public static String pathParam(@PathParam("name") final String name) {
+        return name;
     }
 
     /** No violation: the type itself is allowed. */

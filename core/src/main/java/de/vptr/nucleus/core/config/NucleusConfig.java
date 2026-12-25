@@ -1,8 +1,10 @@
 package de.vptr.nucleus.core.config;
 
 import java.net.URI;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /** The content of the configuration file. */
@@ -17,8 +19,33 @@ public record NucleusConfig(List<Repository> repositories, Store store) {
      * as text and never parsed.
      */
     public boolean acceptsHost(final List<String> hostHeaders) {
-        return hostHeaders.size() == 1 && this.repositories.stream().map(Repository::publicUrl)
-                .flatMap(NucleusConfig::hostsOf).anyMatch(hostHeaders.getFirst().toLowerCase(Locale.ROOT)::equals);
+        return this.repositories.stream().anyMatch(repository -> names(hostHeaders, repository));
+    }
+
+    /**
+     * The repository that a request is for: its host is the one {@code Host} value, as in {@link #acceptsHost}, and
+     * {@code path} begins with the path of its {@code publicUrl}. Of nested repositories the innermost wins.
+     *
+     * @param path
+     *            the path in the form {@code RequestPath.canonical} gives
+     */
+    public Optional<Repository> find(final List<String> hostHeaders, final String path) {
+        return this.repositories.stream().filter(
+                repository -> names(hostHeaders, repository) && path.startsWith(repository.publicUrl().getRawPath()))
+                .max(Comparator.comparingInt(repository -> repository.publicUrl().getRawPath().length()));
+    }
+
+    /**
+     * The most bytes that one file of the repository may have. It is so small that {@code fillsPerUpstream} downloads
+     * of that size, and one file more, fit into the store's quota and into the repository's own.
+     */
+    public long largestFile(final Repository repository, final int fillsPerUpstream) {
+        return Math.min(this.store.quota(), repository.quota().orElse(Long.MAX_VALUE)) / (fillsPerUpstream + 1L);
+    }
+
+    private static boolean names(final List<String> hostHeaders, final Repository repository) {
+        return hostHeaders.size() == 1
+                && hostsOf(repository.publicUrl()).anyMatch(hostHeaders.getFirst().toLowerCase(Locale.ROOT)::equals);
     }
 
     private static Stream<String> hostsOf(final URI publicUrl) {
