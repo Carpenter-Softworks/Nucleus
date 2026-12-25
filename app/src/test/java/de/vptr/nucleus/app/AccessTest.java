@@ -2,6 +2,7 @@ package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.artifact;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URL;
@@ -13,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
@@ -77,15 +79,15 @@ class AccessTest {
         final var login = basic(this.upstream.valid);
         try (var client = this.connect()) {
             client.request("GET", path, login);
-            client.response().assertComplete(CONTENT);
+            restricted(client.response()).assertComplete(CONTENT);
             client.request("GET", path, login);
-            client.response().assertVerified(CONTENT);
+            restricted(client.response()).assertVerified(CONTENT);
             client.request("HEAD", path, login);
-            RepositoryEndpointTest.assertHeadOf(CONTENT, client.head());
+            RepositoryEndpointTest.assertHeadOf(CONTENT, restricted(client.head()));
             client.request("GET", path, login, RANGE);
-            client.response().assertPart(CONTENT, 10, 20);
+            restricted(client.response()).assertPart(CONTENT, 10, 20);
             client.request("GET", path, login, UNCHANGED);
-            final var unchanged = client.head();
+            final var unchanged = restricted(client.head());
             assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
             assertEquals(Capture.ofContent(Map.of("etag", Capture.tag(CONTENT))), unchanged.headers());
         }
@@ -102,7 +104,7 @@ class AccessTest {
         final var cached = this.upstream.publishArtifact("restricted", CONTENT);
         try (var client = this.connect()) {
             client.request("GET", "/restricted/" + cached, basic(this.upstream.valid));
-            client.response().assertComplete(CONTENT);
+            restricted(client.response()).assertComplete(CONTENT);
         }
         final var files = List.of(cached, this.upstream.publishArtifact("restricted", CONTENT), artifact(),
                 "com/example/a/maven-metadata.xml", "");
@@ -147,6 +149,16 @@ class AccessTest {
             client.response().assertComplete(CONTENT);
         }
         assertEquals(List.of(), this.log.entries());
+    }
+
+    /**
+     * The response without its {@code Cache-Control: private}. It must have that, or {@code no-store}, which stays:
+     * only content that still arrives may have it.
+     */
+    private static Capture restricted(final Capture response) {
+        final var caching = String.valueOf(response.headers().get("cache-control"));
+        assertTrue(Set.of("private", "no-store").contains(caching), caching);
+        return new Capture(response.raw().replaceFirst("(?i)cache-control: private\r\n", ""));
     }
 
     /** The header field with which a request of this kind logs in, if it does. */

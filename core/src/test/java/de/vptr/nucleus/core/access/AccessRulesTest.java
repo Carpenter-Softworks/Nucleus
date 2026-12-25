@@ -54,6 +54,7 @@ class AccessRulesTest {
     void letsListedTokenIn(final String scheme) {
         final var grant = grant(check(RESTRICTED, scheme + " " + encoded("ci:" + TOKEN)));
         assertEquals("token ci", grant.client());
+        assertTrue(grant.isRestricted());
         assertTrue(grant.covers(new ResourceKey("restricted", "upstream", "path")));
         assertFalse(grant.covers(new ResourceKey("releases", "upstream", "path")));
     }
@@ -78,6 +79,7 @@ class AccessRulesTest {
         final var repository = repository("releases", Repository.ANONYMOUS);
         final var grant = grant(rules(ON_LAST_DAY).check(repository, authorization, ADDRESS));
         assertEquals(ADDRESS, grant.client());
+        assertFalse(grant.isRestricted());
         assertTrue(grant.covers(new ResourceKey("releases", "upstream", "path")));
     }
 

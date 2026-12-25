@@ -17,8 +17,10 @@ import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,8 +54,10 @@ import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
 import de.vptr.nucleus.core.access.AccessRules;
 import de.vptr.nucleus.core.access.Grant;
+import de.vptr.nucleus.core.config.AccessToken;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -351,6 +355,35 @@ class FillResponderTest {
         }
         this.assertLogged(0);
         OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** Content that still arrives is no-store for everyone, see {@link Capture#assertArriving}. */
+    @Test
+    void contentThatNeedsTokenIsForNoSharedCache() throws Exception {
+        final var resource = resource();
+        final var grant = tokenGrant(resource);
+        final var upstream = new PausedUpstream(LARGE);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(
+                context -> responder.send(context, grant, resource, upstream, Map.of("Cache-Control", "public")));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.head().assertArriving(LARGE, Map.of());
+            upstream.resume();
+            client.rest();
+            this.awaitHandled();
+            for (final var field : Map.of("Accept: */*", 200, "Range: bytes=0-9", 206, "Range: bytes=9999999-", 416,
+                    "If-None-Match: " + Capture.tag(LARGE), 304).entrySet()) {
+                client.request("GET", path, field.getKey());
+                final var response = field.getValue() == 304 ? client.head() : client.response();
+                assertTrue(response.status().startsWith("HTTP/1.1 " + field.getValue()), response.status());
+                assertEquals("private", response.headers().get("cache-control"), response.status());
+                this.awaitHandled();
+            }
+            client.request("HEAD", path);
+            assertEquals("private", client.head().headers().get("cache-control"));
+        }
+        assertEquals(1, upstream.fetches());
     }
 
     /** The request that starts the fill, and one that joins it. */
@@ -991,9 +1024,23 @@ class FillResponderTest {
 
     /** For the repository of the resource, which anyone may read. */
     private static Grant grant(final Resource resource) {
+        return grant(resource, Repository.ANONYMOUS, List.of(), List.of());
+    }
+
+    private static Grant grant(final Resource resource, final String access, final List<AccessToken> tokens,
+            final List<String> authorization) {
         final var repository = new Repository(resource.key().repository(), Format.MAVEN,
-                URI.create("https://npm.example.org/"), Set.of(Repository.ANONYMOUS), List.of(), Optional.empty());
-        return (Grant) new AccessRules(List.of(), InstantSource.system()).check(repository, List.of(), "client");
+                URI.create("https://npm.example.org/"), Set.of(access), List.of(), Optional.empty());
+        return (Grant) new AccessRules(tokens, InstantSource.system()).check(repository, authorization, "client");
+    }
+
+    /** For the repository of the resource, which needs a token. */
+    private static Grant tokenGrant(final Resource resource) {
+        final var token = "nucleus_" + "0".repeat(64);
+        final var known =
+                new AccessToken("ci", Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)), LocalDate.MAX);
+        final var login = Base64.getEncoder().encodeToString((":" + token).getBytes(StandardCharsets.US_ASCII));
+        return grant(resource, "ci", List.of(known), List.of("Basic " + login));
     }
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {

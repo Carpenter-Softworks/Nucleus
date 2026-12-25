@@ -49,7 +49,7 @@ public final class AccessRules {
      */
     public Access check(final Repository repository, final List<String> authorization, final String address) {
         if (repository.isAnonymous()) {
-            return new Grant(repository.name(), address);
+            return new Grant(repository.name(), address, false);
         }
         if (authorization.isEmpty()) {
             return NO_LOGIN;
@@ -74,7 +74,7 @@ public final class AccessRules {
             return refusal(UNAUTHORIZED, "token " + token.name() + " has expired");
         }
         // An address never holds a space, so a token's client cannot be mistaken for one.
-        return repository.access().contains(token.name()) ? new Grant(repository.name(), "token " + token.name())
+        return repository.access().contains(token.name()) ? new Grant(repository.name(), "token " + token.name(), true)
                 : refusal(FORBIDDEN, "token " + token.name() + " is not listed in access");
     }
 

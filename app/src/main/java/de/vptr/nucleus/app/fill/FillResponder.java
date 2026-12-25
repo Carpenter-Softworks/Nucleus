@@ -44,6 +44,7 @@ public final class FillResponder {
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
+    private static final String PRIVATE = "private";
     private static final Map<String,
             String> GUARDS = Map.of("X-Content-Type-Options", "nosniff", "Content-Security-Policy",
                     "default-src 'none'; sandbox", "Content-Disposition", "attachment", "Cross-Origin-Resource-Policy",
@@ -82,7 +83,8 @@ public final class FillResponder {
      * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
      * A shared cache is told to store neither a refusal nor content that is not verified yet, nor its head, whatever
      * {@code headers} say: nothing would correct that later, and the cache could complete a range from a beginning that
-     * was refused.
+     * was refused. Every other answer from a repository that needs a token is {@code private}, whatever {@code headers}
+     * say, because a proxy's cache need not look at {@code Authorization}.
      *
      * <p>
      * Content comes from third parties: a browser must not run it on the origin of nucleus, and a page of another site
@@ -137,7 +139,7 @@ public final class FillResponder {
             return;
         }
         try (reader) {
-            final var answer = begin(context, head, description, headers);
+            final var answer = begin(context, grant, head, description, headers);
             if (reader == null || copy(reader, answer, response)) {
                 await(response.end());
             }
@@ -189,8 +191,8 @@ public final class FillResponder {
     }
 
     /** Sets status and header fields, which go out with the first bytes or with the end. */
-    private static Answer begin(final RoutingContext context, final boolean head, final Description description,
-            final Map<String, String> headers) {
+    private static Answer begin(final RoutingContext context, final Grant grant, final boolean head,
+            final Description description, final Map<String, String> headers) {
         final var request = context.request();
         final var response = context.response();
         final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
@@ -200,8 +202,8 @@ public final class FillResponder {
             description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
             headers.forEach(response::putHeader);
         }
-        if (description.sha256().isEmpty()) {
-            response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        if (description.sha256().isEmpty() || grant.isRestricted()) {
+            response.putHeader(HttpHeaders.CACHE_CONTROL, description.sha256().isEmpty() ? NO_STORE : PRIVATE);
         }
         removeReserved(response);
         answer.headers().forEach(response::putHeader);
