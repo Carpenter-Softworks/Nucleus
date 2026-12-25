@@ -60,6 +60,7 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # Rotates the log, unlike Docker's default driver.
     logging:
       driver: local
 
@@ -83,18 +84,19 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 1s
+    logging:
+      driver: local
 
   proxy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     environment:
       PROXY_HOSTS: ${PROXY_HOSTS:-}
-      # Empty counts as set for Caddy, so the default has to be here too.
       PROXY_TLS: ${PROXY_TLS:-internal}
     ports:
       # IPv4 only. Docker hands IPv6 connections on from an address of its own, so all those clients
       # would share the limit of one.
-      - "0.0.0.0:443:8443"
+      - "${PROXY_ADDRESS:-0.0.0.0}:443:8443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Docker creates the directory if it is missing, which is fine with Caddy's own CA.

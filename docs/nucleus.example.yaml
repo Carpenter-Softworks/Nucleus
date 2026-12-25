@@ -5,14 +5,15 @@
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
 # nucleus speaks cleartext HTTP/1.1 and expects a TLS proxy in front of it,
-# which alone may reach it. deploy/compose.yaml sets up both. With a proxy of
-# your own, switch on quarkus.http.proxy.proxy-address-forwarding and
-# allow-x-forwarded, or all clients share one client's limit of downloads. Name
-# the proxy in quarkus.http.proxy.trusted-proxies, since Quarkus otherwise
-# believes every client. Have it overwrite X-Forwarded-For and remove
-# X-Forwarded-Proto and X-Forwarded-Port: with them Quarkus changes the port in
-# Host, and requests are refused or accepted wrongly. No link depends on these
-# headers.
+# which alone may reach it. deploy/compose.yaml sets up both. For a proxy of your
+# own:
+# - quarkus.http.host: an address that only the proxy reaches. The default is
+#   every address. On loopback, every local user counts as the proxy.
+# - quarkus.http.proxy.proxy-address-forwarding and allow-x-forwarded: true, or
+#   all clients share one client's limit of downloads. trusted-proxies: the
+#   proxy, since Quarkus otherwise believes every client.
+# - The proxy overwrites X-Forwarded-For, removes every other X-Forwarded header,
+#   passes Host on, and neither caches, compresses nor cuts ranges.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:

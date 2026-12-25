@@ -52,7 +52,8 @@ No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
 `cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
-run can be refused.
+run can be refused. If it stores into the configured directory, it deletes those
+files too, or every start with a new database is refused.
 
 ## Responses
 
@@ -124,10 +125,11 @@ document: never log it or pass it on.
 ## Deployment
 
 `deploy/` holds the single-node baseline (ADR-27): the image, the compose file
-and the proxy's configuration. The gates read only its image pins, and most of
-its settings fail without a message when they are lost. After a change there, a
-new digest included, run the checks in `docs/deployment.md` and report their
-output. Only the proxy publishes a port, and only it and nucleus join `front`.
+and the proxy's configuration. No gate builds or starts it, and most of its
+settings fail without a message when they are lost. After a change there, a new
+digest included, and after a devkit bump, start it as under "Upgrade" in
+`docs/deployment.md`, run the checks there and report their output. Only the
+proxy publishes a port, and only it and nucleus join `front`.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties`: change both. A security release of

@@ -1,13 +1,10 @@
 # Operations
 
-With [the compose file](deployment.md), run commands in `deploy/`. `psql` there
-is `docker compose exec postgres psql -X -U nucleus nucleus`. To run
-`accept.sql` from below, save it outside the checkout and copy it in:
-
-```sh
-docker compose cp ~/accept.sql postgres:/tmp/accept.sql
-docker compose exec postgres psql -X -U nucleus -f /tmp/accept.sql nucleus
-```
+With [the compose file](deployment.md), run commands in `deploy/`. There,
+`docker compose stop nucleus` stops nucleus, `docker compose up -d --wait`
+starts it, and `docker compose restart nucleus` applies a change to
+`nucleus.yaml`. `psql` is
+`docker compose exec postgres psql -X -U nucleus nucleus`.
 
 ## Accepting changed bytes for an immutable coordinate
 
@@ -46,6 +43,13 @@ WITH accepted AS (
     WHERE cache_entry.repository = accepted.repository AND cache_entry.path = accepted.path
 )
 SELECT count(*) AS accepted FROM accepted;
+```
+
+With the compose file, save it outside the checkout and run it with:
+
+```sh
+docker compose cp ~/accept.sql postgres:/tmp/accept.sql
+docker compose exec postgres psql -X -U nucleus -f /tmp/accept.sql nucleus
 ```
 
 It has to report 1. With 0 nothing changed: the repository, the path or the
@@ -232,54 +236,75 @@ upstream.
 
 ## Backup
 
-The commands are for [the compose file](deployment.md). Keep the backup outside
-the checkout and as safe as the secrets in it. Back up:
+The commands are for [the compose file](deployment.md). Keep the backup on
+another machine and as safe as the secrets in it. Back up:
 
-- `.env`, `nucleus.yaml` and, if you have them, `compose.override.yaml` and your
-  certificate files.
-- The database, daily. A dump works while nucleus runs. It names your private
-  artifacts.
+- `.env`, `nucleus.yaml` and the files that it names and, if you have them,
+  `compose.override.yaml` and your certificate files.
+- The database, daily and before an upgrade. A dump works while nucleus runs. It
+  names your private artifacts.
 
   ```sh
   mkdir -m 700 -p ~/backup
-  (umask 077 && docker compose exec -T postgres pg_dump -U nucleus -Fc nucleus >~/backup/nucleus.dump)
+  (umask 077 && docker compose exec -T postgres pg_dump -U nucleus -Fc nucleus \
+    >~/backup/nucleus-"$(date -Iminutes | tr -d :)".dump)
   ```
 
-- With Caddy's own CA, that CA. Without it, every client needs the new root
-  certificate after a loss.
+  If it fails, delete the file that it leaves. Keep several dumps, since a new
+  one can be of a database that lost something.
+- With Caddy's own CA, that CA, once. Without it, every client needs the new
+  root certificate after a loss.
 
   ```sh
-  (umask 077 && docker compose exec -T proxy tar -C /data/caddy -c pki >~/backup/caddy-ca.tar)
+  (umask 077 && set -C && docker compose exec -T proxy tar -C /data/caddy -c pki >~/backup/caddy-ca.tar)
   ```
 
 The store is optional: everything in it can be fetched again. The dump cannot be
-replaced. Only the database holds which bytes each artifact had first, and what
-was first seen after the last dump is trusted anew.
+replaced: only the database holds which bytes each artifact had first. What was
+first seen after the last dump is trusted anew, and what you accepted since is
+refused again.
 
 ## Restore
 
-On a new machine, first [install](deployment.md#install) as far as
-`make install`, put your files back into `deploy/` instead of creating them, and
-with Caddy's own CA put it back before the proxy ever starts:
+On a new machine, put your files into `deploy/` and go through
+[Install](deployment.md#install) up to the start: its commands do not replace
+them. Certificate files have to belong to root again. With Caddy's own CA, put
+it back before the proxy ever starts:
 
 ```sh
 docker compose run --rm --no-deps -T --entrypoint tar proxy -C /data/caddy -x <~/backup/caddy-ca.tar
 ```
 
-Then restore the database. This replaces everything in it:
+Then restore the database. This replaces it, but only once the whole dump was
+read:
 
 ```sh
-docker compose stop nucleus
-docker compose up -d --wait postgres
-docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U nucleus \
-  -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' nucleus
-docker compose exec -T postgres pg_restore -U nucleus --exit-on-error -d nucleus <~/backup/nucleus.dump
-docker compose up -d --build
+dump=~/backup/nucleus-2026-12-25T0300+0100.dump
+docker compose stop nucleus &&
+  docker compose up -d --wait postgres &&
+  docker compose exec -T postgres sh -c 'dropdb -U nucleus --if-exists restored &&
+    createdb -U nucleus restored && pg_restore -U nucleus -1 -d restored' <"$dump" &&
+  docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U nucleus -d postgres \
+    -c 'DROP DATABASE IF EXISTS nucleus' -c 'ALTER DATABASE restored RENAME TO nucleus'
 ```
 
-If the store was kept, nucleus deletes the files that the dump does not know,
-and logs only an INFO line that counts them. If the store is empty, the start is
-refused: see [Starting with an empty store](#starting-with-an-empty-store).
+Go on only if the last line is `ALTER DATABASE`. Otherwise use another dump: on
+a new machine, nucleus would start with an empty database and not say so.
+
+Only if the store is gone, empty the list of its content, or the start is
+[refused](#starting-with-an-empty-store):
+
+```sh
+docker compose exec postgres psql -X -U nucleus -c 'DELETE FROM cache_entry; DELETE FROM blob;' nucleus
+```
+
+Then start:
+
+```sh
+docker compose up -d --build --wait
+```
+
+If the store was kept, nucleus deletes the files that the dump does not know.
 
 ## What survives a crash
 
@@ -318,9 +343,14 @@ first that `store.directory` and the database both belong to this nucleus.
 Then [restore](#restore) the database from a backup. Artifacts first seen after
 the backup was made are trusted anew.
 
-Only if there is no backup, delete the directories `blobs` and `staging` in the
-store directory and start again. From then on nucleus trusts the first bytes it
-sees for every artifact.
+Only if there is no backup, stop nucleus, delete the directories `blobs` and
+`staging` in the store directory and start again. From then on nucleus trusts
+the first bytes it sees for every artifact. With the compose file, this deletes
+them:
+
+```sh
+docker compose run --rm --no-deps --entrypoint rm nucleus -r /var/lib/nucleus/blobs /var/lib/nucleus/staging
+```
 
 Mount the volume before the first start with a new database. A start with an
 empty directory counts as the first opening, and files that appear there later

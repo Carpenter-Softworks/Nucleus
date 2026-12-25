@@ -16,15 +16,14 @@
 # The catch-all passes unknown hosts on, so that nucleus refuses them with a 421. With named sites
 # only, Caddy answers them itself with an empty 200.
 {$PROXY_HOSTS} https:// {
-	tls {$PROXY_TLS:internal}
+	tls {$PROXY_TLS}
 	reverse_proxy nucleus-front:8080 {
-		# Caddy overwrites X-Forwarded-For, -Host and -Proto, but passes these on from any client.
-		header_up -Forwarded
-		header_up -X-Forwarded-Port
-		header_up -X-Real-IP
-		# With the scheme, Quarkus replaces the port in Host by the default one, and every request for
-		# a publicUrl with another port gets a 421. nucleus builds no link from the request.
+		# Caddy overwrites X-Forwarded-For. With any of these three, Quarkus replaces the port in Host:
+		# a wrong port is accepted, and a publicUrl with a port of its own gets a 421. nucleus builds
+		# no link from the request.
 		header_up -X-Forwarded-Proto
+		header_up -X-Forwarded-Ssl
+		header_up -X-Forwarded-Port
 		transport http {
 			# Otherwise Caddy asks for gzip and decompresses it, which drops Content-Length, and an
 			# HTTP/1.0 client can then take a cut-off file for a whole one.

@@ -1139,10 +1139,13 @@ built, and a Caddyfile. Images are pinned by tag and digest; none is published
   connections on from an address of its own, so those clients would all share
   one client's limit.
 - Caddy overwrites `X-Forwarded-For`, passes `Host` on, and neither caches,
-  compresses nor limits how long nucleus is silent. It sends no
-  `X-Forwarded-Proto`, because Quarkus then puts the default port in `Host`: a
-  wrong port was accepted, and a `publicUrl` with a port of its own refused. Its
-  certificates come from its own CA or from files, never from a public CA.
+  compresses nor limits how long nucleus is silent. It removes
+  `X-Forwarded-Proto`, `-Ssl` and `-Port`, because with any of them Quarkus
+  replaces the port in `Host`: a wrong port was accepted, and a `publicUrl` with
+  a port of its own refused. Its certificates come from its own CA or from
+  files, never from a public CA.
+- nucleus and the proxy run on a read-only file system and without privileges.
+  PostgreSQL keeps its image's defaults, and nucleus is its superuser.
 - The health check expects nucleus's 421 for an unknown `Host`. The port opens
   only after the migration and the opening of the store. PostgreSQL has its own
   check.
@@ -1161,6 +1164,10 @@ Rejected:
   needs readiness reopens this.
 - **The password in a file.** PostgreSQL and Quarkus need different formats, and
   Quarkus ignores a wrongly named file without a warning.
+- **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled
+  clients keep their places longer
+  ([#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61)), a shorter
+  one cuts off more content that has no declared length.
 
 Consequences: until
 [#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13), whoever reaches
@@ -1168,15 +1175,15 @@ the proxy can use every private upstream, so it does not belong on the internet,
 and certificates through a public port 443 are not offered. Docker shows nucleus
 as healthy while the database is down. The proxy's volume holds a CA key that
 can impersonate any host to clients that trust it. nucleus closes a connection
-on which nothing moved for 30 minutes, also while it still works on the answer,
-so that ends the longest waits, not the proxy. The isolated networks need Docker
-Engine 28. Ending fills at shutdown and tests of content through the proxy are
-still open ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+on which nothing moved for 30 minutes, also while it still works on the answer.
+The isolated networks need Docker Engine 28. Ending fills at shutdown and tests
+of content through the proxy are still open
+([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.
 **Guard:** watcher: the checks in `docs/deployment.md`, run after every change
-in `deploy/`.
+in `deploy/` and after every devkit bump, which moves Quarkus.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 
