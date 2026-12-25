@@ -787,3 +787,77 @@ arrives. Each HEAD for large missing content costs an upstream request, and a
 GET after it another one. Without a declared length, a client that always gives
 up on its HEAD early never gets an answer until a GET has fetched the content. A
 304 and a refused HEAD have no `Content-Length`.
+
+## ADR-21: One client for upstream fetches, checking the address it connects to
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: an upstream, its DNS or a redirect can point nucleus at an address
+inside the operator's network. A check made before the HTTP client resolves the
+name again can be bypassed, which a probe of the JDK's client showed.
+
+Decision: every upstream has one `UpstreamClient` in `core`, built on Apache
+HttpClient 5, whose resolver hook returns only checked addresses. A name with
+any address outside the public internet is refused, unless that upstream's
+`privateAddresses` permit it. Only https and the hosts named for the upstream
+are fetched from, with defaults for well-known registries; redirects are
+followed by hand, at most five, with each hop checked. Credentials go to the
+origin of `url` only, and stay dropped once a redirect left it. There is no
+global switch. Permitted addresses and CA certificates hold for all hosts of
+their upstream, since a private registry can hand downloads to private storage.
+
+Everything up to the head of the final answer has to arrive within a minute, and
+a body within the time a fill may take. A timer on a platform thread then
+cancels the request. A limit for each read alone would never end a server that
+sends one byte at a time, or interim answers without a pause.
+
+For the order of mirrors
+([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
+a name with a refused address and a server without a valid certificate count as
+connection errors, and the refusal is logged as a security event. So does a 200
+with neither a length nor chunking, because nobody could tell whether it was cut
+off. The search ends at a refused redirect, since there the upstream did answer,
+and at a body that breaks off.
+
+A token service is fetched like anything else. Credentials go only to a token
+origin configured for that upstream, never because a challenge names one, and a
+cached token is bound to upstream, service, scope and expiry. The flow comes
+with #17.
+
+Rejected:
+
+- **The JDK's HTTP client.** It gives no control over the address, and a stalled
+  body has no timeout.
+- **The JDK's `InetAddressResolver`.** It is one for the whole JVM, so it cannot
+  tell which upstream a name is looked up for.
+- **An own HTTP/1.1 client on sockets.** It needs no dependency, but about 250
+  more lines of protocol code, and a handshake per request.
+- **Vert.x's client.** It needs a bridge from a reactive body to a blocking one,
+  the boundary ADR-10 avoids.
+- **Wildcards for download hosts.** One on a storage provider admits anyone's
+  bucket.
+- **Ending the search at an invalid certificate or a refused address.** Whoever
+  can cause one can also drop the connection or the DNS answer, which leads to
+  the next mirror anyway.
+
+Consequences: when a registry moves its downloads to another host, fetches fail
+until the operator adds it, which the log names, or a release updates the
+defaults. `registry.k8s.io` has no defaults, because its project declares its
+hosts unstable. Where IPv4 is reached through NAT64, an IPv4-only registry needs
+the translator's range, usually `64:ff9b::/96`, in `privateAddresses`, which
+also admits private IPv4 addresses behind the translator. Outbound proxies are
+not supported yet (#67), and a JVM started with `-DsocksProxyHost` sends every
+connection to that proxy. Of a name's addresses the first 16 are tried, and the
+minute cannot end the library's way from one to the next: each that accepts no
+connection takes its 10 seconds. An answer other than a 200 costs its connection
+if its body is longer than 8 KiB, and waits for a shorter one that stalls. The
+limits of ADR-19 count by the name in the cache, so there is none for a single
+mirror. After an `Error` in a fetch, such as memory running out, the library
+closes all connections to that upstream: downloads that use them break off, and
+the next request opens new ones. Three jars join the closure of ADR-14.
+
+**Premise:** HttpClient asks its resolver for every new connection, also for one
+to an address in the URL, and connects to nothing but the addresses returned.
+**Guard:** watcher: `UpstreamClientTest`, `refusesNameThatResolvesToLoopback`,
+`refusesAddressInTheUrl` and `connectsOnlyToTheCheckedAddresses`.

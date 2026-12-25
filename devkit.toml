@@ -11,14 +11,15 @@ commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 accepted = [
   # Waiting for code that is not built yet.
   { method = "de.vptr.nucleus.app.fill.FillResponder#send(io.vertx.ext.web.RoutingContext,de.vptr.nucleus.core.store.Resource,java.lang.String,de.vptr.nucleus.core.fill.ContentSource,java.util.Map)", reason = "no endpoint calls it yet" },
-  { method = "de.vptr.nucleus.core.config.Secret#reveal()", reason = "the client that sends credentials upstream is not built yet (#10)" },
   { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
   { method = "de.vptr.nucleus.core.fill.FillException#notFound(java.lang.String)", reason = "for a ContentSource to throw; no adapter has one yet" },
   { method = "de.vptr.nucleus.core.fill.FillLimits#defaults()", reason = "nothing sets up the fills yet" },
   { method = "de.vptr.nucleus.core.store.BlobStore#open(java.nio.file.Path,de.vptr.nucleus.core.store.CacheIndex)", reason = "nothing sets up the store yet" },
+  { method = "de.vptr.nucleus.core.upstream.UpstreamClient#get(java.net.URI,java.lang.String,long)", reason = "no adapter calls it yet (#14)" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#pendingRequests()", reason = "tests count the pending requests" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#waitingThreads()", reason = "tests count the waiting threads" },
+  { method = "de.vptr.nucleus.core.upstream.UpstreamClient#connections()", reason = "a test closes them, as the library does after an Error" },
 ]

@@ -1,3 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Required: the parent POM runs SpotBugs with ${project.basedir}/spotbugs-exclude.xml. -->
-<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0" />
+<FindBugsFilter xmlns="http://findbugs.sourceforge.net/filter/3.0.0">
+  <!-- InetAddress cannot be changed after it is made, so there is nothing to copy. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.config.AddressRange" />
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2" />
+  </Match>
+  <!-- The host is lower-cased only after the check that it is printable ASCII, so no other character
+       can turn into one of its letters. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.config.ConfigLoader" />
+    <Method name="allowedHost" />
+    <Bug pattern="IMPROPER_UNICODE" />
+  </Match>
+  <!-- Hosts are compared in their ASCII form, before the client is called. This only turns back what
+       the client did to that form, and decides nothing. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.upstream.AddressGuard" />
+    <Method name="resolve" />
+    <Bug pattern="IMPROPER_UNICODE" />
+  </Match>
+  <!-- The unnamed variable is how Error Prone wants a returned future to be dropped, and it is a local
+       in the bytecode that nothing reads. -->
+  <Match>
+    <Class name="de.vptr.nucleus.core.upstream.Timeouts" />
+    <Method name="cancelAfter" />
+    <Bug pattern="DLS_DEAD_LOCAL_STORE" />
+  </Match>
+</FindBugsFilter>

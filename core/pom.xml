@@ -15,6 +15,13 @@
   <description>Framework-free domain and cache logic. Declares no Quarkus or Vert.x dependency, so the module graph keeps them out.</description>
 
   <dependencies>
+    <!-- Fetches from upstreams: it connects only to the addresses its resolver returns, which is
+         where nucleus checks them. -->
+    <dependency>
+      <groupId>org.apache.httpcomponents.client5</groupId>
+      <artifactId>httpclient5</artifactId>
+    </dependency>
+
     <!-- Parses the configuration file. Its nodes carry line numbers and each scalar's text (`no`
          stays text), and reading them builds no Java objects. -->
     <dependency>

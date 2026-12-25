@@ -67,6 +67,14 @@ relative redirect or a Vert.x route, for example, passes. An adapter that
 rewrites URLs runs the cases of `LinkRequests.forgedHeaders` against its own
 endpoint.
 
+## Upstream fetches
+
+Every request to an upstream goes through `UpstreamClient` in `core`'s
+`upstream` package, never another HTTP client or a socket (ADR-21). No test
+checks this yet. An adapter asks the next mirror only after an
+`UpstreamUnavailableException`. Exception messages name hosts, never a path, a
+query, a header or the HTTP library's own text.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
@@ -95,16 +103,16 @@ tests alone do not count.
 
 ## Rules
 
-- devkit is pinned in `devkit.toml`. Never edit `devkitw`; a bump copies the
-  new one in (`make lint` verifies it). The GitHub mirror (`mirror` in
+- devkit is pinned in `devkit.toml`. Never edit `devkitw`; a bump copies the new
+  one in (`make lint` verifies it). The GitHub mirror (`mirror` in
   `devkit.toml`) must carry the new signed tag before CI can fetch it. A bump
-  also checks that `junit.version` in the root pom matches the JUnit the
-  Quarkus BOM manages, and that the tag in
-  `app/src/test/resources/testcontainers.properties` is the one Testcontainers
-  asks for. Renovate (`renovate.json`) proposes each bump as one pull request
-  moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
-  upgrade steps in `.devkit/README.md` and the two checks stay by hand on that
-  pull request.
+  also checks that `junit.version` in the root pom matches the JUnit the Quarkus
+  BOM manages, that `httpclient5.version` there matches its HttpClient 5, and
+  that the tag in `app/src/test/resources/testcontainers.properties` is the one
+  Testcontainers asks for. Renovate (`renovate.json`) proposes each bump as one
+  pull request moving `devkit.toml` and both parent versions; copying the new
+  `devkitw`, the upgrade steps in `.devkit/README.md` and the three checks stay
+  by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

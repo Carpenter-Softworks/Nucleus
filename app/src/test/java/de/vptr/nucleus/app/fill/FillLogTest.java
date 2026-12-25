@@ -7,7 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.security.GeneralSecurityException;
+import java.security.cert.CertificateException;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
@@ -17,7 +23,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.FetchDeniedException;
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 
 class FillLogTest {
 
@@ -43,6 +53,45 @@ class FillLogTest {
         final var entry = log(KEY, cause);
         assertTrue(entry.startsWith(START) && entry.endsWith(END), entry);
         return entry.substring(START.length(), entry.length() - END.length());
+    }
+
+    /** Only the client can make one, so it is asked for a URL that it refuses before any connection. */
+    private static IOException denied() throws GeneralSecurityException, IOException {
+        final var upstream =
+                new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
+        try (var client = new UpstreamClient(upstream, new FillLog(), Duration.ofMinutes(1))) {
+            return assertThrows(FetchDeniedException.class,
+                    () -> client.get(URI.create("http://upstream.example/"), "*/*", 1));
+        }
+    }
+
+    @Test
+    void marksSecurityEvents() throws GeneralSecurityException, IOException {
+        for (final var event : List.of(new UntrustedContentException("wrong digest"), denied())) {
+            for (final var failure : List.of(event, new IOException(event),
+                    new IOException("The fill", new ExecutionException(event)))) {
+                final var entry = log(KEY, failure);
+                assertTrue(entry.startsWith("WARN Security event, no content: ") && entry.endsWith(END), entry);
+                assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
+            }
+        }
+    }
+
+    @Test
+    void ordinaryFailureIsNoSecurityEvent() {
+        final var entry = log(KEY, new IOException("UntrustedContentException", new TimeoutException()));
+        assertTrue(entry.startsWith(START), entry);
+    }
+
+    @Test
+    void logsRefusedConnectionWithEveryReason() {
+        final var reason = new CertificateException("no name matching a\r\nb" + Character.toString(0x202e) + "c");
+        try (var log = new LogCapture()) {
+            new FillLog().refused("upstream.example:443", new IOException("handshake", reason));
+            assertEquals(List.of("WARN Security event, no connection: %s: handshake, caused by %s: "
+                    .formatted(IOException.class.getName(), CertificateException.class.getName())
+                    + "no name matching a??b?c; for upstream.example:443"), log.entries());
+        }
     }
 
     @Test

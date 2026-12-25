@@ -10,9 +10,12 @@ import java.util.stream.Stream;
 
 import org.jboss.logging.Logger;
 
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.FetchDeniedException;
+import de.vptr.nucleus.core.upstream.RefusalListener;
 
 /**
  * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
@@ -24,8 +27,12 @@ import de.vptr.nucleus.core.store.ResourceKey;
  * database driver's message can name the user. A {@link RuntimeException} is a defect, and nobody keeps its message
  * free of secrets, so its place in the code is logged instead. The causes of both are held back as well, since they
  * tend to say the same. {@link ContentSource#fetch} has to keep credentials out of all other messages.
+ *
+ * <p>
+ * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
+ * refused address or certificate, which ends with the host instead of a resource.
  */
-public final class FillLog implements FillListener {
+public final class FillLog implements FillListener, RefusalListener {
 
     private static final Logger LOG = Logger.getLogger(FillLog.class);
     private static final int MAX_REASONS = 10;
@@ -39,7 +46,19 @@ public final class FillLog implements FillListener {
         final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
         final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
                 .collect(Collectors.joining(", caused by "));
-        LOG.warn(("No content: " + reasons + "; for " + key).replaceAll(UNSAFE, "?"));
+        final var refused = chain.stream().anyMatch(
+                reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
+        warn((refused ? "Security event, no content: " : "No content: ") + reasons + "; for " + key);
+    }
+
+    @Override
+    public void refused(final String host, final IOException cause) {
+        final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
+        warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
+    }
+
+    private static void warn(final String line) {
+        LOG.warn(line.replaceAll(UNSAFE, "?"));
     }
 
     /** The exception and its causes, which can form a circle. */
