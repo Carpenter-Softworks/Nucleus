@@ -118,7 +118,7 @@ class BlobRequestTest {
         final var readers = new Quota("readers", 1);
         pending.take();
         final var watcher = new Fill(TestCache.JAR, new ReentrantLock(), new HashMap<>(), () -> {
-        }).watch(pending);
+        }).watch(pending, true);
         watcher.close();
         assertThrows(AsynchronousCloseException.class, () -> watcher.exchange(readers));
         assertEquals(0, pending.taken());

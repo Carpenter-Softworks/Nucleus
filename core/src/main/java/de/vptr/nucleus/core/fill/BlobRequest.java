@@ -9,7 +9,8 @@ import java.util.Optional;
 import de.vptr.nucleus.core.store.Resource;
 
 /**
- * One request for a resource, which any thread can call off while another is blocked in {@link #open} or in a read.
+ * One request for a resource: for its content with {@link #open}, or for what to say about it with {@link #describe}.
+ * One of the two is called, once. Any thread can call the request off while another is blocked in it or in a read.
  * {@link CacheFills#request} makes it.
  */
 public final class BlobRequest implements Closeable {
@@ -19,8 +20,8 @@ public final class BlobRequest implements Closeable {
     private final String client;
     private final ContentSource source;
     /*
-     * Both volatile: open sets the watcher and then looks at closed, close does it the other way round, so one of the
-     * two sees the other and closes the watcher.
+     * Both volatile: open or describe sets the watcher and then looks at closed, close does it the other way round, so
+     * one of the two sees the other and closes the watcher.
      */
     private volatile Optional<Fill.Watcher> watcher = Optional.empty();
     private volatile boolean closed;
@@ -33,11 +34,11 @@ public final class BlobRequest implements Closeable {
     }
 
     /**
-     * Opens the resource, for the caller to close. It is called at most once. If the resource is not stored, this joins
-     * the fill that is under way for it or starts one, and waits until there is a byte to read or the fill is over. So
-     * content of up to 64 KiB, or without a declared length, is {@linkplain CacheFills verified} by the time this
-     * returns, and its failure is thrown here. The index is searched before any of the {@link FillLimits} applies, so a
-     * request in that search does not count as pending.
+     * Opens the resource, for the caller to close. If the resource is not stored, this joins the fill that is under way
+     * for it or starts one, and waits until there is a byte to read or the fill is over. So content of up to 64 KiB, or
+     * without a declared length, is {@linkplain CacheFills verified} by the time this returns, and its failure is
+     * thrown here. The index is searched before any of the {@link FillLimits} applies, so a request in that search does
+     * not count as pending.
      *
      * @throws FillException
      *             with {@link FillException.Reason#BUSY} if there is no place for this request, its reader or its fill,
@@ -53,21 +54,49 @@ public final class BlobRequest implements Closeable {
      *             if the store cannot be read
      */
     public BlobReader open() throws IOException {
-        if (this.closed) {
-            throw new AsynchronousCloseException();
-        }
-        return this.fills.serve(this.resource, this.client, this.source, joined -> {
-            this.watcher = Optional.of(joined);
-            if (this.closed) {
-                joined.close();
-            }
-        });
+        this.checkOpen();
+        return this.fills.serve(this.resource, this.client, this.source, this::joined);
     }
 
     /**
-     * Calls the request off: {@link #open} throws, and so does a read of its reader that waits for the fill. The reader
-     * still needs closing. This can be called at any time and from any thread, does not block on I/O, and has no effect
-     * the second time.
+     * Describes the resource without giving its content, as a HEAD request needs it. Stored content is described from
+     * the index, without taking a place for a reader or opening the file. If the resource is not stored, this joins the
+     * fill that is under way for it or starts one, and waits until the upstream declares more than 64 KiB, which gives
+     * a description without a digest, or until the fill is over. So content of up to 64 KiB, or without a declared
+     * length, is described once it is {@linkplain CacheFills verified}. Of a fill that only descriptions asked for, the
+     * content above 64 KiB is not fetched.
+     *
+     * @throws FillException
+     *             as from {@link #open}
+     * @throws AsynchronousCloseException
+     *             if this request is closed before the fill can be described
+     * @throws InterruptedIOException
+     *             if the thread is interrupted while it waits; it stays interrupted
+     * @throws IOException
+     *             if the store cannot be read
+     */
+    public Description describe() throws IOException {
+        this.checkOpen();
+        return this.fills.describe(this.resource, this.client, this.source, this::joined);
+    }
+
+    private void checkOpen() throws AsynchronousCloseException {
+        if (this.closed) {
+            throw new AsynchronousCloseException();
+        }
+    }
+
+    private void joined(final Fill.Watcher joined) {
+        this.watcher = Optional.of(joined);
+        if (this.closed) {
+            joined.close();
+        }
+    }
+
+    /**
+     * Calls the request off: {@link #open} throws, {@link #describe} throws if it waits for the fill, and so does a
+     * read of the reader that waits for the fill. The reader still needs closing. This can be called at any time and
+     * from any thread, does not block on I/O, and has no effect the second time.
      */
     @Override
     public void close() {

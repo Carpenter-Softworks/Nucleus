@@ -22,9 +22,11 @@ import de.vptr.nucleus.core.store.StoredBlob;
  *
  * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
- * {@link FillLimits#unwatchedBytes}. One that still waits for a place when nobody waits for it any more is given up at
- * once. So no more fills wait for a place than requests are pending, apart from those on their way out. No reader gets
- * the last 64 KiB before the content is verified and published; {@link Content} says why that holds.
+ * {@link FillLimits#unwatchedBytes}. The exception is a fill that only {@linkplain BlobRequest#describe descriptions}
+ * asked for: it ends once its upstream declares more than 64 KiB, with nothing read or stored, and a later request
+ * starts a new one. One that still waits for a place when nobody waits for it any more is given up at once. So no more
+ * fills wait for a place than requests are pending, apart from those on their way out. No reader gets the last 64 KiB
+ * before the content is verified and published; {@link Content} says why that holds.
  *
  * <p>
  * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,
@@ -71,8 +73,8 @@ public final class CacheFills {
     }
 
     /**
-     * Prepares a request for a resource, for the caller to {@link BlobRequest#open} and, to call it off, to close. This
-     * does nothing yet and does not block.
+     * Prepares a request for a resource, for the caller to {@link BlobRequest#open} or {@link BlobRequest#describe}
+     * and, to call it off, to close. This does nothing yet and does not block.
      *
      * @param client
      *            whom to charge for the fill if this request starts it: the client's network address without its port,
@@ -89,14 +91,12 @@ public final class CacheFills {
     BlobReader serve(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
-        final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource);
+        final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource, true);
         try {
-            // Before the request can be called off: a fill that nobody started would keep whoever joins it waiting.
-            if (stored.isEmpty() && watcher.isFirst()) {
-                this.start(watcher.fill(), resource, client, source);
-            }
-            joined.accept(watcher);
-            if (stored.isEmpty()) {
+            if (stored.isPresent()) {
+                joined.accept(watcher);
+            } else {
+                this.follow(watcher, resource, client, source, joined);
                 watcher.awaitBeyond(0);
                 watcher.exchange(this.readers);
             }
@@ -107,22 +107,45 @@ public final class CacheFills {
         }
     }
 
+    /** Does the work of {@link BlobRequest#describe}, as {@link #serve} does that of {@code open}. */
+    Description describe(final Resource resource, final String client, final ContentSource source,
+            final Consumer<Watcher> joined) throws IOException {
+        final var stored = this.store.find(resource);
+        if (stored.isPresent()) {
+            return new Published(stored.get()).description();
+        }
+        try (var watcher = this.join(resource, false)) {
+            this.follow(watcher, resource, client, source, joined);
+            return watcher.awaitBeyond(-1).description();
+        }
+    }
+
+    /** Starts the fill if this request has to, and only then lets the request be called off. */
+    private void follow(final Watcher watcher, final Resource resource, final String client, final ContentSource source,
+            final Consumer<Watcher> joined) {
+        // In this order: a fill that nobody started would keep whoever joins it waiting.
+        if (watcher.isFirst()) {
+            this.start(watcher.fill(), resource, client, source);
+        }
+        joined.accept(watcher);
+    }
+
     /** Stored content is read like that of a fill which is already over, and which nobody else shares. */
     private Watcher watch(final Resource resource, final StoredBlob blob) throws FillException {
         this.readers.take();
         final var over = new Fill(resource, new ReentrantLock(), new HashMap<>(), this.fetcher::wakeWaitingFills);
         over.end(new Published(blob));
-        return over.watch(this.readers);
+        return over.watch(this.readers, true);
     }
 
-    private Watcher join(final Resource resource) throws FillException {
+    private Watcher join(final Resource resource, final boolean wantsContent) throws FillException {
         this.lock.lock();
         try {
             this.pending.take();
             return this.joinable
                     .computeIfAbsent(resource,
                             missing -> new Fill(missing, this.lock, this.joinable, this.fetcher::wakeWaitingFills))
-                    .watch(this.pending);
+                    .watch(this.pending, wantsContent);
         } finally {
             this.lock.unlock();
         }
@@ -145,7 +168,7 @@ public final class CacheFills {
     private void run(final Fill fill, final Resource resource, final String client, final ContentSource source) {
         FillState outcome = this.died;
         try {
-            outcome = new Published(this.fetcher.provide(fill, resource, client, source));
+            outcome = this.fetcher.provide(fill, resource, client, source);
         } catch (final IOException e) {
             outcome = new Failed(e);
         } catch (final RuntimeException e) {
@@ -167,7 +190,10 @@ public final class CacheFills {
 
     // For tests:
 
-    /** Requests in {@link BlobRequest#open} that found nothing stored and have nothing to read yet. */
+    /**
+     * Requests in {@link BlobRequest#open} or {@link BlobRequest#describe} that found nothing stored and have nothing
+     * to read or to return yet.
+     */
     int pendingRequests() {
         return this.pending.taken();
     }
@@ -187,7 +213,10 @@ public final class CacheFills {
         }
     }
 
-    /** Threads parked until a fill moves on, whether in {@link BlobRequest#open} or in {@link BlobReader#read}. */
+    /**
+     * Threads parked until a fill that can be joined moves on, whether in {@link BlobRequest#open},
+     * {@link BlobRequest#describe} or {@link BlobReader#read}.
+     */
     int waitingThreads() {
         this.lock.lock();
         try {

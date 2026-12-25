@@ -7,9 +7,11 @@ import java.io.IOException;
 public interface ContentSource {
 
     /**
-     * Requests the content. It is called at most once per {@link BlobRequest#open}, on the fill's thread, and the fill
-     * closes the response. Only an answer with status 200 is content: a 206 carries a part of a file, which must never
-     * be stored as the file. The body is in the form clients get, without a {@code Content-Encoding}.
+     * Requests the content. It is called at most once per {@link BlobRequest}, on the fill's thread, and the fill
+     * closes the response, without having read the body if nothing but a {@linkplain BlobRequest#describe description}
+     * was asked of a content that it declares to be longer than 64 KiB. Only an answer with status 200 is content: a
+     * 206 carries a part of a file, which must never be stored as the file. The body is in the form clients get,
+     * without a {@code Content-Encoding}.
      *
      * <p>
      * Both this call and the body need a timeout of their own for connecting and for each read: a fill checks its

@@ -105,14 +105,14 @@ class CacheFillsTest {
         final var cache = new TestCache(this.root);
         final var upstream = new FedUpstream(CONTENT);
         try (var reader = cache.open(upstream, () -> upstream.send(CONTENT, 0, 1))) {
-            assertEquals(CONTENT.length, reader.length());
+            assertEquals(CONTENT.length, reader.description().length());
         }
         upstream.send(CONTENT, 1, CONTENT.length);
         upstream.end();
         cache.awaitFillsOver();
         assertArrayEquals(CONTENT, cache.request(upstream).body());
         try (var reader = cache.open(upstream)) {
-            assertEquals(CONTENT.length, reader.length());
+            assertEquals(CONTENT.length, reader.description().length());
         }
         assertEquals(1, upstream.fetches());
         cache.assertNothingLeft();
@@ -148,6 +148,8 @@ class CacheFillsTest {
         final var undigested = new FedUpstream(OptionalLong.of(CONTENT.length));
         final var first = new Request(cache.fills().request(lenient, "client", undigested)::open);
         cache.awaitParked(1);
+        // Or the fill could find the other's content stored, under the same key, and fetch nothing.
+        TestCache.await(() -> undigested.fetches() == 1);
         final var other = Contents.corrupted(CONTENT);
         final var strict = new Resource(TestCache.JAR.key(), immutable, minimum);
         assertArrayEquals(other,

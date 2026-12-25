@@ -253,7 +253,8 @@ class LimitedFillTest {
         cache.passTime(Duration.ofHours(1).plusNanos(1));
         upstream.feedAhead(FedUpstream.part(CONTENT, 0, HOLD_BACK));
         checking.awaitArrival();
-        assertEquals(1, cache.fills().waitingThreads(), "the request has not been woken");
+        // Woken once, as the content began to arrive, the request parks again: none of it is released.
+        cache.awaitParked(1);
         checking.open();
         final var failure =
                 assertInstanceOf(FillException.class, assertThrows(ExecutionException.class, opening::get).getCause());

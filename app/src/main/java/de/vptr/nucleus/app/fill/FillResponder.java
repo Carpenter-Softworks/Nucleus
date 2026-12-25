@@ -108,7 +108,7 @@ public final class FillResponder {
         }
         try (reader) {
             headers.forEach(response::putHeader);
-            response.putHeader(HttpHeaders.CONTENT_LENGTH, Long.toString(reader.length()));
+            response.putHeader(HttpHeaders.CONTENT_LENGTH, Long.toString(reader.description().length()));
             final var buffer = ByteBuffer.allocate(CHUNK);
             var connected = true;
             while (connected && reader.read(buffer.clear()) >= 0) {
