@@ -41,12 +41,18 @@ in `FillResponder`, to send a buffer without a copy.
 ## Store
 
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
-publications, and only `Recovery` does at start. Entries go before their files.
+publications, and only `Recovery` does at start. `BlobStore.forget` removes an
+index entry alone and leaves its file to `Space`. Entries go before their files.
+`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
+Any other way to look content up runs the same checks. `find` returns a denied
+copy of content that can change, marked `DENIED`: never serve it. Denied content
+never claims a first use.
 No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
 `cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
-run can be refused.
+run can be refused. If it stores into the configured directory, it deletes those
+files too, or every start with a new database is refused.
 
 ## Responses
 
@@ -60,6 +66,16 @@ sets its own where the format defines one, and no other upstream header. It
 treats every upstream status but 200 as no content, a 206 included. Closing the
 body it hands over must not read the rest.
 
+An adapter maps every spelling of a resource that a client can send to one
+canonical path, percent-decoded and without a leading slash: deny rules and the
+first-use history go by it. Its tests request a denied path in each spelling it
+accepts. The package, and where the format allows it the version, are leading
+segments of the path, so that one entry in `deniedPaths` covers them, and
+`docs/operations.md` shows what the paths of its format look like. It passes on
+the SHA-256 that the format names for exactly these bytes, so that denied
+content is refused before it is downloaded, and from one source only: `Digester`
+takes several values as alternatives. Metadata may still list a denied version.
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
@@ -67,9 +83,10 @@ listener and proxy settings stay in Quarkus's configuration (ADR-6).
 `docs/nucleus.example.yaml` is the file's reference and is loaded by a test. The
 model and its checks are in `core`'s `config` package. Further keys land with
 the code that acts on them. No error quotes a value from the file, nor an
-unknown key, since a misplaced secret can become one. The one exception is
-`store.directory` once nucleus has locked its file there: a path below it may
-then appear in errors, since it is a directory and no secret.
+unknown key, since a misplaced secret can become one. There are two exceptions.
+Once nucleus has locked its file in `store.directory`, a path below it may
+appear in errors, since it is a directory and no secret. A denial names its
+rule, which is the start of the requested path or the content's digest.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative
@@ -107,6 +124,39 @@ from the first mirror alone, is the upstream in every cache key (ADR-25).
 Exception messages name hosts, never a path, a query, a header or the HTTP
 library's own text.
 
+An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
+unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
+404 or 410 of the first mirror with `FillException.notFound` and one of a later
+mirror with `notFoundAtFallback`. Its message for any other status names the
+status.
+
+## Parsing
+
+XML, JSON and ZIP from an upstream are read only with the readers of `core`'s
+`parse` package, which have limits (ADR-28). `ParserFenceTest` catches the usual
+ways around them, not every one. A further format or compression gets its reader
+there, with a limit on the unpacked bytes and tests at each limit; a writer is
+made there too, since the fence bans Jackson's factories everywhere else. Parse
+only what has to be read or rewritten; everything else is passed on byte for
+byte. Use nothing from a document or an archive until its end was reached
+without an exception. The message of a parser's exception can quote the
+document: never log it or pass it on.
+
+## Deployment
+
+`deploy/` holds the single-node baseline (ADR-27): the image, the compose file
+and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
+No gate builds or starts it, and most of its settings fail without a message
+when they are lost, those that make nucleus believe only its proxy included.
+After a change there, a new digest included, and after a devkit bump, which can
+change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
+the checks there and report their output. Only the proxy publishes a port, and
+only it and nucleus join `front`.
+
+The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
+digest is also in `application.properties`: change both. A security release of
+JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
@@ -117,9 +167,10 @@ library's own text.
   Checkstyle, SpotBugs, and the rest of devkit's set).
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage,
   plus the Java gates of `make lint`, so `make lint-repo test` covers all of
-  `make lint`. It skips integration tests (`*IT`); only `make coverage` runs
-  them, and CI runs `make test`. It needs a running Docker daemon: `app`'s tests
-  start PostgreSQL through Quarkus Dev Services.
+  `make lint`. It also runs `app`'s integration tests (`*IT`), which start the
+  packaged application, the only place where `%prod` settings apply. It needs a
+  running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
+  Services.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 
@@ -138,13 +189,15 @@ tests alone do not count.
 - devkit is pinned in `devkit.toml`. Never edit `devkitw`; a bump copies the new
   one in (`make lint` verifies it). The GitHub mirror (`mirror` in
   `devkit.toml`) must carry the new signed tag before CI can fetch it. A bump
-  also checks that `junit.version` in the root pom matches the JUnit the Quarkus
-  BOM manages, that `httpclient5.version` there matches its HttpClient 5, and
-  that the tag in `app/src/test/resources/testcontainers.properties` is the one
-  Testcontainers asks for. Renovate (`renovate.json`) proposes each bump as one
-  pull request moving `devkit.toml` and both parent versions; copying the new
-  `devkitw`, the upgrade steps in `.devkit/README.md` and the three checks stay
-  by hand on that pull request.
+  also checks that `junit.version` and `httpclient5.version` in the root pom
+  match the versions the Quarkus BOM manages, that `jackson-core.version` there
+  is the version `app` gets (`jackson.version` in devkit's Quarkus parent, which
+  can be ahead of the BOM), and that the tag in
+  `app/src/test/resources/testcontainers.properties` is the one Testcontainers
+  asks for. Renovate (`renovate.json`) proposes each bump as one pull request
+  moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
+  upgrade steps in `.devkit/README.md`, these checks and those of the deployment
+  (see "Deployment") stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

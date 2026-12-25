@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
@@ -133,7 +135,7 @@ class CacheFillsTest {
         undigested.send(CONTENT);
         undigested.end();
         assertArrayEquals(CONTENT, lenient.body());
-        final var strict = new Resource(TestCache.JAR.key(), true, Verification.VERIFIED);
+        final var strict = new Resource(TestCache.JAR.key(), Optional.empty(), Verification.VERIFIED);
         new Request(() -> cache.fills().request(strict, "client", undigested).open())
                 .fillFailure(UntrustedContentException.class);
         assertEquals(2, undigested.fetches());
@@ -150,14 +152,15 @@ class CacheFillsTest {
     @CsvSource({ "true, VERIFIED", "false, VERIFIED", "true, UNVERIFIED" })
     void requestJoinsOnlyFillWithTheSameDemands(final boolean immutable, final Verification minimum) throws Exception {
         final var cache = new TestCache(this.root);
-        final var lenient = new Resource(TestCache.JAR.key(), false, Verification.UNVERIFIED);
+        final var changing = Optional.of(new Freshness(Duration.ofHours(1), Duration.ZERO, false));
+        final var lenient = new Resource(TestCache.JAR.key(), changing, Verification.UNVERIFIED);
         final var undigested = new FedUpstream(OptionalLong.of(CONTENT.length));
         final var first = new Request(cache.fills().request(lenient, "client", undigested)::open);
         cache.awaitParked(1);
         // Or the fill could find the other's content stored, under the same key, and fetch nothing.
         TestCache.await(() -> undigested.fetches() == 1);
         final var other = Contents.corrupted(CONTENT);
-        final var strict = new Resource(TestCache.JAR.key(), immutable, minimum);
+        final var strict = new Resource(TestCache.JAR.key(), immutable ? Optional.empty() : changing, minimum);
         assertArrayEquals(other,
                 new Request(cache.fills().request(strict, "client", Contents.sending(other, other))::open).body());
         undigested.send(CONTENT);

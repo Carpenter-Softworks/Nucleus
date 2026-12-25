@@ -11,10 +11,12 @@ import java.util.Set;
  * For OCI, its path is an image-name prefix that clients send after {@code /v2/}, so a link is not simply resolved
  * against it. {@code access} is who may read it: {@link #ANONYMOUS} alone, or names of tokens. {@code upstreams} are
  * mirrors of the same content, in the order they are asked. {@code quota}, if there is one, is the most in bytes that
- * the repository may take of the store.
+ * the repository may take of the store. {@code freshness} says how long its content that can change is served without
+ * asking them again. {@code deniedPaths} are not served, nor is anything below them; they neither start nor end in a
+ * slash.
  */
 public record Repository(String name, Format format, URI publicUrl, Set<String> access, List<Upstream> upstreams,
-        Optional<Long> quota) {
+        Optional<Long> quota, Freshness freshness, Set<String> deniedPaths) {
 
     /** The word in {@code access} for everyone, without a token. No token has this name. */
     public static final String ANONYMOUS = "anonymous";
@@ -22,6 +24,7 @@ public record Repository(String name, Format format, URI publicUrl, Set<String> 
     public Repository {
         access = Set.copyOf(access);
         upstreams = List.copyOf(upstreams);
+        deniedPaths = Set.copyOf(deniedPaths);
     }
 
     public boolean isAnonymous() {

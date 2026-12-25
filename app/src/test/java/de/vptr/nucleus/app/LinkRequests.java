@@ -10,7 +10,10 @@ import java.util.stream.Stream;
 
 import io.quarkus.test.common.http.TestHTTPResource;
 
-/** Requests to {@link LinkResource} over a raw socket, since the JDK's client refuses to set {@code Host}. */
+/**
+ * Requests to {@link LinkResource} over a raw socket, since the JDK's client refuses to set {@code Host}. The packaged
+ * application does not have that resource.
+ */
 abstract class LinkRequests {
 
     static final String LINK = "https://npm.example.org/left-pad/-/left-pad-1.3.0.tgz";
@@ -22,12 +25,15 @@ abstract class LinkRequests {
     @TestHTTPResource("link")
     URI endpoint;
 
-    /** Forwarding headers that could change a link, one by one, then all of them. */
+    /**
+     * Forwarding headers that could change a link, one by one, then together. X-Forwarded-Ssl is only sent alone, since
+     * Quarkus answers a 400 where it contradicts the others.
+     */
     static Stream<String> forgedHeaders() {
         final var headers =
                 List.of("Forwarded: host=" + FORGED_NAME + ":8081;proto=http", "X-Forwarded-Host: " + FORGED_NAME,
                         "X-Forwarded-Proto: http", "X-Forwarded-Port: 8081", "X-Forwarded-Prefix: /" + FORGED_NAME);
-        return Stream.concat(headers.stream(), Stream.of(String.join("\r\n", headers)));
+        return Stream.concat(headers.stream(), Stream.of(String.join("\r\n", headers), "X-Forwarded-Ssl: on"));
     }
 
     /** The whole response: status line, headers and body. */

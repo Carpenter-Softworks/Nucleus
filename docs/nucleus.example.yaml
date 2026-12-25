@@ -5,24 +5,29 @@
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
 #
-# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it. Only
-# that proxy may reach it: set quarkus.http.host=127.0.0.1 if both run on one
-# machine, and do not publish the port if they run in containers. In nginx, all
-# four lines together:
-#   proxy_set_header Host $http_host;
-#   proxy_set_header X-Forwarded-For $remote_addr;
-#   proxy_set_header X-Forwarded-Port "";
-#   proxy_set_header X-Forwarded-Proto "";
-# Without a token, downloads are limited per client by the first address in
-# X-Forwarded-For, so a proxy that appends to it lets every client choose its
-# own, also in the log. The last two change the port of Host. If they do not fit
-# publicUrl, every request gets a 421, and any proxy that passes on a client's
-# own lets it choose among the repositories of one host by port. These headers
-# are believed only from quarkus.http.proxy.trusted-proxies, by default
-# 127.0.0.1 and ::1/128. Name your proxy there, by address or range, if it runs
-# elsewhere, or all clients without a token count as one. Write an IPv6 address
-# with /128, since a bare one never matches, and never leave the setting empty,
-# or every client is believed.
+# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it, which
+# alone may reach it. deploy/compose.yaml sets up both, with Caddy as an
+# example, and docs/deployment.md has an example for Traefik. Any other proxy
+# works too:
+# - quarkus.http.host: an address that only the proxy reaches, such as 127.0.0.1
+#   if both run on one machine. The default is every address. On loopback, every
+#   local user counts as the proxy.
+# - quarkus.http.proxy.trusted-proxies: the proxy, by address or range. The
+#   default is 127.0.0.1 and ::1/128. Behind a proxy that is not named here, all
+#   clients without a token share one client's limit of downloads. Write an IPv6
+#   address with /128, since a bare one never matches, and never leave the
+#   setting empty, or every client is believed.
+# - The proxy overwrites X-Forwarded-For, removes every other X-Forwarded header
+#   (those that Traefik sets do no harm), passes Host and Authorization on, and
+#   neither caches, compresses nor cuts ranges. If it appends to
+#   X-Forwarded-For, every client can choose its own address, also in the log.
+#   With the other headers, a request can get a 421, or a client can choose among
+#   the repositories of one host by port. In nginx, all five lines together:
+#     proxy_set_header Host $http_host;
+#     proxy_set_header X-Forwarded-For $remote_addr;
+#     proxy_set_header X-Forwarded-Port "";
+#     proxy_set_header X-Forwarded-Proto "";
+#     proxy_set_header X-Forwarded-Ssl "";
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -92,6 +97,28 @@ repositories:
     # Optional: the most this repository may take of the store. Content shared
     # with another repository counts in full in both. One file may take a 17th.
     quota: 20 GiB
+    # Optional, with the defaults shown: how long content that can change, such
+    # as an index or a tag, is served without asking the upstream again. Release
+    # files never change and are not asked for again while they are stored. All
+    # durations are whole seconds, minutes, hours or days, of up to four digits.
+    ttl: 10 minutes
+    # How much longer it may be served while a refresh fails, takes more than five
+    # seconds or finds no place in nucleus. Someone who can block the upstream, or
+    # use up its rate limit through nucleus, can hold back updates for that long.
+    # If a later mirror answers instead and lags behind, clients get its older
+    # content for as long as that lasts.
+    maxStale: 7 days
+    # When the upstream says that such content is gone: stop serving it, or keep
+    # the copy, however old it gets. A private registry that answers 404 to an
+    # expired login looks the same, so keep can be the better choice there. It
+    # then also serves the old content after a login was withdrawn on purpose.
+    whenRemoved: stop
+    # Optional: what this repository does not serve. This is the way to block a
+    # package. Each path covers itself and everything below it: here, all files of
+    # one version. Without wildcards. Quote a path that starts with @. See "Denying
+    # a package or a file" in operations.md.
+    deniedPaths:
+      - org/example/compromised-lib/1.4.2
 
   npm:
     format: npm
@@ -156,3 +183,10 @@ repositories:
         privateAddresses:
           - 192.168.1.20/32
         # caFile: /etc/nucleus/registry-ca.pem
+
+# Optional, in addition to deniedPaths: files that no repository serves under any
+# path, by their SHA-256. Not enough alone for files above 64 KiB: if the upstream
+# does not announce the SHA-256, clients get all of such a file but the last 64
+# KiB.
+deniedDigests:
+  - sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad

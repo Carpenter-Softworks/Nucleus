@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
@@ -45,6 +46,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
+@SuppressWarnings("PMD.TooManyMethods") // one or more tests for each key of the file, and their helpers
 class ConfigLoaderTest {
 
     private static final String STORE = """
@@ -113,6 +115,10 @@ class ConfigLoaderTest {
     private static final String BAD_ACCESS = ":10: repositories.npm.access";
     private static final String BAD_SHA256 = ":16: tokens.ci.sha256: must be a SHA-256 as 64 hex digits";
     private static final String BAD_DATE = ":17: tokens.ci.expires: must be a date as YYYY-MM-DD";
+    private static final String BAD_DURATION =
+            "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
+    private static final String BAD_REMOVAL = "must be stop or keep";
+    private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -167,10 +173,10 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n",
-                        ":1: configuration: unknown key; expected one of: repositories, store, tokens"),
-                arguments(with(FORMAT, "format: npm\n    ttl: 5"),
-                        ":4: repositories.npm: unknown key; expected one of: "
-                                + "format, publicUrl, access, upstreams, quota"),
+                        ":1: configuration: unknown key; expected one of: repositories, store, tokens, deniedDigests"),
+                arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
+                        ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
+                                + "quota, ttl, maxStale, whenRemoved, deniedPaths"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
@@ -363,6 +369,98 @@ class ConfigLoaderTest {
         assertEquals(this.file + BAD_QUOTA + "is too large", this.loadInvalid(with(QUOTA, size)).getMessage());
     }
 
+    @Test
+    void refreshesByDefaultAfterTenMinutesAllowsSevenDaysMoreAndStopsWhatWasRemoved() throws IOException {
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false),
+                this.load(VALID).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0 seconds, PT0S", "1 second, PT1S", "1 seconds, PT1S", "90 second, PT1M30S", "1 minute, PT1M",
+            "45 minutes, PT45M", "1 hour, PT1H", "36 hours, PT36H", "1 day, P1D", "0 days, PT0S", "007 days, P7D",
+            "9999 days, P9999D" })
+    void readsEachDurationFromItsOwnKey(final String written, final Duration duration) throws IOException {
+        assertEquals(new Freshness(duration, Duration.ofDays(7), false),
+                this.load(withRepositoryKey("ttl: " + written)).repositories().getFirst().freshness());
+        assertEquals(new Freshness(Duration.ofMinutes(10), duration, false),
+                this.load(withRepositoryKey("maxStale: " + written)).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "stop, false", "keep, true" })
+    void readsWhatToDoWithRemovedContent(final String written, final boolean kept) throws IOException {
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), kept),
+                this.load(withRepositoryKey("whenRemoved: " + written)).repositories().getFirst().freshness());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "10", "10minutes", "10  minutes", "10 minutes ", " 10 minutes", "10 min", "10 m",
+            "10 Minutes", "10 weeks", "10 milliseconds", "10 minutess", "10000 seconds", "-1 minutes", "+1 minutes",
+            "1.5 hours", "PT10M", "minutes", "1 hour 30 minutes" })
+    void refusesDuration(final String duration) throws IOException {
+        for (final var key : List.of("ttl", "maxStale")) {
+            assertEquals(this.file + ":4: repositories.npm." + key + ": " + BAD_DURATION,
+                    this.loadInvalid(withRepositoryKey(key + ": '" + duration + "'")).getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Stop", "KEEP", "delete", "true", "'keep '" })
+    void refusesWhatItCannotDoWithRemovedContent(final String written) throws IOException {
+        assertEquals(this.file + ":4: repositories.npm.whenRemoved: " + BAD_REMOVAL,
+                this.loadInvalid(withRepositoryKey("whenRemoved: " + written)).getMessage());
+    }
+
+    @Test
+    void deniesNothingByDefault() throws IOException {
+        final var config = this.load(VALID);
+        assertEquals(Set.of(), config.deniedDigests());
+        assertEquals(Set.of(), config.repositories().getFirst().deniedPaths());
+    }
+
+    @Test
+    void readsDeniedDigestsInEitherCase() throws IOException {
+        final var other = "f".repeat(64);
+        final var yaml = VALID + "deniedDigests: [sha256:%s, sha256:%s, 'sha256:%s']%n".formatted(HEX,
+                HEX.toUpperCase(Locale.ROOT), other);
+        assertEquals(Set.of(new Digest(DigestAlgorithm.SHA256, HEX), new Digest(DigestAlgorithm.SHA256, other)),
+                this.load(yaml).deniedDigests());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { HEX, "sha256:" + HEX + "0", "sha256:0123", "SHA256:" + HEX, "sha512:" + HEX + HEX,
+            "sha256-" + HEX, "org/example/lib" })
+    void refusesDeniedDigest(final String digest) throws IOException {
+        assertEquals(this.file + ":18: deniedDigests[0]: must be sha256: and 64 hex digits",
+                this.loadInvalid(VALID + "deniedDigests: ['" + digest + "']\n").getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "org/example/lib/1.4.2, org/example/lib/1.4.2", "org/example/lib/, org/example/lib",
+            "left-pad, left-pad", "@example/lib, @example/lib",
+            "library/app/manifests/sha256:ab, library/app/manifests/sha256:ab",
+            "library/app/blobs/sha512:ab, library/app/blobs/sha512:ab",
+            "simple/lib-1.0+cu118~1_x.whl, simple/lib-1.0+cu118~1_x.whl", ".hidden/..a/b.., .hidden/..a/b.." })
+    void readsDeniedPathWithoutTrailingSlash(final String written, final String path) throws IOException {
+        assertEquals(Set.of(path), this.load(withRepositoryKey("deniedPaths: ['" + written + "']")).repositories()
+                .getFirst().deniedPaths());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/org/example", "/", "org//example", "org/example//", "./org", "org/./lib", "org/lib/..",
+            "..", "org/example/*", "org.example:lib:1.4.2", "https://repo.example.org/lib", "sha256:" + HEX,
+            "org/exa\\u0007mple", "org/exa\\u0085mple", "org/exa\\u200Bmple", "org/exa\\u00A0mple", "org/lib ",
+            "org/a org/b", "org/example/a\n      org/example/b", "org/example/lib#1", "org/example/1.?",
+            "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX, "left-pad@1.4.2",
+            "@example/lib@1.4.2", "example==1.4.2" })
+    void refusesDeniedPath(final String path) throws IOException {
+        assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
+                + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, a space or an "
+                + "invisible character, any of *?#%\\, == or an @ within a segment, or a colon other than after "
+                + "/sha256 or /sha512; a digest alone belongs in deniedDigests",
+                this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
+    }
+
     /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """
@@ -495,8 +593,18 @@ class ConfigLoaderTest {
         final var tokens = Stream.of(with(HASH, "nucleus_hunter2"), with(HASH, "hunter2"), with(LAST_DAY, "hunter2"),
                 with(LAST_DAY, "hunter2-01"), with("[ci]", "[hunter2]"), with("[ci]", "hunter2"),
                 with("sha256:", "hunter2:"));
-        return Stream.of(tokens, hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)),
-                credentials, store, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+        final var freshness =
+                Stream.of("ttl: hunter2", "ttl: 1 hunter2", "maxStale: hunter2 days", "maxStale: [hunter2]",
+                        "whenRemoved: hunter2", "whenRemoved: {hunter2: x}").map(ConfigLoaderTest::withRepositoryKey);
+        final var denied = Stream.concat(
+                Stream.of("hunter2", "[sha256:hunter2]", "[[hunter2]]")
+                        .map(value -> VALID + "deniedDigests: " + value + "\n"),
+                Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
+                        .map(value -> withRepositoryKey("deniedPaths: " + value)));
+        return Stream
+                .of(tokens, denied, hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)),
+                        credentials, store, freshness,
+                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -614,6 +722,11 @@ class ConfigLoaderTest {
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
         assertEquals(List.of("anonymous", "anonymous", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
+        assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
+        assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());
+        assertEquals(Set.of(
+                new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
+                config.deniedDigests());
     }
 
     private static AccessToken token(final String name, final String hash, final String expires) {
@@ -622,6 +735,11 @@ class ConfigLoaderTest {
 
     private static String with(final String target, final String replacement) {
         return VALID.replace(target, replacement);
+    }
+
+    /** {@link #VALID} with one more key for its repository, on line 4. */
+    private static String withRepositoryKey(final String line) {
+        return with(FORMAT, FORMAT + "\n    " + line);
     }
 
     /** {@link #VALID} with one more key for its upstream, on line 7. */

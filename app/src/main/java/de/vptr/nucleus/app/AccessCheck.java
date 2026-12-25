@@ -38,7 +38,7 @@ public class AccessCheck {
         return switch (this.rules.check(repository, authorization, address)) {
             case final Grant grant -> Optional.of(grant);
             case final Refusal refusal -> {
-                refusal.reason().ifPresent(reason -> this.log.denied(repository.name(), address, reason));
+                refusal.reason().ifPresent(reason -> this.log.accessRefused(repository.name(), address, reason));
                 final var status = Status.fromStatusCode(refusal.status());
                 if (status == Status.UNAUTHORIZED) {
                     context.response().putHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"nucleus\"");

@@ -20,6 +20,18 @@ class ResourceKeyTest {
         assertThrows(IllegalArgumentException.class, () -> new ResourceKey("r", "u", part));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "/", "/a", "a//b", "a//", ".", "..", "./a", "a/.", "a/./b", "a/..", "a/../b" })
+    void pathHasNoLeadingSlashAndNoEmptyOrDotSegment(final String path) {
+        assertThrows(IllegalArgumentException.class, () -> new ResourceKey("r", "u", path));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a/", "a/b/", ".a/b.", "a/...", "a/..b", "a/.../c" })
+    void trailingSlashAndDotsWithinSegmentAreLegal(final String path) {
+        assertEquals(path, new ResourceKey("r", "https://u//..", path).path());
+    }
+
     @Test
     void lengthIsLimitedInBytesOverAllParts() {
         assertEquals(LONG_PATH, new ResourceKey("r", "u", LONG_PATH).path());

@@ -695,11 +695,14 @@ a request gets when a bound is reached.
 
 Decision: running fills are bounded in total, per upstream and per client. A
 fill that finds no place waits for one up to a limit, and then everyone who
-waits for it gets a 503 with `Retry-After`. It is given up earlier if nobody
-waits for it any more; one that is running goes on, within a limit on its time
-and one on the bytes that nobody waited for. Requests that wait for their first
-byte and open readers are bounded in total, and one too many gets the 503 at
-once. By default the total and an upstream's share exceed a client's share.
+waits for it gets a 503 with `Retry-After`, or the stale copy where one can
+stand in
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+It is given up earlier if nobody waits for it any more; one that is running goes
+on, within a limit on its time and one on the bytes that nobody waited for.
+Requests that wait for their first byte and open readers are bounded in total,
+and one too many gets the 503 at once. By default the total and an upstream's
+share exceed a client's share.
 "Client" means the token that a request was let in with
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 or without one the client's own network address.
@@ -718,11 +721,13 @@ every connection comes from the proxy, so without evaluated forwarding headers
 such clients all share one client's places: eight by default, and a ninth
 download gets a 503 if none of them ends within ten seconds.
 [ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
-settles how nucleus gets the address. Clients behind one NAT or CI runner share
-an address and so a share, and all users of one token share one wherever they
-are. A fill is charged to the client that started it, so a client without a free
-place can get a resource refused for everyone who joins its fill. That and what
-else one client can hold is
+settles how nucleus gets the address. The baseline sets its proxy up for that
+([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)),
+and `docs/nucleus.example.yaml` asks it of any other proxy. Clients behind one
+NAT or CI runner share an address and so a share, and all users of one token
+share one wherever they are. A fill is charged to the client that started it, so
+a client without a free place can get a resource refused for everyone who joins
+its fill. That and what else one client can hold is
 [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers are
 estimates.
 
@@ -757,11 +762,13 @@ HEAD of verified content gets the headers of GET. For missing content it starts
 a fill, which ends once the upstream declares more than 64 KiB. Without a
 declared length it downloads the content, but only for as long as a request
 waits. A fill that only HEADs asked for is thus the one kind that does not go on
-([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). Of
-the upstream's headers only the content type is stored and sent, so its `ETag`
-cannot end up on a rewritten body. Nothing verifies that type. Every body goes
-through a buffer, a direct one above 64 KiB, from a file opened before the head
-is sent. The zero-copy sending of
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), unless
+one of them found a stale copy
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+Of the upstream's headers only the content type is stored and sent, so its
+`ETag` cannot end up on a rewritten body. Nothing verifies that type. Every body
+goes through a buffer, a direct one above 64 KiB, from a file opened before the
+head is sent. The zero-copy sending of
 [ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)
 is not built yet
 ([#68](https://github.com/Carpenter-Softworks/Nucleus/issues/68)).
@@ -896,6 +903,8 @@ A fill gets the 503 of
 running downloads leave it no room, or if the disk would keep less than 1 GiB
 free once they have taken what they are promised, as far as the quota lets the
 files grow; content larger than a quota gets a 502, since waiting does not help.
+Where a stale copy can stand in, clients get that instead of the 503
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 The refusal itself evicts nothing, and hits are served all the while. The disk
 is checked again before each write, since it can fill up meanwhile: a running
 download is cut off rather than take the last GiB. A request whose content was
@@ -958,6 +967,167 @@ are then deleted at the next start.
 instance, or a rolling restart that overlaps, is supported, move the exclusion
 into the database.
 
+## ADR-23: A stored copy stands in when a refresh fails for a passing reason
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: indexes, tags and snapshots change upstream, so a stored copy has to be
+fetched again at some point, and that can fail. The old copy keeps builds going,
+but it can also hide a lost login, a removal, or someone who blocks updates.
+
+Decision: an immutable resource is not fetched again while it is stored, and
+neither are Maven's checksum files and signatures
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+Any other is current for its repository's `ttl` after its download was complete,
+and for `maxStale` after that it may stand in for a refresh that failed.
+
+Requests for content that is not current share one fill. While a copy may stand
+in, the fill holds all of the new content back until that is published, whatever
+its size, so it can still end in the copy. It does so if the upstreams could not
+be reached or answered 5xx or 429, if the body broke off, if a fallback mirror
+answered 404 or 410
+([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
+and if nucleus has no place or no room for the fill. A refused certificate or
+address counts as not reached
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
+Every other failure ends the fill as such: a 401 or 403, a wrong digest, a
+refused redirect, an unreadable index.
+
+Once a refresh has taken five seconds, requests get the stored copy, whatever
+the refresh ends in. It goes on, unless it still waits for a place in nucleus
+and nobody waits for it, or until more than 1 GiB came that nobody waited for. A
+HEAD does the same, and its refresh downloads the content.
+
+If the first mirror answers 404 or 410 for a stored copy, `whenRemoved` decides.
+`stop`, the default, deletes the index entry, so that a later outage cannot
+bring the content back. `keep` serves the copy for as long as that is the
+answer, whatever its age. Both are logged as security events. A 404 or 410 of
+the first mirror is remembered in memory for a minute, for at most 4096 paths.
+Only time, a restart or 4096 newer paths end that.
+
+After a refresh failed at all upstreams, with no answer, a 5xx or a 429, the
+repository's stale copies are served without asking again for 30 seconds. Then
+one refresh tries as soon as it has a place, and any answer to the repository
+ends the pause. Until one has a place, each request for a stale copy waits its
+five seconds. Content without a stale copy is asked for all the same, and its
+failures start no pause: clients choose those paths, and one that always fails
+would hold back every update.
+
+This narrows ADR-16, which serves stale content only after every upstream asked
+has failed: a slow refresh, the pause, a lack of places or room, and `keep` lead
+to it too.
+
+Rejected:
+
+- **Each request falling back by itself.** A refresh that fails late has already
+  given its clients new bytes.
+- **Serving stale at once and refreshing behind it.** Clients of a healthy
+  upstream would get old content, and nobody would see a 403 or 404.
+- **Keeping the entry after a removal.** The next outage would serve it again.
+- **Remembering missing paths in the database.** Clients choose the paths, and a
+  minute is not worth a write.
+- **Not asking a host at all for a while.** It would also help where the first
+  mirror is dead and the content is not stored. But a client that finds a path
+  on which an idle host stays silent could stop every new download from it.
+
+Consequences: a slow upstream can lead to a stale answer although it works. A
+failure that takes longer than five seconds, such as a 403, a wrong digest or a
+removal, is logged but does not reach the client, and during the pause nobody
+finds out. New content above 64 KiB is not streamed while an old copy can stand
+in. A dead first mirror delays each refresh and each file that is not stored by
+its timeout. Stored release files are not asked for again, so a takedown does
+not reach them; stopping those takes a deny rule
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
+Every refresh downloads all of the content. Clients are not told that content is
+stale.
+
+Who can block the upstream holds back updates until `maxStale` is over, and so
+does a client that uses up the upstream's rate limit. If a later mirror answers
+instead, what it has replaces the copy, even if it is older, for as long as the
+first one is blocked. A stale path on which the upstream keeps failing can win
+the one try after each pause and start the next one, which keeps the others
+stale. A clock that is set back makes copies seem younger.
+
+A fill is charged to the client that started it
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
+without a free place can leave everyone who joins its refresh with the stale
+copy. A request for content that is not current needs a place among the pending
+ones, so a client that takes all of them turns stored indexes into a 503. Both
+are [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61).
+
+Making room can evict a copy while its refresh runs; if that fails, its failure
+is what clients get. An entry that is ignored, because its file is missing or
+its level is below a raised minimum, is not deleted when the first mirror says
+that the content is gone. The numbers are estimates.
+
+## ADR-24: Deny rules are applied by the store and remove nothing
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: a compromised package has to stop being served. Deleting its file does
+not do that, since the next request fetches it again. Hits, stale copies, new
+fills and HEAD reach a client in different ways, and each format adds an
+adapter.
+
+Decision: the configuration names denied content by SHA-256, for all
+repositories, and by path within one repository, which covers everything below
+it. The store applies both, because all content passes through it. A denied path
+is neither looked up nor fetched. Content with a denied digest is refused before
+its download if the upstream announces that digest, otherwise at its end, and
+never claims the first-use history
+([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+
+A rule removes nothing, as a raised minimum does not
+([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so what is
+still stored when the rule is gone is served again. Stored content with a denied
+digest is refused if the resource is immutable. For any other resource the
+upstream is asked, since it may have replaced the content. If that fails for a
+passing reason, or for want of a place or room, the request is refused, however
+old the denied copy is. Any other failure is answered as if nothing were stored:
+a 502, or a 404 if the content is gone and not kept. The store only marks such a
+copy as denied, and whoever looks it up must not serve it.
+
+New content that is denied is refused too, although an older copy may be stale;
+requests get that one only once the refresh has taken five seconds
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+A refusal is a 403, and no other mirror is asked. The log names the rule, at
+most once an hour for each repository and rule.
+
+Rejected:
+
+- **404.** Maven remembers it and does not ask again on the next build, even
+  after the rule is gone.
+- **502, as for other refused content.** npm and pip repeat the request.
+- **Removing stored content at start.** A mistaken rule would destroy content
+  that the upstream may no longer have.
+- **Checks in the fills or the adapters.** Each new way to a client could forget
+  them.
+- **Package coordinates and wildcards.** Coordinates need a translation for each
+  format, and a wrong pattern matches nothing without a sign. A mistyped path
+  does too, so entries that cannot be a path stop the start.
+- **SHA-1 and SHA-512 rules.** The index holds SHA-256 only, so such a rule
+  would not reach stored content.
+- **Holding back all content without an announced SHA-256 while a digest rule
+  exists.** Large downloads from registries that announce none would wait until
+  they are complete, and clients can time out.
+
+Consequences: a rule needs a restart. A digest rule alone does not keep content
+from clients if the upstream does not announce its SHA-256: each request
+downloads it again and sends all but its last 64 KiB before it breaks off, and a
+HEAD can get a 200. So a path rule is the normal way to block a package, and a
+digest rule adds the same file under other paths. An immutable file that is
+stored is safe from that until it is evicted. Denied content is evicted like any
+other, and content under a denied path sooner, since nothing records its use.
+Nothing remembers a denied digest either, so each request for a denied index or
+tag asks the upstream and counts against its rate limit. Path rules are only as
+good as the one canonical path an adapter gives each resource. One version on
+PyPI can take a rule for each of its files. A denied tag leaves the image
+reachable by its digest and its other tags; the digest of its manifest covers
+them all, since content of up to 64 KiB is never sent before it is checked.
+Metadata can list a version that is then refused.
+
 ## ADR-25: Maven releases, checked by the checksum files of their mirror
 
 **Status:** Proposed
@@ -973,18 +1143,25 @@ Decision:
 
 - **Served** are release artifacts, checksum files and signatures, recognised by
   the Maven layout. Everything else gets a 404 without asking the upstream.
-- **An artifact** is checked against the strongest checksum file its mirror has:
-  first SHA-512 and SHA-256, asked for at once, then SHA-1, then MD5. It must
-  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched, unless a
-  stronger one was read, fails the download as the artifact itself would: a 5xx,
-  a 429 or a failed connection leads to the next mirror, anything else, such as
-  a body that breaks off or is too long, to a 502. One that the mirror answers
-  with another status, or that cannot be read, counts as not offered.
+- **An artifact** is checked against the strongest checksum files its mirror
+  has: SHA-512 and SHA-256, asked for at once, otherwise SHA-1, otherwise MD5.
+  Where both strong ones are there, both must match, and the SHA-256 lets a deny
+  rule refuse the artifact before the download
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). It
+  must reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched,
+  unless a stronger one was read, fails the download as the artifact itself
+  would: a 5xx, a 429 or a failed connection leads to the next mirror, anything
+  else, such as a body that breaks off or is too long, to a 502. One that the
+  mirror answers with another status, or that cannot be read, counts as not
+  offered.
 - **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
   a check that they are what their name says. Their first use is not recorded
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
   two honest mirrors can write the same checksum differently, and nobody
-  publishes a digest that would settle it.
+  publishes a digest that would settle it. Like artifacts, they are not asked
+  for again while they are stored: the repository's `ttl`
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason))
+  is not for files of a release.
 - **A request path** is decoded once and refused with a 400 if it then holds an
   empty or dot segment, a semicolon, a character that would need an escape or
   more than 1000 characters; an encoded slash is refused too. The result is the
@@ -1070,10 +1247,12 @@ request.
 
 The check gives a `Grant` for one repository. Only `AccessRules` creates one,
 and `FillResponder` sends no content without it. So the check comes before every
-hit, HEAD, range and download, and stale responses
-([#8](https://github.com/Carpenter-Softworks/Nucleus/issues/8)) have to stay
-behind it. A test fails for an endpoint class that never calls the check, and
-for cache classes used outside `app.fill` and `app.store`.
+hit, HEAD, range and download, before a stale copy
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason))
+and before a deny rule
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+test fails for an endpoint class that never calls the check, and for cache
+classes used outside `app.fill` and `app.store`.
 
 A token counts as one client for the limits of
 [ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503), from
@@ -1124,8 +1303,173 @@ cannot tell whether the proxy asked for a login: where a server block without
 one takes requests for any host, a client can send the UI's `Host` and any
 header through it. So #20 has to find a proof that a client cannot send.
 
+nucleus refuses `anonymous` only beside `credentials`. An upstream with
+`privateAddresses` can be a public one, and a secret in the path of a URL looks
+like any other path. So the operator has to decide there whether everyone who
+reaches nucleus may read what it fetches.
+
 **Premise:** every token is random, which the fast hash and the missing limit on
 attempts rely on.
 **Guard:** watcher: `AccessRulesTest`, `refusesAnUnknownPassword`: no other form
 is accepted. The form alone does not make a token random; the documented command
 does. Reopen this before nucleus accepts a token that people choose.
+
+## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: a homelab install needs nucleus, PostgreSQL and a TLS proxy. Only the
+proxy may reach nucleus
+([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)),
+and nucleus has to see each client's address
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). It does
+not notice when either is misconfigured.
+
+Decision: nucleus works behind any TLS proxy that alone reaches its port,
+overwrites `X-Forwarded-For`, removes every other `X-Forwarded` header, passes
+`Host` on, and neither caches, compresses nor cuts ranges. With
+`X-Forwarded-Proto`, `-Ssl` or `-Port`, Quarkus replaces the port in `Host`: a
+wrong port was accepted, and a `publicUrl` with a port of its own refused. Those
+that Traefik sets do no harm, since they name the port in `Host`.
+
+As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
+that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
+published
+([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+
+- nucleus listens only on its address in an internal network that it shares with
+  the proxy and in which the host has no address. PostgreSQL shares another one
+  with nucleus. Only the proxy publishes a port, on IPv4: Docker hands IPv6
+  connections on from an address of its own, so those clients would all share
+  one client's limit.
+- The example's proxy is Caddy, since it needs neither a domain nor
+  certificates. They come from its own CA or from files, never from a public CA.
+  `docs/deployment.md` also shows how a Traefik that is already there takes its
+  place.
+- nucleus and the proxy run on a read-only file system and without capabilities,
+  the proxy as root. PostgreSQL keeps its image's defaults, and nucleus is its
+  superuser.
+- The health check expects nucleus's 421 for an unknown `Host`. The port opens
+  only after the migration and the opening of the store. PostgreSQL has its own
+  check.
+- The database password is one environment variable, never part of the JDBC URL.
+- The test of the packaged application runs in every `make test`.
+
+Rejected:
+
+- **No proxy in the compose file, only the requirements.** Nobody could then
+  start nucleus with TLS from one command.
+- **nginx in the example.** Its defaults replace `Host`, pass forged forwarding
+  headers and give up after 60 seconds; a lost override is not reported.
+- **HAProxy in the example.** Sound, but every operator would have to make and
+  renew certificates.
+- **Traefik as the only example.** Sound, but it has no CA of its own, and
+  without certificates it serves a self-signed one unasked.
+- **`quarkus-smallrye-health`.** Five jars and an unverified build extension for
+  an answer that nothing in a compose file acts on. Kubernetes or a monitor that
+  needs readiness reopens this.
+- **The password in a file.** PostgreSQL and Quarkus need different formats, and
+  Quarkus ignores a wrongly named file without a warning.
+- **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled
+  clients keep their places longer
+  ([#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61)), a shorter
+  one cuts off more content that has no declared length.
+
+Consequences: whoever reaches the proxy can read every repository whose `access`
+is `anonymous`
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
+so it does not belong on the internet, and certificates through a public port
+443 are not offered. Docker shows nucleus as healthy while the database is down.
+Caddy's volume holds a CA key that can impersonate any host to clients that
+trust it. nucleus closes a connection on which nothing moved for 30 minutes,
+also while it still works on the answer. The isolated networks need Docker
+Engine 28. Ending fills at shutdown and tests of content through the proxy are
+still open ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+
+**Premise:** only the proxy can reach nucleus's port, and it overwrites
+`X-Forwarded-For`.
+**Guard:** watcher: the checks in `docs/deployment.md`, run after every change
+in `deploy/` and after every devkit bump, which moves Quarkus.
+
+## ADR-28: One place that reads XML, JSON and archives, with fixed limits
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: adapters have to read metadata from upstreams, to rewrite links and to
+find digests. A small hostile document can take all memory or hold a thread, and
+the JDK's XML reader opens the files and URLs that a document names. Its default
+limits do not fit either: they refuse the metadata of every Eclipse release
+measured, because they count each `&lt;` and `&amp;` and stop at 100,000.
+
+Decision: only `core`'s `parse` package makes readers for XML, JSON and ZIP, and
+`ParserFenceTest` fails when other production code makes its own in one of the
+usual ways. All of them read a stream and count its bytes, for an archive both
+as it arrives and unpacked, over all entries. The other limits are nesting, the
+length of names, numbers and strings, attributes per element, different names
+per XML document, the size of a single XML item such as an attribute or a
+comment, and entries per archive. The values stand in `Parsers` and
+`ArchiveReader`. Those for the size of a document are about three times the
+largest one found on 2026-12-25 among 40 npm documents, six of Maven and three
+Eclipse releases; the others leave more room.
+
+XML is read with the JDK's StAX reader. A document with a DOCTYPE is refused,
+even one that declares nothing. Two of the JDK's limits on the size of entities
+are off, since without a DOCTYPE only the built-in ones such as `&lt;` are left.
+Secure processing is not set, because this reader does not know the switch.
+
+XML 1.1, which none of the documents found uses, is refused: for it the JDK
+ignores the limit on depth and handles namespaces regardless.
+
+`LimitedReader` adds what the JDK's reader lacks. That reader keeps every
+different name in memory until the end, so 14 million of them in 120 MB took 1.5
+GB of heap, and it lets one item be as long as the document. Namespaces are not
+handled, because one tag would take as many declarations as fit into it before
+anything could count them; declarations are attributes instead.
+
+JSON is read with the streaming parser of `jackson-core`, which the application
+already has through Vert.x, so no jar is added to what ADR-14 covers. Its cache
+of names is off, since it kept over 100 MB of long names after a document. Input
+that is not valid UTF-8 is refused.
+
+An archive is never written to disk. It is refused if two entries have the same
+name, if it has none, or if an entry starts like a ZIP.
+
+Rejected:
+
+- **Limits in the configuration file.** Nobody has needed one yet, and a key can
+  still come later.
+- **A limit that each caller passes.** An adapter could forget it or choose it
+  too high.
+- **SAX or DOM.** SAX calls back instead of being read from, and DOM holds the
+  whole document in memory.
+- **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
+  one.
+- **Jackson's databind.** It builds objects, and the metadata of one package can
+  be 79 MB.
+- **Jackson's check for duplicate names.** It keeps every name of an object: 1.3
+  GB for 15 million of them.
+
+Consequences: a document that outgrows a limit cannot be served until a release
+raises it. A refusal can come after content was handed out, so an adapter uses
+nothing from a document or an archive until its end was reached. Two equal names
+in a JSON object are both passed on, and clients such as npm take the last one,
+so an adapter has to do the same or refuse. An XML attribute looked up by its
+local name can be one with a prefix.
+
+The directory at the end of a ZIP is not compared with the entries. An archive
+that is cut off or damaged after an entry looks complete, and entries that only
+the directory names are not seen, while a client may find them. A digest from
+the same upstream does not catch that, so an adapter that acts on an archive's
+content must not pass the original on as checked.
+
+`FillLog` withholds a parser's messages, since they can quote the document. For
+XML that hides which limit was exceeded, too. It does not mark such a refusal as
+a security event yet. Both are for the first adapter to improve. For bytes that
+are invalid in a document's encoding the JDK also writes a line to stderr, which
+an `XMLReporter` does not stop; it names the byte and quotes no text. Metadata
+compressed with GZIP or XZ has no reader yet
+([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
+[#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
+not see every way around it: `Properties.loadFromXML`, for example, passes.

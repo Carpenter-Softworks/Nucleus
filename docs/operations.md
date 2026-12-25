@@ -1,5 +1,11 @@
 # Operations
 
+With [the compose file](deployment.md), run commands in `deploy/`. There,
+`docker compose stop nucleus` stops nucleus, `docker compose up -d --wait`
+starts it and reports a failed start, and `docker compose restart nucleus`
+applies a change to `nucleus.yaml`. `psql` is
+`docker compose exec postgres psql -X -U nucleus nucleus`.
+
 ## Accepting changed bytes for an immutable coordinate
 
 A refusal is a WARN message that starts with "Security event, no content:
@@ -40,6 +46,13 @@ WITH accepted AS (
 SELECT count(*) AS accepted FROM accepted;
 ```
 
+With the compose file, save it outside the checkout and run it with:
+
+```sh
+docker compose cp ~/accept.sql postgres:/tmp/accept.sql
+docker compose exec postgres psql -X -U nucleus -f /tmp/accept.sql nucleus
+```
+
 It has to report 1. With 0 nothing changed: the repository, the path or the
 digest on record is wrong. The file is fetched again when a client next asks for
 it, and so are the checksum files and signatures beside it, which belong to the
@@ -50,8 +63,10 @@ Do not delete the row in `first_use`: that trusts whatever arrives next.
 ## Security events from fetching
 
 A message that starts with "Security event" says that nucleus refused something
-an upstream did. The same words further on can come from a client, which chooses
-the path at the end. Find out why before you change the configuration.
+an upstream did, that an upstream no longer has what nucleus has stored, or that
+a [deny rule](#denying-a-package-or-a-file) applied. The same words further on
+can come from a client, which chooses the path at the end. Find out why before
+you change the configuration.
 
 - **A host that is not allowed:** the upstream sends downloads to a host that is
   not in its `allowedHosts`. Registries move to other hosts now and then. Check
@@ -64,13 +79,14 @@ the path at the end. Find out why before you change the configuration.
   the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
   but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
   wrong or tampered with. nucleus went on to the next mirror if there is one, so
-  the download may have worked.
+  the download may have worked, or clients got the copy it has stored.
 - **A certificate that was refused:** it has expired, belongs to another name or
   comes from an unknown CA. nucleus went on to the host's other addresses, then
-  to the next mirror if there is one, so the download may have worked. For a
-  registry of your own with a private CA, set `caFile` to the CA's certificate
-  as its operator gives it to you, never as the connection shows it. For a
-  public one, something may be intercepting the connection.
+  to the next mirror if there is one, so the download may have worked, or
+  clients got the copy it has stored. For a registry of your own with a private
+  CA, set `caFile` to the CA's certificate as its operator gives it to you,
+  never as the connection shows it. For a public one, something may be
+  intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
   redirected to a URL that nucleus never fetches. A host name with an underscore
   counts as none. No setting permits it.
@@ -84,10 +100,110 @@ the path at the end. Find out why before you change the configuration.
   not an attack, and no setting admits the file. For Maven it means that the
   mirror has no checksum file beside the artifact that nucleus can read, neither
   `.sha512`, `.sha256`, `.sha1` nor `.md5`.
+- **Removed upstream:** the upstream says that content nucleus has stored is
+  gone. Somebody may have withdrawn it because it is compromised, or by mistake,
+  or a private registry answers like this because a login expired. The line says
+  whether the copy was kept or dropped, as the repository's `whenRemoved` has
+  it. If a login expired, renew it in the configuration. nucleus asks again
+  after a minute at the earliest, so content that comes back is served again,
+  and a copy that is kept logs this line up to once a minute. Release files that
+  are stored are not asked for again, so they are still served until you
+  [deny them](#denying-a-package-or-a-file).
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
+
+## Denying a package or a file
+
+Deleting a compromised file does not help, since the next request fetches it
+again. Deny it in the [configuration](nucleus.example.yaml) and restart nucleus.
+Clients then get a 403.
+
+- **`deniedPaths` of a repository is the way to block a package.** Each path
+  covers itself and everything below it, by whole segments and in its exact
+  case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
+  upstream is asked for it. A version on PyPI or in a p2 repository can take one
+  entry for each of its files.
+- **`deniedDigests` adds the same file under other paths and in other
+  repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
+  know the digest. It covers exactly these bytes, and it is not enough alone for
+  files above 64 KiB: if the upstream does not announce the SHA-256, as Maven
+  Central mostly does not, nucleus knows it only at the end of the download.
+  Each request then downloads the file again, and clients get all of it but the
+  last 64 KiB. That includes a stored index, and a file that nucleus had stored
+  and has evicted since.
+- **For a container image, put the digest of its manifest into
+  `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
+  image can still be had by its digest and its other tags. Denying an index does
+  not deny the images it lists: deny their digests too, or the image's whole
+  name by its path.
+
+The paths are those in the log, which are not always those of the URLs. This
+finds the path and the digest of what nucleus has stored, and of release files
+that it once had, but not a digest that was replaced as under
+[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
+that one is in the column `note` of `first_use`. Save it as `find.sql` and run
+it with `psql -X -f find.sql`:
+
+```sql
+\set ON_ERROR_STOP on
+\prompt 'Part of the path, or the SHA-256: ' wanted
+SELECT repository, path, sha256 FROM first_use
+WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
+UNION
+SELECT repository, path, sha256 FROM cache_entry
+WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
+ORDER BY repository, path;
+```
+
+With the compose file, save it outside the checkout and run it with:
+
+```sh
+docker compose cp ~/find.sql postgres:/tmp/find.sql
+docker compose exec postgres psql -X -U nucleus -f /tmp/find.sql nucleus
+```
+
+For a file at hand, `sha256sum` gives the digest. If nucleus never had the
+package, look up another one of the same format to see what its paths look like.
+
+nucleus does not start with an entry that cannot be a path, such as
+`group:artifact:version`, `name@version` or one with a wildcard. If it refuses a
+path that the query shows, deny the path above it. It does not start with an
+empty list either: remove the key together with its last entry. It cannot tell a
+path that is only mistyped, so check each rule:
+
+- **A path:** ask for it, or for a file below it, with `curl -I`. The answer is
+  a 403.
+- **A digest:** download the file with `curl -f -o /dev/null` under a path that
+  no path rule covers, or before you add the path rule. The answer is a 403, or
+  the download breaks off. `curl -I` alone can get a 200.
+
+The log then has a line that starts with "Security event, no content" and names
+the rule: for a digest rule, look for the digest there. It comes with the first
+request, and then at most once an hour for each repository and rule. For an
+index or tag that is denied by its digest, nucleus asks the upstream for new
+content with every request, and clients get that once there is some. If there is
+none because no upstream could be reached or the download broke off, the same
+line says so.
+
+A rule does not reach
+
+- the caches of your clients;
+- clients that have another source. Container clients that use nucleus as a
+  mirror can go on to the registry itself once nucleus refuses: check their
+  configuration;
+- metadata, which can still list a denied version. A client that picks it fails
+  until its user pins another one.
+
+A rule removes nothing. What is still stored once the rule is gone is served
+again, but until then it can be evicted like anything else. If the first file
+under a path was the bad one, a digest rule keeps that path blocked, even when
+the upstream has the right file by now. To get that, remove any path rule that
+covers it and follow
+[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
+The digest on record is then the denied one. None is offered while the bad file
+is stored, so go on if the publisher names another digest than that.
 
 ## After a mirror turned out to be compromised
 
@@ -183,6 +299,127 @@ repository anonymous that ever had an upstream with `credentials`,
 "After a mirror turned out to be compromised" for it, and start with the new
 `access`.
 
+## When an upstream fails
+
+Stored release files need no upstream. Content that can change, such as an index
+or a tag, is asked for again once its `ttl` is over. For as long as `maxStale`
+allows, clients get the copy that nucleus has if
+
+- no upstream can be reached, or each of them answers 5xx or 429;
+- the download breaks off;
+- only a later mirror answers, and with a 404 or 410;
+- nucleus has no place or no room for the download;
+- the download takes longer than five seconds. It goes on, so a later request
+  gets the new content.
+
+After no upstream could be reached, or each answered 5xx or 429, the
+repository's copies are served without asking for 30 seconds at a time.
+
+Each download that fails like this logs a WARN line that starts with "Refresh
+failed, serving the copy of", then the time that copy was fetched, and the
+reason. One that is only slow logs nothing, and neither do the requests in those
+30 seconds. Clients are not told. This lists the copies that were used more than
+an hour after they were fetched and have not been replaced since. It leaves out
+checksum files and signatures, which stay as they are, like the files they
+belong to:
+
+```sql
+SELECT repository, upstream, path, fetched_at FROM cache_entry c
+WHERE accessed_at > fetched_at + interval '1 hour'
+    AND NOT EXISTS (SELECT FROM first_use f
+        WHERE f.repository = c.repository AND f.path = c.path)
+    AND path !~ '\.(asc|md5|sha1|sha256|sha512)$'
+ORDER BY fetched_at LIMIT 20;
+```
+
+So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
+more than an hour, put that in place of the hour. A copy stays in the list until
+it is fetched again. If the repository's upstreams or login have changed since,
+that never happens; `upstream` tells such entries apart. The database's clock
+and that of nucleus have to agree.
+
+Once `maxStale` is over, clients get an error, in most cases a 502. A longer
+`maxStale` makes copies usable again that are still stored.
+
+A 401 or 403 does not lead to the copy: clients get a 502, and a line that
+starts with "No content" names the status. If that answer takes longer than five
+seconds, clients get the copy and only the line tells. Check the login of that
+upstream.
+
+## Backup
+
+The commands are for [the compose file](deployment.md). Keep the backup on
+another machine and as safe as the secrets in it. Back up:
+
+- `.env`, `nucleus.yaml` and the files that it names and, if you have them,
+  `compose.override.yaml` and your certificate files.
+- The database, daily and before an upgrade. A dump works while nucleus runs. It
+  names your private artifacts.
+
+  ```sh
+  mkdir -m 700 -p ~/backup
+  (umask 077 && docker compose exec -T postgres pg_dump -U nucleus -Fc nucleus \
+    >~/backup/nucleus-"$(date -Iminutes | tr -d :)".dump)
+  ```
+
+  Keep several dumps, since a new one can be of a database that lost something.
+- With Caddy's own CA, that CA, once. Without it, every client needs the new
+  root certificate after a loss.
+
+  ```sh
+  (umask 077 && set -C && docker compose exec -T proxy tar -C /data/caddy -c pki >~/backup/caddy-ca.tar)
+  ```
+
+If a command fails, delete the empty or cut file that it leaves.
+
+The store is optional: everything in it can be fetched again. The dump cannot be
+replaced: only the database holds which bytes each artifact had first. What was
+first seen after the last dump is trusted anew, and what you accepted since is
+refused again.
+
+## Restore
+
+On a new machine, put your files into `deploy/` and go through
+[Install](deployment.md#install) up to the start: its commands do not replace
+them. Correct `PROXY_ADDRESS`, run `chmod 600 .env`, give certificate files back
+to root, and create the directory of a store on another disk. With Caddy's own
+CA, put it back before the proxy ever starts:
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint tar proxy -C /data/caddy -x <~/backup/caddy-ca.tar
+```
+
+Then restore the database. This replaces it, but only once the whole dump was
+read:
+
+```sh
+dump=~/backup/nucleus-2026-12-25T0300+0100.dump
+docker compose stop nucleus &&
+  docker compose up -d --wait postgres &&
+  docker compose exec -T postgres sh -c 'dropdb -U nucleus --if-exists restored &&
+    createdb -U nucleus restored && pg_restore -U nucleus -1 -d restored' <"$dump" &&
+  docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U nucleus -d postgres \
+    -c 'DROP DATABASE IF EXISTS nucleus' -c 'ALTER DATABASE restored RENAME TO nucleus'
+```
+
+Go on only if the last line is `ALTER DATABASE`. Otherwise use another dump: on
+a new machine, nucleus would start with an empty database and not say so.
+
+Only if the store is gone, empty the list of its content, or the start is
+[refused](#starting-with-an-empty-store):
+
+```sh
+docker compose exec postgres psql -X -U nucleus -c 'DELETE FROM cache_entry; DELETE FROM blob;' nucleus
+```
+
+Then start:
+
+```sh
+docker compose up -d --build --wait
+```
+
+If the store was kept, nucleus deletes the files that the dump does not know.
+
 ## What survives a crash
 
 Once a client has received the last byte of a download, its content and its
@@ -206,6 +443,10 @@ If the files really are lost, or the database was restored without them, stop
 nucleus, run `BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` in that
 database and start again. Never delete from `first_use`.
 
+The same refusal follows a restore when everything that the dump lists has been
+evicted since. The files in the store are then unknown to the dump, and the next
+start after these statements deletes them.
+
 ## Starting with an empty database
 
 If the store directory holds content and no store was ever opened with the
@@ -213,13 +454,18 @@ database, nucleus refuses to start and deletes nothing: the record of which
 bytes each artifact had first is probably lost with the old database. Check
 first that `store.directory` and the database both belong to this nucleus.
 
-Then restore the database from a backup. The refused start has already created
-its tables, so drop them first or restore into a new database. Artifacts first
-seen after the backup was made are trusted anew.
+Then [restore](#restore) the database from a backup. Without the compose file,
+restore into a new one: the refused start has already created tables in this
+one. Artifacts first seen after the backup was made are trusted anew.
 
-Only if there is no backup, delete the directories `blobs` and `staging` in the
-store directory and start again. From then on nucleus trusts the first bytes it
-sees for every artifact.
+Only if there is no backup, stop nucleus, delete the directories `blobs` and
+`staging` in the store directory and start again. From then on nucleus trusts
+the first bytes it sees for every artifact. With the compose file, this deletes
+them:
+
+```sh
+docker compose run --rm --no-deps --entrypoint rm nucleus -r /var/lib/nucleus/blobs /var/lib/nucleus/staging
+```
 
 Mount the volume before the first start with a new database. A start with an
 empty directory counts as the first opening, and files that appear there later
@@ -227,10 +473,11 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, a 403 and a 401 to a request with a login,
-and none for a 400, 404, 421 or a 401 to one without; Quarkus's access log shows
-those (`quarkus.http.access-log.enabled=true`). While an upstream is down,
-cached files are still served.
+nucleus logs a WARN line for a 502, for a 403 (for a deny rule at most one an
+hour) and for a 401 to a request with a login. It logs none for a 400, 404, 421
+or a 401 to a request without one; Quarkus's access log shows those
+(`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
+files are still served.
 
 - **A 401 with a line "Refused a request":** the line ends with the reason.
   "unknown password" can also mean that Maven's `NUCLEUS_TOKEN` is not set, or
@@ -239,7 +486,10 @@ cached files are still served.
   the id of the mirror, and the proxy has to pass `Authorization` on. By
   default, Maven asks without a login first, so the access log always shows
   some.
-- **A 403:** the token works, but the repository's `access` does not name it.
+- **A 403 with a line "Refused a request":** the token works, but the
+  repository's `access` does not name it.
+- **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
+  or its content.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
@@ -302,9 +552,10 @@ ends. Do not delete the file while nucleus runs: a second one would then lock a
 new file. A file system without locks cannot hold a store.
 
 Stop the old instance before the new one starts, also for an upgrade; in
-Kubernetes, use a Deployment with the strategy `Recreate`. The new one brings
-the database up to date before it looks at the lock, so an instance that
-overlaps and is refused can already have changed the tables.
+Kubernetes, use a Deployment with the strategy `Recreate`. With
+[the compose file](deployment.md), `docker compose up -d` stops the old one
+first. The new one brings the database up to date before it looks at the lock,
+so an instance that overlaps and is refused can already have changed the tables.
 
 nucleus does not notice a second instance that uses the same database with
 another store directory. Each would remove index entries of the other.

@@ -51,3 +51,8 @@ bin/
 
 # devkit link (devkitw)
 /.devkit
+
+# Local deployment
+/deploy/nucleus.yaml
+/deploy/certs/
+/deploy/compose.override.yaml

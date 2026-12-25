@@ -40,10 +40,12 @@ public final class Mirrors implements Closeable {
 
         private final URI url;
         private final UpstreamClient client;
+        private final boolean first;
 
-        private Mirror(final URI url, final UpstreamClient client) {
+        private Mirror(final URI url, final UpstreamClient client, final boolean first) {
             this.url = url;
             this.client = client;
+            this.first = first;
         }
 
         /**
@@ -60,6 +62,11 @@ public final class Mirrors implements Closeable {
         /** The host of the mirror's URL, with the port if the URL names one. For messages. */
         public String host() {
             return this.url.getRawAuthority();
+        }
+
+        /** Whether it is asked before all others. A 404 of a later one does not say that content was removed. */
+        public boolean first() {
+            return this.first;
         }
     }
 
@@ -83,7 +90,7 @@ public final class Mirrors implements Closeable {
         this.identity = UpstreamIdentity.of(upstreams.getFirst());
         try {
             for (final var upstream : upstreams) {
-                this.inOrder.add(new Mirror(upstream.url(), clients.of(upstream)));
+                this.inOrder.add(new Mirror(upstream.url(), clients.of(upstream), this.inOrder.isEmpty()));
             }
         } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {
             this.close();

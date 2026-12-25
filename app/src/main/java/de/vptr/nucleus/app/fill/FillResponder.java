@@ -37,6 +37,10 @@ import io.vertx.ext.web.RoutingContext;
  * the connection is closed. So the client can always tell that content was refused, and no other response follows on
  * that connection. This holds for HTTP/1.1 only: on HTTP/2 a refused response can end normally (ADR-11), which is one
  * reason why HTTP/2 is off.
+ *
+ * <p>
+ * A stored copy that stands in for a failed or slow refresh is answered like any verified content: the client is not
+ * told that it is stale (ADR-23).
  */
 public final class FillResponder {
 
@@ -65,16 +69,17 @@ public final class FillResponder {
     /**
      * Sends the resource and returns when the response is over. A HEAD, for which Quarkus REST calls a GET method too,
      * gets the head that a GET of verified content would get. A large missing resource is not downloaded for it if the
-     * upstream declares a length. A GET of verified content can ask for a range of it, or whether it changed:
-     * {@link Answer} decides status, part and header fields for both (ADR-20). Content that is not verified yet is
-     * always sent whole. Any other method counts as a GET, so the caller must accept none.
+     * upstream declares a length, unless a stale copy of it is stored. A GET of verified content can ask for a range of
+     * it, or whether it changed: {@link Answer} decides status, part and header fields for both (ADR-20). Content that
+     * is not verified yet is always sent whole. Any other method counts as a GET, so the caller must accept none.
      *
      * <p>
      * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the
-     * request or no room in the store for its content; a 404 if the upstream has no such content, also where it said
-     * 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends without any
-     * response, since the head of a GET goes out with the first bytes. Every body goes through a buffer; zero-copy
-     * sending is not built (#68).
+     * request or no room in the store for its content; a 403 if a deny rule names the resource's path or content, also
+     * where denied stored content could not be replaced for now; a 404 if the upstream has no such content, also where
+     * it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
+     * without any response, since the head of a GET goes out with the first bytes. Every body goes through a buffer;
+     * zero-copy sending is not built (#68).
      *
      * <p>
      * The caller must not have begun the response and must leave it alone afterwards. Headers it set on the response go
@@ -248,6 +253,7 @@ public final class FillResponder {
         refuse(context, switch (reason) {
             case BUSY -> Status.SERVICE_UNAVAILABLE;
             case NOT_FOUND -> Status.NOT_FOUND;
+            case DENIED -> Status.FORBIDDEN;
             case FAILED -> Status.BAD_GATEWAY;
         });
     }

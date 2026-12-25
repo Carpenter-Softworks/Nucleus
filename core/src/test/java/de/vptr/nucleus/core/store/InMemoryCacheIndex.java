@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.store;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,11 @@ public final class InMemoryCacheIndex implements CacheIndex {
     }
 
     @Override
+    public synchronized void forget(final ResourceKey key) {
+        this.entries.remove(key);
+    }
+
+    @Override
     public synchronized SequencedMap<Digest, Long> contents(final Optional<String> repository) {
         final var contents = new LinkedHashMap<Digest, Long>();
         this.entries.entrySet().stream().filter(in(repository)).map(entry -> entry.getValue().sha256())
@@ -72,6 +78,12 @@ public final class InMemoryCacheIndex implements CacheIndex {
     /** Removes the entry, as eviction does; the first use stays on record. */
     public synchronized void evict(final ResourceKey key) {
         this.entries.remove(key);
+    }
+
+    /** Moves the time the entry was fetched back, as if that much time had passed. */
+    public synchronized void age(final ResourceKey key, final Duration age) {
+        this.entries.computeIfPresent(key, (same, entry) -> new CacheEntry(entry.sha256(), entry.size(),
+                entry.verification(), entry.contentType(), entry.fetchedAt().minus(age)));
     }
 
     private static Predicate<Map.Entry<ResourceKey, CacheEntry>> in(final Optional<String> repository) {

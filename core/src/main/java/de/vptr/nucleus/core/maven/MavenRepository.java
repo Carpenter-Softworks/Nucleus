@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -15,6 +16,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
@@ -33,7 +35,7 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * One Maven repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
  *
  * <p>
- * An artifact is checked against the strongest checksum file that the mirror it comes from has. Checksum files and
+ * An artifact is checked against the strongest checksum files that the mirror it comes from has. Checksum files and
  * signatures are passed on as they are, with no digest to check them, after a look at whether they are what their name
  * says.
  */
@@ -48,6 +50,10 @@ public final class MavenRepository implements Closeable {
     private static final List<List<DigestAlgorithm>> CHECKSUMS =
             List.of(List.of(DigestAlgorithm.SHA512, DigestAlgorithm.SHA256), List.of(DigestAlgorithm.SHA1),
                     List.of(DigestAlgorithm.MD5));
+
+    /** A hundred years: as long as a file of a release is stored, it is not asked for again. */
+    private static final Optional<Freshness> UNTIL_EVICTED =
+            Optional.of(new Freshness(Duration.ofDays(36_500), Duration.ZERO, false));
 
     private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 
@@ -78,12 +84,13 @@ public final class MavenRepository implements Closeable {
 
     /**
      * What the file is cached under. An artifact needs at least a weak checksum; checksum files and signatures need
-     * none. Only an artifact is flagged immutable, which decides no more than whether its first use is recorded: the
-     * other files stay cached like any other.
+     * none. Nothing here changes, so all of it stays cached until it is evicted. But only an artifact is immutable to
+     * the store, which records its first use: two honest mirrors can write the same checksum differently.
      */
     public Resource resource(final MavenFile file) {
-        return new Resource(new ResourceKey(this.name, this.mirrors.identity(), file.path()), artifact(file),
-                artifact(file) ? Verification.CORRUPTION_CHECKED : Verification.UNVERIFIED);
+        final var key = new ResourceKey(this.name, this.mirrors.identity(), file.path());
+        return artifact(file) ? new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED)
+                : new Resource(key, UNTIL_EVICTED, Verification.UNVERIFIED);
     }
 
     /**
@@ -115,7 +122,7 @@ public final class MavenRepository implements Closeable {
         final var status = answer.status();
         final var failure = mirror.host() + ": status " + status;
         if (status == 404 || status == 410) {
-            throw FillException.notFound(failure);
+            throw mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
         }
         if (status != 200) {
             throw new IOException(failure);
@@ -134,20 +141,28 @@ public final class MavenRepository implements Closeable {
     }
 
     /**
-     * The strongest checksum that the mirror has for the artifact, none if it has no readable checksum file. A failure
-     * to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's, which then is left. Beside
-     * a stronger one that was read it does not matter.
+     * The strongest checksums that the mirror has for the artifact, none if it has no readable checksum file. Of
+     * SHA-512 and SHA-256 it is every one there is: the artifact has to match both, and the store's deny rules know
+     * SHA-256 only. A failure to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's,
+     * which then is left. Beside a stronger one that was read it does not matter.
      */
     private static Set<Digest> checksumOf(final Mirrors.Mirror mirror, final String path) throws IOException {
+        final var digests = new HashSet<Digest>();
         for (final var algorithms : CHECKSUMS) {
             for (final var reply : ask(mirror, path, algorithms)) {
-                final var digest = reply.get();
-                if (digest.isPresent()) {
-                    return Set.of(digest.get());
+                try {
+                    reply.get().ifPresent(digests::add);
+                } catch (final IOException e) {
+                    if (digests.isEmpty()) {
+                        throw e;
+                    }
                 }
             }
+            if (!digests.isEmpty()) {
+                break;
+            }
         }
-        return Set.of();
+        return digests;
     }
 
     /**

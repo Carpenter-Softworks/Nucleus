@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.LocalDate;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.AccessToken;
 import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.store.ResourceKey;
@@ -163,7 +165,8 @@ class AccessRulesTest {
 
     private static Repository repository(final String name, final String... access) {
         return new Repository(name, Format.MAVEN, URI.create("https://nucleus.example.org/" + name + "/"),
-                Set.of(access), List.of(), Optional.empty());
+                Set.of(access), List.of(), Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false),
+                Set.of());
     }
 
     private static AccessToken accessToken(final String name, final String password) {

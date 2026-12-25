@@ -40,9 +40,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
- * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, the repository {@code restricted} with
- * the mirror {@code /restricted/}, which needs a token, and the repository {@code npm} of another format. All are below
- * paths of {@code npm.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
+ * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, the
+ * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, and the repository
+ * {@code npm} of another format. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
+ * All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -142,9 +143,14 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     /** Puts a new artifact with its SHA-1 on a mirror and returns its path below the repository. */
     String publishArtifact(final String mirror, final byte[] content) {
         final var file = artifact();
+        this.publishArtifact(mirror, file, content);
+        return file;
+    }
+
+    /** Puts an artifact with its SHA-1 on a mirror. */
+    void publishArtifact(final String mirror, final String file, final byte[] content) {
         this.publish("/" + mirror + "/" + file, content);
         this.publish("/" + mirror + "/" + file + ".sha1", sha1(content).getBytes(StandardCharsets.US_ASCII));
-        return file;
     }
 
     /** Answers requests for this path with this status and no body. */
@@ -241,6 +247,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             publicUrl: https://npm.example.org/maven/
                             access: [anonymous]
                             quota: 17 MiB
+                            deniedPaths: [com/example/denied/1.0, com/example/one-file/1.0/one-file-1.0.jar]
                             upstreams:
                         %s%s  restricted:
                             format: maven
