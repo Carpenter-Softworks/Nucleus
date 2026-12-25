@@ -1109,11 +1109,14 @@ Rejected:
   that only shows status.
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
-every client need a token. Withdrawing a token takes a restart. Refusals are
-logged without a limit on the rate, and nothing logs which token read a file. A
-restricted repository loses what its adapter says about caching, a lifetime as
-well as a `no-store`. What a login fetched stays cached after the login is gone,
-so a repository that becomes anonymous opens that too, unless it is [deleted
+every client need a token. Whether a login that reads only public content may be
+an exception is for the OCI adapter to settle
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). Withdrawing a
+token takes a restart. Refusals are logged without a limit on the rate, and
+nothing logs which token read a file. A restricted repository loses what its
+adapter says about caching, a lifetime as well as a `no-store`. What a login
+fetched stays cached after the login is gone, so a repository that becomes
+anonymous opens that too, unless it is [deleted
 first](operations.md#tokens-for-clients). What `/v2/` answers on a host where
 only some repositories need a token is for the OCI adapter to settle
 ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
