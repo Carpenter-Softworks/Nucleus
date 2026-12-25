@@ -181,7 +181,7 @@ public final class CacheFills {
 
     private void end(final Fill fill, final FillState outcome) {
         fill.end(outcome);
-        // A client could fill the log by asking for content that does not exist, or by leaving while a fill waits.
+        // A client could fill the log by asking for content that does not exist, or by leaving.
         if (outcome instanceof Failed(final var cause) && !(cause instanceof GivenUpException
                 || (cause instanceof final FillException refusal && refusal.reason() == Reason.NOT_FOUND))) {
             this.listener.failed(fill.key(), cause);

@@ -47,7 +47,6 @@ import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.fill.FillListener;
-import de.vptr.nucleus.core.http.Answer;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.Resource;
@@ -903,7 +902,9 @@ class FillResponderTest {
         final var responder = new FillResponder(cache, new FillLog());
         final var resource = resource();
         return this.handle(context -> {
-            Answer.HEADERS.forEach(name -> context.response().putHeader(name, "9"));
+            // Named here, so that a field missing from Answer.HEADERS is noticed.
+            List.of("accept-ranges", "content-length", "content-range", "etag", "last-modified", "transfer-encoding")
+                    .forEach(name -> context.response().putHeader(name, "9"));
             context.response().putHeader("cache-control", "public");
             responder.send(context, resource, "client", upstream, headers);
         });

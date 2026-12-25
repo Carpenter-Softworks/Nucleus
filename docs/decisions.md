@@ -733,22 +733,24 @@ send HEAD for many files that it never downloads.
 Decision: content counts as verified if it is published when the response
 begins. It gets its SHA-256 as a strong `ETag`; one range gets a 206 or a 416,
 and a matching `If-None-Match` a 304. A range is ignored, which means a 200 with
-everything, if there are several, if it is malformed, if the content is empty,
-for a HEAD, and if `If-Range` is anything but that `ETag`. Without a
-modification date to compare, `If-Modified-Since` and `If-Unmodified-Since` are
-ignored. `If-Match` is ignored too, which RFC 9110 allows a cache.
+everything, if there are several, if it is malformed or not understood, if the
+content is empty, for a HEAD, and if `If-Range` is anything but that `ETag`.
+Without a modification date to compare, `If-Modified-Since` and
+`If-Unmodified-Since` are ignored. `If-Match` is ignored too, which RFC 9110
+allows a cache.
 
 Content still arriving is sent whole with a 200, whatever was asked. A GET of it
 gets an `ETag` made up for that one response, which matches nothing later. pip,
 which resumes by itself, sends it back in `If-Range` and so starts over instead
 of continuing a download that was refused. A HEAD of it gets no `ETag`, and
-`no-store`, since nothing would correct a cache that keeps it.
+`no-store`, since nothing would correct a cache that keeps it. A refusal gets
+`no-store` too.
 
-HEAD gets the headers of GET. For missing content it starts a fill, which ends
-once the upstream declares more than 64 KiB, unless a GET has joined: the one
-running fill that does not go on
-([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). Without
-a declared length it downloads the content, for as long as a request waits. Of
+HEAD of verified content gets the headers of GET. For missing content it starts
+a fill, which ends once the upstream declares more than 64 KiB. Without a
+declared length it downloads the content, but only for as long as a request
+waits. A fill that only HEADs asked for is thus the one kind that does not go on
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). Of
 the upstream's headers only the content type is stored and sent, so its `ETag`
 cannot end up on a rewritten body. Nothing verifies that type. Every body goes
 through a buffer, a direct one above 64 KiB, from a file opened before the head
@@ -780,6 +782,8 @@ download, or of content that has changed since, and add the end of the current
 one. wget does so even when it is sent everything. A 416 tells both that their
 file is complete, whatever it holds. Only a digest check of the client's own
 notices. pip starts over even if only the network failed during the first
-download. podman's reconnect fails while the content still arrives. Each HEAD
-for large missing content costs an upstream request, and a GET after it another
-one. A 304 and a refused HEAD have no `Content-Length`.
+download. podman's reconnect and `curl -C -` fail while the content still
+arrives. Each HEAD for large missing content costs an upstream request, and a
+GET after it another one. Without a declared length, a client that always gives
+up on its HEAD early never gets an answer until a GET has fetched the content. A
+304 and a refused HEAD have no `Content-Length`.

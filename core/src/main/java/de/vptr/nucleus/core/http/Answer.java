@@ -46,8 +46,9 @@ public record Answer(int status, long offset, long count, Map<String, String> he
 
     /**
      * Decides status, part and header fields. Without a digest the content is not verified: 200 with all of it,
-     * whatever was asked, and for a GET an {@code ETag} that no other response has. Several ranges, a malformed one and
-     * any range of empty content are ignored, and so is one whose {@code If-Range} is not exactly the {@code ETag}.
+     * whatever was asked, and for a GET an {@code ETag} that no other response has. Several ranges, one that is
+     * malformed or not understood and any range of empty content are ignored, and so is one whose {@code If-Range} is
+     * not exactly the {@code ETag}.
      *
      * @param head
      *            whether the request is a HEAD rather than a GET; a HEAD ignores {@code Range}
@@ -61,8 +62,8 @@ public record Answer(int status, long offset, long count, Map<String, String> he
     public static Answer to(final boolean head, final Function<String, Optional<String>> requestHeader,
             final long length, final Optional<Digest> sha256) {
         if (sha256.isEmpty()) {
-            // A client that continues a refused download sends the tag in If-Range, and so gets everything anew. pip,
-            // for one, continues without If-Range if there was no tag, and mixes the two.
+            // A client that resumes with If-Range sends this tag, and so gets everything anew. pip, for one, resumes a
+            // refused download without If-Range if there was no tag, and mixes the two.
             return content(200, head, 0, length,
                     head ? Map.of() : Map.of("ETag", "\"arriving-" + UUID.randomUUID() + "\""));
         }

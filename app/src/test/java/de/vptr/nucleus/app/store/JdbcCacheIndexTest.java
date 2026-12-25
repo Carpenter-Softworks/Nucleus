@@ -119,7 +119,7 @@ class JdbcCacheIndexTest {
         assertEquals(Optional.of(entry), this.index.find(this.key));
     }
 
-    /** A line break, nothing, blanks, a leading space, and one character too many. */
+    /** The same ones that {@code UpstreamResponse} drops. */
     @ParameterizedTest
     @MethodSource
     void unusableContentTypeIsRefused(final String type) throws Exception {
@@ -134,14 +134,17 @@ class JdbcCacheIndexTest {
     }
 
     static Stream<String> unusableContentTypeIsRefused() {
-        return Stream.of("text/plain\r\nSet-Cookie: a=b", "text/plain\n", "", "   ", " text/plain", "a".repeat(256));
+        return Stream.of("text/plain\r\nSet-Cookie: a=b", "text/plain\n", "", "   ", " text/plain", "a".repeat(256),
+                "text/\tplain", "text/pläin", "text/plain" + (char) 0x7F);
     }
 
     @Test
-    void longestContentTypeIsKept() throws Exception {
-        final var entry = entryOfType(randomSha256(), Optional.of("a".repeat(255)));
-        this.index.publish(this.key, entry);
-        assertEquals(Optional.of(entry), this.index.find(this.key));
+    void usableContentTypeIsKept() throws Exception {
+        for (final var type : List.of("a".repeat(255), "text/plain; charset=utf-8")) {
+            final var entry = entryOfType(randomSha256(), Optional.of(type));
+            this.index.publish(this.key, entry);
+            assertEquals(Optional.of(entry), this.index.find(this.key));
+        }
     }
 
     @Test

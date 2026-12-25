@@ -58,10 +58,10 @@ public final class FillResponder {
 
     /**
      * Sends the resource and returns when the response is over. A HEAD, for which Quarkus REST calls a GET method too,
-     * gets the head that a GET would get. A large missing resource is not downloaded for it if the upstream declares a
-     * length. A GET of verified content can ask for a range of it, or whether it changed: {@link Answer} decides
-     * status, part and header fields for both (ADR-20). Content that is not verified yet is always sent whole. Any
-     * other method counts as a GET, so the caller must accept none.
+     * gets the head that a GET of verified content would get. A large missing resource is not downloaded for it if the
+     * upstream declares a length. A GET of verified content can ask for a range of it, or whether it changed:
+     * {@link Answer} decides status, part and header fields for both (ADR-20). Content that is not verified yet is
+     * always sent whole. Any other method counts as a GET, so the caller must accept none.
      *
      * <p>
      * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the

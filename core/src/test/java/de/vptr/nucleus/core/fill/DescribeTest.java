@@ -191,7 +191,7 @@ class DescribeTest {
         final var failure = assertThrows(ExecutionException.class, description::get);
         assertInstanceOf(AsynchronousCloseException.class, failure.getCause());
         upstream.feedAhead(FedUpstream.part(CONTENT, 1, 2));
-        // Only a fill that goes on reads this, and stores the two bytes it has by then.
+        // Only a fill that goes on reads this, and then fails over the digest, which is reported.
         upstream.feedAhead((buffer, offset) -> -1);
         closed.awaitArrival();
         assertNothingStored(cache);
