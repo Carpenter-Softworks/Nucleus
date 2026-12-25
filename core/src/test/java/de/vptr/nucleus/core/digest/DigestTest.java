@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -18,6 +21,45 @@ class DigestTest {
     private static final Digest SHA1 = new Digest(DigestAlgorithm.SHA1, "a9993e364706816aba3e25717850c26c9cd0d89d");
     private static final Digest SHA256 =
             new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+    @ParameterizedTest
+    @ValueSource(strings = { "%s", "%s\n", "%s\r\n", "%s  a-1.jar", "%s  -", "%s\ta=b " + MD5_HEX, " \t\r\n %s",
+            "SHA1(a.jar)= %s", "a.jar = %s", "a.jar =\t%s\n", "a=b.jar= %s  c" })
+    void checksumFileIsRead(final String form) {
+        final var expected = Optional.of(SHA1);
+        assertEquals(expected, Digest.parseChecksumFile(DigestAlgorithm.SHA1, form.formatted(SHA1.hex())));
+        assertEquals(expected,
+                Digest.parseChecksumFile(DigestAlgorithm.SHA1, form.formatted(SHA1.hex().toUpperCase(Locale.ROOT))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", " ", " \n\t ", "%sg", "%s0", "0%s", "%s=", "%s-", "a.jar %s", "SHA1(a.jar) %s",
+            "SHA1(a.jar)=\n%s", "a.jar\n= %s", "sha1:%s", "<!DOCTYPE html>\n<html><body>Not found</body></html>",
+            "<html>\n<a href=\"/x?sha1=%s\">%s</a></html>", "<a data-sha1=\"%s\" id=abcdef>", "<meta content=%s>" })
+    void otherTextIsNoChecksumFile(final String form) {
+        assertEquals(Optional.empty(), Digest.parseChecksumFile(DigestAlgorithm.SHA1, form.replace("%s", SHA1.hex())));
+    }
+
+    @Test
+    void checksumFileMustHaveTheAlgorithmsLength() {
+        for (final var algorithm : DigestAlgorithm.values()) {
+            final var hex = "a".repeat(2 * algorithm.length());
+            assertEquals(Optional.of(new Digest(algorithm, hex)), Digest.parseChecksumFile(algorithm, hex));
+            assertEquals(Optional.empty(), Digest.parseChecksumFile(algorithm, hex.substring(2)));
+            assertEquals(Optional.empty(), Digest.parseChecksumFile(algorithm, hex + "aa"));
+        }
+    }
+
+    /** As large as the largest checksum file, and made to be read again and again by a pattern that backtracks. */
+    @ParameterizedTest
+    @ValueSource(strings = { " ", "=", "= ", "a", "=a", "\n" })
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void hostileChecksumFileIsReadInLinearTime(final String piece) {
+        final var text = piece.repeat(64 * 1024 / piece.length()) + "!";
+        for (var i = 0; i < 20; i++) {
+            assertEquals(Optional.empty(), Digest.parseChecksumFile(DigestAlgorithm.SHA512, text));
+        }
+    }
 
     @Test
     void upperCaseHexEqualsLowerCase() {

@@ -43,11 +43,11 @@ import de.vptr.nucleus.core.config.Upstream;
  * is for {@code localhost}, {@code up.test}, {@code cdn.test} and {@code xn--bcher-kva.test}.
  */
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
-final class TestUpstream implements Closeable {
+public final class TestUpstream implements Closeable {
 
     /** Answers one request on an open connection. */
     @FunctionalInterface
-    interface Handler {
+    public interface Handler {
         void answer(TestUpstream server, OutputStream out) throws IOException;
     }
 
@@ -73,7 +73,8 @@ final class TestUpstream implements Closeable {
     private final Semaphore ended = new Semaphore(0);
     private final CountDownLatch closed = new CountDownLatch(1);
 
-    TestUpstream(final Handler handler) throws IOException {
+    /** A server that answers every request as the handler does. */
+    public TestUpstream(final Handler handler) throws IOException {
         this.handler = handler;
         this.socket = KEY.context().getServerSocketFactory().createServerSocket(0, 50, ADDRESS);
         Thread.ofVirtual().start(this::accept);
@@ -95,7 +96,7 @@ final class TestUpstream implements Closeable {
     }
 
     /** A head with these lines after the status line, followed by the body. */
-    static String response(final int status, final String body, final String... headers) {
+    public static String response(final int status, final String body, final String... headers) {
         return "HTTP/1.1 " + status + " Status\r\n"
                 + String.join("", List.of(headers).stream().map(header -> header + "\r\n").toList()) + "\r\n" + body;
     }
@@ -104,13 +105,13 @@ final class TestUpstream implements Closeable {
         return response(200, body, "Content-Length: " + body.length());
     }
 
-    static void send(final OutputStream out, final String text) throws IOException {
+    public static void send(final OutputStream out, final String text) throws IOException {
         out.write(text.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
     }
 
     /** Sends the start, then the same piece again and again with a pause before each, until the client is gone. */
-    static void trickle(final OutputStream out, final String start, final String piece, final Duration pause)
+    public static void trickle(final OutputStream out, final String start, final String piece, final Duration pause)
             throws IOException {
         send(out, start);
         while (true) {
@@ -159,7 +160,7 @@ final class TestUpstream implements Closeable {
     }
 
     /** An upstream that may be reached on the loopback address and trusts this server's certificate. */
-    static Upstream upstream(final URI url) {
+    public static Upstream upstream(final URI url) {
         return new Upstream(url, Optional.empty(), Set.of(), loopback(), List.of(certificate()));
     }
 
@@ -180,7 +181,7 @@ final class TestUpstream implements Closeable {
         return new Timeouts(LONG.connect(), read, LONG.answer(), LONG.body());
     }
 
-    URI url(final String host, final String path) {
+    public URI url(final String host, final String path) {
         return URI.create("https://" + host + ":" + this.socket.getLocalPort() + path);
     }
 
@@ -188,7 +189,7 @@ final class TestUpstream implements Closeable {
         return this.url("up.test", "/file");
     }
 
-    int port() {
+    public int port() {
         return this.socket.getLocalPort();
     }
 
@@ -202,7 +203,7 @@ final class TestUpstream implements Closeable {
     }
 
     /** The complete heads of the requests so far. */
-    List<String> requests() {
+    public List<String> requests() {
         return this.requests;
     }
 

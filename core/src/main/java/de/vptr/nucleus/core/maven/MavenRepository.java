@@ -1,0 +1,172 @@
+package de.vptr.nucleus.core.maven;
+
+import java.io.ByteArrayInputStream;
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.ContentSource;
+import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.Mirrors;
+import de.vptr.nucleus.core.upstream.RefusalListener;
+import de.vptr.nucleus.core.upstream.UpstreamAnswer;
+
+/**
+ * One Maven repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
+ *
+ * <p>
+ * An artifact is checked against the strongest checksum file that the mirror it comes from has. Checksum files and
+ * signatures are passed on as they are, with no digest to check them, after a look at whether they are what their name
+ * says.
+ */
+public final class MavenRepository implements Closeable {
+
+    /** The most that a checksum file or a signature may hold. */
+    private static final int MAX_SIDECAR = 64 * 1024;
+    private static final List<DigestAlgorithm> STRONGEST_FIRST =
+            List.of(DigestAlgorithm.SHA512, DigestAlgorithm.SHA256, DigestAlgorithm.SHA1, DigestAlgorithm.MD5);
+
+    private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
+
+    private final String name;
+    private final long largestFile;
+    private final Mirrors mirrors;
+
+    /**
+     * Takes about 0.1 s, see {@link Mirrors}.
+     *
+     * @param largestFile
+     *            the most bytes an artifact may hold
+     * @param bodyTime
+     *            as for {@link Mirrors}
+     */
+    public MavenRepository(final Repository repository, final long largestFile, final RefusalListener listener,
+            final Duration bodyTime) throws GeneralSecurityException, IOException {
+        this.name = repository.name();
+        this.largestFile = largestFile;
+        this.mirrors = new Mirrors(repository.upstreams(), listener, bodyTime);
+    }
+
+    /**
+     * What the file is cached under. Every file is immutable. An artifact needs at least a weak checksum; checksum
+     * files and signatures need none.
+     */
+    public Resource resource(final MavenFile file) {
+        return new Resource(new ResourceKey(this.name, this.mirrors.identity(), file.path()), true,
+                artifact(file) ? Verification.CORRUPTION_CHECKED : Verification.UNVERIFIED);
+    }
+
+    /**
+     * Where a fill gets the file from: the first mirror that answers. An artifact that has no readable checksum file
+     * there is advertised without a digest, which the store refuses for {@link #resource}.
+     */
+    public ContentSource source(final MavenFile file) {
+        return () -> this.mirrors.ask(mirror -> this.fetch(mirror, file));
+    }
+
+    private static boolean artifact(final MavenFile file) {
+        return file.checksum().isEmpty() && !file.signature();
+    }
+
+    private UpstreamResponse fetch(final Mirrors.Mirror mirror, final MavenFile file) throws IOException {
+        final var artifact = artifact(file);
+        final var answer = mirror.get(file.path(), "*/*", artifact ? this.largestFile : MAX_SIDECAR);
+        try {
+            requireContent(mirror, answer);
+            return artifact ? new UpstreamResponse(answer.body(), answer.length(), contentType(answer),
+                    checksumOf(mirror, file.path())) : sidecar(mirror, file, answer);
+        } catch (final IOException | RuntimeException | Error e) {
+            answer.close();
+            throw e;
+        }
+    }
+
+    private static void requireContent(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
+        final var status = answer.status();
+        final var failure = mirror.host() + ": status " + status;
+        if (status == 404 || status == 410) {
+            throw FillException.notFound(failure);
+        }
+        if (status != 200) {
+            throw new IOException(failure);
+        }
+        if (compressed(answer)) {
+            throw new IOException(failure + " with a Content-Encoding, although none was asked for");
+        }
+    }
+
+    private static boolean compressed(final UpstreamAnswer answer) {
+        return !IDENTITY.matcher(answer.headers().getOrDefault("content-encoding", "identity")).matches();
+    }
+
+    private static Optional<String> contentType(final UpstreamAnswer answer) {
+        return Optional.ofNullable(answer.headers().get("content-type"));
+    }
+
+    /**
+     * The strongest checksum that the mirror has for the artifact, none if it has no readable checksum file. A failure
+     * to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's, which then is left.
+     */
+    private static Set<Digest> checksumOf(final Mirrors.Mirror mirror, final String path) throws IOException {
+        for (final var algorithm : STRONGEST_FIRST) {
+            final var digest = offered(mirror, path, algorithm);
+            if (digest.isPresent()) {
+                return Set.of(digest.get());
+            }
+        }
+        return Set.of();
+    }
+
+    /** What the artifact's checksum file of this algorithm says, empty if there is none that can be read. */
+    private static Optional<Digest> offered(final Mirrors.Mirror mirror, final String path,
+            final DigestAlgorithm algorithm) throws IOException {
+        // The body of a status other than 200 is empty, which is no checksum.
+        try (var answer = mirror.get(path + "." + algorithm.label(), "*/*", MAX_SIDECAR)) {
+            return compressed(answer) ? Optional.empty()
+                    : Digest.parseChecksumFile(algorithm, text(answer.body().readAllBytes()));
+        }
+    }
+
+    /** Any bytes can be read this way; what is looked for is ASCII. */
+    private static String text(final byte[] bytes) {
+        return new String(bytes, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * Reads a checksum file or signature whole and checks that it is one: what is wrong here would be on record as the
+     * first use for good.
+     */
+    private static UpstreamResponse sidecar(final Mirrors.Mirror mirror, final MavenFile file,
+            final UpstreamAnswer answer) throws IOException {
+        final var bytes = answer.body().readAllBytes();
+        answer.close();
+        final var content = text(bytes);
+        final var expected = file.checksum().map(algorithm -> Digest.parseChecksumFile(algorithm, content).isPresent())
+                .orElseGet(() -> content.contains("-----BEGIN PGP "));
+        if (!expected) {
+            throw new IOException(mirror.host() + ": not the " + (file.signature() ? "signature" : "checksum file")
+                    + " that was asked for");
+        }
+        return new UpstreamResponse(new ByteArrayInputStream(bytes), OptionalLong.of(bytes.length), contentType(answer),
+                Set.of());
+    }
+
+    @Override
+    public void close() throws IOException {
+        this.mirrors.close();
+    }
+}
