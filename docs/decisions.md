@@ -983,7 +983,7 @@ ignores the limit on depth and handles namespaces regardless.
 `LimitedReader` adds what the JDK's reader lacks. That reader keeps every
 different name in memory until the end, so 14 million of them in 120 MB took 1.5
 GB of heap, and it lets one item be as long as the document. Namespaces are not
-handled, because it would take any number of declarations on one element before
+handled, because one tag would take as many declarations as fit into it before
 anything could count them; declarations are attributes instead.
 
 JSON is read with the streaming parser of `jackson-core`, which the application
@@ -1022,11 +1022,12 @@ the directory names are not seen, while a client may find them. A digest from
 the same upstream does not catch that, so an adapter that acts on an archive's
 content must not pass the original on as checked.
 
-`FillLog` withholds a parser's messages, since they can quote the document, and
-does not mark such a refusal as a security event yet: that comes with the first
-adapter. For bytes that are invalid in a document's encoding the JDK also writes
-a line to stderr, which an `XMLReporter` does not stop; it names the byte and
-quotes no text. Metadata compressed with GZIP or XZ has no reader yet
+`FillLog` withholds a parser's messages, since they can quote the document. For
+XML that hides which limit was exceeded, too. It does not mark such a refusal as
+a security event yet. Both are for the first adapter to improve. For bytes that
+are invalid in a document's encoding the JDK also writes a line to stderr, which
+an `XMLReporter` does not stop; it names the byte and quotes no text. Metadata
+compressed with GZIP or XZ has no reader yet
 ([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
 [#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
 not see every way around it: `Properties.loadFromXML`, for example, passes.

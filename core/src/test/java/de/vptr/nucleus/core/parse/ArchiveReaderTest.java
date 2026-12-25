@@ -55,6 +55,25 @@ class ArchiveReaderTest {
     }
 
     @Test
+    void readsEveryByteAsUnsigned() throws IOException {
+        try (var archive = reader(zip(List.of(Map.entry("a", "ÿ"))))) {
+            archive.next();
+            assertEquals(0xff, archive.content().read());
+        }
+    }
+
+    @Test
+    void contentEndsWithItsEntry() throws IOException {
+        try (var archive = reader(zip(ENTRIES))) {
+            archive.next();
+            final var first = archive.content();
+            archive.next();
+            assertThrows(IOException.class, first::read);
+            assertArrayEquals(new byte[] { 'P', 'K' }, archive.content().readAllBytes());
+        }
+    }
+
+    @Test
     void closesTheGivenStream() throws IOException {
         final var content = new CloseRecorder(new byte[0]);
         new ArchiveReader(content).close();

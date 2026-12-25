@@ -19,7 +19,7 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
  * Streaming readers for XML and JSON from an upstream, with limits. The limits are at least about three times the
  * largest values measured on 2026-12-25: for JSON a document of 78.7 MB, a string of 259,296 characters, nesting 7, a
  * number of 9 characters and a name of 158; for XML a document of 46 MB, depth 7, 6 attributes, a name of 18, 46
- * different names and an item of 16 KB.
+ * different names and at most 16 KB read for one item.
  *
  * <p>
  * A document can be refused after content of it was already handed out: use nothing from it until its end was reached
@@ -56,10 +56,10 @@ public final class Parsers {
     /**
      * A reader that refuses any DOCTYPE, and XML 1.1. It holds the document to {@link #MAX_XML_BYTES} bytes,
      * {@link #MAX_XML_DEPTH} nested elements, {@link #MAX_XML_ATTRIBUTES} attributes per element, {@link #MAX_XML_NAME}
-     * characters per name, {@link #MAX_XML_NAMES} different names and {@link #MAX_XML_ITEM} bytes per item: one tag
-     * with its attributes, one comment, CDATA section, processing instruction or run of white space, and the text that
-     * {@link XMLStreamReader#getElementText()} joins, counted there in characters. One text can arrive in several
-     * pieces.
+     * characters per name (an attribute's prefix and local name each), {@link #MAX_XML_NAMES} different names and about
+     * {@link #MAX_XML_ITEM} bytes per item: one tag with its attributes, one comment, CDATA section, processing
+     * instruction or run of white space outside the root, and the text that {@link XMLStreamReader#getElementText()}
+     * joins, counted there in characters. One text can arrive in several pieces.
      *
      * <p>
      * It does not handle namespaces: an element's name comes as written (<code>p:groupId</code>), an attribute's in
@@ -68,8 +68,7 @@ public final class Parsers {
      * one checks {@link XMLStreamReader#getAttributePrefix}.
      *
      * <p>
-     * Closing the reader does not close the stream, so the caller does: the JDK closes it only when it has read to the
-     * end.
+     * Closing the reader does not close the stream, so the caller does.
      *
      * @throws XMLStreamException
      *             from here or from the reader, for a document that exceeds a limit or cannot be read
@@ -79,7 +78,7 @@ public final class Parsers {
         final var factory = XMLInputFactory.newDefaultFactory();
         // "deny" refuses every DOCTYPE. SUPPORT_DTD=false alone would only skip it.
         factory.setProperty("jdk.xml.dtd.support", "deny");
-        // With namespaces, one element takes any number of declarations before anything can count them.
+        // With namespaces, one tag takes as many declarations as fit into it before anything can count them.
         factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, false);
         // A second line of defence: no external entity can be declared without a DOCTYPE, which is already refused.
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -112,8 +111,8 @@ public final class Parsers {
      *             from here or from the parser, for a document that exceeds a limit or cannot be read
      */
     public static JsonParser json(final InputStream content) throws IOException {
-        // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. It
-        // also refuses UTF-16, UTF-32 and a byte order mark, none of which RFC 8259 allows between systems.
+        // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. Read
+        // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
         return JSON.createParser(new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES), UTF_8.newDecoder()));
     }
 }

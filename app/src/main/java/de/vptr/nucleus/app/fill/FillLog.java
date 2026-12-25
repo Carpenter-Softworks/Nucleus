@@ -85,7 +85,10 @@ public final class FillLog implements FillListener, RefusalListener {
         };
     }
 
-    /** An exception that wraps another one often repeats its message, so one that is held back can be in there. */
+    /**
+     * An exception that wraps another one often repeats its message, so one that is held back can be in there. Only a
+     * complete repeat is noticed.
+     */
     private static boolean repeatsHeldBack(final Throwable reason) {
         return chain(reason).dropWhile(cause -> !isHeldBack(cause))
                 .anyMatch(cause -> String.valueOf(reason.getMessage()).contains(String.valueOf(cause.getMessage())));

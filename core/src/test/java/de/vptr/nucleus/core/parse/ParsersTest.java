@@ -16,6 +16,7 @@ import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -80,6 +81,19 @@ class ParsersTest {
         assertThrows(IOException.class, () -> readJson(padded("[", " ", MAX_JSON_BYTES + 1, "]")));
     }
 
+    /** Jackson's cache would give the same String for both, and keep it after the document. */
+    @Test
+    void jsonNamesAreNotCached() throws IOException {
+        try (var parser = Parsers.json(stream("{\"a\":0,\"a\":0}"))) {
+            parser.nextToken();
+            final var first = parser.nextFieldName();
+            parser.nextToken();
+            final var second = parser.nextFieldName();
+            assertEquals("a", second);
+            assertNotSame(first, second);
+        }
+    }
+
     @Test
     void closingTheJsonParserClosesTheStream() throws IOException {
         final var content = new CloseRecorder("0".getBytes(UTF_8));
@@ -110,6 +124,8 @@ class ParsersTest {
                         size -> repeated(size, i -> "<p" + i + ":a/>", "<r>", "</r>")),
                 limit("different attribute prefixes", MAX_XML_NAMES - 1,
                         size -> repeated(size, i -> "<r p" + i + ":a=''/>", "<r>", "</r>")),
+                limit("different names under one prefix", MAX_XML_NAMES - 1,
+                        size -> repeated(size, i -> "<r p:a" + i + "=''/>", "<r>", "</r>")),
                 limit("different targets", MAX_XML_NAMES - 1, ParsersTest::targets));
     }
 
@@ -171,7 +187,9 @@ class ParsersTest {
 
     @Test
     void elementTextStartsAtAnElement() throws XMLStreamException {
-        final var reader = Parsers.xml(stream("<r/>"));
+        final var reader = Parsers.xml(stream("<r>a</r>"));
+        reader.nextTag();
+        reader.next();
         assertThrows(XMLStreamException.class, reader::getElementText);
     }
 

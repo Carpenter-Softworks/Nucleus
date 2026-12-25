@@ -133,6 +133,9 @@ public final class ArchiveReader implements Closeable {
 
         @Override
         public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            if (!this.equals(ArchiveReader.this.content)) {
+                throw new IOException("Not the current entry");
+            }
             ArchiveReader.this.begin();
             final var read = this.entry.read(buffer, offset, length);
             ArchiveReader.this.broken = false;
