@@ -42,3 +42,21 @@ It has to report 1. With 0 nothing changed: the repository, the path or the
 digest on record is wrong.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.
+
+## Security events from fetching
+
+A line that contains "Security event" says that nucleus refused something an
+upstream did. Find out why before you change the configuration.
+
+- **A host that is not allowed:** the upstream sends downloads to a host that is
+  not in its `allowedHosts`. Registries move to other hosts now and then. Check
+  with the registry's documentation that the host is theirs, then add it. A list
+  replaces the known hosts, so name those you still need as well.
+- **An address that is not public:** the upstream's name points into a private
+  network. That is right for a registry of your own: add its range to
+  `privateAddresses`. For a public registry it means that your DNS is wrong or
+  tampered with.
+- **A certificate that was refused:** it has expired, belongs to another name or
+  comes from an unknown CA. nucleus went on to the next mirror if there is one.
+  For a registry of your own with a private CA, set `caFile`. For a public one,
+  something may be intercepting the connection.

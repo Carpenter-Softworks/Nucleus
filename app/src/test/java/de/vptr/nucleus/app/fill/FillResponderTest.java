@@ -860,8 +860,12 @@ class FillResponderTest {
             fill.join();
         }
         assertEquals(failures, this.log.entries().size(), () -> this.log.entries().toString());
-        assertTrue(this.log.entries().stream()
-                .allMatch(entry -> entry.startsWith("WARN No content: ") && entry.lines().count() == 1));
+        assertTrue(
+                this.log.entries().stream()
+                        .allMatch(entry -> entry
+                                .startsWith(entry.contains("UntrustedContentException: ")
+                                        ? "WARN Security event, no content: " : "WARN No content: ")
+                                && entry.lines().count() == 1));
     }
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {

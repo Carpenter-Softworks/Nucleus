@@ -10,9 +10,12 @@ import java.util.stream.Stream;
 
 import org.jboss.logging.Logger;
 
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.CertificateListener;
+import de.vptr.nucleus.core.upstream.FetchDeniedException;
 
 /**
  * Logs each failure at WARN as one line of bounded length: the chain of reasons, without a stack trace, and then the
@@ -24,8 +27,12 @@ import de.vptr.nucleus.core.store.ResourceKey;
  * database driver's message can name the user. A {@link RuntimeException} is a defect, and nobody keeps its message
  * free of secrets, so its place in the code is logged instead. The causes of both are held back as well, since they
  * tend to say the same. {@link ContentSource#fetch} has to keep credentials out of all other messages.
+ *
+ * <p>
+ * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
+ * refused certificate, which ends with the host instead of a resource.
  */
-public final class FillLog implements FillListener {
+public final class FillLog implements FillListener, CertificateListener {
 
     private static final Logger LOG = Logger.getLogger(FillLog.class);
     private static final int MAX_REASONS = 10;
@@ -39,7 +46,19 @@ public final class FillLog implements FillListener {
         final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
         final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
                 .collect(Collectors.joining(", caused by "));
-        LOG.warn(("No content: " + reasons + "; for " + key).replaceAll(UNSAFE, "?"));
+        final var refused = chain.stream().anyMatch(
+                reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
+        warn((refused ? "Security event, no content: " : "No content: ") + reasons + "; for " + key);
+    }
+
+    @Override
+    public void rejected(final String host, final IOException cause) {
+        // The message holds the whole chain already, so describe() would only put another class name in front.
+        warn("Security event, certificate refused: %.2000s; for %s".formatted(cause.getMessage(), host));
+    }
+
+    private static void warn(final String line) {
+        LOG.warn(line.replaceAll(UNSAFE, "?"));
     }
 
     /** The exception and its causes, which can form a circle. */
