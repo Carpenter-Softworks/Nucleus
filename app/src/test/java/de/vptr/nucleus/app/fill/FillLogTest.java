@@ -1,10 +1,12 @@
 package de.vptr.nucleus.app.fill;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
@@ -18,6 +20,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
+import javax.xml.stream.XMLStreamException;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -25,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.UpstreamClient;
@@ -134,6 +139,23 @@ class FillLogTest {
                 "IOException: message withheld, caused by SQLException: SQL state 08001, "
                         + "caused by IOException: message withheld",
                 log(new IOException("Index: " + root.getMessage(), new SQLException("The pool", "08001", root))));
+    }
+
+    @Test
+    void quotesNoDocumentThatCannotBeRead() {
+        final var json = assertThrows(IOException.class, () -> {
+            try (var parser = Parsers.json(new ByteArrayInputStream("secret".getBytes(UTF_8)))) {
+                parser.nextToken();
+            }
+        });
+        assertTrue(String.valueOf(json.getMessage()).contains("secret"), "the case this test is for");
+        assertEquals("JsonParseException: message withheld", log(json));
+        final var xml = assertThrows(XMLStreamException.class,
+                () -> Parsers.xml(new ByteArrayInputStream("<secret".getBytes(UTF_8))).nextTag());
+        assertEquals("IOException: The metadata, caused by XMLStreamException: message withheld",
+                log(new IOException("The metadata", xml)));
+        assertEquals("IOException: message withheld, caused by XMLStreamException: message withheld",
+                log(new IOException(xml)));
     }
 
     /** The JDK's own frames come first here, and its cause repeats the address. */

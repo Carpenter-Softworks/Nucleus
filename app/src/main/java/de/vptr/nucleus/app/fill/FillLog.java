@@ -8,7 +8,11 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import javax.xml.stream.XMLStreamException;
+
 import org.jboss.logging.Logger;
+
+import com.fasterxml.jackson.core.JacksonException;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -25,8 +29,9 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * Messages are shortened, and some are left out. Of an {@link SQLException} only the SQL state is logged, because a
  * database driver's message can name the user. A {@link RuntimeException} is a defect, and nobody keeps its message
- * free of secrets, so its place in the code is logged instead. The causes of both are held back as well, since they
- * tend to say the same. {@link ContentSource#fetch} has to keep credentials out of all other messages.
+ * free of secrets, so its place in the code is logged instead. A parser's message can quote the document. The causes of
+ * all of them are held back as well, since they tend to say the same. {@link ContentSource#fetch} has to keep
+ * credentials out of all other messages.
  *
  * <p>
  * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
@@ -67,7 +72,8 @@ public final class FillLog implements FillListener, RefusalListener {
     }
 
     private static boolean isHeldBack(final Throwable reason) {
-        return reason instanceof SQLException || reason instanceof RuntimeException;
+        return reason instanceof SQLException || reason instanceof RuntimeException
+                || reason instanceof JacksonException || reason instanceof XMLStreamException;
     }
 
     private static String describe(final Throwable reason, final boolean quotable) {

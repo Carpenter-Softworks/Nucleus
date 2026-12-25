@@ -1,5 +1,7 @@
 package de.vptr.nucleus.app.fixture;
 
+import static io.vertx.core.parsetools.JsonParser.newParser;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,11 +23,18 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.validation.SchemaFactory;
 import javax.xml.xpath.XPathFactory;
 
+import jakarta.json.Json;
+
+import org.apache.hc.client5.http.entity.compress.ContentCodecRegistry;
+import org.apache.hc.client5.http.entity.compress.ContentCoding;
 import org.xml.sax.InputSource;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.vertx.core.json.JsonObject;
 
 /** Deliberate ways around the readers with limits, never scanned as production code and never run. */
 public final class ParserFixture {
@@ -85,12 +94,28 @@ public final class ParserFixture {
         return new InflaterOutputStream(target);
     }
 
+    public static Object unpackedEntity() {
+        return ContentCodecRegistry.decoder(ContentCoding.GZIP);
+    }
+
     public static Object jsonFactory() {
         return new JsonFactory();
     }
 
-    public static Object jsonBuilder() {
-        return JsonFactory.builder();
+    public static Object objectMapper() {
+        return new ObjectMapper();
+    }
+
+    public static Object jakartaJson(final InputStream content) {
+        return Json.createReader(content);
+    }
+
+    public static Object vertxJson(final String content) {
+        return new JsonObject(content);
+    }
+
+    public static Object vertxParser() {
+        return newParser();
     }
 
     /** No violation: a reader that was made with limits can be used anywhere. */
