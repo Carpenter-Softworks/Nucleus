@@ -74,9 +74,9 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- The ArchUnit fences. The Mutiny in ThreadingModelTest's fixture comes through
-         quarkus-rest: declaring mutiny here at test scope would demote it off the runtime
-         classpath. -->
+    <!-- The ArchUnit fences. What their fixtures use beyond the JDK (Mutiny, Vert.x, Jackson,
+         jakarta.json, HttpClient) comes through other dependencies: declaring it here at test
+         scope would demote it off the runtime classpath. -->
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit</artifactId>
@@ -105,6 +105,15 @@
     </testResources>
     <pluginManagement>
       <plugins>
+        <!-- LoopbackHostIT runs in every make test: only the packaged application has the prod profile. make install
+             passes skipTests, which failsafe does not read by itself. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <configuration>
+            <skipITs>${skipTests}</skipITs>
+          </configuration>
+        </plugin>
         <!-- The root's checkstyle-suppressions.xml, as for every module. -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>

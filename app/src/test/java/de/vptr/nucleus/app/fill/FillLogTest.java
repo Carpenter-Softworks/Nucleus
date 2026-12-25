@@ -1,30 +1,44 @@
 package de.vptr.nucleus.app.fill;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.security.cert.CertificateException;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import javax.xml.stream.XMLStreamException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.Mirrors;
@@ -67,6 +81,28 @@ class FillLogTest {
     }
 
     @Test
+    void namesTheCopyThatStandsInForFailedRefresh() {
+        try (var log = new LogCapture()) {
+            new FillLog().stale(KEY, Instant.parse("2026-12-25T10:11:12Z"),
+                    new IOException("The fill", new TimeoutException("too\nslow")));
+            assertEquals(
+                    List.of("WARN Refresh failed, serving the copy of 2026-12-25T10:11:12Z: IOException: The fill, "
+                            + "caused by TimeoutException: too?slow" + END),
+                    log.entries());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, kept", "false, dropped" })
+    void marksRemovalUpstreamAsSecurityEvent(final boolean kept, final String told) {
+        try (var log = new LogCapture()) {
+            new FillLog().gone(KEY, kept, new IOException("upstream.example: 404"));
+            assertEquals(List.of("WARN Security event, removed upstream, copy " + told
+                    + ": IOException: upstream.example: 404" + END), log.entries());
+        }
+    }
+
+    @Test
     void marksSecurityEvents() throws GeneralSecurityException, IOException {
         for (final var event : List.of(new UntrustedContentException("wrong digest"), denied())) {
             for (final var failure : List.of(event, new IOException(event),
@@ -75,6 +111,80 @@ class FillLogTest {
                 assertTrue(entry.startsWith("WARN Security event, no content: ") && entry.endsWith(END), entry);
                 assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
             }
+        }
+    }
+
+    /** A refusal as the fills and requests report it. */
+    private static IOException denial(final String rule) {
+        return new IOException("A deny rule names the resource", new DeniedException(rule));
+    }
+
+    private static ResourceKey key(final String repository, final String path) {
+        return new ResourceKey(repository, "https://upstream.example", path);
+    }
+
+    @Test
+    void namesTheRuleAsSecurityEvent() {
+        assertEquals("WARN Security event, no content: IOException: A deny rule names the resource, caused by "
+                + "DeniedException: A deny rule names a" + END, log(KEY, denial("a")));
+    }
+
+    @Test
+    void logsOneDenialOfRuleEachHour() {
+        final var nanos = new AtomicLong(Long.MAX_VALUE - 1);
+        final var fillLog = new FillLog(nanos::get);
+        try (var log = new LogCapture()) {
+            for (var i = 0; i < 5; i++) {
+                fillLog.failed(key("releases", "a/" + i), denial("a"));
+            }
+            assertEquals(1, log.entries().size());
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.failed(KEY, denial("a"));
+            assertEquals(1, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.failed(KEY, denial("a"));
+            fillLog.failed(KEY, denial("a"));
+            assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void eachRuleOfEachRepositoryHasLinesOfItsOwn() {
+        final var fillLog = new FillLog(() -> 0);
+        try (var log = new LogCapture()) {
+            fillLog.failed(KEY, denial("a"));
+            fillLog.failed(KEY, denial("b"));
+            fillLog.failed(key("snapshots", "a"), denial("a"));
+            assertEquals(3, log.entries().size());
+            // Other failures are not held back.
+            fillLog.failed(KEY, new IOException("reset"));
+            fillLog.failed(KEY, new IOException("reset"));
+            assertEquals(5, log.entries().size());
+        }
+    }
+
+    /**
+     * No thread goes on before all of them have read the clock. Even so, a look at the last line's time and a note of
+     * the new one that are two steps would only now and then log twice here.
+     */
+    @Test
+    void logsDenialsThatComeAtOnceOnce() throws Exception {
+        final var start = new CyclicBarrier(8);
+        final var fillLog = new FillLog(() -> {
+            try {
+                start.await(10, TimeUnit.SECONDS);
+            } catch (final InterruptedException | BrokenBarrierException | TimeoutException e) {
+                throw new IllegalStateException(e);
+            }
+            return 0;
+        });
+        try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var calls = IntStream.range(0, start.getParties())
+                    .mapToObj(_ -> executor.submit(() -> fillLog.failed(KEY, denial("a")))).toList();
+            for (final var call : calls) {
+                call.get();
+            }
+            assertEquals(1, log.entries().size());
         }
     }
 
@@ -147,6 +257,23 @@ class FillLogTest {
                 "IOException: message withheld, caused by SQLException: SQL state 08001, "
                         + "caused by IOException: message withheld",
                 log(new IOException("Index: " + root.getMessage(), new SQLException("The pool", "08001", root))));
+    }
+
+    @Test
+    void quotesNoDocumentThatCannotBeRead() {
+        final var json = assertThrows(IOException.class, () -> {
+            try (var parser = Parsers.json(new ByteArrayInputStream("secret".getBytes(UTF_8)))) {
+                parser.nextToken();
+            }
+        });
+        assertTrue(String.valueOf(json.getMessage()).contains("secret"), "the case this test is for");
+        assertEquals("JsonParseException: message withheld", log(json));
+        final var xml = assertThrows(XMLStreamException.class,
+                () -> Parsers.xml(new ByteArrayInputStream("<secret".getBytes(UTF_8))).nextTag());
+        assertEquals("IOException: The metadata, caused by XMLStreamException: message withheld",
+                log(new IOException("The metadata", xml)));
+        assertEquals("IOException: message withheld, caused by XMLStreamException: message withheld",
+                log(new IOException(xml)));
     }
 
     /** The JDK's own frames come first here, and its cause repeats the address. */

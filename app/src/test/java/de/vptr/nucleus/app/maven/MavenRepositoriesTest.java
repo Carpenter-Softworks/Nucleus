@@ -8,24 +8,26 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
 import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 
 /** A repository that cannot be set up, which stops the start. */
 class MavenRepositoriesTest {
 
-    private static final List<Repository> REPOSITORIES =
-            Stream.of("first", "second", "third")
-                    .map(name -> new Repository(name, Format.MAVEN,
-                            URI.create("https://maven.example.org/" + name + "/"), List.of(), Optional.empty()))
-                    .toList();
+    private static final List<Repository> REPOSITORIES = Stream.of("first", "second", "third")
+            .map(name -> new Repository(name, Format.MAVEN, URI.create("https://maven.example.org/" + name + "/"),
+                    List.of(), Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of()))
+            .toList();
 
     private final List<String> events = new ArrayList<>();
 

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
@@ -20,9 +21,14 @@ final class Fence {
     }
 
     static void assertProductionKeeps(final ArchRule rule) {
-        final var production = new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
-                .importPackages("de.vptr.nucleus");
+        final var production = production();
         assertDoesNotThrow(() -> rule.check(production));
+    }
+
+    /** The production classes of both modules. */
+    static JavaClasses production() {
+        return new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
+                .importPackages("de.vptr.nucleus");
     }
 
     /** Checks that the rule reports the fixture and, of its methods, exactly these. */

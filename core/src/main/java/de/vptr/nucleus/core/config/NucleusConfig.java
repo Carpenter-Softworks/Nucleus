@@ -5,13 +5,17 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
-/** The content of the configuration file. */
-public record NucleusConfig(List<Repository> repositories, Store store) {
+import de.vptr.nucleus.core.digest.Digest;
+
+/** The content of the configuration file. The {@code deniedDigests} are for all repositories. */
+public record NucleusConfig(List<Repository> repositories, Store store, Set<Digest> deniedDigests) {
 
     public NucleusConfig {
         repositories = List.copyOf(repositories);
+        deniedDigests = Set.copyOf(deniedDigests);
     }
 
     /**

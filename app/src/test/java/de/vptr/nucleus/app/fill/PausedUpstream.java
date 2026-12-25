@@ -24,6 +24,7 @@ final class PausedUpstream implements ContentSource {
     private final byte[] declared;
     private boolean silent;
     private boolean declaresLength = true;
+    private boolean declaresDigest = true;
     private Optional<String> contentType = Optional.empty();
 
     /** Sends one content and declares the length and digest of another. */
@@ -43,6 +44,11 @@ final class PausedUpstream implements ContentSource {
 
     PausedUpstream withoutLength() {
         this.declaresLength = false;
+        return this;
+    }
+
+    PausedUpstream withoutDigest() {
+        this.declaresDigest = false;
         return this;
     }
 
@@ -67,7 +73,7 @@ final class PausedUpstream implements ContentSource {
         digester.update(this.declared, 0, this.declared.length);
         return new UpstreamResponse(new Body(),
                 this.declaresLength ? OptionalLong.of(this.declared.length) : OptionalLong.empty(), this.contentType,
-                Set.of(digester.verify()));
+                this.declaresDigest ? Set.of(digester.verify()) : Set.of());
     }
 
     private final class Body extends ByteArrayInputStream {

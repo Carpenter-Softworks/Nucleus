@@ -1,0 +1,33 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	https_port 8443
+	# Never a public CA. Without the first line, Caddy asks one for a certificate for each name in
+	# PROXY_HOSTS that the certificate files do not cover. Without the second, it asks the files' CA
+	# whether the certificate was revoked.
+	cert_issuer internal
+	ocsp_stapling off
+	servers {
+		protocols h1 h2
+	}
+}
+
+# The catch-all passes unknown hosts on, so that nucleus refuses them with a 421. With named sites
+# only, Caddy answers them itself with an empty 200.
+{$PROXY_HOSTS} https:// {
+	tls {$PROXY_TLS}
+	reverse_proxy nucleus-front:8080 {
+		# Caddy overwrites X-Forwarded-For. With any of these three, Quarkus replaces the port in Host:
+		# a wrong port is accepted, and a publicUrl with a port of its own gets a 421. nucleus builds
+		# no link from the request.
+		header_up -X-Forwarded-Proto
+		header_up -X-Forwarded-Ssl
+		header_up -X-Forwarded-Port
+		transport http {
+			# Otherwise Caddy asks for gzip and decompresses it, which drops Content-Length, and an
+			# HTTP/1.0 client can then take a cut-off file for a whole one.
+			compression off
+		}
+	}
+}

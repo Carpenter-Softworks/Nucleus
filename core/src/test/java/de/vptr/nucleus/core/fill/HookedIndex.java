@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
@@ -27,6 +28,7 @@ final class HookedIndex implements CacheIndex {
     private volatile Hook afterFind = NOTHING;
     private volatile Hook beforePublish = NOTHING;
     private volatile Hook afterPublish = NOTHING;
+    private volatile Hook beforeForget = NOTHING;
 
     /** Acts once, after the next search of the index and before its result is used. */
     void afterNextFind(final Hook hook) {
@@ -42,6 +44,15 @@ final class HookedIndex implements CacheIndex {
 
     void afterPublish(final Hook hook) {
         this.afterPublish = hook;
+    }
+
+    void beforeForget(final Hook hook) {
+        this.beforeForget = hook;
+    }
+
+    /** Moves the time the entry was fetched back, as if that much time had passed. */
+    void age(final ResourceKey key, final Duration age) {
+        this.index.age(key, age);
     }
 
     void evict(final ResourceKey key) {
@@ -65,6 +76,12 @@ final class HookedIndex implements CacheIndex {
         this.beforePublish.run();
         this.index.publish(key, entry);
         this.afterPublish.run();
+    }
+
+    @Override
+    public void forget(final ResourceKey key) throws IOException {
+        this.beforeForget.run();
+        this.index.forget(key);
     }
 
     @Override

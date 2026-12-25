@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
@@ -49,6 +50,7 @@ import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.StoreLimits;
 import de.vptr.nucleus.core.upstream.RefusalListener;
@@ -120,9 +122,10 @@ class MavenRepositoryTest {
 
     private static MavenRepository repository(final List<Upstream> mirrors, final long largestFile,
             final RefusalListener listener) throws GeneralSecurityException, IOException {
-        return new MavenRepository(new Repository("releases", Format.MAVEN,
-                URI.create("https://nucleus.example/maven/"), mirrors, Optional.empty()), largestFile, listener,
-                Duration.ofMinutes(1));
+        return new MavenRepository(
+                new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"), mirrors,
+                        Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of()),
+                largestFile, listener, Duration.ofMinutes(1));
     }
 
     private static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
@@ -433,6 +436,53 @@ class MavenRepositoryTest {
         }
     }
 
+    private static CacheFills fills(final Path root, final Digest... denied) throws IOException {
+        return new CacheFills(BlobStore.open(root, new InMemoryCacheIndex(),
+                new StoreLimits(Long.MAX_VALUE, Map.of(), 0), new DenyRules(Set.of(denied), Map.of())),
+                FillLimits.defaults(), (key, cause) -> {
+                }, Thread::startVirtualThread);
+    }
+
+    private static FillException refusal(final CacheFills fills, final MavenRepository repository) {
+        try (var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {
+            return assertThrows(FillException.class, request::open);
+        }
+    }
+
+    /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */
+    @ParameterizedTest
+    @CsvSource({ "404, 1", "503, 4" })
+    void remembersOnlyWhatTheFirstMirrorDoesNotHave(final int first, final int requests, @TempDir final Path root)
+            throws Exception {
+        final var fills = fills(root);
+        try (var server = serving(Map.of("/one/" + JAR, status(first)));
+                var repository = repository(server, 1000, "/one/", "/two/")) {
+            for (var i = 0; i < 2; i++) {
+                assertEquals(FillException.Reason.NOT_FOUND, refusal(fills, repository).reason());
+            }
+            assertEquals(requests, server.requests().size());
+        }
+    }
+
+    /** The repository's own freshness, which is zero here, is for content that can change. */
+    @ParameterizedTest
+    @ValueSource(strings = { "", ".sha1", ".asc" })
+    void asksForStoredFilesOnlyOnce(final String suffix, @TempDir final Path root) throws Exception {
+        final var file = new MavenFile(JAR + suffix);
+        final var fills = fills(root);
+        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(hex("SHA-1")),
+                "/" + JAR + ".asc", file("-----BEGIN PGP SIGNATURE-----"))); var repository = repository(server)) {
+            var asked = 0;
+            for (var i = 0; i < 2; i++) {
+                try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
+                    request.open().close();
+                }
+                asked = i == 0 ? server.requests().size() : asked;
+            }
+            assertEquals(asked, server.requests().size());
+        }
+    }
+
     private static Stream<String> checksums() {
         return Stream.of(hex("SHA-1"), "0".repeat(40), "");
     }
@@ -443,10 +493,7 @@ class MavenRepositoryTest {
     void storeRefusesArtifactWithoutRightChecksum(final String checksum, @TempDir final Path root) throws Exception {
         final var files = checksum.isEmpty() ? Map.of("/" + JAR, file(CONTENT))
                 : Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(checksum));
-        final var fills = new CacheFills(
-                BlobStore.open(root, new InMemoryCacheIndex(), new StoreLimits(Long.MAX_VALUE, Map.of(), 0)),
-                FillLimits.defaults(), (key, cause) -> {
-                }, Thread::startVirtualThread);
+        final var fills = fills(root);
         try (var server = serving(files);
                 var repository = repository(server);
                 var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {

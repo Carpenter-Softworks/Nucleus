@@ -35,6 +35,12 @@ public interface CacheIndex {
     void publish(ResourceKey key, CacheEntry entry) throws IOException;
 
     /**
+     * Removes the entry under exactly this key, if there is one, and nothing else: the history stays, and content that
+     * no entry refers to any more is left for {@link #collect}.
+     */
+    void forget(ResourceKey key) throws IOException;
+
+    /**
      * The content that entries refer to, each digest once with its size, unused for longest first: of one repository,
      * or of all without one. The most recent use of any of those entries counts for the content, and a publication is a
      * use.

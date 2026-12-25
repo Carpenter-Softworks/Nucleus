@@ -125,7 +125,7 @@ class UpstreamDeadlineTest {
     private static void assertBodyTooLong(final TestUpstream server, final UpstreamAnswer answer)
             throws InterruptedException {
         final var failure = assertTimeoutPreemptively(SAFETY,
-                () -> assertThrows(IOException.class, () -> answer.body().readAllBytes()));
+                () -> assertThrows(BrokenBodyException.class, () -> answer.body().readAllBytes()));
 
         assertEquals("up.test:" + server.port() + ": the body took too long", failure.getMessage());
         // Before the answer is closed, which would end the connection too.

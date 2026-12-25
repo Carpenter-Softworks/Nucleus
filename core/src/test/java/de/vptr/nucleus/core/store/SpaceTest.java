@@ -17,6 +17,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -54,7 +55,7 @@ class SpaceTest {
     private Path root;
 
     private static Resource resource(final String repository, final String path) {
-        return new Resource(new ResourceKey(repository, "https://upstream.example", path), false,
+        return new Resource(new ResourceKey(repository, "https://upstream.example", path), BlobStoreTest.CHANGING,
                 Verification.UNVERIFIED);
     }
 
@@ -67,7 +68,7 @@ class SpaceTest {
     }
 
     private BlobStore open(final long total) throws IOException {
-        return BlobStore.open(this.root, this.index, total(total));
+        return BlobStore.open(this.root, this.index, total(total), BlobStoreTest.NO_RULES);
     }
 
     private static void write(final StagedBlob staged, final String text) throws IOException {
@@ -140,6 +141,13 @@ class SpaceTest {
         }
     }
 
+    /** Waits until the thread waits for something, or is over. */
+    static void awaitParked(final Thread thread) {
+        while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(thread.getState())) {
+            Thread.onSpinWait();
+        }
+    }
+
     @Test
     void oldestContentGoesFirst() throws IOException {
         final var store = this.open(30);
@@ -170,7 +178,8 @@ class SpaceTest {
 
     @Test
     void sharedContentCountsInEachRepositoryAndOnceOverall() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(25, Map.of("a", 10L, "b", 10L), 0));
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(25, Map.of("a", 10L, "b", 10L), 0),
+                BlobStoreTest.NO_RULES);
         final var inA = resource("a", "x");
         final var inB = resource("b", "x");
         final var more = resource("c", "more");
@@ -184,7 +193,8 @@ class SpaceTest {
 
     @Test
     void fileAnotherRepositoryUsesStays() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(100, Map.of("a", 10L, "b", 10L), 0));
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(100, Map.of("a", 10L, "b", 10L), 0),
+                BlobStoreTest.NO_RULES);
         final var inA = resource("a", "x");
         final var inB = resource("b", "x");
         final var next = resource("a", "next");
@@ -210,6 +220,50 @@ class SpaceTest {
         assertEquals(List.of("kept", "changing", "added"), found(store, kept, changing, added));
         assertFalse(Files.exists(replaced.file()));
         this.assertConsistent();
+    }
+
+    @Test
+    void forgottenContentGoesBeforeAnythingIsEvicted() throws IOException {
+        final var store = this.open(20);
+        final var kept = resource("kept");
+        final var gone = resource("gone");
+        final var added = resource("added");
+        store(store, kept, "kkkkkkkk");
+        final var forgotten = store(store, gone, "gggggggg");
+        store.forget(gone.key());
+        store(store, added, "aaaaaaaa");
+        assertEquals(List.of("kept", "added"), found(store, kept, gone, added));
+        assertFalse(Files.exists(forgotten.file()));
+        this.assertConsistent();
+    }
+
+    /** Forgotten between a collection and the look that follows it, content would take room that nobody counts. */
+    @Test
+    void entryForgottenWhileRoomIsMadeStaysCounted() throws Exception {
+        final var kept = resource("kept");
+        final var changing = resource("changing");
+        final var opened = new CompletableFuture<BlobStore>();
+        final var forgetting = new FutureTask<Void>(() -> {
+            opened.join().forget(kept.key());
+            return null;
+        });
+        final var started = new AtomicBoolean();
+        final var steps = new RecordingSteps(this.root, this.index, step -> {
+            if (step.startsWith("delete") && !started.getAndSet(true)) {
+                awaitParked(Thread.ofVirtual().start(forgetting));
+            }
+        });
+        final var store = BlobStore.open(this.root, steps, total(10), BlobStoreTest.NO_RULES, steps);
+        opened.complete(store);
+        store(store, changing, "11");
+        store(store, changing, "22");
+        store(store, kept, "kkkk");
+        store(store, resource("first"), "ffff");
+        forgetting.get();
+        store(store, resource("second"), "ssss");
+        try (var files = Files.walk(this.root.resolve("blobs"))) {
+            assertTrue(files.filter(Files::isRegularFile).mapToLong(file -> file.toFile().length()).sum() <= 10);
+        }
     }
 
     @Test
@@ -245,11 +299,11 @@ class SpaceTest {
             if (step.startsWith("commit") && pending.getAndSet(false)) {
                 final var sha256 = new Digest(DigestAlgorithm.SHA256, step.substring(step.lastIndexOf(':') + 1));
                 this.index.publish(resource.key(),
-                        new CacheEntry(sha256, size, Verification.UNVERIFIED, Optional.empty()));
+                        new CacheEntry(sha256, size, Verification.UNVERIFIED, Optional.empty(), Instant.now()));
                 throw new IOException("commit");
             }
         });
-        return BlobStore.open(this.root, steps, total(10), steps);
+        return BlobStore.open(this.root, steps, total(10), BlobStoreTest.NO_RULES, steps);
     }
 
     @Test
@@ -283,7 +337,7 @@ class SpaceTest {
                 throw new IOException(failing);
             }
         });
-        return BlobStore.open(this.root, steps, total(10), steps);
+        return BlobStore.open(this.root, steps, total(10), BlobStoreTest.NO_RULES, steps);
     }
 
     /** Both files lost their entries before the first deletion failed, and still take their room. */
@@ -308,7 +362,8 @@ class SpaceTest {
     @ParameterizedTest
     @ValueSource(longs = { 11, Long.MAX_VALUE })
     void contentLargerThanItsLimitEvictsNothing(final long length) throws IOException {
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(10, Map.of("small", 5L), 0));
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(10, Map.of("small", 5L), 0),
+                BlobStoreTest.NO_RULES);
         final var kept = resource("kept");
         store(store, kept, "kkkkk");
         assertTooLarge(store, resource("new"), length);
@@ -320,7 +375,8 @@ class SpaceTest {
     @ParameterizedTest
     @ValueSource(strings = { "releases", "small" })
     void noRoomBesideRunningDownloadsEvictsNothing(final String repository) throws IOException {
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(20, Map.of("small", 10L), 0));
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(20, Map.of("small", 10L), 0),
+                BlobStoreTest.NO_RULES);
         final var kept = resource(repository, "kept");
         store(store, kept, "k");
         try (var running = store.stage(resource(repository, "running"), Set.of());
@@ -356,7 +412,8 @@ class SpaceTest {
     @Test
     void reserveIsKeptFreeAndHitsAreFound() throws IOException {
         final var stored = store(this.open(10), resource("kept"), "kkkk");
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(10, Map.of(), Long.MAX_VALUE));
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(10, Map.of(), Long.MAX_VALUE),
+                BlobStoreTest.NO_RULES);
         assertEquals(Optional.of(stored), store.find(resource("kept")));
         try (var staged = store.stage(resource("new"), Set.of())) {
             assertInstanceOf(StoreFullException.class, assertThrows(IOException.class, () -> write(staged, "n")));
@@ -374,7 +431,8 @@ class SpaceTest {
                 return 100;
             }
         };
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(1000, Map.of(), 90), disk);
+        final var store = BlobStore.open(this.root, this.index, new StoreLimits(1000, Map.of(), 90),
+                BlobStoreTest.NO_RULES, disk);
         try (var running = store.stage(resource("running"), Set.of());
                 var next = store.stage(resource("next"), Set.of())) {
             running.expect(10);
@@ -387,8 +445,8 @@ class SpaceTest {
     void reopenedStoreCountsWhatItHolds() throws IOException {
         final var limits = new StoreLimits(100, Map.of("releases", 10L), 0);
         final var old = resource("old");
-        store(BlobStore.open(this.root, this.index, limits), old, "oooooooo");
-        final var store = BlobStore.open(this.root, this.index, limits);
+        store(BlobStore.open(this.root, this.index, limits, BlobStoreTest.NO_RULES), old, "oooooooo");
+        final var store = BlobStore.open(this.root, this.index, limits, BlobStoreTest.NO_RULES);
         store(store, resource("new"), "nnnnnnnn");
         assertEquals(Optional.empty(), store.find(old));
         this.assertConsistent();
@@ -412,13 +470,10 @@ class SpaceTest {
         });
         final var steps = new RecordingSteps(this.root, this.index, step -> {
             if (step.startsWith("commit") && holding.get()) {
-                final var evictor = Thread.ofVirtual().start(eviction);
-                while (EnumSet.of(Thread.State.NEW, Thread.State.RUNNABLE).contains(evictor.getState())) {
-                    Thread.onSpinWait();
-                }
+                awaitParked(Thread.ofVirtual().start(eviction));
             }
         });
-        final var store = BlobStore.open(this.root, steps, total(12), steps);
+        final var store = BlobStore.open(this.root, steps, total(12), BlobStoreTest.NO_RULES, steps);
         opened.complete(store);
         store(store, changing, "xxxx");
         store(store, changing, "yyyy");
@@ -478,7 +533,7 @@ class SpaceTest {
                 awaitState(holder, Thread.State.WAITING);
             }
         });
-        final var store = BlobStore.open(this.root, steps, total(12), disk);
+        final var store = BlobStore.open(this.root, steps, total(12), BlobStoreTest.NO_RULES, disk);
         opened.complete(store);
         store(store, changing, "xxxx");
         store(store, changing, "yyyy");
@@ -538,7 +593,7 @@ class SpaceTest {
                 return 5;
             }
         };
-        final var store = BlobStore.open(this.root, this.index, total(100), disk);
+        final var store = BlobStore.open(this.root, this.index, total(100), BlobStoreTest.NO_RULES, disk);
         store(store, resource("a"), "aaaa");
         store(store, resource("b"), "bbbb");
         store(store, resource("c"), "cccc");
@@ -551,7 +606,7 @@ class SpaceTest {
     /** The disk has 10 bytes free and the download is 50 long: the content that goes for it makes the rest. */
     @Test
     void fullStoreOnNearlyFullDiskTakesContentThatOldContentMakesRoomFor() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, total(100), this.disk(110));
+        final var store = BlobStore.open(this.root, this.index, total(100), BlobStoreTest.NO_RULES, this.disk(110));
         for (var i = 0; i < 10; i++) {
             store(store, resource("r" + i), String.valueOf(i).repeat(10));
         }
@@ -568,7 +623,7 @@ class SpaceTest {
 
     @Test
     void writtenBytesCountOnceAgainstTheDisk() throws IOException {
-        final var store = BlobStore.open(this.root, this.index, total(1000), this.disk(100));
+        final var store = BlobStore.open(this.root, this.index, total(1000), BlobStoreTest.NO_RULES, this.disk(100));
         try (var running = store.stage(resource("running"), Set.of());
                 var next = store.stage(resource("next"), Set.of());
                 var last = store.stage(resource("last"), Set.of())) {
@@ -586,7 +641,8 @@ class SpaceTest {
     @Test
     void downloadStopsBeforeItTakesWhatIsToStayFree() throws IOException {
         final var disk = this.disk(60);
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(100, Map.of(), 10), disk);
+        final var store =
+                BlobStore.open(this.root, this.index, new StoreLimits(100, Map.of(), 10), BlobStoreTest.NO_RULES, disk);
         for (var i = 0; i < 9; i++) {
             store(store, resource("r" + i), "xxxxxxxxxx");
         }
@@ -610,7 +666,8 @@ class SpaceTest {
             store(before, resources[i], String.valueOf(i).repeat(10));
         }
         final var disk = this.disk(130);
-        final var store = BlobStore.open(this.root, this.index, new StoreLimits(20, Map.of(), 50), disk);
+        final var store =
+                BlobStore.open(this.root, this.index, new StoreLimits(20, Map.of(), 50), BlobStoreTest.NO_RULES, disk);
         store(store, resource("new"), "nnnnn");
         assertEquals(List.of("r9"), found(store, resources));
         assertEquals(115, disk.usableSpace(this.root));
@@ -622,7 +679,7 @@ class SpaceTest {
     void downloadInFullStoreRemovesContentOncePerTenthOfTheLimit() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var store = BlobStore.open(this.root, steps, total(100), steps);
+        final var store = BlobStore.open(this.root, steps, total(100), BlobStoreTest.NO_RULES, steps);
         for (var i = 0; i < 100; i++) {
             store(store, resource("r" + i), String.valueOf((char) i));
         }
@@ -670,7 +727,7 @@ class SpaceTest {
                 throw new IOException(failing);
             }
         });
-        final var store = BlobStore.open(this.root, steps, total(10), steps);
+        final var store = BlobStore.open(this.root, steps, total(10), BlobStoreTest.NO_RULES, steps);
         oldest.complete(store(store, resource("a"), "aaaaa").entry().sha256());
         store(store, resource("b"), "bbbbb");
         assertThrows(IOException.class, () -> store(store, resource("c"), "c"));

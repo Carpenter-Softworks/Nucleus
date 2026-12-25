@@ -52,6 +52,20 @@ class MirrorsTest {
     }
 
     @Test
+    void tellsTheFirstFromTheOthers() throws IOException, GeneralSecurityException {
+        final var first = new ArrayList<Boolean>();
+        try (var server = TestUpstream.answering(ok("content"));
+                var mirrors =
+                        mirrors(mirrorAt(server, "/one/"), mirrorAt(server, "/two/"), mirrorAt(server, "/three/"))) {
+            assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(mirror -> {
+                first.add(mirror.first());
+                throw new UpstreamUnavailableException("down");
+            }));
+        }
+        assertEquals(List.of(true, false, false), first);
+    }
+
+    @Test
     void endsAtNotFound() throws IOException, GeneralSecurityException {
         try (var first = TestUpstream.answering(response(404, "", "Content-Length: 0"));
                 var second = TestUpstream.answering(ok("two"));

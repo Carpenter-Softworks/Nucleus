@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -34,7 +35,8 @@ public final class ConfigLoader {
     private static final int HTTPS_PORT = 443;
     private static final int MAX_PORT = 65_535;
 
-    private static final Pattern SIZE = Pattern.compile("(0*[1-9][0-9]*) (MiB|GiB|TiB)");
+    private static final Duration DEFAULT_TTL = Duration.ofMinutes(10);
+    private static final Duration DEFAULT_MAX_STALE = Duration.ofDays(7);
 
     /** A character outside printable ASCII, an escape, a semicolon, an empty segment or a dot segment. */
     private static final Pattern NOT_PLAIN = Pattern.compile("[^ -~]|[%;]|//|/\\.\\.?(/|$)");
@@ -52,7 +54,7 @@ public final class ConfigLoader {
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root = YamlNode.read(file).only("repositories", "store");
+        final var root = YamlNode.read(file).only("repositories", "store", "deniedDigests");
         root.get("repositories").mapping().forEach((name, node) -> {
             final var repository = repository(name, node, environment);
             final var owner = owners.putIfAbsent(repository.publicUrl(), name);
@@ -61,30 +63,27 @@ public final class ConfigLoader {
             }
             repositories.add(repository);
         });
-        return new NucleusConfig(repositories, store(root.get("store")));
+        return new NucleusConfig(repositories, store(root.get("store")),
+                DeniedContent.digests(root.find("deniedDigests")));
     }
 
     private static Store store(final YamlNode node) {
         node.only("directory", "quota");
-        return new Store(absolutePath(node.get("directory")), size(node.get("quota")));
+        return new Store(absolutePath(node.get("directory")), Quantities.size(node.get("quota")));
     }
 
-    /** A size such as {@code 20 GiB}, in bytes. */
-    private static long size(final YamlNode node) {
-        final var size = SIZE.matcher(node.text());
-        if (!size.matches()) {
-            throw node.error("must be a whole number of MiB, GiB or TiB above zero, such as 20 GiB");
-        }
-        final var unit = switch (size.group(2)) {
-            case "MiB" -> 1L << 20;
-            case "GiB" -> 1L << 30;
-            default -> 1L << 40;
+    private static Freshness freshness(final YamlNode repository) {
+        return new Freshness(repository.find("ttl").map(Quantities::duration).orElse(DEFAULT_TTL),
+                repository.find("maxStale").map(Quantities::duration).orElse(DEFAULT_MAX_STALE),
+                repository.find("whenRemoved").map(ConfigLoader::keepRemoved).orElse(false));
+    }
+
+    private static boolean keepRemoved(final YamlNode node) {
+        return switch (node.text()) {
+            case "stop" -> false;
+            case "keep" -> true;
+            default -> throw node.error("must be stop or keep");
         };
-        try {
-            return Math.multiplyExact(Long.parseLong(size.group(1)), unit);
-        } catch (final NumberFormatException | ArithmeticException _) { // the former quotes the digits
-            throw node.error("is too large");
-        }
     }
 
     private static Path absolutePath(final YamlNode node) {
@@ -102,9 +101,10 @@ public final class ConfigLoader {
 
     private static Repository repository(final String name, final YamlNode node,
             final Map<String, String> environment) {
-        node.only("format", "publicUrl", "upstreams", "quota");
+        node.only("format", "publicUrl", "upstreams", "quota", "ttl", "maxStale", "whenRemoved", "deniedPaths");
         return new Repository(name, format(node.get("format")), url(node.get("publicUrl")),
-                upstreams(node.get("upstreams"), environment), node.find("quota").map(ConfigLoader::size));
+                upstreams(node.get("upstreams"), environment), node.find("quota").map(Quantities::size),
+                freshness(node), DeniedContent.paths(node.find("deniedPaths")));
     }
 
     private static Format format(final YamlNode node) {

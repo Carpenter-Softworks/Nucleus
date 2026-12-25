@@ -14,18 +14,20 @@ import org.junit.jupiter.params.provider.CsvSource;
 class FillLimitsTest {
 
     @ParameterizedTest
-    @CsvSource({ "0, 1, 1, 1, 1, PT0S, PT0S, 0", "1, 0, 1, 1, 1, PT0S, PT0S, 0", "1, 1, 0, 1, 1, PT0S, PT0S, 0",
-            "1, 1, 1, 0, 1, PT0S, PT0S, 0", "1, 1, 1, 1, -1, PT0S, PT0S, 0", "1, 1, 1, 1, 1, PT-1S, PT0S, 0",
-            "1, 1, 1, 1, 1, PT0S, PT-1S, 0", "1, 1, 1, 1, 1, PT0S, PT0S, -1" })
+    @CsvSource({ "0, 1, 1, 1, 1, PT0S, PT0S, 0, PT0S", "1, 0, 1, 1, 1, PT0S, PT0S, 0, PT0S",
+            "1, 1, 0, 1, 1, PT0S, PT0S, 0, PT0S", "1, 1, 1, 0, 1, PT0S, PT0S, 0, PT0S",
+            "1, 1, 1, 1, -1, PT0S, PT0S, 0, PT0S", "1, 1, 1, 1, 1, PT-1S, PT0S, 0, PT0S",
+            "1, 1, 1, 1, 1, PT0S, PT-1S, 0, PT0S", "1, 1, 1, 1, 1, PT0S, PT0S, -1, PT0S",
+            "1, 1, 1, 1, 1, PT0S, PT0S, 0, PT-1S" })
     void everyLimitIsChecked(final int fills, final int perClient, final int perUpstream, final int pending,
-            final int readers, final Duration wait, final Duration duration, final long bytes) {
+            final int readers, final Duration wait, final Duration duration, final long bytes, final Duration refresh) {
         assertThrows(IllegalArgumentException.class,
-                () -> new FillLimits(fills, perClient, perUpstream, pending, readers, wait, duration, bytes));
+                () -> new FillLimits(fills, perClient, perUpstream, pending, readers, wait, duration, bytes, refresh));
     }
 
     @Test
     void smallestLimitsAreAllowed() {
-        assertDoesNotThrow(() -> new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, 0));
+        assertDoesNotThrow(() -> new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, 0, Duration.ZERO));
     }
 
     @Test
@@ -34,5 +36,6 @@ class FillLimitsTest {
         assertEquals(defaults.fillsPerUpstream(), 2 * defaults.fillsPerClient());
         assertEquals(defaults.fills(), 2 * defaults.fillsPerUpstream());
         assertTrue(defaults.admissionWait().compareTo(Duration.ofSeconds(15)) < 0, "pip waits 15 s");
+        assertEquals(Duration.ofSeconds(5), defaults.refreshWait());
     }
 }

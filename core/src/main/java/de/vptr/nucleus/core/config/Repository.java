@@ -3,17 +3,22 @@ package de.vptr.nucleus.core.config;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * One cached repository. {@code publicUrl} is in the form {@code ConfigLoader} stores (lower-case host, no default
  * port, path ending in a slash), which matching the Host header relies on. Links to the repository are built from it.
  * For OCI, its path is an image-name prefix that clients send after {@code /v2/}, so a link is not simply resolved
  * against it. {@code upstreams} are mirrors of the same content, in the order they are asked. {@code quota}, if there
- * is one, is the most in bytes that the repository may take of the store.
+ * is one, is the most in bytes that the repository may take of the store. {@code freshness} says how long its content
+ * that can change is served without asking them again. {@code deniedPaths} are not served, nor is anything below them;
+ * they neither start nor end in a slash.
  */
-public record Repository(String name, Format format, URI publicUrl, List<Upstream> upstreams, Optional<Long> quota) {
+public record Repository(String name, Format format, URI publicUrl, List<Upstream> upstreams, Optional<Long> quota,
+        Freshness freshness, Set<String> deniedPaths) {
 
     public Repository {
         upstreams = List.copyOf(upstreams);
+        deniedPaths = Set.copyOf(deniedPaths);
     }
 }

@@ -27,7 +27,9 @@ import de.vptr.nucleus.core.digest.Digest;
  * A read-write lock keeps removal from publication: otherwise content whose last entry is gone could be published again
  * while it is collected, and the new entry would point at a deleted file. A publication holds the shared side from
  * before the rename until its entry is committed and counted; removing rows and files holds the exclusive side, rows
- * first. Lock order: the read-write lock first, then the monitor, never the other way.
+ * first. Forgetting one entry holds the shared side too: between a collection and the look that follows it, the content
+ * would leave the tallies while its file stays. Lock order: the read-write lock first, then the monitor, never the
+ * other way.
  */
 final class Space {
 
@@ -58,7 +60,7 @@ final class Space {
         }
     }
 
-    /** The shared side of the lock, for a publication to hold. */
+    /** The shared side of the lock, for a publication or the forgetting of an entry to hold. */
     Lock publication() {
         return this.lock.readLock();
     }

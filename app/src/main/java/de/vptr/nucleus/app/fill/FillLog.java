@@ -2,17 +2,29 @@ package de.vptr.nucleus.app.fill;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import javax.xml.stream.XMLStreamException;
+
 import org.jboss.logging.Logger;
+
+import com.fasterxml.jackson.core.JacksonException;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.RefusalListener;
@@ -26,12 +38,18 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * Messages are shortened, and some are left out. Of an {@link SQLException} only the SQL state is logged, because a
  * database driver's message can name the user. A {@link RuntimeException} is a defect, and nobody keeps its message
- * free of secrets, so its place in the code is logged instead. The causes of both are held back as well, since they
- * tend to say the same. {@link ContentSource#fetch} has to keep credentials out of all other messages.
+ * free of secrets, so its place in the code is logged instead. A parser's message can quote the document. The causes of
+ * all of them are held back as well, since they tend to say the same. {@link ContentSource#fetch} has to keep
+ * credentials out of all other messages.
  *
  * <p>
- * The line for something that nucleus refused from an upstream starts with "Security event", and so does the one for a
- * refused address or certificate, which ends with the host instead of a resource.
+ * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
+ * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
+ * and the one for a refused address or certificate, which ends with the host instead of a resource.
+ *
+ * <p>
+ * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the
+ * first failure of a repository and rule, and after that at most once an hour.
  */
 public final class FillLog implements FillListener, RefusalListener {
 
@@ -42,22 +60,70 @@ public final class FillLog implements FillListener, RefusalListener {
     private static final String OWN_CODE = "de.vptr.nucleus.";
     /** The hash in {@code Mirrors.identity()}. A weak password could be found with it. */
     private static final String IDENTITY_HASH = "#[0-9a-f]{32}";
+    private static final long HOUR = Duration.ofHours(1).toNanos();
+
+    private final LongSupplier nanoClock;
+    /** When a denial was last logged, by repository and rule. Only configured rules get in, which bounds it. */
+    private final ConcurrentMap<List<String>, Long> denials = new ConcurrentHashMap<>();
+
+    /** Logs to the class's logger. */
+    public FillLog() {
+        this(System::nanoTime);
+    }
+
+    FillLog(final LongSupplier nanoClock) {
+        this.nanoClock = nanoClock;
+    }
 
     @Override
     public void failed(final ResourceKey key, final IOException cause) {
-        final var chain = chain(cause).toList();
-        final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
-        final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
-                .collect(Collectors.joining(", caused by "));
-        final var refused = chain.stream().anyMatch(
+        final var denial =
+                chain(cause).filter(DeniedException.class::isInstance).map(DeniedException.class::cast).findFirst();
+        if (denial.isPresent() && !this.isDue(key.repository(), denial.get().rule())) {
+            return;
+        }
+        final var refused = denial.isPresent() || chain(cause).anyMatch(
                 reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
-        warn((refused ? "Security event, no content: " : "No content: ") + reasons + "; for " + key);
+        warn(refused ? "Security event, no content" : "No content", cause, key);
+    }
+
+    @Override
+    public void stale(final ResourceKey key, final Instant fetchedAt, final IOException cause) {
+        warn("Refresh failed, serving the copy of " + fetchedAt, cause, key);
+    }
+
+    @Override
+    public void gone(final ResourceKey key, final boolean kept, final IOException cause) {
+        warn("Security event, removed upstream, copy " + (kept ? "kept" : "dropped"), cause, key);
     }
 
     @Override
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
+    }
+
+    /** Whether a denial is to be logged now, which counts as logging it. */
+    private boolean isDue(final String repository, final String rule) {
+        final var now = this.nanoClock.getAsLong();
+        final var due = new AtomicBoolean();
+        this.denials.compute(List.of(repository, rule), (_, last) -> {
+            // Not one ternary, which would unbox the last time and box it again.
+            if (last == null || now - last >= HOUR) {
+                due.set(true);
+                return now;
+            }
+            return last;
+        });
+        return due.get();
+    }
+
+    private static void warn(final String event, final IOException cause, final ResourceKey key) {
+        final var chain = chain(cause).toList();
+        final var quotable = chain.stream().takeWhile(reason -> !isHeldBack(reason)).count();
+        final var reasons = IntStream.range(0, chain.size()).mapToObj(i -> describe(chain.get(i), i < quotable))
+                .collect(Collectors.joining(", caused by "));
+        warn(event + ": " + reasons + "; for " + key);
     }
 
     private static void warn(final String line) {
@@ -70,7 +136,8 @@ public final class FillLog implements FillListener, RefusalListener {
     }
 
     private static boolean isHeldBack(final Throwable reason) {
-        return reason instanceof SQLException || reason instanceof RuntimeException;
+        return reason instanceof SQLException || reason instanceof RuntimeException
+                || reason instanceof JacksonException || reason instanceof XMLStreamException;
     }
 
     private static String describe(final Throwable reason, final boolean quotable) {
@@ -82,7 +149,10 @@ public final class FillLog implements FillListener, RefusalListener {
         };
     }
 
-    /** An exception that wraps another one often repeats its message, so one that is held back can be in there. */
+    /**
+     * An exception that wraps another one often repeats its message, so one that is held back can be in there. Only a
+     * complete repeat is noticed.
+     */
     private static boolean repeatsHeldBack(final Throwable reason) {
         return chain(reason).dropWhile(cause -> !isHeldBack(cause))
                 .anyMatch(cause -> String.valueOf(reason.getMessage()).contains(String.valueOf(cause.getMessage())));

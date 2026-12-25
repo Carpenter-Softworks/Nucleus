@@ -18,8 +18,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +46,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
+import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -52,9 +57,11 @@ import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreLimits;
+import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -79,9 +86,11 @@ class FillResponderTest {
     private static final byte[] SMALL = randomBytes(1024);
     private static final byte[] STORMED = randomBytes(256 << 10);
     private static final int CLIENTS = 100;
+    private static final DenyRules NO_RULES = new DenyRules(Set.of(), Map.of());
     private static final String REFUSAL = "Cache-Control: no-store\r\ncontent-length: 0\r\n\r\n";
     private static final String NOT_FOUND = "HTTP/1.1 404 Not Found\r\n" + REFUSAL;
     private static final String BAD_GATEWAY = "HTTP/1.1 502 Bad Gateway\r\n" + REFUSAL;
+    private static final String FORBIDDEN = "HTTP/1.1 403 Forbidden\r\n" + REFUSAL;
     private static final String UNAVAILABLE = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 30\r\n" + REFUSAL;
     private static final Map<String, String> UNGUARDED =
             Map.of("x-content-type-options", "filter", "Content-SECURITY-policy", "script-src *", "content-disposition",
@@ -265,6 +274,37 @@ class FillResponderTest {
             client.response().assertVerified(SMALL);
         }
         this.assertLogged(0);
+    }
+
+    /** The content can change and is stale at once, so the second request refreshes it, which fails. */
+    @Test
+    void staleCopyIsAnsweredLikeAnyVerifiedContent() throws Exception {
+        final var stale = new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "index"),
+                Optional.of(new Freshness(Duration.ZERO, Duration.ofDays(1), false)), Verification.VERIFIED);
+        final var stored = this.serve(this.fills, stale, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of());
+        final var path = this.serve(this.fills, stale, () -> {
+            throw new UpstreamUnavailableException("upstream.example: 503");
+        }, new FillLog(), Map.of());
+        try (var client = this.connect()) {
+            this.store(client, stored, SMALL);
+            client.get(path);
+            client.response().assertVerified(SMALL);
+            this.awaitHandled();
+            client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
+            assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
+            this.awaitHandled();
+            client.request("HEAD", path);
+            assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
+                    Capture.tag(SMALL), "accept-ranges", "bytes")), client.head().headers());
+            this.awaitHandled();
+        }
+        for (final var fill : this.fillThreads) {
+            fill.join();
+        }
+        // Only the first refresh asked: the upstream could not be reached, so the next ones did not try.
+        assertEquals(1, this.log.entries().size(), () -> this.log.entries().toString());
+        assertTrue(this.log.entries().getFirst().startsWith("WARN Refresh failed, serving the copy of "),
+                () -> this.log.entries().toString());
     }
 
     @Test
@@ -627,11 +667,54 @@ class FillResponderTest {
         this.assertLogged(logged);
     }
 
+    @Test
+    void deniedPathIsForbiddenForGetAndHead() throws Exception {
+        final var resource = resource();
+        final var denying = this
+                .denying(new DenyRules(Set.of(), Map.of(resource.key().repository(), Set.of(resource.key().path()))));
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var path = this.serve(denying, resource, upstream, new FillLog(), Map.of());
+        try (var client = this.connect()) {
+            client.get(path);
+            assertEquals(FORBIDDEN, client.response().raw());
+            client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
+            assertEquals(FORBIDDEN, client.response().raw());
+            client.request("HEAD", path, "If-None-Match: " + Capture.tag(SMALL));
+            assertEquals(headOf(FORBIDDEN), client.head().raw());
+        }
+        assertEquals(0, upstream.fetches());
+        // All three were refused by one rule.
+        this.assertLogged(1);
+    }
+
+    /** The upstream announces no digest, so the response begins, and the refusal comes at the end. */
+    @Test
+    void largeDeniedContentIsCutOff() throws Exception {
+        final var sha256 = new Digest(DigestAlgorithm.SHA256, Capture.tag(LARGE).replace("\"", ""));
+        final var denying = this.denying(new DenyRules(Set.of(sha256), Map.of()));
+        final var upstream = new PausedUpstream(LARGE).withoutDigest();
+        try (var client = this.connect()) {
+            final var unchecked = new Resource(resource().key(), Optional.empty(), Verification.UNVERIFIED);
+            client.get(this.serve(denying, unchecked, upstream, new FillLog(), Map.of()));
+            client.head();
+            upstream.resume();
+            client.untilClosed().assertCutOffWithin(LARGE);
+        }
+        this.assertLogged(1);
+    }
+
+    private CacheFills denying(final DenyRules rules) throws IOException {
+        return new CacheFills(
+                BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0), rules),
+                FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+    }
+
     /** A reserve that no disk can satisfy, so the disk counts as full. */
     @Test
     void fullStoreIsUnavailable() throws Exception {
         final var full = new CacheFills(
-                BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), Long.MAX_VALUE)),
+                BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), Long.MAX_VALUE),
+                        NO_RULES),
                 FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
         try (var client = this.connect()) {
             client.get(this.serve(full, new PausedUpstream(SMALL).resume()));
@@ -913,7 +996,7 @@ class FillResponderTest {
     }
 
     private static Resource resource() {
-        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), true,
+        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), Optional.empty(),
                 Verification.VERIFIED);
     }
 
@@ -951,12 +1034,11 @@ class FillResponderTest {
             fill.join();
         }
         assertEquals(failures, this.log.entries().size(), () -> this.log.entries().toString());
-        assertTrue(
-                this.log.entries().stream()
-                        .allMatch(entry -> entry
-                                .startsWith(entry.contains("UntrustedContentException: ")
-                                        ? "WARN Security event, no content: " : "WARN No content: ")
-                                && entry.lines().count() == 1));
+        assertTrue(this.log.entries().stream()
+                .allMatch(entry -> entry
+                        .startsWith(entry.contains("UntrustedContentException: ") || entry.contains("DeniedException: ")
+                                ? "WARN Security event, no content: " : "WARN No content: ")
+                        && entry.lines().count() == 1));
     }
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int readers) throws IOException {
@@ -965,8 +1047,10 @@ class FillResponderTest {
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int pending, final int readers,
             final long unwatched) throws IOException {
-        return new CacheFills(BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0)),
-                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
+        return new CacheFills(
+                BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0), NO_RULES),
+                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched,
+                        Duration.ofHours(1)),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
 

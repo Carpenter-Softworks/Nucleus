@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.net.URI;
 import java.nio.file.Path;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -16,14 +17,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
+
 class NucleusConfigTest {
 
     private static final Upstream UPSTREAM =
             new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
+    private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "ab".repeat(32));
     private static final NucleusConfig CONFIG = new NucleusConfig(
-            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")),
-            STORE);
+            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")), STORE,
+            Set.of());
 
     @ParameterizedTest
     @CsvSource({ "npm.example.org, true", "NPM.Example.ORG, true", "npm.example.org:443, true",
@@ -51,7 +57,7 @@ class NucleusConfigTest {
     void findsRepositoryWithLongestPath(final String host, final String path, final String publicUrl) {
         final var config = new NucleusConfig(List.of(repository("https://npm.example.org/a/"),
                 repository("https://npm.example.org/"), repository("https://npm.example.org/a/b/"),
-                repository("https://oci.example.org:8443/ghcr.io/")), STORE);
+                repository("https://oci.example.org:8443/ghcr.io/")), STORE, Set.of());
         assertEquals(Optional.ofNullable(publicUrl),
                 config.find(List.of(host), path).map(repository -> repository.publicUrl().toString()));
     }
@@ -66,20 +72,26 @@ class NucleusConfigTest {
     @CsvSource({ "1700, , 100", "1700, 3400, 100", "3400, 1700, 100", "1716, , 100", "16, , 0" })
     void boundsFileByTheSmallerQuota(final long storeQuota, final Long repositoryQuota, final long largest) {
         final var repository = new Repository("name", Format.MAVEN, URI.create("https://maven.example.org/"),
-                List.of(UPSTREAM), Optional.ofNullable(repositoryQuota));
-        final var config = new NucleusConfig(List.of(repository), new Store(STORE.directory(), storeQuota));
+                List.of(UPSTREAM), Optional.ofNullable(repositoryQuota), FRESHNESS, Set.of());
+        final var config = new NucleusConfig(List.of(repository), new Store(STORE.directory(), storeQuota), Set.of());
         assertEquals(largest, config.largestFile(repository, 16));
     }
 
     @Test
     void keepsItsOwnLists() {
         final var upstreams = new ArrayList<>(List.of(UPSTREAM));
+        final var paths = new HashSet<>(Set.of("evil-lib"));
+        final var digests = new HashSet<>(Set.of(DENIED));
         final var repositories = new ArrayList<>(List.of(new Repository("npm", Format.NPM,
-                URI.create("https://npm.example.org/"), upstreams, Optional.empty())));
-        final var config = new NucleusConfig(repositories, STORE);
+                URI.create("https://npm.example.org/"), upstreams, Optional.empty(), FRESHNESS, paths)));
+        final var config = new NucleusConfig(repositories, STORE, digests);
         upstreams.clear();
         repositories.clear();
+        paths.clear();
+        digests.clear();
         assertEquals(List.of(UPSTREAM), config.repositories().getFirst().upstreams());
+        assertEquals(Set.of("evil-lib"), config.repositories().getFirst().deniedPaths());
+        assertEquals(Set.of(DENIED), config.deniedDigests());
     }
 
     @Test
@@ -97,6 +109,7 @@ class NucleusConfigTest {
     }
 
     private static Repository repository(final String publicUrl) {
-        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM), Optional.empty());
+        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM), Optional.empty(), FRESHNESS,
+                Set.of());
     }
 }

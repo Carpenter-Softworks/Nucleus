@@ -1,11 +1,11 @@
 package de.vptr.nucleus.core.fill;
 
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
+import static de.vptr.nucleus.core.fill.Stored.UNUSED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Optional;
@@ -22,9 +22,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 class BlobReaderTest {
 
     private static final byte[] CONTENT = Contents.ofLength(2 * HOLD_BACK + 1000);
-    private static final ContentSource UNUSED = () -> {
-        throw new IOException("There must be no fetch");
-    };
 
     /** A part of the content, as {@link BlobReader#select} takes it. */
     private record Part(long offset, long count) {
