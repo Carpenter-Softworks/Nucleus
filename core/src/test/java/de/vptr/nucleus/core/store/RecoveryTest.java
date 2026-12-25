@@ -43,8 +43,9 @@ class RecoveryTest {
     private static final String UNMOUNTED =
             "The cache index lists content, but none of it is intact in the store directory. "
                     + "Is its volume mounted? See \"Starting with an empty store\" in docs/operations.md";
-    private static final String BLANK = "The store directory holds content, but the database is empty, so its "
-            + "first-use history may be lost. See \"Starting with an empty database\" in docs/operations.md";
+    private static final String BLANK = "The store directory holds content, but no store was ever opened with this "
+            + "database, so the first-use history may be lost. "
+            + "See \"Starting with an empty database\" in docs/operations.md";
 
     private final InMemoryCacheIndex index = new InMemoryCacheIndex();
 

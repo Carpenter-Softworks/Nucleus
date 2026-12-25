@@ -21,7 +21,7 @@ public final class FillException extends IOException {
         this.reason = reason;
     }
 
-    /** Passes the failure of a shared fill on to one of its requests. */
+    /** With what caused it: a store without room, or the failure of a shared fill, passed on to one of its requests. */
     FillException(final Reason reason, final String message, final Throwable cause) {
         super(message, cause);
         this.reason = reason;

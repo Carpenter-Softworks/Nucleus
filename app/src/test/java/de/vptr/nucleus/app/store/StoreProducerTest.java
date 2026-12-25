@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.URI;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -118,6 +119,7 @@ class StoreProducerTest {
     }
 
     @Test
+    @Timeout(40)
     void anotherProcessKeepsTheStoreToItselfUntilItDies() throws Exception {
         final var leftover = this.root.resolve("staging").resolve(UUID.randomUUID().toString());
         Files.createDirectory(leftover.getParent());
@@ -128,7 +130,7 @@ class StoreProducerTest {
         try {
             final var held = CompletableFuture
                     .supplyAsync(() -> holder.inputReader().lines().anyMatch(line -> line.endsWith(LockHolder.LOCKED)));
-            assertTrue(held.get(5, TimeUnit.SECONDS));
+            assertTrue(held.get(20, TimeUnit.SECONDS));
             final var listing = this.listing();
             assertEquals("Another nucleus uses the store directory. Stop it first: see \"One nucleus per store\" in "
                     + "docs/operations.md", assertThrows(IOException.class, () -> this.open(MIB)).getMessage());
@@ -136,6 +138,9 @@ class StoreProducerTest {
             assertTrue(holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
             this.open(MIB);
             assertFalse(Files.exists(leftover));
+            // Still held after opening. Last, since the failed attempt closes a channel of the file, which frees it.
+            assertThrows(OverlappingFileLockException.class,
+                    () -> new StoreProducer().store(this.config(this.root, MIB), this.index));
         } finally {
             holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
         }

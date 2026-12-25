@@ -73,9 +73,10 @@ public final class BlobStore {
         }
         files.syncDirectory(blobs);
         files.syncDirectory(root);
-        // Last, so that a refused or failed start does not make a database that never saw a store look like one that did.
+        final var space = new Space(index, files, blobs, limits);
+        // Last, so that after a refused or failed start the database still counts as one that never saw a store.
         index.recordOpening();
-        return new BlobStore(staging, blobs, index, files, new Space(index, files, blobs, limits), recovered);
+        return new BlobStore(staging, blobs, index, files, space, recovered);
     }
 
     /** What opening the store removed. */

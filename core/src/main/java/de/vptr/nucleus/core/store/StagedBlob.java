@@ -178,7 +178,7 @@ public final class StagedBlob implements Closeable {
         this.ended.set(true);
         try (this.channel) {
             Files.deleteIfExists(this.staged);
-            // Not in a finally: a file that cannot be deleted still takes its room, until the next start.
+            // Not in a finally: a file that cannot be deleted keeps all that was promised to it, until the next start.
             this.reservation.giveBack();
         }
     }

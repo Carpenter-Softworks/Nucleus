@@ -872,41 +872,76 @@ garbage, and content whose last entry is gone can be published again at that
 moment. Quotas have to hold while files grow.
 
 Decision: a publication holds a shared lock from before the rename until its
-entry is committed; removing index rows and their files holds it exclusively,
-rows first. A fill takes room before it writes: all of a declared length at
-once, otherwise with each chunk. If a quota has no room, the fill's own thread
-collects unreferenced content and then, if that is not enough, evicts what was
-not used for longest, until the quota is at most 90% full, or less if the fill
-needs it. Shared content counts in full in each repository and once overall.
+entry is committed and its size counted; removing index rows and their files
+holds it exclusively, rows first. The overall quota is a required setting.
 
-A fill that finds no room beside the running downloads, or that would leave less
-than 1 GiB of the disk free, gets the 503 of
-[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503); content
-larger than a quota gets a 502, since waiting does not help. Neither evicts
-anything for it, and hits are served all the while. A request whose content was
+A fill is promised room before it writes, all of a declared length at once,
+otherwise with each chunk, and the promises never exceed a quota. A promise
+removes nothing. Room is made as the bytes arrive: if a quota has none, the
+fill's own thread collects unreferenced content and then, if that is not enough,
+evicts what was not used for longest, until the quota is at most 90% full, or
+less if the fill needs it. Shared content counts in full in each repository and
+once overall.
+
+A fill gets the 503 of
+[ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503) if the
+running downloads leave it no room, or if the disk would keep less than 1 GiB
+free once they have taken what they are promised, as far as the quota lets the
+files grow; content larger than a quota gets a 502, since waiting does not help.
+The refusal itself evicts nothing, and hits are served all the while. The disk
+is checked again before each write, since it can fill up meanwhile: a running
+download is cut off rather than take the last GiB. A request whose content was
 evicted before it could be opened tries once more, and gets the same 503 if that
 happens again.
 
 Leftovers of a crash are removed before the store opens. A start is refused, and
-nothing deleted, if the index lists content and none of it is intact on disk, or
-if there is content on disk and the database is empty.
+nothing in the store directory deleted or created but the lock file, in three
+cases:
+
+- The index lists content and none of it is intact on disk, as with a volume
+  that is not mounted.
+- There is content on disk and no store was ever opened with the database, which
+  a row in it records at the end of the first opening. The first-use history is
+  probably lost.
+- Another process holds the lock on the file `lock` in the store directory, or
+  nucleus cannot open that file, as when the directory is missing. nucleus never
+  creates the directory.
 
 Rejected:
 
-- **Locks in the database.** They would hold between processes, at the price of
-  a transaction kept open across disk syncs.
+- **Locks in the database** for publications. They would hold between processes,
+  at the price of a transaction kept open across disk syncs.
 - **A background collector with a grace period.** Quotas would be overrun
   between its runs, and content published again at the wrong moment could still
   be lost.
-- **Deleting the files when the database is empty.** An empty database most
-  likely means that the first-use history is lost, which the operator has to
-  know before every artifact is trusted anew.
+- **Making room for a declared length at once.** A download that is given up
+  after its first bytes would have cost the content it never replaced.
+- **Starting although nothing listed is intact.** It would fill the wrong disk
+  under a volume that is not mounted.
+- **Deleting the files when the database is new.** The operator has to know that
+  the first-use history is lost before every artifact is trusted anew.
+- **An empty index as the sign of a lost one.** A crash during the first
+  download looks the same.
+- **A default for the overall quota.** nucleus cannot know what else needs the
+  disk.
+- **Choosing victims in SQL.** The list from the index is simpler and the rule
+  stays in `core`, at the price of its size in memory.
+- **Access times collected in memory.** A crash would lose them, for a write per
+  entry and hour.
 
-Consequences: a fill can wait for an eviction. Access times are recorded to the
-hour, so order within an hour is approximate. An evicted file that a client
-still reads keeps its disk space, which only the free-space check sees. Eviction
-never leaves an index entry pointing at a file it removed.
+Consequences: a fill can wait for an eviction, a running one included. A
+declared length holds its room until the download ends, at most two hours.
+Access times are recorded to the hour, so order within an hour is approximate.
+Quotas count bytes, not blocks. The disk is only seen as a whole: an evicted
+file that a client still reads keeps its space, and content is not removed
+because the disk is short. A file that cannot be deleted stops the making of
+room and a start until someone sees to it. No eviction leaves an index entry
+whose file it removed; a commit that PostgreSQL carries out after nucleus gave
+up on it can, and such an entry counts as a miss. A new database whose first
+start finds an empty directory, because the volume was not mounted, counts as
+opened: the files on the volume are then deleted at the next start.
 
 **Premise:** one process uses a store directory and its database.
-**Guard:** watcher: before a second instance, or a rolling restart that
-overlaps, is supported, move the exclusion into the database.
+**Guard:** watcher: the lock file covers the directory only. Before a second
+instance, or a rolling restart that overlaps, is supported, move the exclusion
+into the database.

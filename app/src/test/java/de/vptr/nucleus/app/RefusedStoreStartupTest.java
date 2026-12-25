@@ -25,7 +25,7 @@ class RefusedStoreStartupTest {
     void stopsWithTheProblem(final QuarkusMainLauncher launcher) {
         final var result = launcher.launch();
         assertEquals(1, result.exitCode());
-        assertTrue(result.getOutput().contains("The store directory holds content, but the database is empty"),
+        assertTrue(result.getOutput().contains("The store directory holds content, but no store was ever opened"),
                 result::getOutput);
     }
 

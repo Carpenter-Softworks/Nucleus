@@ -33,6 +33,7 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,7 +44,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 
 /** What the store's limits remove, and what they refuse. */
-@Timeout(10)
+@Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
 @SuppressWarnings("PMD.TooManyMethods") // one test for each rule of the limits and each way removal can fail
 class SpaceTest {
 
@@ -638,7 +639,7 @@ class SpaceTest {
         final var store = this.open(10);
         final var staged = store.stage(resource("stuck"), Set.of());
         write(staged, "123456");
-        try (var files = Files.list(this.root.resolve("tmp"))) {
+        try (var files = Files.list(this.root.resolve("staging"))) {
             // A directory with something in it, which cannot be deleted as a file.
             final var file = files.findFirst().orElseThrow();
             Files.delete(file);

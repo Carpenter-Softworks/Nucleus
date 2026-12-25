@@ -19,8 +19,9 @@ public interface FillListener {
      * at once.
      *
      * @param cause
-     *            what went wrong; a {@link FillException} if the {@link FillLimits} had no place for the fill or the
-     *            store no room for its content. It may name the client, the upstream and digests
+     *            what went wrong; a {@link FillException} if the {@link FillLimits} had no place for the fill, the
+     *            store no room for its content, or the content was evicted twice. It may name the client, the upstream
+     *            and digests
      */
     void failed(ResourceKey key, IOException cause);
 }

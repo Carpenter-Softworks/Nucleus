@@ -75,8 +75,9 @@ final class Recovery {
                     + "Is its volume mounted? See \"Starting with an empty store\" in docs/operations.md");
         }
         if (files && index.isBlank()) {
-            throw new IOException("The store directory holds content, but the database is empty, so its first-use "
-                    + "history may be lost. See \"Starting with an empty database\" in docs/operations.md");
+            throw new IOException("The store directory holds content, but no store was ever opened with this database, "
+                    + "so the first-use history may be lost. "
+                    + "See \"Starting with an empty database\" in docs/operations.md");
         }
     }
 

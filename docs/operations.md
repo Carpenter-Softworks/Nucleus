@@ -96,23 +96,65 @@ place with the same length is not noticed.
 ## Starting with an empty store
 
 If the index lists content and none of it is intact in the store directory,
-nucleus refuses to start. Check first that the volume is mounted. If the files
-really are lost, or the database was restored without them, stop nucleus, run
-`BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` and start again.
-Never delete from `first_use`.
+nucleus refuses to start and deletes nothing. Check first that the volume is
+mounted, and that `store.directory` and the database both belong to this
+nucleus. If the volume was only not mounted, the statements below cost the whole
+cache: once it is back, nucleus deletes the files that its index does not know.
+
+If the files really are lost, or the database was restored without them, stop
+nucleus, run `BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` in that
+database and start again. Never delete from `first_use`.
 
 ## Starting with an empty database
 
-If the store directory holds content and nucleus's tables in the database are
-empty, nucleus refuses to start: the record of which bytes each artifact had
-first is probably lost with the database. Check first that nucleus uses the
-right database, then restore it from a backup. Only if there is none, empty the
+If the store directory holds content and no store was ever opened with the
+database, nucleus refuses to start and deletes nothing: the record of which
+bytes each artifact had first is probably lost with the old database. Check
+first that `store.directory` and the database both belong to this nucleus.
+
+Then restore the database from a backup. The refused start has already created
+its tables, so drop them first or restore into a new database. Artifacts first
+seen after the backup was made are trusted anew.
+
+Only if there is no backup, delete the directories `blobs` and `staging` in the
 store directory and start again. From then on nucleus trusts the first bytes it
 sees for every artifact.
 
+Mount the volume before the first start with a new database. A start with an
+empty directory counts as the first opening, and files that appear there later
+are deleted without a warning.
+
+## When downloads get a 503 because the store is full
+
+nucleus logs a WARN line for each such download; its cause says which case it
+is. Files already stored are still served.
+
+- **The running downloads leave no room below a quota.** Each holds the room for
+  its declared length until it ends, at most two hours. It passes by itself, or
+  the quota is too small for what is downloaded at once.
+- **Less than 1 GiB of the disk would stay free.** nucleus removes content only
+  to keep to a quota, never because the disk is short. Free the disk of what
+  else is on it. Or lower `store.quota` to more than 1 GiB below what `blobs`
+  holds and restart: the next download then removes what is above it.
+- **The content was evicted twice before a client could open it.** The store is
+  too small for what is asked for at once.
+
+A file that nucleus cannot delete, such as one in a directory that has another
+owner after a restore, stops it from making room: downloads that need room fail,
+and a start does too. The error names the file.
+
 ## One nucleus per store
 
-Run only one nucleus on a store directory and on a database. A second one would
-remove the files and index entries of the first, and nucleus does not detect it.
-This includes an upgrade in which the new instance starts before the old one has
-stopped.
+Run only one nucleus on a store directory and on a database. nucleus holds a
+lock on the file `lock` in the store directory while it runs, and a second one
+on that directory refuses to start. The lock goes with the process, however it
+ends. Do not delete the file while nucleus runs: a second one would then lock a
+new file. A file system without locks cannot hold a store.
+
+Stop the old instance before the new one starts, also for an upgrade; in
+Kubernetes, use a Deployment with the strategy `Recreate`. The new one brings
+the database up to date before it looks at the lock, so an instance that
+overlaps and is refused can already have changed the tables.
+
+nucleus does not notice a second instance that uses the same database with
+another store directory. Each would remove index entries of the other.

@@ -11,17 +11,18 @@
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
-  # An absolute path on one file system, created if it is missing. Only one
-  # nucleus may use it. If its content and the database do not belong together,
-  # such as when a volume is not mounted, nucleus does not start: see
-  # operations.md.
+  # An absolute path of a directory that exists and that nucleus can write to, on
+  # one file system. nucleus does not create it, so that a mistyped one stops the
+  # start. Only one nucleus can use it: see operations.md.
   directory: /var/lib/nucleus
   # The most that content may take, downloads under way included: a whole number
   # of MiB, GiB or TiB. When a download does not fit, what was not used for
-  # longest goes. No default, since only you know what else needs the disk. Stay
-  # more than 1 GiB below the disk's size: a download that would leave less than
-  # that free is refused. Content is only removed to keep to a quota, never to
-  # free the disk for something else.
+  # longest goes. No default, since only you know what else needs the disk. A
+  # download that would leave less than 1 GiB of the disk free is refused, and
+  # content is only removed to keep to a quota, never to free the disk. So start
+  # from what df shows as available on the empty disk, and take off 1 GiB and a
+  # few percent, or more for very many small files: a quota counts the bytes of
+  # the content, not the blocks they fill.
   quota: 200 GiB
 
 repositories:

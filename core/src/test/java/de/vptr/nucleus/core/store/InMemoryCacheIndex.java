@@ -69,7 +69,7 @@ public final class InMemoryCacheIndex implements CacheIndex {
         this.opened = true;
     }
 
-    /** Removes the entry, as eviction will; the first use stays on record. */
+    /** Removes the entry, as eviction does; the first use stays on record. */
     public synchronized void evict(final ResourceKey key) {
         this.entries.remove(key);
     }
