@@ -929,17 +929,21 @@ Rejected:
 - **Access times collected in memory.** A crash would lose them, for a write per
   entry and hour.
 
-Consequences: a fill can wait for an eviction, a running one included. A
-declared length holds its room until the download ends, at most two hours.
-Access times are recorded to the hour, so order within an hour is approximate.
-Quotas count bytes, not blocks. The disk is only seen as a whole: an evicted
-file that a client still reads keeps its space, and content is not removed
-because the disk is short. A file that cannot be deleted stops the making of
-room and a start until someone sees to it. No eviction leaves an index entry
-whose file it removed; a commit that PostgreSQL carries out after nucleus gave
-up on it can, and such an entry counts as a miss. A new database whose first
-start finds an empty directory, because the volume was not mounted, counts as
-opened: the files on the volume are then deleted at the next start.
+Consequences: a fill can wait for an eviction, a running one included. If the
+database goes silent instead of failing, an eviction can hold up other downloads
+for two minutes, and several waits can follow each other: 200 seconds were
+measured, and there is no overall limit. Files already stored need no eviction,
+but each lookup then fails only after 20 seconds. A declared length holds its
+room until the download ends, at most two hours. Access times are recorded to
+the hour, so order within an hour is approximate. Quotas count bytes, not
+blocks. The disk is only seen as a whole: an evicted file that a client still
+reads keeps its space, and content is not removed because the disk is short. A
+file that cannot be deleted stops the making of room and a start until someone
+sees to it. No eviction leaves an index entry whose file it removed; a commit
+that PostgreSQL carries out after nucleus gave up on it can, and such an entry
+counts as a miss. A new database whose first start finds an empty directory,
+because the volume was not mounted, counts as opened: the files on the volume
+are then deleted at the next start.
 
 **Premise:** one process uses a store directory and its database.
 **Guard:** watcher: the lock file covers the directory only. Before a second
