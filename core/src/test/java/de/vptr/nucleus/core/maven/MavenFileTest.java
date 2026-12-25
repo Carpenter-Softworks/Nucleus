@@ -18,8 +18,8 @@ class MavenFileTest {
     @CsvSource(nullValues = "none", value = { "g/a/1/a-1.jar, none, false", "com/example/a/1.0/a-1.0.pom, none, false",
             "g/a/1/a-1-sources.jar, none, false", "g/a/1/a-1.tar.gz, none, false", "g/a/1/a-1-x, none, false",
             "g/a/1/a-1.jar.md5, MD5, false", "g/a/1/a-1.jar.sha1, SHA1, false", "g/a/1/a-1.jar.sha256, SHA256, false",
-            "g/a/1/a-1.jar.sha512, SHA512, false", "g/a/1/a-1.jar.sha384, none, false",
-            "g/a/1/a-1.jar.SHA1, none, false", "g/a/1/a-1.jar.asc, none, true", "g/a/1/a-1.jar.asc.sha1, SHA1, false",
+            "g/a/1/a-1.jar.sha512, SHA512, false", "g/a/1/a-1.jar.sha384, SHA384, false",
+            "g/a/1/a-1.jar.SHA1, SHA1, false", "g/a/1/a-1.jar.asc, none, true", "g/a/1/a-1.jar.asc.sha1, SHA1, false",
             "g/a/1/a-1.jar.sha1.asc, none, true", "g/a/1-SNAPSHOT-2/a-1-SNAPSHOT-2.jar, none, false",
             "g/SNAPSHOT/1/SNAPSHOT-1.jar, none, false", "g/a/1/a-1.sha1, SHA1, false" })
     void servesFileOfRelease(final String path, final DigestAlgorithm checksum, final boolean signature) {
@@ -31,12 +31,11 @@ class MavenFileTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "a-1.jar", "a/1/a-1.jar", "/a/1/a-1.jar", "g//a/1/a-1.jar", "g/a//a-.jar",
-            "g/a/1/a-1.jar/", "g/a/1/", "g/a/1/a-1", "g/a/1/a-1.", "g/a/1/a-1-", "g/a/1/a-1_x", "g/a/1/a-10.jar",
-            "g/a/1/b-1.jar", "g/a/1/a-2.jar", "g/a/1/a.jar", "g/a/1/maven-metadata.xml", "g/a/maven-metadata.xml",
-            "g/a/1-SNAPSHOT/a-1-SNAPSHOT.jar", "g/a/1-snapshot/a-1-snapshot.jar",
-            "g/a/1-SNAPSHOT/a-1-20260101.120000-1.jar", "com/example/maven/metadata/maven-metadata.xml",
-            "com/example/maven/metadata/maven-metadata.xml.sha1" })
+    @ValueSource(strings = { "", "a-1.jar", "a/1/a-1.jar", "g/a/1/a-1.jar/", "g/a/1/", "g/a/1/a-1", "g/a/1/a-1.",
+            "g/a/1/a-1-", "g/a/1/a-1_x", "g/a/1/a-10.jar", "g/a/1/b-1.jar", "g/a/1/a-2.jar", "g/a/1/a.jar",
+            "g/a/1/maven-metadata.xml", "g/a/maven-metadata.xml", "g/a/1-SNAPSHOT/a-1-SNAPSHOT.jar",
+            "g/a/1-snapshot/a-1-snapshot.jar", "g/a/1-SNAPSHOT/a-1-20260101.120000-1.jar",
+            "com/example/maven/metadata/maven-metadata.xml", "com/example/maven/metadata/maven-metadata.xml.sha1" })
     void servesNothingElse(final String path) {
         assertFalse(MavenFile.of(path).isPresent());
         assertThrows(IllegalArgumentException.class, () -> new MavenFile(path));

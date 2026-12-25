@@ -35,7 +35,8 @@ class DigestTest {
     @ParameterizedTest
     @ValueSource(strings = { "", " ", " \n\t ", "%sg", "%s0", "0%s", "%s=", "%s-", "a.jar %s", "SHA1(a.jar) %s",
             "SHA1(a.jar)=\n%s", "a.jar\n= %s", "sha1:%s", "<!DOCTYPE html>\n<html><body>Not found</body></html>",
-            "<html>\n<a href=\"/x?sha1=%s\">%s</a></html>", "<a data-sha1=\"%s\" id=abcdef>", "<meta content=%s>" })
+            "<html>\n<a href=\"/x?sha1=%s\">%s</a></html>", "<a data-sha1=\"%s\" id=abcdef>", "<meta content=%s>",
+            "<html data-build=%s lang=en>" })
     void otherTextIsNoChecksumFile(final String form) {
         assertEquals(Optional.empty(), Digest.parseChecksumFile(DigestAlgorithm.SHA1, form.replace("%s", SHA1.hex())));
     }

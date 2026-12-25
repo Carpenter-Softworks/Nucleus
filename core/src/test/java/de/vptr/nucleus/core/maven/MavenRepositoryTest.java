@@ -2,7 +2,9 @@ package de.vptr.nucleus.core.maven;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +23,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -35,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -46,6 +51,7 @@ import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.StoreLimits;
+import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
@@ -81,6 +87,11 @@ class MavenRepositoryTest {
         return head.split(" ", -1)[1];
     }
 
+    /** The port that the request names in its {@code Host} header. */
+    private static String port(final String head) {
+        return head.split("Host: localhost:", -1)[1].split("\r\n", -1)[0];
+    }
+
     /** A server that answers each path with what is given for it, and every other with a 404. */
     private static TestUpstream serving(final Map<String, String> answers) throws IOException {
         return TestUpstream
@@ -103,10 +114,15 @@ class MavenRepositoryTest {
             throws GeneralSecurityException, IOException {
         final var mirrors = Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
                 .map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
+        return repository(mirrors, largestFile, (host, cause) -> {
+        });
+    }
+
+    private static MavenRepository repository(final List<Upstream> mirrors, final long largestFile,
+            final RefusalListener listener) throws GeneralSecurityException, IOException {
         return new MavenRepository(new Repository("releases", Format.MAVEN,
-                URI.create("https://nucleus.example/maven/"), mirrors, Optional.empty()), largestFile,
-                (host, cause) -> {
-                }, Duration.ofMinutes(1));
+                URI.create("https://nucleus.example/maven/"), mirrors, Optional.empty()), largestFile, listener,
+                Duration.ofMinutes(1));
     }
 
     private static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
@@ -310,7 +326,7 @@ class MavenRepositoryTest {
     }
 
     @Test
-    void cachesEveryFileAsImmutableAndDemandsChecksumForArtifactsOnly() throws Exception {
+    void recordsFirstUseAndDemandsChecksumForArtifactsOnly() throws Exception {
         try (var server = serving(Map.of()); var repository = repository(server)) {
             final var resource = repository.resource(ARTIFACT);
 
@@ -321,7 +337,7 @@ class MavenRepositoryTest {
             assertEquals(Verification.CORRUPTION_CHECKED, resource.minimum());
             for (final var suffix : List.of(".sha1", ".asc")) {
                 final var other = repository.resource(new MavenFile(JAR + suffix));
-                assertTrue(other.immutable());
+                assertFalse(other.immutable());
                 assertEquals(Verification.UNVERIFIED, other.minimum());
             }
         }
@@ -358,6 +374,62 @@ class MavenRepositoryTest {
             assertEquals("unavailable".equals(failure), thrown instanceof UpstreamUnavailableException);
             assertEquals(3, server.requests().size());
             assertTrue(gone.await(10, TimeUnit.SECONDS), "the artifact's connection is still open");
+        }
+    }
+
+    @Test
+    void asksNothingOnceClosed() throws Exception {
+        try (var server = serving(Map.of("/" + JAR, file(CONTENT)))) {
+            final var repository = repository(server);
+            repository.close();
+
+            assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
+
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
+    void reportsRefusedAddressToTheListener() throws Exception {
+        final var refused = new CopyOnWriteArrayList<String>();
+        try (var server = serving(Map.of())) {
+            final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
+            // Without the range that would allow the loopback address.
+            final var mirror =
+                    new Upstream(allowed.url(), Optional.empty(), Set.of(), List.of(), allowed.authorities());
+            try (var repository = repository(List.of(mirror), 1000,
+                    (host, cause) -> refused.add(host + " " + cause.getClass().getSimpleName()))) {
+                assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
+            }
+
+            assertEquals(List.of("localhost:" + server.port() + " " + "RefusedAddressException"), refused);
+        }
+    }
+
+    /**
+     * SHA-256 is redirected to an address that the certificate is not for, and the listener, which is told of it, has a
+     * defect. SHA-512, asked for at once, gives a checksum.
+     */
+    @Test
+    void failsAtDefectInOneOfTwoRequests() throws Exception {
+        final var defect = new UnsupportedOperationException("a defect");
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var path = requested(head);
+            TestUpstream.send(out,
+                    path.endsWith(".sha256") ? TestUpstream.response(302, "",
+                            "Location: https://127.0.0.1:" + port(head), "Content-Length: 0")
+                            : file(path.endsWith(".sha512") ? hex("SHA-512") : CONTENT));
+        })) {
+            final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
+            final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of("127.0.0.1:" + server.port()),
+                    allowed.privateAddresses(), allowed.authorities());
+            try (var repository = repository(List.of(mirror), 1000, (host, cause) -> {
+                throw defect;
+            })) {
+                final var failure = assertThrows(CompletionException.class, () -> repository.source(ARTIFACT).fetch());
+
+                assertSame(defect, failure.getCause());
+            }
         }
     }
 

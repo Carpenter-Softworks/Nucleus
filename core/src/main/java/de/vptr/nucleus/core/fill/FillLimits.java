@@ -9,13 +9,15 @@ import java.util.stream.IntStream;
  * measurements.
  *
  * @param fills
- *            fills running at once: each holds a thread, a 64 KiB buffer, a connection to the upstream and an open
- *            file, and the upstream link is the bottleneck
+ *            fills running at once: each holds a 64 KiB buffer, an open file and at least a thread and a connection to
+ *            the upstream, a Maven fill up to three of each of these two while it asks for checksum files. The upstream
+ *            link is the bottleneck
  * @param fillsPerClient
  *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
  *            take every place there. Clients behind one NAT or CI runner share an address, and so this share
  * @param fillsPerUpstream
- *            fills running at once from one upstream: half of all, so that a slow upstream cannot take every place
+ *            fills running at once from one upstream: half of all, so that one repository's slow upstream cannot take
+ *            every place
  * @param pendingRequests
  *            requests still without a first byte or their description, not counting those still searching the index:
  *            each costs only a parked virtual thread. No client has a share of its own

@@ -1,6 +1,5 @@
 package de.vptr.nucleus.core.maven;
 
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -10,7 +9,7 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
  * A file of a release in a Maven repository: an artifact, a checksum file or a signature.
  *
  * <p>
- * The path is {@code <group…>/<artifact>/<version>/<file>}, at least four segments, none empty. The file is
+ * The path is {@code <group…>/<artifact>/<version>/<file>}, at least four segments. The file is
  * {@code <artifact>-<version>}, then {@code -} or {@code .} and at least one more character. Snapshots and
  * {@code maven-metadata.xml} are no such files. Any other path throws {@link IllegalArgumentException}.
  *
@@ -32,7 +31,7 @@ public record MavenFile(String path) {
      * Empty for a path outside the release layout.
      *
      * @param path
-     *            as for {@link #path()}. It is not checked for dot segments or characters that need an escape
+     *            as for {@link #path()}. It is not checked for empty or dot segments or characters that need an escape
      */
     public static Optional<MavenFile> of(final String path) {
         return released(path) ? Optional.of(new MavenFile(path)) : Optional.empty();
@@ -40,13 +39,7 @@ public record MavenFile(String path) {
 
     /** The algorithm of a checksum file, empty for any other file. The last suffix alone decides. */
     Optional<DigestAlgorithm> checksum() {
-        return switch (this.suffix()) {
-            case "md5" -> Optional.of(DigestAlgorithm.MD5);
-            case "sha1" -> Optional.of(DigestAlgorithm.SHA1);
-            case "sha256" -> Optional.of(DigestAlgorithm.SHA256);
-            case "sha512" -> Optional.of(DigestAlgorithm.SHA512);
-            default -> Optional.empty();
-        };
+        return DigestAlgorithm.named(this.suffix());
     }
 
     boolean signature() {
@@ -61,7 +54,7 @@ public record MavenFile(String path) {
     private static boolean released(final String path) {
         final var segments = path.split("/", -1);
         final var count = segments.length;
-        if (count < 4 || Arrays.stream(segments).anyMatch(String::isEmpty)) {
+        if (count < 4) {
             return false;
         }
         final var version = segments[count - 2];

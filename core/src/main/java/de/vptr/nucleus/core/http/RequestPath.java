@@ -25,7 +25,8 @@ public final class RequestPath {
     /**
      * The path with every escape decoded once, which can be put into a URL as it is. Empty if the result is longer than
      * 1000 characters, does not begin with a slash, has an empty, {@code .} or {@code ..} segment, or holds a character
-     * that needs an escape. An escaped slash is refused too. One final slash is kept.
+     * that needs an escape or a semicolon, which would start a matrix parameter. An escaped slash is refused too. One
+     * final slash is kept.
      *
      * @param rawPath
      *            the path as the client sent it, without the query

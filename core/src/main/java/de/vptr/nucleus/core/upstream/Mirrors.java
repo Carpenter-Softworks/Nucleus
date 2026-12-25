@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import de.vptr.nucleus.core.config.Upstream;
 
@@ -73,7 +72,7 @@ public final class Mirrors implements Closeable {
      * @param upstreams
      *            at least one, in the order they are asked
      * @param bodyTime
-     *            as for {@link UpstreamClient}
+     *            as for {@link UpstreamClient}: a body for which little is allowed gets less
      */
     public Mirrors(final List<Upstream> upstreams, final RefusalListener listener, final Duration bodyTime)
             throws GeneralSecurityException, IOException {
@@ -97,25 +96,18 @@ public final class Mirrors implements Closeable {
      * Whatever else it returns or throws ends the search.
      *
      * @throws UpstreamUnavailableException
-     *             if every mirror was unavailable. With several mirrors it names all their failures and has them as
-     *             suppressed exceptions
+     *             if every mirror was unavailable. It names all their failures
      */
     public <T> T ask(final Question<T> question) throws IOException {
-        final var failures = new ArrayList<UpstreamUnavailableException>();
+        final var failures = new ArrayList<String>();
         for (final var mirror : this.inOrder) {
             try {
                 return question.ask(mirror);
             } catch (final UpstreamUnavailableException e) {
-                failures.add(e);
+                failures.add(e.getMessage());
             }
         }
-        if (failures.size() == 1) {
-            throw failures.getFirst();
-        }
-        final var all = new UpstreamUnavailableException(
-                failures.stream().map(Throwable::getMessage).collect(Collectors.joining("; ")));
-        failures.forEach(all::addSuppressed);
-        throw all;
+        throw new UpstreamUnavailableException(String.join("; ", failures));
     }
 
     /**

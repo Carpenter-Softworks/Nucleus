@@ -10,8 +10,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Repository;
@@ -65,7 +66,7 @@ public final class MavenRepository implements Closeable {
      * @param largestFile
      *            the most bytes an artifact may hold
      * @param bodyTime
-     *            as for {@link Mirrors}
+     *            as for {@link Mirrors}; a checksum file or signature gets less, since it may hold 64 KiB at most
      */
     public MavenRepository(final Repository repository, final long largestFile, final RefusalListener listener,
             final Duration bodyTime) throws GeneralSecurityException, IOException {
@@ -75,11 +76,12 @@ public final class MavenRepository implements Closeable {
     }
 
     /**
-     * What the file is cached under. Every file is immutable. An artifact needs at least a weak checksum; checksum
-     * files and signatures need none.
+     * What the file is cached under. An artifact needs at least a weak checksum; checksum files and signatures need
+     * none. Only an artifact is flagged immutable, which decides no more than whether its first use is recorded: the
+     * other files stay cached like any other.
      */
     public Resource resource(final MavenFile file) {
-        return new Resource(new ResourceKey(this.name, this.mirrors.identity(), file.path()), true,
+        return new Resource(new ResourceKey(this.name, this.mirrors.identity(), file.path()), artifact(file),
                 artifact(file) ? Verification.CORRUPTION_CHECKED : Verification.UNVERIFIED);
     }
 
@@ -147,23 +149,27 @@ public final class MavenRepository implements Closeable {
         return Set.of();
     }
 
-    /** Asks for these checksum files at once, and returns when all have been answered, in the order given. */
+    /**
+     * Asks for these checksum files at once, and returns when all have been answered, in the order given. A defect in
+     * one of the requests is thrown as the cause of a {@link CompletionException}.
+     */
     private static List<Reply> ask(final Mirrors.Mirror mirror, final String path,
             final List<DigestAlgorithm> algorithms) {
-        final List<Future<Reply>> replies;
+        final List<CompletableFuture<Reply>> replies;
         // Closing it waits for them.
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            replies =
-                    algorithms.stream().map(algorithm -> threads.submit(() -> reply(mirror, path, algorithm))).toList();
+            replies = algorithms.stream()
+                    .map(algorithm -> CompletableFuture.supplyAsync(() -> reply(mirror, path, algorithm), threads))
+                    .toList();
         }
-        return replies.stream().map(Future::resultNow).toList();
+        return replies.stream().map(CompletableFuture::join).toList();
     }
 
     private static Reply reply(final Mirrors.Mirror mirror, final String path, final DigestAlgorithm algorithm) {
         try {
             final var digest = offered(mirror, path, algorithm);
             return () -> digest;
-        } catch (final IOException | RuntimeException | Error e) {
+        } catch (final IOException e) {
             return () -> {
                 throw e;
             };
@@ -186,8 +192,8 @@ public final class MavenRepository implements Closeable {
     }
 
     /**
-     * Reads a checksum file or signature whole and checks that it is one: what is wrong here would be on record as the
-     * first use for good.
+     * Reads a checksum file or signature whole and checks that it is one: a wrong one would be served until it is
+     * evicted.
      */
     private static UpstreamResponse sidecar(final Mirrors.Mirror mirror, final MavenFile file,
             final UpstreamAnswer answer) throws IOException {

@@ -97,26 +97,6 @@ class MirrorsTest {
             final var one = "up.test:" + first.port() + ": status 503";
             final var two = "up.test:" + second.port() + ": status 429";
             assertEquals(one + "; " + two, failure.getMessage());
-            assertArrayEquals(new String[] { one, two },
-                    List.of(failure.getSuppressed()).stream().map(Throwable::getMessage).toArray(String[]::new));
-        }
-    }
-
-    @Test
-    void keepsTheFailureOfTheOnlyMirror() throws IOException, GeneralSecurityException {
-        final var thrown = new ArrayList<IOException>();
-        try (var server = TestUpstream.answering(response(503, "", "Content-Length: 0"));
-                var mirrors = mirrors(mirrorAt(server, "/"))) {
-            final var failure = assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(mirror -> {
-                try {
-                    return READ.ask(mirror);
-                } catch (final IOException e) {
-                    thrown.add(e);
-                    throw e;
-                }
-            }));
-
-            assertSame(thrown.getFirst(), failure);
         }
     }
 

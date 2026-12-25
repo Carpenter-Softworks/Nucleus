@@ -2,7 +2,6 @@ package de.vptr.nucleus.core.upstream;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -35,14 +34,9 @@ final class UpstreamIdentity {
                 .map(upstream -> upstream.url() + "\n" + upstream.credentials()
                         .map(login -> login.username() + "\n" + login.password().reveal()).orElse("\n") + "\n")
                 .collect(Collectors.joining()).toCharArray();
-        // Copies the characters. The JDK's PBKDF2 hashes them as UTF-8.
+        // The JDK's PBKDF2 hashes the characters as UTF-8.
         final var spec = new PBEKeySpec(password, name.getBytes(StandardCharsets.UTF_8), ROUNDS, BITS);
-        Arrays.fill(password, '\0');
-        try {
-            final var factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-            return name + "#" + HexFormat.of().formatHex(factory.generateSecret(spec).getEncoded());
-        } finally {
-            spec.clearPassword();
-        }
+        final var factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+        return name + "#" + HexFormat.of().formatHex(factory.generateSecret(spec).getEncoded());
     }
 }
