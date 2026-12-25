@@ -18,12 +18,12 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 /**
  * Removes what a crash, a failed publication or damage left behind, before anyone uses the store. Entries go before
  * files, as everywhere in the store, so that no entry points at a file that nucleus removed: a crash during this leaves
- * files without an entry, which the next start deletes. That the store was opened is recorded last, so that a refused
- * start or a failed recovery does not make a database that never saw a store look like one that did.
+ * files without an entry, which the next start deletes.
  *
  * <p>
  * Only regular files with a name that the store gives, in the place where it gives it, are counted or deleted; anything
- * else stays, so that a wrong directory does not lose what somebody else put there. Links are not followed.
+ * else stays, so that a wrong directory does not lose what somebody else put there. A link in the place of a file is
+ * left alone; {@code staging}, {@code blobs} and the directories in it may be links, which are followed.
  */
 final class Recovery {
 
@@ -65,14 +65,13 @@ final class Recovery {
             files.delete(staging.resolve(name));
         }
         index.collect();
-        index.recordOpening();
         return new Recovered(temporary.size(), unreferenced, damaged.size());
     }
 
     private static void refuseWhatDoesNotBelongTogether(final boolean noneIntact, final boolean files,
             final CacheIndex index) throws IOException {
         if (noneIntact) {
-            throw new IOException("The cache index lists content, but none of it is in the store directory. "
+            throw new IOException("The cache index lists content, but none of it is intact in the store directory. "
                     + "Is its volume mounted? See \"Starting with an empty store\" in docs/operations.md");
         }
         if (files && index.isBlank()) {
@@ -95,9 +94,15 @@ final class Recovery {
         return found;
     }
 
-    /** The sizes of the regular files directly in the directory whose whole name matches. */
+    /**
+     * The sizes of the regular files directly in the directory whose whole name matches. A directory that is certainly
+     * not there holds none.
+     */
     private static Map<String, Long> sizes(final Path directory, final Pattern name) throws IOException {
         final var sizes = new HashMap<String, Long>();
+        if (Files.notExists(directory)) {
+            return sizes;
+        }
         try (var entries = Files.newDirectoryStream(directory)) {
             for (final var entry : entries) {
                 final var file = Objects.toString(entry.getFileName());

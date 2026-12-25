@@ -126,10 +126,10 @@ class StagedBlobTest {
         try (var content = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps).stage(JAR, Set.of())) {
             write(content, "abc");
             assertSame(cause, assertThrows(IOException.class, () -> content.publish(Optional.empty())));
-            assertEquals(staged ? 1 : 0, this.filesIn("tmp").size());
+            assertEquals(staged ? 1 : 0, this.filesIn("staging").size());
             assertThrows(IllegalStateException.class, () -> content.publish(Optional.empty()));
         }
-        assertEquals(List.of(), this.filesIn("tmp"));
+        assertEquals(List.of(), this.filesIn("staging"));
         assertEquals(blob ? List.of(this.root.resolve(ABC_FILE)) : List.of(), this.filesIn("blobs"));
         assertEquals(Optional.empty(), this.index.find(JAR.key()));
         assertEquals(claimed ? ABC : ABD, this.index.claimFirstUse(JAR.key(), ABD));

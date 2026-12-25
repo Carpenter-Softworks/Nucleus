@@ -4,17 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 import javax.sql.DataSource;
@@ -59,19 +66,28 @@ class StoreProducerTest {
     @TempDir
     private Path root;
 
+    /** The one whose store is open, so that it holds its lock. */
+    private StoreProducer producer = new StoreProducer();
+
     @BeforeEach
     @AfterEach
     void emptyTables() throws SQLException {
         IndexTables.empty(this.dataSource);
     }
 
+    @AfterEach
+    void releaseLock() throws IOException {
+        this.producer.release();
+    }
+
     @Test
     void startRecoversTheConfiguredStore() throws IOException {
         try (var log = new LogCapture(Level.INFO)) {
+            log.setFilter(entry -> StoreProducer.class.getName().equals(entry.getLoggerName()));
             final var store = this.open(MIB);
             assertEquals(List.of(), log.entries());
 
-            final var leftover = Files.createFile(this.root.resolve("tmp").resolve(UUID.randomUUID().toString()));
+            final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
             this.open(MIB);
             assertFalse(Files.exists(leftover));
             assertEquals(List.of("INFO" + REMOVED.formatted(1, 0, 0)), log.entries());
@@ -101,12 +117,98 @@ class StoreProducerTest {
                 assertThrows(StoreFullException.class, () -> expect(unlimited, "other", 1L << 62)).getMessage());
     }
 
-    /** A store under the root, in which the repository {@code limited} may take 1 MiB. */
-    private BlobStore open(final long quota) throws IOException {
-        final var config = new NucleusConfig(
+    @Test
+    void anotherProcessKeepsTheStoreToItselfUntilItDies() throws Exception {
+        final var leftover = this.root.resolve("staging").resolve(UUID.randomUUID().toString());
+        Files.createDirectory(leftover.getParent());
+        Files.createFile(leftover);
+        final var holder = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(),
+                "-Dorg.jboss.logging.provider=jdk", "-cp", System.getProperty("java.class.path"),
+                LockHolder.class.getName(), this.root.resolve("lock").toString()).redirectErrorStream(true).start();
+        try {
+            final var held = CompletableFuture
+                    .supplyAsync(() -> holder.inputReader().lines().anyMatch(line -> line.endsWith(LockHolder.LOCKED)));
+            assertTrue(held.get(5, TimeUnit.SECONDS));
+            final var listing = this.listing();
+            assertEquals("Another nucleus uses the store directory. Stop it first: see \"One nucleus per store\" in "
+                    + "docs/operations.md", assertThrows(IOException.class, () -> this.open(MIB)).getMessage());
+            assertEquals(listing, this.listing());
+            assertTrue(holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+            this.open(MIB);
+            assertFalse(Files.exists(leftover));
+        } finally {
+            holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void missingDirectoryIsNotCreated() throws IOException {
+        this.assertUnusable(this.root.resolve("absent"), "NoSuchFileException");
+    }
+
+    @Test
+    void fileInPlaceOfTheDirectoryStopsTheStart() throws IOException {
+        this.assertUnusable(Files.createFile(this.root.resolve("file")), "FileSystemException");
+    }
+
+    @Test
+    void directoryThatCannotBeWrittenStopsTheStart() throws IOException {
+        final var directory = Files.createDirectory(this.root.resolve("read-only"));
+        final var permissions = Files.getPosixFilePermissions(directory);
+        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            assumeFalse(Files.isWritable(directory), "root may write to any directory");
+            this.assertUnusable(directory, "AccessDeniedException");
+        } finally {
+            Files.setPosixFilePermissions(directory, permissions);
+        }
+    }
+
+    @Test
+    void storeThatRefusedToOpenIsNotKeptLocked() throws IOException, SQLException {
+        Files.delete(publish(this.open(MIB), "lost").file());
+        this.producer.release();
+        // Kept, so that nothing but the producer itself can have freed its lock.
+        final var refused = new StoreProducer();
+        assertThrows(IOException.class, () -> refused.store(this.config(this.root, MIB), this.index));
+        IndexTables.empty(this.dataSource);
+        assertDoesNotThrow(() -> this.open(MIB));
+        refused.release();
+    }
+
+    /** The message names the kind of failure and no path, which might be a secret in the wrong place. */
+    private void assertUnusable(final Path directory, final String failure) throws IOException {
+        final var listing = this.listing();
+        final var refusal = assertThrows(IOException.class,
+                () -> new StoreProducer().store(this.config(directory, MIB), this.index));
+        assertEquals("store.directory: must be an existing directory in which nucleus can create and lock a file ("
+                + failure + ")", refusal.getMessage());
+        final var trace = new StringWriter();
+        refusal.printStackTrace(new PrintWriter(trace));
+        assertFalse(trace.toString().contains(this.root.toString()), trace::toString);
+        assertEquals(listing, this.listing());
+    }
+
+    private List<Path> listing() throws IOException {
+        try (var paths = Files.walk(this.root)) {
+            return paths.sorted().toList();
+        }
+    }
+
+    /** A configuration in which the repository {@code limited} may take 1 MiB. */
+    private NucleusConfig config(final Path directory, final long quota) {
+        return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB)), repository("other", Optional.empty())),
-                new Store(this.root, quota));
-        return new StoreProducer().store(config, this.index);
+                new Store(directory, quota));
+    }
+
+    /** A store under the root, opened after the lock on the one before is released. */
+    private BlobStore open(final long quota) throws IOException {
+        this.producer.release();
+        final var next = new StoreProducer();
+        final var store = next.store(this.config(this.root, quota), this.index);
+        this.producer = next;
+        return store;
     }
 
     private static Repository repository(final String name, final Optional<Long> quota) {

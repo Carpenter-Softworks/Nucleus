@@ -183,6 +183,6 @@ final class TestCache implements Executor {
         assertEquals(0, this.fills.joinableFills(), "fills in the map");
         assertEquals(0, this.fills.pendingRequests(), "pending requests");
         assertEquals(0, this.fills.openReaders(), "open readers");
-        assertEquals(List.of(), this.filesIn("tmp"));
+        assertEquals(List.of(), this.filesIn("staging"));
     }
 }

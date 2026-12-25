@@ -16,13 +16,13 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 
 /**
  * Cached content on disk, one file per distinct content however many resources share it. A complete file is
- * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code tmp/<random UUID>}. Safe for
+ * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code staging/<random UUID>}. Safe for
  * concurrent use.
  *
  * <p>
  * The store keeps to its {@link StoreLimits}: when new content does not fit, it deletes the blobs that no entry refers
  * to, and then what was not used for longest. A failed publication deletes no blob, because another resource may refer
- * to it. A crash can leave files in {@code tmp}; a crash, a failed publication or replaced content leaves a blob
+ * to it. A crash can leave files in {@code staging}; a crash, a failed publication or replaced content leaves a blob
  * without an index entry. Opening the store removes both, and the entries whose file is missing or of another size. One
  * process at a time may use a store directory and its index.
  */
@@ -48,12 +48,13 @@ public final class BlobStore {
     }
 
     /**
-     * Opens the store under a directory, creating what is missing and removing what a crash left behind. Both
-     * subdirectories must be on one file system.
+     * Opens the store under a directory, removing what a crash left behind and then creating what is missing. The
+     * directory itself has to exist, and a refused start leaves it as it was. Both subdirectories must be on one file
+     * system.
      *
      * @throws IOException
-     *             also if the index lists content and none of it is in the directory, or the directory holds content
-     *             and no store was ever opened with the index; nothing is removed then
+     *             also if the index lists content and none of it is intact in the directory, or the directory holds
+     *             content and no store was ever opened with the index; nothing is removed then
      */
     public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits) throws IOException {
         return open(root, index, limits, new FileOps());
@@ -61,16 +62,19 @@ public final class BlobStore {
 
     static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits, final FileOps files)
             throws IOException {
-        final var staging = root.resolve("tmp");
+        final var staging = root.resolve("staging");
         final var blobs = root.resolve("blobs");
+        // Recovery first: nothing is created before it can refuse, and the room that is taken is measured from what
+        // it leaves.
+        final var recovered = Recovery.run(staging, blobs, index, files);
         Files.createDirectories(staging);
         for (final var shard : shards(blobs)) {
             Files.createDirectories(shard);
         }
         files.syncDirectory(blobs);
         files.syncDirectory(root);
-        // Recovery first: the room that is taken is measured from what it leaves.
-        final var recovered = Recovery.run(staging, blobs, index, files);
+        // Last, so that a refused or failed start does not make a database that never saw a store look like one that did.
+        index.recordOpening();
         return new BlobStore(staging, blobs, index, files, new Space(index, files, blobs, limits), recovered);
     }
 

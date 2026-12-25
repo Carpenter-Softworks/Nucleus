@@ -4,7 +4,7 @@ package de.vptr.nucleus.core.store;
  * What {@link BlobStore#open} removed. No file and no content is counted twice.
  *
  * @param temporary
- *            files deleted from {@code tmp}: content that never reached the blob directory
+ *            files deleted from {@code staging}: content that never reached the blob directory
  * @param unreferenced
  *            blob files deleted whose content no entry referred to
  * @param damaged

@@ -53,12 +53,14 @@ class BlobStoreTest {
     @Test
     void openCreatesEveryShardAndMakesTheLayoutDurable() throws IOException {
         final var steps = new RecordingSteps(this.root, this.index, step -> {
-            try (var shards = Files.list(this.root.resolve("blobs"))) {
-                assertEquals(256, shards.count());
+            if (step.startsWith("sync directory")) {
+                try (var shards = Files.list(this.root.resolve("blobs"))) {
+                    assertEquals(256, shards.count());
+                }
             }
         });
         BlobStore.open(this.root, steps, ROOMY, steps);
-        assertEquals(List.of("sync directory /blobs", "sync directory /", "collect", "record opening"), steps.steps());
+        assertEquals(List.of("collect", "sync directory /blobs", "sync directory /", "record opening"), steps.steps());
         assertTrue(Files.isDirectory(this.root.resolve("blobs/00")));
         assertTrue(Files.isDirectory(this.root.resolve("blobs/ff")));
     }
@@ -66,7 +68,7 @@ class BlobStoreTest {
     @Test
     void reopeningKeepsBlobsAndRemovesLeftoverFiles() throws IOException {
         final var stored = store(BlobStore.open(this.root, this.index, ROOMY));
-        final var leftover = Files.createFile(this.root.resolve("tmp").resolve(UUID.randomUUID().toString()));
+        final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
         final var store = BlobStore.open(this.root, this.index, ROOMY);
         assertEquals(Optional.of(stored), store.find(JAR));
         assertFalse(Files.exists(leftover));
@@ -163,7 +165,8 @@ class BlobStoreTest {
                 publication.get();
             }
         }
-        try (var blobs = Files.walk(this.root.resolve("blobs")); var staged = Files.list(this.root.resolve("tmp"))) {
+        try (var blobs = Files.walk(this.root.resolve("blobs"));
+                var staged = Files.list(this.root.resolve("staging"))) {
             assertEquals(1, blobs.filter(Files::isRegularFile).count());
             assertEquals(0, staged.count());
         }
@@ -177,7 +180,7 @@ class BlobStoreTest {
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
         assertEquals("The content must be VERIFIED but would be CORRUPTION_CHECKED, going by the digests advertised, ["
                 + sha1 + "]", failure.getMessage());
-        try (var staged = Files.list(this.root.resolve("tmp"))) {
+        try (var staged = Files.list(this.root.resolve("staging"))) {
             assertEquals(0, staged.count());
         }
     }

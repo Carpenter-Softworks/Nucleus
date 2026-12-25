@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -37,8 +40,9 @@ import de.vptr.nucleus.core.digest.Verification;
 @Timeout(10)
 class RecoveryTest {
 
-    private static final String UNMOUNTED = "The cache index lists content, but none of it is in the store directory. "
-            + "Is its volume mounted? See \"Starting with an empty store\" in docs/operations.md";
+    private static final String UNMOUNTED =
+            "The cache index lists content, but none of it is intact in the store directory. "
+                    + "Is its volume mounted? See \"Starting with an empty store\" in docs/operations.md";
     private static final String BLANK = "The store directory holds content, but the database is empty, so its "
             + "first-use history may be lost. See \"Starting with an empty database\" in docs/operations.md";
 
@@ -84,7 +88,7 @@ class RecoveryTest {
     }
 
     private Path staged() {
-        return this.root.resolve("tmp").resolve(UUID.randomUUID().toString());
+        return this.root.resolve("staging").resolve(UUID.randomUUID().toString());
     }
 
     /** Every file, link and directory under the root, with the size of each file. */
@@ -98,10 +102,11 @@ class RecoveryTest {
         }
     }
 
-    /** No entry without its file, no file without its entry, and nothing in {@code tmp}. */
+    /** No entry without its file, no file without its entry, and nothing in {@code staging}. */
     private void assertConsistent() throws IOException {
         final var listed = this.index.contents(Optional.empty());
-        try (var files = Files.walk(this.root.resolve("blobs")); var staged = Files.list(this.root.resolve("tmp"))) {
+        try (var files = Files.walk(this.root.resolve("blobs"));
+                var staged = Files.list(this.root.resolve("staging"))) {
             assertEquals(
                     listed.entrySet().stream()
                             .collect(Collectors.toMap(content -> content.getKey().hex(), Map.Entry::getValue)),
@@ -176,7 +181,7 @@ class RecoveryTest {
 
     /** The store holds one of everything that a start removes. */
     @ParameterizedTest
-    @ValueSource(strings = { "drop", "delete blobs/", "delete tmp/", "collect", "record opening" })
+    @ValueSource(strings = { "drop", "delete blobs/", "delete staging/", "collect", "record opening" })
     void crashDuringRecoveryIsSortedOutByTheNextStart(final String failing) throws IOException {
         final var before = this.open();
         final var kept = resource("kept");
@@ -242,9 +247,9 @@ class RecoveryTest {
 
     /** All that a first start can do: with blobs on disk or content listed it would be refused. */
     @ParameterizedTest
-    @ValueSource(strings = { "delete tmp/", "collect", "record opening" })
+    @ValueSource(strings = { "delete staging/", "collect", "sync directory /", "record opening" })
     void failedFirstStartIsSortedOutByTheNextOne(final String failing) throws IOException {
-        Files.createDirectories(this.root.resolve("tmp"));
+        Files.createDirectories(this.root.resolve("staging"));
         Files.createFile(this.staged());
         final var cause = new IOException(failing);
         final var steps = this.failingAt(failing, cause);
@@ -328,10 +333,48 @@ class RecoveryTest {
         final var refusal =
                 assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps));
         assertEquals(message, refusal.getMessage());
-        assertEquals(List.of("sync directory /blobs", "sync directory /"), steps.steps());
+        assertEquals(List.of(), steps.steps());
         assertEquals(listing, this.listing());
         assertEquals(contents, List.copyOf(this.index.contents(Optional.empty()).entrySet()));
         assertEquals(blank, this.index.isBlank());
+    }
+
+    /** Such as a mount point without its volume, or a volume that holds only a part of the store. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void refusedStartCreatesNoLayout(final boolean someShards) throws IOException {
+        this.index.publish(resource("a").key(),
+                new CacheEntry(digest("aaaa"), 4, Verification.UNVERIFIED, Optional.empty()));
+        if (someShards) {
+            Files.createDirectories(this.root.resolve("blobs/00"));
+            Files.createDirectory(this.root.resolve("blobs/ff"));
+        }
+        this.assertRefused(UNMOUNTED);
+    }
+
+    /** It may hold all the content, so it must not pass for an empty one. */
+    @Test
+    void directoryThatCannotBeLookedIntoIsAnError() throws IOException {
+        store(this.open(), resource("a"), "aaaa");
+        final var blobs = this.root.resolve("blobs");
+        final var permissions = Files.getPosixFilePermissions(blobs);
+        Files.setPosixFilePermissions(blobs, Set.of());
+        try {
+            assumeFalse(Files.isReadable(blobs), "root may read any directory");
+            assertThrows(AccessDeniedException.class, this::open);
+        } finally {
+            Files.setPosixFilePermissions(blobs, permissions);
+        }
+        assertEquals(new Recovered(0, 0, 0), this.open().recovered());
+    }
+
+    /** A link to itself, which no user may follow. */
+    @Test
+    void directoryThatCannotBeLookedAtIsAnErrorForRootToo() throws IOException {
+        final var staging = this.root.resolve("staging");
+        Files.createSymbolicLink(staging, staging);
+        assertThrows(FileSystemException.class, this::open);
+        assertTrue(this.index.isBlank());
     }
 
     @Test
@@ -352,9 +395,9 @@ class RecoveryTest {
         final var name = digest("other").hex();
         final var shard = BlobStore.shard(this.root.resolve("blobs"), digest("other"));
         final var target = Files.writeString(this.root.resolve("target"), "target");
-        Files.createFile(this.root.resolve("tmp/leftover"));
-        Files.createFile(this.root.resolve("tmp/1-1-1-1-1"));
-        Files.createFile(this.root.resolve("tmp").resolve(UUID.randomUUID() + ".part"));
+        Files.createFile(this.root.resolve("staging/leftover"));
+        Files.createFile(this.root.resolve("staging/1-1-1-1-1"));
+        Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID() + ".part"));
         Files.createDirectory(this.staged());
         Files.createSymbolicLink(this.staged(), target);
         Files.createFile(this.root.resolve("blobs").resolve(name));
