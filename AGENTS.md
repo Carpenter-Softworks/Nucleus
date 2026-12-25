@@ -85,6 +85,17 @@ relative redirect, a Vert.x route or a method parameter named like the path's
 template variable, for example, passes. An adapter that rewrites URLs runs the
 cases of `LinkRequests.forgedHeaders` against its own endpoint.
 
+## Access
+
+Every repository states in `access` who may read it (ADR-26). An endpoint calls
+`AccessCheck` right after it found the repository and before it looks at the
+file; `FillResponder` needs the `Grant` that this returns. `AccessBoundaryTest`
+fails for an endpoint class that never calls the check, not for a single method
+that skips it, and for cache classes used outside `app.fill` and `app.store`. An
+endpoint that serves no repository, such as a health check, is exempted there by
+name, with the reason. Never log a token, its hash, or the user name sent with
+it.
+
 ## Upstream fetches
 
 Every request to an upstream goes through `UpstreamClient` in `core`'s

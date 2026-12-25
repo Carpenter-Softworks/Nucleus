@@ -130,6 +130,45 @@ for a wrong artifact it is the wrong one. Accept the publisher's as above,
 delete the wrong file from the clients' local repositories and caches, and
 rebuild what was built with it.
 
+## Tokens for clients
+
+nucleus stores only the SHA-256 of a token. Make one for each person, machine or
+CI system, so that you can withdraw each alone:
+
+```sh
+token="nucleus_$(openssl rand -hex 32)"
+printf 'token:  %s\n' "$token"
+printf 'sha256: %s\n' "$(printf %s "$token" | sha256sum | cut -d ' ' -f 1)"
+unset token
+```
+
+Enter the hash and the last day under `tokens`, add the name to `access` of each
+repository, and restart. For Maven, `settings.xml` needs a server with the same
+id as the mirror:
+
+```xml
+<server>
+  <id>nucleus</id>
+  <username>ci</username>
+  <password>${env.NUCLEUS_TOKEN}</password>
+</server>
+```
+
+To replace a token, add a second one under a new name to the same `access` lists
+and restart. Remove the old one once every client has the new one. To withdraw a
+token at once, remove it and its name in `access` and restart, which breaks off
+running downloads.
+
+All users of a token share its eight downloads of content that is not cached
+yet. Give a large group of runners several tokens.
+
+A line "Refused a request" names the repository, the address and the reason. A
+request without a token is not logged, because Maven sends one before it logs
+in.
+
+The proxy has to pass `Authorization` on unchanged, and must not be told to
+cache against `Cache-Control`.
+
 ## What survives a crash
 
 Once a client has received the last byte of a download, its content and its
@@ -174,10 +213,12 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, and none for a 400, 404 or 421; Quarkus's
-access log shows those (`quarkus.http.access-log.enabled=true`). While an
-upstream is down, cached files are still served.
+nucleus logs a WARN line for a 502, and none for a 400, 404, 421 or a request
+without a token; Quarkus's access log shows those
+(`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
+files are still served.
 
+- **A 401 or 403:** the repository needs a token; see "Tokens for clients".
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an

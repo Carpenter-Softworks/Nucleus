@@ -17,10 +17,6 @@ a build has to fix every version, those of its plugins included, and a plugin
 that the POM does not name needs its full name and version on the command line.
 The other formats can be configured but are not served yet.
 
-nucleus asks nobody for a login yet
-([#13](https://github.com/Carpenter-Softworks/Nucleus/issues/13)): whoever
-reaches it can read every repository, also one whose upstream needs a login.
-
 To use it, name the repository's `publicUrl` as a mirror in Maven's
 `settings.xml`:
 
@@ -34,6 +30,10 @@ To use it, name the repository's `publicUrl` as a mirror in Maven's
 
 With `*` instead of `central`, Maven would also ask Maven Central, through
 nucleus, for your private artifacts by name.
+
+Every repository states in `access` who may read it. If it needs a token,
+[operations](docs/operations.md#tokens-for-clients) says how to make one and
+where Maven takes it from.
 
 ## Building
 
