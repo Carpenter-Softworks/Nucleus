@@ -44,6 +44,10 @@ Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
 publications, and only `Recovery` does at start. `BlobStore.forget` removes an
 index entry alone and leaves its file to `Space`. Entries go before their files.
+`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
+Any other way to look content up runs the same checks. `find` returns a denied
+copy of content that can change, marked `DENIED`: never serve it. Denied content
+never claims a first use.
 No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
@@ -60,6 +64,16 @@ the upstream's content type, or sets its own where the format defines one, and
 no other upstream header. It treats every upstream status but 200 as no content,
 a 206 included. Closing the body it hands over must not read the rest.
 
+An adapter maps every spelling of a resource that a client can send to one
+canonical path, percent-decoded and without a leading slash: deny rules and the
+first-use history go by it. Its tests request a denied path in each spelling it
+accepts. The package, and where the format allows it the version, are leading
+segments of the path, so that one entry in `deniedPaths` covers them, and
+`docs/operations.md` shows what the paths of its format look like. It passes on
+the SHA-256 that the format names for exactly these bytes, so that denied
+content is refused before it is downloaded, and from one source only: `Digester`
+takes several values as alternatives. Metadata may still list a denied version.
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
@@ -67,9 +81,10 @@ listener and proxy settings stay in Quarkus's configuration (ADR-6).
 `docs/nucleus.example.yaml` is the file's reference and is loaded by a test. The
 model and its checks are in `core`'s `config` package. Further keys land with
 the code that acts on them. No error quotes a value from the file, nor an
-unknown key, since a misplaced secret can become one. The one exception is
-`store.directory` once nucleus has locked its file there: a path below it may
-then appear in errors, since it is a directory and no secret.
+unknown key, since a misplaced secret can become one. There are two exceptions.
+Once nucleus has locked its file in `store.directory`, a path below it may
+appear in errors, since it is a directory and no secret. A denial names its
+rule, which is the start of the requested path or the content's digest.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative

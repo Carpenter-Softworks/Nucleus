@@ -27,6 +27,10 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  * to it. A crash can leave files in {@code staging}; a crash, a failed publication, replaced content or a forgotten
  * entry leaves a blob without an index entry. Opening the store removes both, and the entries whose file is missing or
  * of another size. One process at a time may use a store directory and its index.
+ *
+ * <p>
+ * {@link #find}, {@link #stage} and {@link StagedBlob#publish} apply the {@link DenyRules}. They remove nothing that is
+ * stored.
  */
 public final class BlobStore {
 
@@ -38,15 +42,17 @@ public final class BlobStore {
     private final FileOps files;
     private final Space space;
     private final Recovered recovered;
+    private final DenyRules rules;
 
     private BlobStore(final Path staging, final Path blobs, final CacheIndex index, final FileOps files,
-            final Space space, final Recovered recovered) {
+            final Space space, final Recovered recovered, final DenyRules rules) {
         this.staging = staging;
         this.blobs = blobs;
         this.index = index;
         this.files = files;
         this.space = space;
         this.recovered = recovered;
+        this.rules = rules;
     }
 
     /**
@@ -58,12 +64,13 @@ public final class BlobStore {
      *             also if the index lists content and none of it is intact in the directory, or the directory holds
      *             content and no store was ever opened with the index; nothing is removed then
      */
-    public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits) throws IOException {
-        return open(root, index, limits, new FileOps());
+    public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits,
+            final DenyRules rules) throws IOException {
+        return open(root, index, limits, rules, new FileOps());
     }
 
-    static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits, final FileOps files)
-            throws IOException {
+    static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits, final DenyRules rules,
+            final FileOps files) throws IOException {
         final var staging = root.resolve("staging");
         final var blobs = root.resolve("blobs");
         // Recovery first: nothing is created before it can refuse, and the room that is taken is measured from what
@@ -78,7 +85,7 @@ public final class BlobStore {
         final var space = new Space(index, files, blobs, limits);
         // Last, so that after a refused or failed start the database still counts as one that never saw a store.
         index.recordOpening();
-        return new BlobStore(staging, blobs, index, files, space, recovered);
+        return new BlobStore(staging, blobs, index, files, space, recovered, rules);
     }
 
     /** What opening the store removed. */
@@ -92,16 +99,26 @@ public final class BlobStore {
      * resource's minimum: a minimum that was raised applies to what is already stored. Content that is no longer
      * current is found all the same, and {@link StoredBlob#currency} says so.
      *
+     * <p>
+     * Content whose digest a rule names is found too if it can change, as {@link Freshness.Currency#DENIED}.
+     *
+     * @throws DeniedException
+     *             if a rule covers the resource's path, before the index is read, or names the digest of content that
+     *             is stored for an immutable resource
      * @throws IOException
      *             if the index cannot be read, or the file cannot be looked at for another reason than that it is
      *             missing
      */
     public Optional<StoredBlob> find(final Resource resource) throws IOException {
-        final var stored =
-                this.index.find(resource.key()).filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
-                        .map(entry -> new StoredBlob(entry,
-                                shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex()),
-                                currency(resource, entry)));
+        this.rules.check(resource.key());
+        final var found = this.index.find(resource.key());
+        // Before its level or file: fetching it again would bring the same bytes.
+        if (resource.immutable() && found.isPresent()) {
+            this.rules.check(Set.of(found.get().sha256()));
+        }
+        final var stored = found.filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
+                .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex()),
+                        this.currency(resource, entry)));
         return stored.isPresent() && isWhole(stored.get()) ? stored : Optional.empty();
     }
 
@@ -129,13 +146,21 @@ public final class BlobStore {
      *
      * @throws UntrustedContentException
      *             if those digests cannot reach the resource's minimum level; no file is created then
+     * @throws DeniedException
+     *             if a rule covers the resource's path or names one of those digests; no file is created then
      */
     public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
+        this.rules.check(resource.key());
+        this.rules.check(advertised);
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
-        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space);
+        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space, this.rules);
     }
 
-    private static Freshness.Currency currency(final Resource resource, final CacheEntry entry) {
+    private Freshness.Currency currency(final Resource resource, final CacheEntry entry) {
+        return this.rules.digests().contains(entry.sha256()) ? Freshness.Currency.DENIED : byAge(resource, entry);
+    }
+
+    private static Freshness.Currency byAge(final Resource resource, final CacheEntry entry) {
         return resource.freshness().map(freshness -> freshness.at(entry.fetchedAt(), Instant.now()))
                 .orElse(Freshness.Currency.CURRENT);
     }

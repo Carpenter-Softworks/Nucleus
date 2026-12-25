@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -9,6 +10,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Freshness.Currency;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StagedBlob;
 import de.vptr.nucleus.core.store.StoreFullException;
@@ -18,7 +20,8 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
 /**
  * The work of a fill, done on its thread: from the upstream into the store, within the {@link FillLimits}. Where the
- * upstream fails for a passing reason, a stored copy that is stale stands in (ADR-23).
+ * upstream fails for a passing reason, a stored copy that is stale stands in (ADR-23). A copy that a deny rule names
+ * never does: the fill is refused instead (ADR-24).
  */
 final class Fetcher {
 
@@ -53,9 +56,33 @@ final class Fetcher {
      * not current, if the upstream is not to be asked or the refresh fails for a passing reason. If the fill ends at
      * the upstream's head, because no request ever wanted the content, this returns it as {@link Arriving}, which only
      * describes it.
+     *
+     * @throws FillException
+     *             with {@link Reason#DENIED} for whatever the deny rules refuse, among its other reasons
      */
     Content provide(final Fill fill, final Resource resource, final String client, final ContentSource source)
             throws IOException {
+        // Once around everything, so that no refusal of the store leaves a fill in another form.
+        try {
+            return this.lookUpOrRefresh(fill, resource, client, source);
+        } catch (final DeniedException e) {
+            throw FillException.denied(e);
+        }
+    }
+
+    /** Refuses a stored copy that a deny rule names. The cause is why no new content takes its place, for the log. */
+    private static void refuseDenied(final Optional<StoredBlob> stored, final IOException cause)
+            throws DeniedException {
+        final var denied = ofCurrency(stored, Currency.DENIED);
+        if (denied.isPresent()) {
+            final var refusal = new DeniedException(denied.get().entry().sha256().toString());
+            refusal.initCause(cause);
+            throw refusal;
+        }
+    }
+
+    private Content lookUpOrRefresh(final Fill fill, final Resource resource, final String client,
+            final ContentSource source) throws IOException {
         final var stored = this.store.find(resource);
         final var current = ofCurrency(stored, Currency.CURRENT);
         if (current.isPresent()) {
@@ -63,8 +90,10 @@ final class Fetcher {
         }
         if (this.missing.contains(resource.key())) {
             // Without asking, and so without remembering it anew.
-            return new Published(stored.filter(_ -> keepsRemoved(resource))
-                    .orElseThrow(() -> FillException.notFound("The upstream said that there is no such content")));
+            final var answer = FillException.notFound("The upstream said that there is no such content");
+            final var kept = stored.filter(_ -> keepsRemoved(resource));
+            refuseDenied(kept, answer);
+            return new Published(kept.orElseThrow(() -> answer));
         }
         final var paused =
                 ofCurrency(stored, Currency.STALE).filter(_ -> this.pauses.isPaused(resource.key().repository()));
@@ -91,17 +120,17 @@ final class Fetcher {
             }
             throw e;
         } catch (final UpstreamUnavailableException | BrokenBodyException e) {
-            return this.standIn(resource, stale, e);
+            return this.standIn(resource, stored, e);
         } catch (final FillException e) {
-            return this.refused(resource, stored, stale, e);
+            return this.refused(resource, stored, e);
         }
     }
 
-    private Content refused(final Resource resource, final Optional<StoredBlob> stored,
-            final Optional<StoredBlob> stale, final FillException refusal) throws IOException {
+    private Content refused(final Resource resource, final Optional<StoredBlob> stored, final FillException refusal)
+            throws IOException {
         // No place or no room here, or a later mirror does not have it.
         if (refusal.reason() == Reason.BUSY || refusal.atFallback()) {
-            return this.standIn(resource, stale, refusal);
+            return this.standIn(resource, stored, refusal);
         }
         if (refusal.reason() != Reason.NOT_FOUND) {
             throw refusal;
@@ -110,19 +139,21 @@ final class Fetcher {
     }
 
     /**
-     * The stored copy, if there was a stale one when the fill started and one can still stand in. An index that cannot
-     * be read ends the fill in place of the cause.
+     * The stored copy, if there was a stale one when the fill started and one can still stand in. A denied copy is
+     * refused instead. An index that cannot be read ends the fill in place of the cause.
      */
-    private Content standIn(final Resource resource, final Optional<StoredBlob> stale, final IOException cause)
+    private Content standIn(final Resource resource, final Optional<StoredBlob> stored, final IOException cause)
             throws IOException {
         // First: without a stale copy, readers may already have some of the new content. Such a fill must never end in
         // a copy, or they would be given bytes that are not verified.
-        if (stale.isEmpty()) {
+        if (ofCurrency(stored, Currency.STALE).isEmpty()) {
+            refuseDenied(stored, cause);
             throw cause;
         }
         // Looked up again: making room for the new content can have evicted it, and it can have expired.
-        final var copy =
-                this.store.find(resource).filter(blob -> blob.currency() != Currency.EXPIRED).orElseThrow(() -> cause);
+        final var copy = this.store.find(resource)
+                .filter(blob -> Set.of(Currency.CURRENT, Currency.STALE).contains(blob.currency()))
+                .orElseThrow(() -> cause);
         this.listener.stale(resource.key(), copy.entry().fetchedAt(), cause);
         return new Published(copy);
     }
@@ -146,6 +177,7 @@ final class Fetcher {
         if (stored.isPresent()) {
             this.listener.gone(key, kept.isPresent(), answer);
         }
+        refuseDenied(kept, answer);
         return new Published(kept.orElseThrow(() -> answer));
     }
 

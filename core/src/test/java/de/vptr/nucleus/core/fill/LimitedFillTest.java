@@ -399,7 +399,7 @@ class LimitedFillTest {
     /** With the real clock, a limit of no time at all ends a fill, and the default limit does not. */
     @Test
     void durationIsMeasuredInRealTime() throws Exception {
-        final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY);
+        final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY, TestCache.NO_RULES);
         final var upstream = Contents.sending(CONTENT, CONTENT);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE, Duration.ZERO);

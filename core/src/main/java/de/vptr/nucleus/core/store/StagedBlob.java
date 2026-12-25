@@ -42,6 +42,7 @@ public final class StagedBlob implements Closeable {
     private final Verification verification;
     private final Digester digester;
     private final Space space;
+    private final DenyRules rules;
     private final Space.Reservation reservation;
     private final FileChannel channel;
     private final AtomicLong size = new AtomicLong();
@@ -50,7 +51,8 @@ public final class StagedBlob implements Closeable {
     private Path file;
 
     StagedBlob(final CacheIndex index, final FileOps files, final Path blobs, final Path staged,
-            final Resource resource, final Set<Digest> advertised, final Space space) throws IOException {
+            final Resource resource, final Set<Digest> advertised, final Space space, final DenyRules rules)
+            throws IOException {
         this.verification = Verification.of(advertised);
         if (this.verification.compareTo(resource.minimum()) < 0) {
             throw new UntrustedContentException("The content must be " + resource.minimum() + " but would be "
@@ -63,6 +65,7 @@ public final class StagedBlob implements Closeable {
         this.resource = resource;
         this.digester = new Digester(advertised);
         this.space = space;
+        this.rules = rules;
         this.reservation = space.reservation(resource.key().repository());
         this.file = staged;
         this.channel = FileChannel.open(staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -139,10 +142,13 @@ public final class StagedBlob implements Closeable {
      * @throws UntrustedContentException
      *             if the content does not match an advertised digest, or the resource is immutable and had other
      *             content before
+     * @throws DeniedException
+     *             if a rule names the content's digest, which then claims no first use
      */
     public StoredBlob publish(final Optional<String> contentType) throws IOException {
         this.end();
         final var sha256 = this.digester.verify();
+        this.rules.check(Set.of(sha256));
         final var key = this.resource.key();
         final var recorded = this.resource.immutable() ? this.index.claimFirstUse(key, sha256) : sha256;
         if (!recorded.equals(sha256)) {

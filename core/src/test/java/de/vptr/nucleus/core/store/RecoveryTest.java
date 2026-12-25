@@ -69,7 +69,11 @@ class RecoveryTest {
     }
 
     private BlobStore open() throws IOException {
-        return BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY);
+        return BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES);
+    }
+
+    private BlobStore open(final RecordingSteps steps) throws IOException {
+        return BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps);
     }
 
     private static StoredBlob store(final BlobStore store, final Resource resource, final String text)
@@ -142,7 +146,7 @@ class RecoveryTest {
         final var cause = new IOException(failing);
         final var steps = this.failingAt(failing, cause);
         // Opening collects and syncs the layout, none of which fails here.
-        final var crashing = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
+        final var crashing = this.open(steps);
         assertSame(cause, assertThrows(IOException.class, () -> store(crashing, lost, "llll")));
         final var store = this.open();
         assertEquals(new Recovered(temporary, unreferenced, 0), store.recovered());
@@ -159,7 +163,7 @@ class RecoveryTest {
         final var old = resource("old");
         final var kept = resource("kept");
         final var limits = new StoreLimits(10, Map.of(), 0);
-        final var before = BlobStore.open(this.root, this.index, limits);
+        final var before = BlobStore.open(this.root, this.index, limits, BlobStoreTest.NO_RULES);
         store(before, old, "oooo");
         store(before, kept, "kkkk");
         final var cause = new IOException(failing);
@@ -171,7 +175,7 @@ class RecoveryTest {
                 throw cause;
             }
         });
-        final var crashing = BlobStore.open(this.root, steps, limits, steps);
+        final var crashing = BlobStore.open(this.root, steps, limits, BlobStoreTest.NO_RULES, steps);
         assertSame(cause, assertThrows(IOException.class, () -> store(crashing, resource("new"), "nnnn")));
         final var store = this.open();
         this.assertConsistent();
@@ -197,8 +201,7 @@ class RecoveryTest {
         Files.createFile(this.staged());
         final var cause = new IOException(failing);
         final var steps = this.failingAt(failing, cause);
-        assertSame(cause,
-                assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps)));
+        assertSame(cause, assertThrows(IOException.class, () -> this.open(steps)));
         final var store = this.open();
         this.assertConsistent();
         assertEquals(List.of(true, false, true), List.of(store.find(kept).isPresent(), store.find(damaged).isPresent(),
@@ -215,7 +218,7 @@ class RecoveryTest {
         store(this.open(), mutable, "1111");
         this.index.evict(mutable.key());
         final var steps = this.failingAt(failing, new IOException(failing));
-        assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps));
+        assertThrows(IOException.class, () -> this.open(steps));
         this.open();
         this.assertConsistent();
     }
@@ -226,7 +229,7 @@ class RecoveryTest {
         final var mutable = new Resource(resource("first").key(), BlobStoreTest.CHANGING, Verification.UNVERIFIED);
         final var cause = new IOException("commit");
         final var steps = this.failingAt("commit", cause);
-        final var crashing = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps);
+        final var crashing = this.open(steps);
         assertSame(cause, assertThrows(IOException.class, () -> store(crashing, mutable, "1111")));
         assertTrue(Files.exists(this.blob("1111")));
         assertEquals(Map.of(), this.index.contents(Optional.empty()));
@@ -255,8 +258,7 @@ class RecoveryTest {
         Files.createFile(this.staged());
         final var cause = new IOException(failing);
         final var steps = this.failingAt(failing, cause);
-        assertSame(cause,
-                assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps)));
+        assertSame(cause, assertThrows(IOException.class, () -> this.open(steps)));
         assertTrue(this.index.isBlank());
         this.open();
         assertFalse(this.index.isBlank());
@@ -312,7 +314,7 @@ class RecoveryTest {
 
     /** Creates the directory layout, as a store with another database leaves it. */
     private void openWithAnotherIndex() throws IOException {
-        BlobStore.open(this.root, new InMemoryCacheIndex(), BlobStoreTest.ROOMY);
+        BlobStore.open(this.root, new InMemoryCacheIndex(), BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES);
     }
 
     /** No store was ever opened with this database, and a refused start does not change that. */
@@ -332,8 +334,7 @@ class RecoveryTest {
         final var blank = this.index.isBlank();
         final var steps = new RecordingSteps(this.root, this.index, step -> {
         });
-        final var refusal =
-                assertThrows(IOException.class, () -> BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, steps));
+        final var refusal = assertThrows(IOException.class, () -> this.open(steps));
         assertEquals(message, refusal.getMessage());
         assertEquals(List.of(), steps.steps());
         assertEquals(listing, this.listing());

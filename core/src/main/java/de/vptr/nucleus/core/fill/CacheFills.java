@@ -18,6 +18,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Fill.Watcher;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoredBlob;
 
@@ -43,6 +44,10 @@ import de.vptr.nucleus.core.store.StoredBlob;
  * Content is verified once it was checked against the digests that the upstream advertised, as {@link Digester} does,
  * and is at least at the resource's minimum level. That level can be {@link Verification#UNVERIFIED}, which asks for no
  * digest at all.
+ *
+ * <p>
+ * A stored copy that the store's deny rules name never reaches a client, not even in place of a failed refresh. A
+ * request that gets nothing else instead fails with {@link FillException.Reason#DENIED} (ADR-24).
  */
 public final class CacheFills {
 
@@ -130,7 +135,7 @@ public final class CacheFills {
     /** One try at {@link #serve}, which gives back all that it took if it fails. */
     private BlobReader attempt(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
-        final var stored = this.store.find(resource);
+        final var stored = this.lookUp(resource);
         final var current = Fetcher.ofCurrency(stored, Currency.CURRENT);
         final var watcher =
                 current.isPresent() ? this.watch(resource, current.get()) : this.join(resource, true, stored);
@@ -152,7 +157,7 @@ public final class CacheFills {
     /** Does the work of {@link BlobRequest#describe}, as {@link #serve} does that of {@code open}. */
     Description describe(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
-        final var stored = this.store.find(resource);
+        final var stored = this.lookUp(resource);
         final var current = Fetcher.ofCurrency(stored, Currency.CURRENT);
         if (current.isPresent()) {
             return new Published(current.get()).description();
@@ -160,6 +165,17 @@ public final class CacheFills {
         try (var watcher = this.join(resource, false, stored)) {
             this.follow(watcher, resource, client, source, joined);
             return watcher.awaitBeyond(-1).description();
+        }
+    }
+
+    /** What a request finds stored. A refusal of the store is no fill's failure, so the listener hears it from here. */
+    private Optional<StoredBlob> lookUp(final Resource resource) throws IOException {
+        try {
+            return this.store.find(resource);
+        } catch (final DeniedException e) {
+            final var refusal = FillException.denied(e);
+            this.listener.failed(resource.key(), refusal);
+            throw refusal;
         }
     }
 

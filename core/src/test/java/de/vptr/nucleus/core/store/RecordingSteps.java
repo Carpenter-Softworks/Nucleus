@@ -61,6 +61,8 @@ final class RecordingSteps extends FileOps implements CacheIndex {
 
     @Override
     public Optional<CacheEntry> find(final ResourceKey key) throws IOException {
+        // Not one of the recorded steps: only an action that is meant to stop a search looks for it.
+        this.action.before("find " + key.path());
         return this.index.find(key);
     }
 

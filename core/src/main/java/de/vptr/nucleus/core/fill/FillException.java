@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.Serial;
 
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.store.DeniedException;
 
 /** A request got no content, or not all of it. */
 public final class FillException extends IOException {
@@ -29,7 +30,10 @@ public final class FillException extends IOException {
         this.atFallback = atFallback;
     }
 
-    /** With what caused it: a store without room, or the failure of a shared fill, passed on to one of its requests. */
+    /**
+     * With what caused it: a store without room, a deny rule, or the failure of a shared fill, passed on to one of its
+     * requests.
+     */
     FillException(final Reason reason, final String message, final Throwable cause) {
         super(message, cause);
         this.reason = reason;
@@ -55,6 +59,11 @@ public final class FillException extends IOException {
         return new FillException(Reason.NOT_FOUND, message, true);
     }
 
+    /** For what the store refuses because of a deny rule. */
+    static FillException denied(final DeniedException refusal) {
+        return new FillException(Reason.DENIED, "A deny rule names the resource or its content", refusal);
+    }
+
     /** Tells a refusal, and content that does not exist, from a failure. */
     public Reason reason() {
         return this.reason;
@@ -74,6 +83,8 @@ public final class FillException extends IOException {
         BUSY,
         /** The upstream says that there is no such content. */
         NOT_FOUND,
+        /** A deny rule names the resource's path or its content (ADR-24). */
+        DENIED,
         /**
          * The fill went wrong, as the cause says, which includes reaching its duration or its unwatched bytes, and
          * content that is larger than a limit of the store.

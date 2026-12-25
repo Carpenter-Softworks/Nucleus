@@ -357,7 +357,7 @@ class StaleFillTest {
     @Test
     void listenerHearsOfRefreshesAsFailuresUnlessItAsks() throws Exception {
         final var index = new InMemoryCacheIndex();
-        final var store = BlobStore.open(this.root, index, TestCache.ROOMY);
+        final var store = BlobStore.open(this.root, index, TestCache.ROOMY, TestCache.NO_RULES);
         final var failures = new CopyOnWriteArrayList<IOException>();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var fills =

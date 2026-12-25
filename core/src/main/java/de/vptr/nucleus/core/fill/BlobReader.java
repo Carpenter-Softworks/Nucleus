@@ -69,8 +69,7 @@ public final class BlobReader implements Closeable {
      * @return the number of bytes read, or -1 once all of the content or the selected part of it was read. Reading to
      *         the end of content that was not verified when this reader was made means that it is verified now
      * @throws FillException
-     *             if the content will not be complete. Its message and cause can name a client, an upstream or a
-     *             digest: they are for the log, never for the client
+     *             if the content will not be complete. Its message and cause are for the log, never for the client
      * @throws IOException
      *             if the file is damaged or cannot be read, the thread is interrupted, or the reader or its request is
      *             closed

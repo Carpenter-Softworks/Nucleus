@@ -15,14 +15,16 @@ import java.time.Instant;
  */
 public record Freshness(Duration ttl, Duration maxStale, boolean keepRemoved) {
 
-    /** What the content's age allows. */
+    /** What may be done with stored content. */
     public enum Currency {
         /** It can be served without asking the upstream. */
         CURRENT,
         /** It needs a refresh, and can stand in if that fails. */
         STALE,
         /** It needs a refresh, and is too old to stand in. */
-        EXPIRED
+        EXPIRED,
+        /** A deny rule names it, so it is not served, whatever its age. {@link Freshness#at} never returns this. */
+        DENIED
     }
 
     /** Judges content by its age. Content from the future is expired: the clock was set back, so its age is unknown. */

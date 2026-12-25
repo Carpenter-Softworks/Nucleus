@@ -18,6 +18,7 @@ import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Recovered;
 import de.vptr.nucleus.core.store.StoreLimits;
 import io.quarkus.runtime.Startup;
@@ -43,11 +44,13 @@ public class StoreProducer {
     BlobStore store(final NucleusConfig config, final CacheIndex index) throws IOException {
         final var quotas = config.repositories().stream().filter(repository -> repository.quota().isPresent())
                 .collect(Collectors.toMap(Repository::name, repository -> repository.quota().orElseThrow()));
+        final var rules = new DenyRules(config.deniedDigests(),
+                config.repositories().stream().collect(Collectors.toMap(Repository::name, Repository::deniedPaths)));
         final BlobStore store;
         try {
             this.lock(config.store().directory());
             store = BlobStore.open(config.store().directory(), index,
-                    new StoreLimits(config.store().quota(), quotas, RESERVE));
+                    new StoreLimits(config.store().quota(), quotas, RESERVE), rules);
         } catch (final IOException | RuntimeException e) {
             this.release();
             throw e;
