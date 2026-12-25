@@ -8,10 +8,11 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 /** The content of the configuration file. */
-public record NucleusConfig(List<Repository> repositories, Store store) {
+public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store) {
 
     public NucleusConfig {
         repositories = List.copyOf(repositories);
+        tokens = List.copyOf(tokens);
     }
 
     /**

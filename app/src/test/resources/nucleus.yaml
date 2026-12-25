@@ -2,6 +2,7 @@ repositories:
   npm:
     format: npm
     publicUrl: https://npm.example.org/
+    access: [anonymous]
     upstreams:
       - url: https://registry.example.net/
 store:

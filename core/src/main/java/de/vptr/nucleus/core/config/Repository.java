@@ -3,17 +3,28 @@ package de.vptr.nucleus.core.config;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * One cached repository. {@code publicUrl} is in the form {@code ConfigLoader} stores (lower-case host, no default
  * port, path ending in a slash), which matching the Host header relies on. Links to the repository are built from it.
  * For OCI, its path is an image-name prefix that clients send after {@code /v2/}, so a link is not simply resolved
- * against it. {@code upstreams} are mirrors of the same content, in the order they are asked. {@code quota}, if there
- * is one, is the most in bytes that the repository may take of the store.
+ * against it. {@code access} is who may read it: {@link #ANONYMOUS} alone, or names of tokens. {@code upstreams} are
+ * mirrors of the same content, in the order they are asked. {@code quota}, if there is one, is the most in bytes that
+ * the repository may take of the store.
  */
-public record Repository(String name, Format format, URI publicUrl, List<Upstream> upstreams, Optional<Long> quota) {
+public record Repository(String name, Format format, URI publicUrl, Set<String> access, List<Upstream> upstreams,
+        Optional<Long> quota) {
+
+    /** The word in {@code access} for everyone, without a token. No token has this name. */
+    public static final String ANONYMOUS = "anonymous";
 
     public Repository {
+        access = Set.copyOf(access);
         upstreams = List.copyOf(upstreams);
+    }
+
+    public boolean isAnonymous() {
+        return this.access.contains(ANONYMOUS);
     }
 }

@@ -40,6 +40,15 @@ store:
   # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
   quota: 200 GiB
 
+# Tokens that clients read with, each under a name of your choice. Make them as
+# operations.md describes; nucleus accepts no other form.
+tokens:
+  ci:
+    # The SHA-256 of the token, never the token. No token has this one.
+    sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    # The last day it works, in UTC.
+    expires: 2027-12-31
+
 repositories:
   # The name: letters, digits and hyphens, starting with a letter or digit.
   maven:
@@ -50,6 +59,11 @@ repositories:
     # pass Host through unchanged. Like the url of an upstream, it is https, with a
     # plain ASCII path without a semicolon and no user info, query or fragment.
     publicUrl: https://maven.example.org/
+    # Who may read, required: [anonymous], or names from tokens. Not anonymous if an
+    # upstream has credentials: anyone could read what that login can, private images
+    # of a Docker Hub account included. If an upstream has privateAddresses or a
+    # secret in its URL, anonymous opens that too.
+    access: [anonymous]
     # Mirrors of the same content, in order. The next is asked only after a
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
     # private registry beside a public one: during an outage of the private one,
@@ -80,12 +94,14 @@ repositories:
   npm:
     format: npm
     publicUrl: https://npm.example.org/
+    access: [anonymous]
     upstreams:
       - url: https://registry.npmjs.org/
 
   pypi:
     format: pypi
     publicUrl: https://pypi.example.org/
+    access: [anonymous]
     upstreams:
       - url: https://pypi.org/
 
@@ -94,10 +110,9 @@ repositories:
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/
+    access: [ci]
     upstreams:
       - url: https://registry-1.docker.io/
-        # nucleus itself asks nobody for a login yet: whoever reaches it can read
-        # what these open.
         credentials:
           username: example-user
           # Or {file: /run/secrets/dockerhub}, an absolute path. Never the
@@ -106,16 +121,19 @@ repositories:
   ghcr:
     format: oci
     publicUrl: https://oci.example.org/ghcr.io/
+    access: [anonymous]
     upstreams:
       - url: https://ghcr.io/
   quay:
     format: oci
     publicUrl: https://oci.example.org/quay.io/
+    access: [anonymous]
     upstreams:
       - url: https://quay.io/
   k8s:
     format: oci
     publicUrl: https://oci.example.org/registry.k8s.io/
+    access: [anonymous]
     upstreams:
       - url: https://registry.k8s.io/
         # The first depends on where nucleus runs, and its project says that these
@@ -128,6 +146,7 @@ repositories:
   internal:
     format: maven
     publicUrl: https://internal.example.org/
+    access: [ci]
     upstreams:
       - url: https://registry.example.org/releases/
         allowedHosts:

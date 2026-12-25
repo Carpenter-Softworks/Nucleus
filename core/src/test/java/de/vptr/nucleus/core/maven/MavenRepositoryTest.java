@@ -120,9 +120,10 @@ class MavenRepositoryTest {
 
     private static MavenRepository repository(final List<Upstream> mirrors, final long largestFile,
             final RefusalListener listener) throws GeneralSecurityException, IOException {
-        return new MavenRepository(new Repository("releases", Format.MAVEN,
-                URI.create("https://nucleus.example/maven/"), mirrors, Optional.empty()), largestFile, listener,
-                Duration.ofMinutes(1));
+        return new MavenRepository(
+                new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"),
+                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty()),
+                largestFile, listener, Duration.ofMinutes(1));
     }
 
     private static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {

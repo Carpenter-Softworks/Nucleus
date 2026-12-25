@@ -19,8 +19,10 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +42,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
+
 class ConfigLoaderTest {
 
     private static final String STORE = """
@@ -58,7 +63,18 @@ class ConfigLoaderTest {
                       username: bob
                       password: {env: TOKEN}
             """;
-    private static final String VALID = REPOSITORIES + STORE;
+    /** The last key of {@code npm}, on line 10. */
+    private static final String ACCESS = "    access: [ci]\n";
+    /** Made up: no token has this hash. */
+    private static final String HASH = "ab".repeat(32);
+    private static final String LAST_DAY = "2027-12-31";
+    private static final String TOKENS = """
+            tokens:
+              ci:
+                sha256: %s
+                expires: %s
+            """.formatted(HASH, LAST_DAY);
+    private static final String VALID = REPOSITORIES + ACCESS + STORE + TOKENS;
     private static final String FORMAT = "format: npm";
     private static final String PUBLIC_URL = "https://npm.example.org/";
     private static final String UPSTREAM_URL = "https://registry.npmjs.org/";
@@ -92,8 +108,11 @@ class ConfigLoaderTest {
     private static final String BAD_SIZE = "must be a whole number of MiB, GiB or TiB above zero, such as 20 GiB";
     private static final String DIRECTORY = "/var/lib/nucleus";
     private static final String QUOTA = "200 GiB";
-    private static final String BAD_DIRECTORY = ":11: store.directory: ";
-    private static final String BAD_QUOTA = ":12: store.quota: ";
+    private static final String BAD_DIRECTORY = ":12: store.directory: ";
+    private static final String BAD_QUOTA = ":13: store.quota: ";
+    private static final String BAD_ACCESS = ":10: repositories.npm.access";
+    private static final String BAD_SHA256 = ":16: tokens.ci.sha256: must be a SHA-256 as 64 hex digits";
+    private static final String BAD_DATE = ":17: tokens.ci.expires: must be a date as YYYY-MM-DD";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -147,9 +166,11 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "? [format]\n    : npm"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
-                arguments("repository: {}\n", ":1: configuration: unknown key; expected one of: repositories, store"),
+                arguments("repository: {}\n",
+                        ":1: configuration: unknown key; expected one of: repositories, store, tokens"),
                 arguments(with(FORMAT, "format: npm\n    ttl: 5"),
-                        ":4: repositories.npm: unknown key; expected one of: format, publicUrl, upstreams, quota"),
+                        ":4: repositories.npm: unknown key; expected one of: "
+                                + "format, publicUrl, access, upstreams, quota"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
@@ -173,12 +194,13 @@ class ConfigLoaderTest {
                 // Values
                 arguments(with(FORMAT, "format: NPM"),
                         BAD_FORMAT + "unknown format; expected one of: maven, npm, nvd, oci, p2, pypi"),
-                arguments(REPOSITORIES + """
+                arguments(REPOSITORIES + ACCESS + """
                           copy:
                             format: npm
                             publicUrl: https://NPM.example.org:443
                             upstreams: [{url: https://registry.npmjs.org/}]
-                        """, ":12: repositories.copy.publicUrl: same URL as repository \"npm\""),
+                            access: [ci]
+                        """ + TOKENS, ":13: repositories.copy.publicUrl: same URL as repository \"npm\""),
                 arguments(REPOSITORIES + "      - url: https://registry.npmjs.org\n",
                         ":10: repositories.npm.upstreams[1].url: listed twice"),
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
@@ -251,15 +273,46 @@ class ConfigLoaderTest {
                 arguments(with(PASSWORD, "{file: \"/npm\\0\"}"), BAD_PASSWORD + ".file: " + BAD_PATH),
 
                 // The store
-                arguments(REPOSITORIES, ":1: configuration: missing key \"store\""),
-                arguments(with(STORE, "store: /var/lib/nucleus"), ":10: store: must be a mapping"),
+                arguments(REPOSITORIES + ACCESS + TOKENS, ":1: configuration: missing key \"store\""),
+                arguments(with(STORE, "store: /var/lib/nucleus\n"), ":11: store: must be a mapping"),
                 arguments(with("quota: 200 GiB", "size: 200 GiB"),
-                        ":12: store: unknown key; expected one of: directory, quota"),
-                arguments(with("directory: /var/lib/nucleus", ""), ":10: store: missing key \"directory\""),
-                arguments(with("quota: 200 GiB", ""), ":10: store: missing key \"quota\""),
+                        ":13: store: unknown key; expected one of: directory, quota"),
+                arguments(with("directory: /var/lib/nucleus", ""), ":11: store: missing key \"directory\""),
+                arguments(with("quota: 200 GiB", ""), ":11: store: missing key \"quota\""),
                 arguments(with(DIRECTORY, "var/lib/nucleus"), BAD_DIRECTORY + BAD_PATH),
                 arguments(with(DIRECTORY, "\"/var\\0\""), BAD_DIRECTORY + BAD_PATH),
-                arguments(with(FORMAT, "format: npm\n    quota: 1 KiB"), ":4: repositories.npm.quota: " + BAD_SIZE));
+                arguments(with(FORMAT, "format: npm\n    quota: 1 KiB"), ":4: repositories.npm.quota: " + BAD_SIZE),
+
+                // Tokens
+                arguments(with(TOKENS, "tokens: {}\n"), ":14: tokens: must not be empty"),
+                arguments(with("  ci:\n", "  anonymous:\n"),
+                        ":15: tokens.anonymous: no token may have this name, which in access means everyone"),
+                arguments(with("sha256:", "token:"), ":16: tokens.ci: unknown key; expected one of: sha256, expires"),
+                arguments(with("    sha256: " + HASH + "\n", ""), ":15: tokens.ci: missing key \"sha256\""),
+                arguments(with("    expires: " + LAST_DAY + "\n", ""), ":15: tokens.ci: missing key \"expires\""),
+                arguments(VALID + "  other: {sha256: " + HASH.toUpperCase(Locale.ROOT) + ", expires: 2027-01-01}\n",
+                        ":18: tokens.other.sha256: same hash as token \"ci\""),
+                arguments(with(HASH, "ab".repeat(31)), BAD_SHA256), arguments(with(HASH, "ab".repeat(33)), BAD_SHA256),
+                arguments(with(HASH, "xy".repeat(32)), BAD_SHA256), arguments(with(LAST_DAY, "31.12.2027"), BAD_DATE),
+                arguments(with(LAST_DAY, "2027-02-30"), BAD_DATE), arguments(with(LAST_DAY, "+12027-12-31"), BAD_DATE),
+
+                // Access
+                arguments(with(ACCESS, ""), ":2: repositories.npm: missing key \"access\""),
+                arguments(with("[ci]", "ci"), BAD_ACCESS + ": must be a list"),
+                arguments(with("[ci]", "[]"), BAD_ACCESS + ": must not be empty"),
+                arguments(with("[ci]", "[ci, other]"), BAD_ACCESS + "[1]: must be anonymous or the name of a token"),
+                arguments(with("[ci]", "[ci, ci]"), BAD_ACCESS + "[1]: listed twice"),
+                arguments(with("[ci]", "[ci, anonymous]"), BAD_ACCESS + ": must name anonymous alone or only tokens"),
+                arguments(with("[ci]", "[anonymous]"),
+                        BAD_ACCESS
+                                + ": must not be anonymous, since an upstream has credentials: anyone could read what "
+                                + "that login can"),
+                // The login of a second mirror counts as much
+                arguments(
+                        with("[ci]", "[anonymous]").replace("- url: " + UPSTREAM_URL,
+                                "- url: https://mirror.example.org/\n      - url: " + UPSTREAM_URL),
+                        ":11: repositories.npm.access: must not be anonymous, since an upstream has credentials: anyone"
+                                + " could read what that login can"));
     }
 
     @ParameterizedTest
@@ -269,6 +322,26 @@ class ConfigLoaderTest {
         final var config = this.load(with(QUOTA, written).replace(FORMAT, "format: npm\n    quota: " + written));
         assertEquals(new Store(Path.of(DIRECTORY), bytes), config.store());
         assertEquals(Optional.of(bytes), config.repositories().getFirst().quota());
+    }
+
+    /** Two tokens, a hash in upper case, and a last day long gone. */
+    @Test
+    void loadsExpiredTokenAndAccess() throws IOException {
+        final var yaml =
+                VALID.replace("[ci]", "[ci, old]") + "  old: {sha256: " + "CD".repeat(32) + ", expires: 2000-01-01}\n";
+        final var config = this.load(yaml);
+        assertEquals(List.of(token("ci", HASH, LAST_DAY), token("old", "cd".repeat(32), "2000-01-01")),
+                config.tokens());
+        assertEquals(Set.of("ci", "old"), config.repositories().getFirst().access());
+    }
+
+    @Test
+    void needsNoTokensForAnonymousRepository() throws IOException {
+        final var yaml = REPOSITORIES.substring(0, REPOSITORIES.indexOf("        credentials:"))
+                + "    access: [anonymous]\n" + STORE;
+        final var config = this.load(yaml);
+        assertEquals(List.of(), config.tokens());
+        assertTrue(config.repositories().getFirst().isAnonymous());
     }
 
     @Test
@@ -419,9 +492,11 @@ class ConfigLoaderTest {
                 .map(value -> withKey("caFile: " + value));
         final var store = Stream.of(with(DIRECTORY, "hunter2"), with(DIRECTORY, "\"/hunter2\\0\""),
                 with(QUOTA, "hunter2"), with(QUOTA, "hunter2 GiB"), with("quota:", "hunter2:"));
-        return Stream
-                .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials, store,
-                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+        final var tokens = Stream.of(with(HASH, "nucleus_hunter2"), with(HASH, "hunter2"), with(LAST_DAY, "hunter2"),
+                with(LAST_DAY, "hunter2-01"), with("[ci]", "[hunter2]"), with("[ci]", "hunter2"),
+                with("sha256:", "hunter2:"));
+        return Stream.of(tokens, hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)),
+                credentials, store, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -536,6 +611,13 @@ class ConfigLoaderTest {
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(Optional.of(20L << 30), maven.quota());
+        assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
+        assertEquals(List.of("anonymous", "anonymous", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "ci"),
+                config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
+    }
+
+    private static AccessToken token(final String name, final String hash, final String expires) {
+        return new AccessToken(name, new Digest(DigestAlgorithm.SHA256, hash), LocalDate.parse(expires));
     }
 
     private static String with(final String target, final String replacement) {

@@ -186,11 +186,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                   releases:
                     format: maven
                     publicUrl: https://npm.example.org/maven/
+                    access: [anonymous]
                     quota: 17 MiB
                     upstreams:
                 %s%s  npm:
                     format: npm
                     publicUrl: https://npm.example.org/npm/
+                    access: [anonymous]
                     upstreams:
                 %sstore:
                   directory: '%s'

@@ -203,7 +203,7 @@ class StoreProducerTest {
     /** A configuration in which the repository {@code limited} may take 1 MiB. */
     private NucleusConfig config(final Path directory, final long quota) {
         return new NucleusConfig(
-                List.of(repository("limited", Optional.of(MIB)), repository("other", Optional.empty())),
+                List.of(repository("limited", Optional.of(MIB)), repository("other", Optional.empty())), List.of(),
                 new Store(directory, quota));
     }
 
@@ -217,7 +217,8 @@ class StoreProducerTest {
     }
 
     private static Repository repository(final String name, final Optional<Long> quota) {
-        return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"), List.of(), quota);
+        return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"),
+                Set.of(Repository.ANONYMOUS), List.of(), quota);
     }
 
     /** Takes room for content of this length, and gives it back. */

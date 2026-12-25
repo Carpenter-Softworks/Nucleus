@@ -3,5 +3,6 @@ repositories:
     format: npm
     ttl: 5
     publicUrl: https://npm.example.org/
+    access: [anonymous]
     upstreams:
       - url: https://registry.example.net/
