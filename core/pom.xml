@@ -15,6 +15,12 @@
   <description>Framework-free domain and cache logic. Declares no Quarkus or Vert.x dependency, so the module graph keeps them out.</description>
 
   <dependencies>
+    <!-- Reads JSON from upstreams as a stream, with limits. Without databind, which builds objects. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-core</artifactId>
+    </dependency>
+
     <!-- Fetches from upstreams: it connects only to the addresses its resolver returns, which is
          where nucleus checks them. -->
     <dependency>
