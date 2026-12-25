@@ -39,7 +39,7 @@ public final class JdbcCacheIndex implements CacheIndex {
     private static final int TIMEOUT_SECONDS = 10;
     /** For the statements over all content, which can take long with very many rows. */
     private static final int ALL_CONTENT_TIMEOUT_SECONDS = 120;
-    /** How much longer than a statement's limit a silent server is waited for. */
+    /** How much longer than its limit a statement waits for a silent server; the driver's own cancelling adds to it. */
     private static final int SILENCE_MARGIN_SECONDS = 5;
 
     private static final String FIND = """
@@ -197,7 +197,7 @@ public final class JdbcCacheIndex implements CacheIndex {
     private <T> List<T> query(final int seconds, final String sql, final RowReader<T> reader,
             final Object... parameters) throws IOException {
         try (var connection = this.dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
-            // The query timeout needs a server that answers. Set on every call, since the pool removes it from a
+            // The query timeout needs a server that answers. Set on every call, since the pool sets its own on a
             // returned connection; the driver needs no executor.
             connection.setNetworkTimeout(Runnable::run, (int) TimeUnit.SECONDS.toMillis(seconds + this.silenceMargin));
             statement.setQueryTimeout(seconds);

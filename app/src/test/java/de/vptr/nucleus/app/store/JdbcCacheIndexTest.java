@@ -445,7 +445,16 @@ class JdbcCacheIndexTest {
         }
     }
 
-    /** The connection was used before, so the pool has removed every limit from its socket. */
+    /** The pool looks after idle connections itself, and must not wait for a silent server without a limit either. */
+    @Test
+    void returnedConnectionKeepsLimitForSilentServer() throws Exception {
+        this.index.find(this.key);
+        try (var connection = this.dataSource.getConnection()) {
+            assertEquals(15_000, connection.getNetworkTimeout());
+        }
+    }
+
+    /** The connection was used before, and this pool removes every limit from the socket of a returned one. */
     @Test
     void silentServerEndsLookups() throws Exception {
         // The proxy closes before the executor waits for the lookup, which would otherwise hang a failing test.
@@ -456,7 +465,7 @@ class JdbcCacheIndexTest {
             assertEquals(Optional.empty(), behind.find(this.key));
             proxy.fallSilent();
             final var lookup = executor.submit(() -> behind.find(this.key));
-            final var failure = assertThrows(ExecutionException.class, () -> lookup.get(3, TimeUnit.SECONDS));
+            final var failure = assertThrows(ExecutionException.class, () -> lookup.get(8, TimeUnit.SECONDS));
             assertInstanceOf(IOException.class, failure.getCause());
         }
     }
