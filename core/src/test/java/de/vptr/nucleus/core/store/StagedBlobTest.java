@@ -68,7 +68,7 @@ class StagedBlobTest {
             final Digest... advertised) throws IOException {
         try (var staged = store.stage(resource, Set.of(advertised))) {
             write(staged, text);
-            return staged.publish();
+            return staged.publish(Optional.empty());
         }
     }
 
@@ -99,8 +99,8 @@ class StagedBlobTest {
         final var store = BlobStore.open(this.root, steps, steps);
         final var opening = steps.steps().size();
         final var stored = store(store, JAR, "abc", ABC);
-        assertEquals(new StoredBlob(new CacheEntry(ABC, 3, Verification.VERIFIED), this.root.resolve(ABC_FILE)),
-                stored);
+        assertEquals(new StoredBlob(new CacheEntry(ABC, 3, Verification.VERIFIED, Optional.empty()),
+                this.root.resolve(ABC_FILE)), stored);
         assertEquals(Optional.of(stored), store.find(JAR));
         assertEquals("abc", Files.readString(stored.file()));
         final var publication = List.of("claim " + ABC, "sync file of 3", "rename to " + ABC_FILE,
@@ -125,9 +125,9 @@ class StagedBlobTest {
         });
         try (var content = BlobStore.open(this.root, steps, steps).stage(JAR, Set.of())) {
             write(content, "abc");
-            assertSame(cause, assertThrows(IOException.class, content::publish));
+            assertSame(cause, assertThrows(IOException.class, () -> content.publish(Optional.empty())));
             assertEquals(staged ? 1 : 0, this.filesIn("tmp").size());
-            assertThrows(IllegalStateException.class, content::publish);
+            assertThrows(IllegalStateException.class, () -> content.publish(Optional.empty()));
         }
         assertEquals(List.of(), this.filesIn("tmp"));
         assertEquals(blob ? List.of(this.root.resolve(ABC_FILE)) : List.of(), this.filesIn("blobs"));
@@ -199,7 +199,7 @@ class StagedBlobTest {
             assertEquals(2, staged.size());
             assertEquals("ab", readRest(early));
             write(staged, "c");
-            staged.publish();
+            staged.publish(Optional.empty());
             staged.close();
             assertEquals("c", readRest(early));
             assertEquals("abc", readAll(staged));
@@ -220,7 +220,7 @@ class StagedBlobTest {
         try (var staged = BlobStore.open(this.root, steps, steps).stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
-            staged.publish();
+            staged.publish(Optional.empty());
         }
         assertEquals(Collections.nCopies(4, "abc"), read);
     }
@@ -242,7 +242,7 @@ class StagedBlobTest {
         try (var staged = BlobStore.open(this.root, this.index, files).stage(JAR, Set.of())) {
             write(staged, "abc");
             this.publishing.complete(staged);
-            staged.publish();
+            staged.publish(Optional.empty());
             assertEquals("abc", reading.get());
         }
     }
@@ -251,8 +251,8 @@ class StagedBlobTest {
     void publishedContentIsFinal() throws IOException {
         try (var staged = this.open().stage(JAR, Set.of())) {
             write(staged, "abc");
-            final var stored = staged.publish();
-            assertThrows(IllegalStateException.class, staged::publish);
+            final var stored = staged.publish(Optional.empty());
+            assertThrows(IllegalStateException.class, () -> staged.publish(Optional.empty()));
             assertThrows(IllegalStateException.class, () -> write(staged, "d"));
             assertEquals("abc", Files.readString(stored.file()));
         }
@@ -266,7 +266,7 @@ class StagedBlobTest {
         staged.close();
         assertEquals(List.of(), this.filesIn(""));
         assertThrows(IllegalStateException.class, () -> write(staged, "d"));
-        assertThrows(IllegalStateException.class, staged::publish);
+        assertThrows(IllegalStateException.class, () -> staged.publish(Optional.empty()));
         assertThrows(IOException.class, staged::openReader);
     }
 
@@ -278,7 +278,7 @@ class StagedBlobTest {
             assertThrows(ClosedByInterruptException.class, () -> write(staged, "c"));
             assertTrue(Thread.interrupted());
             assertEquals(2, staged.size());
-            assertThrows(IllegalStateException.class, staged::publish);
+            assertThrows(IllegalStateException.class, () -> staged.publish(Optional.empty()));
         }
         assertEquals(ABC, this.index.claimFirstUse(JAR.key(), ABC));
     }

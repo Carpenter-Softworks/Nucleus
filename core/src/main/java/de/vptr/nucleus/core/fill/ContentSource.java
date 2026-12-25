@@ -7,8 +7,11 @@ import java.io.IOException;
 public interface ContentSource {
 
     /**
-     * Requests the content. It is called at most once per {@link BlobRequest#open}, on the fill's thread, and the fill
-     * closes the response.
+     * Requests the content. It is called at most once per {@link BlobRequest}, on the fill's thread, and the fill
+     * closes the response, without having read the body if nothing but a {@linkplain BlobRequest#describe description}
+     * was asked of a content that it declares to be longer than 64 KiB. Only an answer with status 200 is content: a
+     * 206 carries a part of a file, which must never be stored as the file. The body is in the form clients get,
+     * without a {@code Content-Encoding}.
      *
      * <p>
      * Both this call and the body need a timeout of their own for connecting and for each read: a fill checks its
@@ -19,7 +22,7 @@ public interface ContentSource {
      *             from {@link FillException#notFound} if the upstream answers that the content does not exist, with 404
      *             or 410
      * @throws IOException
-     *             if there is no content, any other error status included. Whatever this throws, unchecked exceptions
+     *             if there is no content, any other status but 200 included. Whatever this throws, unchecked exceptions
      *             included, can reach the log and must not contain a credential
      */
     UpstreamResponse fetch() throws IOException;

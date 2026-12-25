@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedByInterruptException;
 import java.util.Map;
+import java.util.Optional;
 
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response.Status;
@@ -12,31 +13,36 @@ import jakarta.ws.rs.core.Response.Status;
 import de.vptr.nucleus.core.fill.BlobReader;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
+import de.vptr.nucleus.core.fill.Description;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.fill.FillListener;
+import de.vptr.nucleus.core.http.Answer;
 import de.vptr.nucleus.core.store.Resource;
+import io.netty.buffer.Unpooled;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpMethod;
+import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Answers a GET request with a resource, possibly while it is still being fetched.
+ * Answers a GET or HEAD request with a resource, possibly while it is still being fetched.
  *
  * <p>
- * A client that gets content is told its {@code Content-Length}, and that response ends normally only after the reader
- * said that there is no more, which means that the content is verified. If the content cannot be completed, the
- * connection is closed. So the client can always tell that content was refused, and no other response follows on that
- * connection. This holds for HTTP/1.1 only: on HTTP/2 a refused response can end normally (ADR-11), which is one reason
- * why HTTP/2 is off.
+ * A client that gets content is told its {@code Content-Length}, and a response with content ends normally only after
+ * the reader said that there is no more, which means that the content is verified. If the content cannot be completed,
+ * the connection is closed. So the client can always tell that content was refused, and no other response follows on
+ * that connection. This holds for HTTP/1.1 only: on HTTP/2 a refused response can end normally (ADR-11), which is one
+ * reason why HTTP/2 is off.
  */
 public final class FillResponder {
 
     private static final int CHUNK = 64 * 1024;
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
+    private static final String NO_STORE = "no-store";
 
     private final CacheFills fills;
     private final FillListener listener;
@@ -51,18 +57,25 @@ public final class FillResponder {
     }
 
     /**
-     * Sends the resource and returns when the response is over: a 200 with the content, complete or cut off, or an
-     * empty refusal. That is a 405 for any method but GET, before anything is looked up, since Quarkus REST also calls
-     * a GET method for HEAD; a 503 if there is no place for it; a 404 if the upstream has no such content, also where
-     * it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
-     * without any response, since the head goes out with the first bytes. A {@code Range} is ignored: the answer is the
-     * whole content. Stored content goes through a buffer like any other; the zero-copy sending of ADR-12 is not built
-     * (#5).
+     * Sends the resource and returns when the response is over. A HEAD, for which Quarkus REST calls a GET method too,
+     * gets the head that a GET of verified content would get. A large missing resource is not downloaded for it if the
+     * upstream declares a length. A GET of verified content can ask for a range of it, or whether it changed:
+     * {@link Answer} decides status, part and header fields for both (ADR-20). Content that is not verified yet is
+     * always sent whole. Any other method counts as a GET, so the caller must accept none.
+     *
+     * <p>
+     * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the
+     * request; a 404 if the upstream has no such content, also where it said 410; and a 502 if there is none for
+     * another reason. A stored file that fails at its first read ends without any response, since the head of a GET
+     * goes out with the first bytes. Every body goes through a buffer; zero-copy sending is not built (#68).
      *
      * <p>
      * The caller must not have begun the response and must leave it alone afterwards. Headers it set on the response go
-     * out with every answer. The {@code headers} given here go out only with the content, because a shared cache could
-     * store a refusal that carries the content's {@code Cache-Control}. They cannot replace {@code Content-Length}.
+     * out with every answer, except for those named here. The content type that the upstream gave and the
+     * {@code headers} given here, which can replace it, go out with a 200, 206 or 304 only. The fields in
+     * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
+     * A shared cache is told to store neither a refusal nor the head of content that is not verified yet, since nothing
+     * would correct that later.
      *
      * <p>
      * This blocks for as long as the upstream and the client take, so it belongs on a virtual thread. A client that
@@ -84,10 +97,6 @@ public final class FillResponder {
             final ContentSource source, final Map<String, String> headers) {
         final var request = context.request();
         final var response = context.response();
-        if (!HttpMethod.GET.equals(request.method())) {
-            refuse(response.putHeader(HttpHeaders.ALLOW, HttpMethod.GET.name()), Status.METHOD_NOT_ALLOWED);
-            return;
-        }
         final var blobRequest = this.fills.request(resource, client, source);
         // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
         // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
@@ -98,23 +107,21 @@ public final class FillResponder {
         if (response.closed()) {
             blobRequest.close();
         }
+        final var head = HttpMethod.HEAD.equals(request.method());
+        // A HEAD has no reader, and nothing to copy.
         final BlobReader reader;
+        final Description description;
         try {
-            reader = blobRequest.open();
+            reader = head ? null : blobRequest.open();
+            description = reader == null ? blobRequest.describe() : reader.description();
         } catch (final IOException e) {
             this.report(resource, e);
             refuse(response, e);
             return;
         }
         try (reader) {
-            headers.forEach(response::putHeader);
-            response.putHeader(HttpHeaders.CONTENT_LENGTH, Long.toString(reader.length()));
-            final var buffer = ByteBuffer.allocate(CHUNK);
-            var connected = true;
-            while (connected && reader.read(buffer.clear()) >= 0) {
-                connected = await(response.write(Buffer.buffer().appendBytes(buffer.array(), 0, buffer.position())));
-            }
-            if (connected) {
+            final var answer = begin(context, head, description, headers);
+            if (reader == null || copy(reader, answer, response)) {
                 await(response.end());
             }
         } catch (final IOException e) {
@@ -125,6 +132,60 @@ public final class FillResponder {
                 await(request.connection().close());
             }
         }
+    }
+
+    /**
+     * Writes the part of the content that the answer names.
+     *
+     * @return false if the client left, so there is nothing to end
+     */
+    private static boolean copy(final BlobReader reader, final Answer answer, final HttpServerResponse response)
+            throws IOException {
+        reader.select(answer.offset(), answer.count());
+        // A direct buffer pays off only if it is used often, and only a garbage collection gives its memory back.
+        final var buffer =
+                answer.count() > CHUNK ? ByteBuffer.allocateDirect(CHUNK) : ByteBuffer.allocate((int) answer.count());
+        var connected = true;
+        while (connected && reader.read(buffer.clear()) >= 0) {
+            // The buffer is filled again only after the write is over.
+            connected = await(response.write(wrap(buffer.flip())));
+        }
+        return connected;
+    }
+
+    /** Sets status and header fields, which go out with the first bytes or with the end. */
+    private static Answer begin(final RoutingContext context, final boolean head, final Description description,
+            final Map<String, String> headers) {
+        final var request = context.request();
+        final var response = context.response();
+        final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
+        if (answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode()) {
+            // With a 304 too: the type can have changed while the content, and so the ETag, stayed the same.
+            description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
+            headers.forEach(response::putHeader);
+        }
+        if (head && description.sha256().isEmpty()) {
+            response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        }
+        removeReserved(response);
+        answer.headers().forEach(response::putHeader);
+        response.setStatusCode(answer.status());
+        return answer;
+    }
+
+    /** The names of Vert.x's header fields have no case. */
+    private static void removeReserved(final HttpServerResponse response) {
+        Answer.HEADERS.forEach(response.headers()::remove);
+    }
+
+    private static Optional<String> header(final HttpServerRequest request, final String name) {
+        final var values = request.headers().getAll(name);
+        return values.isEmpty() ? Optional.empty() : Optional.of(String.join(", ", values));
+    }
+
+    @SuppressWarnings("deprecation") // It wraps without a copy, and there is no other way to in Vert.x 4.
+    private static Buffer wrap(final ByteBuffer bytes) {
+        return Buffer.buffer(Unpooled.wrappedBuffer(bytes));
     }
 
     /** A failed fill was reported by {@link CacheFills}, and a request that was called off has not failed. */
@@ -149,7 +210,8 @@ public final class FillResponder {
     }
 
     private static void refuse(final HttpServerResponse response, final Status status) {
-        await(response.setStatusCode(status.getStatusCode()).end());
+        removeReserved(response);
+        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */

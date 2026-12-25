@@ -1,5 +1,7 @@
 package de.vptr.nucleus.core.store;
 
+import java.util.Optional;
+
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
@@ -14,8 +16,11 @@ import de.vptr.nucleus.core.digest.Verification;
  *            the content's size in bytes
  * @param verification
  *            the level the content reached when it was fetched
+ * @param contentType
+ *            the media type that the upstream gave, if it is usable. The level says nothing about it. It belongs to
+ *            this entry, so entries with equal content can differ in it
  */
-public record CacheEntry(Digest sha256, long size, Verification verification) {
+public record CacheEntry(Digest sha256, long size, Verification verification, Optional<String> contentType) {
 
     /** Checks the digest's algorithm and the size. */
     public CacheEntry {

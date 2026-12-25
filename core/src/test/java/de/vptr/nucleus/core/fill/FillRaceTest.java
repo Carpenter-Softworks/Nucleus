@@ -2,6 +2,8 @@ package de.vptr.nucleus.core.fill;
 
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -10,8 +12,11 @@ import java.nio.channels.AsynchronousCloseException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.OptionalLong;
 import java.util.Random;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -49,6 +54,17 @@ class FillRaceTest {
         } catch (final Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Leaves the content after its first byte for the fill, which meets the others before it gets the second. */
+    private static void feedRest(final FedUpstream upstream, final CyclicBarrier barrier) {
+        upstream.feedAhead((buffer, offset) -> {
+            meet(barrier);
+            return FedUpstream.part(CONTENT, 1, 2).read(buffer, offset);
+        });
+        upstream.feedAhead(FedUpstream.part(CONTENT, 2, HOLD_BACK));
+        upstream.feedAhead(FedUpstream.part(CONTENT, HOLD_BACK, CONTENT.length));
+        upstream.feedAhead((buffer, offset) -> -1);
     }
 
     /** The request looks into the index before the content is published, and for a fill after that. */
@@ -121,6 +137,66 @@ class FillRaceTest {
         }
     }
 
+    /** The request for the content joins the description's fill, or comes after it ended and starts another. */
+    @Test
+    void requestMeetsTheFillOfDescriptionAsItEndsAtTheHead() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(2, 2, 2, 0));
+        for (var round = 0; round < ROUNDS; round++) {
+            final var barrier = new CyclicBarrier(2);
+            final var fetches = new AtomicInteger();
+            final ContentSource upstream = () -> {
+                if (fetches.incrementAndGet() == 1) {
+                    meet(barrier);
+                }
+                return Contents.sending(CONTENT, CONTENT).fetch();
+            };
+            final var description =
+                    new FutureTask<>(cache.fills().request(TestCache.JAR, "client", upstream)::describe);
+            Thread.ofVirtual().start(description);
+            final var reading = new Request(() -> {
+                meet(barrier);
+                return cache.open(upstream);
+            });
+            assertArrayEquals(CONTENT, reading.body());
+            assertEquals(CONTENT.length, description.get().length());
+            cache.assertNothingLeft();
+            assertTrue(fetches.get() <= 2, () -> fetches + " fetches");
+            cache.index().evict(TestCache.JAR.key());
+        }
+        assertEquals(List.of(), cache.failures());
+    }
+
+    /**
+     * The fill of a description, of content without a declared length, is given up if the client leaves before the
+     * chunk is counted and the request for the content has not joined yet. That one must not notice either way.
+     */
+    @Test
+    void requestMeetsTheFillOfDescriptionAsItsClientLeaves() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(2, 2, 2, 0));
+        for (var round = 0; round < ROUNDS; round++) {
+            final var barrier = new CyclicBarrier(3);
+            final var upstream = new FedUpstream(OptionalLong.empty(), Contents.sha256(CONTENT));
+            final var describer = cache.fills().request(TestCache.JAR, "client", upstream);
+            final var description = new FutureTask<>(describer::describe);
+            Thread.ofVirtual().start(description);
+            upstream.send(CONTENT, 0, 1);
+            cache.awaitParked(1);
+            feedRest(upstream, barrier);
+            final var reading = new Request(() -> {
+                meet(barrier);
+                return cache.open(Contents.sending(CONTENT, CONTENT));
+            });
+            meet(barrier);
+            describer.close();
+            assertArrayEquals(CONTENT, reading.body());
+            // The fill that the request for the content joined can be over before the client leaves.
+            assertDescribedOrCalledOff(description);
+            cache.assertNothingLeft();
+            cache.index().evict(TestCache.JAR.key());
+        }
+        assertEquals(List.of(), cache.failures());
+    }
+
     /**
      * The fill is given up if the reader leaves before the chunk is counted, and the newcomer has not joined yet. The
      * newcomer must not notice either way.
@@ -132,13 +208,7 @@ class FillRaceTest {
             final var barrier = new CyclicBarrier(3);
             final var upstream = new FedUpstream(CONTENT);
             final var reader = cache.open(upstream, () -> upstream.send(CONTENT, 0, 1));
-            upstream.feedAhead((buffer, offset) -> {
-                meet(barrier);
-                return FedUpstream.part(CONTENT, 1, 2).read(buffer, offset);
-            });
-            upstream.feedAhead(FedUpstream.part(CONTENT, 2, HOLD_BACK));
-            upstream.feedAhead(FedUpstream.part(CONTENT, HOLD_BACK, CONTENT.length));
-            upstream.feedAhead((buffer, offset) -> -1);
+            feedRest(upstream, barrier);
             final var newcomer = new Request(() -> {
                 meet(barrier);
                 return cache.open(Contents.sending(CONTENT, CONTENT));
@@ -154,7 +224,7 @@ class FillRaceTest {
 
     /**
      * Requests for two resources and one place for fills, each called off at a moment of its own: before its fill is
-     * started, while that waits for the place or runs, or after it ended.
+     * started, while that waits for the place or runs, or after it ended. Some want the description only.
      */
     @Test
     void requestsCalledOffAtAnyMomentStrandNobody() throws Exception {
@@ -163,11 +233,18 @@ class FillRaceTest {
         final var resources = new Resource[] { TestCache.JAR, TestCache.resource("other") };
         for (var round = 0; round < ROUNDS; round++) {
             final var calledOff = new ArrayList<Request>();
+            final var descriptions = new ArrayList<FutureTask<Description>>();
             for (var victim = 0; victim < 4; victim++) {
                 final var request =
                         cache.fills().request(resources[victim % 2], "client", Contents.sending(CONTENT, CONTENT));
                 final var delay = random.nextInt(500_000);
-                calledOff.add(new Request(request::open));
+                if (random.nextBoolean()) {
+                    final var description = new FutureTask<>(request::describe);
+                    Thread.ofVirtual().start(description);
+                    descriptions.add(description);
+                } else {
+                    calledOff.add(new Request(request::open));
+                }
                 Thread.ofVirtual().start(() -> {
                     LockSupport.parkNanos(delay);
                     request.close();
@@ -179,17 +256,34 @@ class FillRaceTest {
                         new Request(cache.fills().request(resource, "client", Contents.sending(CONTENT, CONTENT))::open)
                                 .body());
             }
-            for (final var request : calledOff) {
-                if (request.succeeded()) {
-                    assertArrayEquals(CONTENT, request.body());
-                } else {
-                    request.failure(AsynchronousCloseException.class);
-                }
-            }
+            assertServedOrCalledOff(calledOff, descriptions);
             cache.assertNothingLeft();
             for (final var resource : resources) {
                 cache.index().evict(resource.key());
             }
+        }
+    }
+
+    private static void assertServedOrCalledOff(final List<Request> reading,
+            final List<FutureTask<Description>> describing) throws Exception {
+        for (final var request : reading) {
+            if (request.succeeded()) {
+                assertArrayEquals(CONTENT, request.body());
+            } else {
+                request.failure(AsynchronousCloseException.class);
+            }
+        }
+        for (final var description : describing) {
+            assertDescribedOrCalledOff(description);
+        }
+    }
+
+    private static void assertDescribedOrCalledOff(final FutureTask<Description> description)
+            throws InterruptedException {
+        try {
+            assertEquals(CONTENT.length, description.get().length());
+        } catch (final ExecutionException e) {
+            assertInstanceOf(AsynchronousCloseException.class, e.getCause());
         }
     }
 

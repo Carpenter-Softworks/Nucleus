@@ -367,7 +367,7 @@ reactive form.
 
 **Status:** Accepted
 **Date:** 2026-10-24 (the Content-Length rule: 2026-10-25; closing the
-connection and HTTP/2: 2026-12-23)
+connection and HTTP/2: 2026-12-23; responses without content: 2026-12-25)
 
 Context: a client that reads a growing file receives bytes before the digest is
 known, but no client may end up with a complete unverified file. Verifying
@@ -382,9 +382,10 @@ Decision:
 - A streaming fill holds back the final bytes (64 KiB in the spike) until the
   digest verifies. On a mismatch it aborts the connection, so nothing complete
   is delivered and nothing is published.
-- **A response always carries `Content-Length`.** For an artifact it comes from
-  the upstream's `Content-Length`; for rewritten metadata, from the project's
-  own spooled copy. Hold-back with abort is used only on such responses.
+- **A response with content always carries `Content-Length`.** For an artifact
+  it comes from the upstream's `Content-Length`; for rewritten metadata, from
+  the project's own spooled copy. Hold-back with abort is used only on such
+  responses.
 - **An upstream response without a length is verified first:** downloaded
   completely, verified, then served with a length.
 
@@ -429,7 +430,8 @@ length (the spike answered 502 there).
 
 **Status:** Accepted
 **Date:** 2026-10-24 (the listener reachability rule and the HTTP/2 pump left
-open: 2026-11-26; HTTP/2 off and Quarkus's host validation: 2026-12-23)
+open: 2026-11-26; HTTP/2 off and Quarkus's host validation: 2026-12-23; ranges
+on a miss and responses without content: 2026-12-25)
 
 Context: Quarkus REST's plain `Path` response handles a single range, but it
 never returns 416 (an unsatisfiable range gets 200 with the full body), sends
@@ -467,14 +469,15 @@ Decision:
 Rejected: relying on the plain `Path` entity, for the gaps above.
 
 Consequences: the zero-copy finding was read from the Vert.x source, not
-observed (strace was unavailable), so it is an inference. Not yet defined, to
-be defined in #5: Range on a miss (the spike answered 200 with the full body),
-and Maven's resume with Range. The cleartext HTTP/1.1 listener of nucleus must
-be reachable only from the TLS proxy (bound to loopback or an internal network);
-trusting the proxy's forwarded headers is not enough on its own. Bound to
-loopback, Quarkus would accept only loopback names as `Host`, so that check is
-off in production. nucleus's own check, which sees REST requests only, takes its
-place. Every response carries `Content-Length`
+observed (strace was unavailable), so it is an inference. What a range gets on a
+miss, and when a download is resumed, is in
+[ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content).
+The cleartext HTTP/1.1 listener of nucleus must be reachable only from the TLS
+proxy (bound to loopback or an internal network); trusting the proxy's forwarded
+headers is not enough on its own. Bound to loopback, Quarkus would accept only
+loopback names as `Host`, so that check is off in production. nucleus's own
+check, which sees REST requests only, takes its place. Every response with
+content carries `Content-Length`
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 Reusing one direct buffer per response cut server CPU by 21% against heap
 buffers.
@@ -715,3 +718,72 @@ place can get a resource refused for everyone who joins its fill. That and what
 else one client can hold is
 [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61). The numbers
 are estimates.
+
+## ADR-20: Ranges and conditions only for verified content
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: a response that begins before its content is verified is safe because
+its last 64 KiB are held back
+([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
+A range that ends earlier would complete without that protection. A client can
+send HEAD for many files that it never downloads.
+
+Decision: content counts as verified if it is published when the response
+begins. It gets its SHA-256 as a strong `ETag`; one range gets a 206 or a 416,
+and a matching `If-None-Match` a 304. A range is ignored, which means a 200 with
+everything, if there are several, if it is malformed or not understood, if the
+content is empty, for a HEAD, and if `If-Range` is anything but that `ETag`.
+Without a modification date to compare, `If-Modified-Since` and
+`If-Unmodified-Since` are ignored. `If-Match` is ignored too, which RFC 9110
+allows a cache.
+
+Content still arriving is sent whole with a 200, whatever was asked. A GET of it
+gets an `ETag` made up for that one response, which matches nothing later. pip,
+which resumes by itself, sends it back in `If-Range` and so starts over instead
+of continuing a download that was refused. A HEAD of it gets no `ETag`, and
+`no-store`, since nothing would correct a cache that keeps it. A refusal gets
+`no-store` too.
+
+HEAD of verified content gets the headers of GET. For missing content it starts
+a fill, which ends once the upstream declares more than 64 KiB. Without a
+declared length it downloads the content, but only for as long as a request
+waits. A fill that only HEADs asked for is thus the one kind that does not go on
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). Of
+the upstream's headers only the content type is stored and sent, so its `ETag`
+cannot end up on a rewritten body. Nothing verifies that type. Every body goes
+through a buffer, a direct one above 64 KiB, from a file opened before the head
+is sent. The zero-copy sending of
+[ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)
+is not built yet
+([#68](https://github.com/Carpenter-Softworks/Nucleus/issues/68)).
+
+Rejected:
+
+- **206 while the content arrives.** containerd, set to fetch in parallel, takes
+  the first answer as valid for all ranges and misreads a later 200. A client
+  could also continue a refused download from the next fill at once.
+- **Waiting for verification before a 206.** Clients and proxies time out.
+- **No `ETag` for arriving content.** pip then resumes without `If-Range`. After
+  a refused download it got the end of a good copy, and finished successfully
+  with a file whose beginning was wrong.
+- **Ignoring a range that only says where to start.** That would also keep
+  `curl -C -` from continuing a refused download, but no client without
+  `If-Range` could resume any more, podman's reconnect included.
+- **HEAD that always downloads.** Up to 1 GiB per file that nobody asked for.
+- **HEAD passed upstream.** A second method in every adapter, and small content
+  would be neither cached nor verified.
+- **The upstream's `Last-Modified`.** Mirrors can disagree about equal bytes.
+
+Consequences: ADR-11's promise holds for each response, not for what a client
+puts together from several. `curl -C -` can keep the beginning of a refused
+download, or of content that has changed since, and add the end of the current
+one. wget does so even when it is sent everything. A 416 tells both that their
+file is complete, whatever it holds. Only a digest check of the client's own
+notices. pip starts over even if only the network failed during the first
+download. podman's reconnect and `curl -C -` fail while the content still
+arrives. Each HEAD for large missing content costs an upstream request, and a
+GET after it another one. Without a declared length, a client that always gives
+up on its HEAD early never gets an answer until a GET has fetched the content. A
+304 and a refused HEAD have no `Content-Length`.

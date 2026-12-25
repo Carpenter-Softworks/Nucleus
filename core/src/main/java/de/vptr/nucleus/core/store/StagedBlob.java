@@ -7,6 +7,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -96,11 +97,13 @@ public final class StagedBlob implements Closeable {
      * The caller must have written all of the content: without an advertised digest a truncated download is accepted,
      * and for an immutable resource it stays on record.
      *
+     * @param contentType
+     *            the media type to record in the entry, see {@link CacheEntry}
      * @throws UntrustedContentException
      *             if the content does not match an advertised digest, or the resource is immutable and had other
      *             content before
      */
-    public StoredBlob publish() throws IOException {
+    public StoredBlob publish(final Optional<String> contentType) throws IOException {
         this.end();
         final var sha256 = this.digester.verify();
         final var key = this.resource.key();
@@ -114,7 +117,7 @@ public final class StagedBlob implements Closeable {
         final var blob = shard.resolve(sha256.hex());
         this.moveTo(blob);
         this.files.syncDirectory(shard);
-        final var entry = new CacheEntry(sha256, this.size.get(), this.verification);
+        final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType);
         this.index.publish(key, entry);
         return new StoredBlob(entry, blob);
     }

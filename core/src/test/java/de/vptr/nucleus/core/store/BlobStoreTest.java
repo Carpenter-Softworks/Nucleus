@@ -40,7 +40,7 @@ class BlobStoreTest {
     private static StoredBlob store(final BlobStore store) throws IOException {
         try (var staged = store.stage(JAR, Set.of())) {
             staged.write(CONTENT, 0, CONTENT.length);
-            return staged.publish();
+            return staged.publish(Optional.empty());
         }
     }
 
@@ -82,7 +82,8 @@ class BlobStoreTest {
     void raisedMinimumHidesWhatWasStoredBelowIt() throws IOException {
         final var store = BlobStore.open(this.root, this.index);
         final var stored = store(store);
-        final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED);
+        final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED,
+                Optional.empty());
         this.index.publish(KEY, entry);
         assertEquals(Optional.empty(), store.find(new Resource(KEY, true, Verification.VERIFIED)));
         final var found = Optional.of(new StoredBlob(entry, stored.file()));

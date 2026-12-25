@@ -17,8 +17,8 @@ import java.util.stream.IntStream;
  * @param fillsPerUpstream
  *            fills running at once from one upstream: half of all, so that a slow upstream cannot take every place
  * @param pendingRequests
- *            requests still without a first byte, not counting those still searching the index: each costs only a
- *            parked virtual thread. No client has a share of its own
+ *            requests still without a first byte or their description, not counting those still searching the index:
+ *            each costs only a parked virtual thread. No client has a share of its own
  * @param openReaders
  *            readers open at once: each holds a file descriptor beside its client's socket. No client has a share of
  *            its own
@@ -29,7 +29,8 @@ import java.util.stream.IntStream;
  *            how long one fill may run: enough for about 9 GB at 10 Mbit/s
  * @param unwatchedBytes
  *            how much a fill may fetch while nobody waits for it or reads it, counted anew whenever a request gets a
- *            reader: enough for most files to complete, so that a client that retries finds them
+ *            reader: enough for most files to complete, so that a client that retries finds them. A fill that only
+ *            descriptions were wanted of gets nothing of it
  */
 public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, int pendingRequests, int openReaders,
         Duration admissionWait, Duration fillDuration, long unwatchedBytes) {

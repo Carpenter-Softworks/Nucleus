@@ -141,7 +141,7 @@ final class TestCache implements Executor {
         return new Request(() -> this.open(source));
     }
 
-    /** Waits until exactly so many threads are parked in {@code open} or {@code read}. */
+    /** Waits until exactly so many threads are parked in {@code open}, {@code describe} or {@code read}. */
     void awaitParked(final int count) {
         await(() -> this.fills.waitingThreads() == count);
     }

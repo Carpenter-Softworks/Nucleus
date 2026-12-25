@@ -9,22 +9,24 @@ import java.nio.file.NoSuchFileException;
 import java.util.Map;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
-import de.vptr.nucleus.core.store.StagedBlob;
 
 /**
- * What the requests for one resource share while it is filled: the {@link FillState}, and how many of them are left.
- * The fill's thread moves the state on, except that a request's own thread ends the fill that the executor refuses, and
- * the one for stored content. Each request waits for the state through a {@link Watcher} of its own.
+ * What the requests for one resource share while it is filled: the {@link FillState}, how many of them are left, and
+ * whether any of them ever wanted the content rather than its description alone. The fill's thread moves the state on,
+ * except that a request's own thread ends the fill that the executor refuses, and the one for stored content. Each
+ * request waits for the state through a {@link Watcher} of its own.
  *
  * <p>
  * One lock guards every fill of a {@link CacheFills} and the map of those that can be joined; the fill for stored
  * content, which nobody else can join, has a lock and a map of its own. A fill is given up in the same step that finds
  * it unwatched and takes it out of the map, so nobody joins one that is being given up. It also leaves the map in the
- * same step that ends it, so a request that comes after a failure starts a new fill.
+ * same step that ends it, so a request that comes after a failure starts a new fill. A fill whose content nobody ever
+ * wanted leaves the map in the step that finds that, for the same reason.
  *
  * <p>
  * The {@link AdmissionGate} takes this lock while it holds its own, to give up a fill that waits for a place. So
@@ -40,6 +42,7 @@ final class Fill {
     private FillState state = new Waiting();
     private boolean started;
     private int watchers;
+    private boolean wanted;
     private long unwatchedBytes;
     /** How much of the arriving content was released when the watchers were last told. */
     private long signalled;
@@ -63,11 +66,15 @@ final class Fill {
         return this.resource.key();
     }
 
-    /** Lets readers have the content while it arrives. There is none yet, so there is nobody to wake. */
-    void arriving(final StagedBlob staged, final long length) {
+    /**
+     * Lets readers have the content while it arrives. None of it is there yet, but a request for the description alone
+     * has what it waits for.
+     */
+    void arriving(final Arriving content) {
         this.lock.lock();
         try {
-            this.state = new Arriving(staged, length);
+            this.state = content;
+            this.changed.signalAll();
         } finally {
             this.lock.unlock();
         }
@@ -77,7 +84,8 @@ final class Fill {
      * Tells the readers that more of the content was written, if that released any of it.
      *
      * @throws IOException
-     *             if nobody has watched for more than the given number of bytes; nobody can join any more then
+     *             if nobody watches the fill and either no request ever wanted the content or more than the given
+     *             number of bytes came unwatched; nobody can join any more then
      */
     void advance(final int count, final long unwatchedLimit) throws IOException {
         this.lock.lock();
@@ -88,9 +96,11 @@ final class Fill {
                 this.changed.signalAll();
             }
             this.unwatchedBytes += this.watchers == 0 ? count : 0;
-            if (this.unwatchedBytes > unwatchedLimit) {
+            final var needless = this.watchers == 0 && !this.wanted;
+            if (needless || this.unwatchedBytes > unwatchedLimit) {
                 this.joinable.remove(this.resource, this);
-                throw new IOException("Given up after " + this.unwatchedBytes + " bytes that nobody waited for");
+                throw needless ? new GivenUpException()
+                        : new IOException("Given up after " + this.unwatchedBytes + " bytes that nobody waited for");
             }
         } finally {
             this.lock.unlock();
@@ -113,22 +123,40 @@ final class Fill {
      * Takes a fill that nobody watches out of the map, so that nobody can join it any more, and tells whether it did.
      */
     boolean giveUpIfUnwatched() {
+        return this.giveUpIf(() -> this.watchers == 0);
+    }
+
+    /**
+     * Takes a fill whose content no request ever wanted out of the map, and tells whether it did. One that wanted it
+     * counts even if it has left again.
+     */
+    boolean giveUpIfUnwanted() {
+        return this.giveUpIf(() -> !this.wanted);
+    }
+
+    private boolean giveUpIf(final BooleanSupplier needless) {
         this.lock.lock();
         try {
-            final var unwanted = this.watchers == 0;
-            if (unwanted) {
+            final var givenUp = needless.getAsBoolean();
+            if (givenUp) {
                 this.joinable.remove(this.resource, this);
             }
-            return unwanted;
+            return givenUp;
         } finally {
             this.lock.unlock();
         }
     }
 
-    /** Adds a request that holds a unit of the quota, which its watcher gives back. */
-    Watcher watch(final Quota held) {
+    /**
+     * Adds a request that holds a unit of the quota, which its watcher gives back.
+     *
+     * @param wantsContent
+     *            whether the request wants the content, not its description alone
+     */
+    Watcher watch(final Quota held, final boolean wantsContent) {
         this.lock.lock();
         try {
+            this.wanted |= wantsContent;
             final var watcher = new Watcher(held, !this.started);
             this.started = true;
             this.watchers++;
@@ -144,8 +172,9 @@ final class Fill {
     }
 
     /**
-     * One request's interest in the fill, from joining it until its reader is closed. All that the request takes from
-     * the limits is held here, so {@link #close} gives everything back at whatever point the request ends.
+     * One request's interest in the fill, from joining it until its reader is closed or it has its description. All
+     * that the request takes from the limits is held here, so {@link #close} gives everything back at whatever point
+     * the request ends.
      */
     final class Watcher implements Closeable {
 
@@ -170,7 +199,8 @@ final class Fill {
         }
 
         /**
-         * Waits until clients may have a byte beyond the position, or all of the content.
+         * Waits until clients may have a byte beyond the position, or all of the content. For a position of -1 that is
+         * as soon as the content can be described.
          *
          * @throws FillException
          *             if the fill failed; a new exception for each call
@@ -249,7 +279,7 @@ final class Fill {
             try {
                 return content.open();
             } catch (final NoSuchFileException e) {
-                this.awaitBeyond(content.length());
+                this.awaitBeyond(content.description().length());
                 throw e;
             }
         }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -20,7 +21,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,17 @@ class CacheFillsTest {
         cache.assertNothingLeft();
     }
 
+    @Test
+    void contentTypeOfTheUpstreamIsStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var type = Optional.of("application/java-archive");
+        final ContentSource upstream = () -> new UpstreamResponse(new ByteArrayInputStream(CONTENT),
+                OptionalLong.of(CONTENT.length), type, Set.of());
+        assertArrayEquals(CONTENT, cache.request(upstream).body());
+        assertEquals(type, cache.index().find(TestCache.JAR.key()).orElseThrow().contentType());
+        cache.assertNothingLeft();
+    }
+
     /**
      * All of the content is on disk, and in the end checked but not yet published, while the client gets no more than
      * it may. A request that may have nothing yet is still inside {@code open}.
@@ -91,14 +105,14 @@ class CacheFillsTest {
         final var cache = new TestCache(this.root);
         final var upstream = new FedUpstream(CONTENT);
         try (var reader = cache.open(upstream, () -> upstream.send(CONTENT, 0, 1))) {
-            assertEquals(CONTENT.length, reader.length());
+            assertEquals(CONTENT.length, reader.description().length());
         }
         upstream.send(CONTENT, 1, CONTENT.length);
         upstream.end();
         cache.awaitFillsOver();
         assertArrayEquals(CONTENT, cache.request(upstream).body());
         try (var reader = cache.open(upstream)) {
-            assertEquals(CONTENT.length, reader.length());
+            assertEquals(CONTENT.length, reader.description().length());
         }
         assertEquals(1, upstream.fetches());
         cache.assertNothingLeft();
@@ -134,6 +148,8 @@ class CacheFillsTest {
         final var undigested = new FedUpstream(OptionalLong.of(CONTENT.length));
         final var first = new Request(cache.fills().request(lenient, "client", undigested)::open);
         cache.awaitParked(1);
+        // Or the fill could find the other's content stored, under the same key, and fetch nothing.
+        TestCache.await(() -> undigested.fetches() == 1);
         final var other = Contents.corrupted(CONTENT);
         final var strict = new Resource(TestCache.JAR.key(), immutable, minimum);
         assertArrayEquals(other,
@@ -247,7 +263,7 @@ class CacheFillsTest {
         upstream.end();
         early.failure(EOFException.class);
         final var late = cache.request(upstream).failure(EOFException.class);
-        assertEquals("The file ends after " + RELEASED + " of " + CONTENT.length + " bytes", late.getMessage());
+        assertEquals("The file has no byte at " + RELEASED + " of " + CONTENT.length, late.getMessage());
         cache.assertNothingLeft();
     }
 

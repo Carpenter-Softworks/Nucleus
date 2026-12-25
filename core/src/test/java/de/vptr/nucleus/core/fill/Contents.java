@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.fill;
 
 import java.io.ByteArrayInputStream;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Random;
 import java.util.Set;
@@ -45,6 +46,6 @@ final class Contents {
     /** Declares the length and digest of one content and sends another. */
     static ContentSource sending(final byte[] sent, final byte[] declared) {
         return () -> new UpstreamResponse(new ByteArrayInputStream(sent), OptionalLong.of(declared.length),
-                Set.of(sha256(declared)));
+                Optional.empty(), Set.of(sha256(declared)));
     }
 }

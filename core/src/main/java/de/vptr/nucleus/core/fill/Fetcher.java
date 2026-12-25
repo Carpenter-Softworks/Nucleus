@@ -7,7 +7,6 @@ import java.util.function.LongSupplier;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StagedBlob;
-import de.vptr.nucleus.core.store.StoredBlob;
 
 /** The work of a fill, done on its thread: from the upstream into the store, within the {@link FillLimits}. */
 final class Fetcher {
@@ -28,12 +27,13 @@ final class Fetcher {
 
     /**
      * Returns the published content, fetching it unless it is already there: the request that started this fill may
-     * have looked for it just before an earlier fill published it.
+     * have looked for it just before an earlier fill published it. If the fill ends at the upstream's head, because no
+     * request ever wanted the content, this returns it as {@link Arriving}, which only describes it.
      */
-    StoredBlob provide(final Fill fill, final Resource resource, final String client, final ContentSource source)
+    Content provide(final Fill fill, final Resource resource, final String client, final ContentSource source)
             throws IOException {
         final var stored = this.store.find(resource);
-        return stored.isPresent() ? stored.get() : this.admit(fill, resource, client, source);
+        return stored.isPresent() ? new Published(stored.get()) : this.admit(fill, resource, client, source);
     }
 
     /** Lets fills that wait for a place see that they are no longer wanted. */
@@ -41,7 +41,7 @@ final class Fetcher {
         this.gate.wake();
     }
 
-    private StoredBlob admit(final Fill fill, final Resource resource, final String client, final ContentSource source)
+    private Content admit(final Fill fill, final Resource resource, final String client, final ContentSource source)
             throws IOException {
         this.gate.enter(client, resource.key().upstream(), fill::giveUpIfUnwatched);
         try {
@@ -51,19 +51,32 @@ final class Fetcher {
         }
     }
 
-    private StoredBlob fetch(final Fill fill, final Resource resource, final ContentSource source) throws IOException {
+    private Content fetch(final Fill fill, final Resource resource, final ContentSource source) throws IOException {
         final var start = this.nanoClock.getAsLong();
         try (var response = source.fetch(); var staged = this.store.stage(resource, response.advertised())) {
             if (response.length().orElse(0) < 0) {
                 throw new IOException("The upstream declared a length of " + response.length().getAsLong()
                         + " bytes, which is below zero");
             }
-            response.length().ifPresent(length -> fill.arriving(staged, length));
-            this.copy(response, staged, fill, start);
-            // Before the publication, so that a body which fails here is still refused.
-            response.body().close();
-            return staged.publish();
+            // A method of its own: JaCoCo does not see through a try with resources that has two returns.
+            return this.receive(response, staged, fill, start);
         }
+    }
+
+    private Content receive(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start)
+            throws IOException {
+        // Shorter content releases nothing before its publication, and a description of it can wait for the digest.
+        if (response.length().orElse(0) > Arriving.HOLD_BACK) {
+            final var arriving = new Arriving(staged, response.length().getAsLong(), response.contentType());
+            if (fill.giveUpIfUnwanted()) {
+                return arriving;
+            }
+            fill.arriving(arriving);
+        }
+        this.copy(response, staged, fill, start);
+        // Before the publication, so that a body which fails here is still refused.
+        response.body().close();
+        return new Published(staged.publish(response.contentType()));
     }
 
     private void copy(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start)
