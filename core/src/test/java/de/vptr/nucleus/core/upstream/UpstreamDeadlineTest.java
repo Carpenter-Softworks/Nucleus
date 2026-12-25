@@ -4,6 +4,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
 import static de.vptr.nucleus.core.upstream.TestUpstream.LONG;
 import static de.vptr.nucleus.core.upstream.TestUpstream.assertContent;
 import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,7 +30,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** The limits for all of a head and all of a body, against servers that stay within the one for each read. */
 class UpstreamDeadlineTest {
 
-    private static final Duration LIMIT = Duration.ofSeconds(1);
+    private static final Duration LIMIT = Duration.ofSeconds(2);
     /** Only so that a missing limit fails the test instead of hanging it. */
     private static final Duration SAFETY = Duration.ofSeconds(30);
     private static final Duration DRIP = Duration.ofMillis(50);
@@ -49,7 +50,7 @@ class UpstreamDeadlineTest {
                         (self, out) -> TestUpstream.trickle(out, "HTTP/1.1 200 OK\r\nX: ", "a", DRIP)),
                 // Six of them are more than the limit, each one far less.
                 server("slow redirects", (self, out) -> {
-                    TestUpstream.pause(Duration.ofMillis(300));
+                    TestUpstream.pause(Duration.ofMillis(500));
                     TestUpstream.send(out, TestUpstream.redirect(302, "/file"));
                 }));
     }
@@ -129,7 +130,7 @@ class UpstreamDeadlineTest {
             final var failure = assertTimeoutPreemptively(SAFETY,
                     () -> assertThrows(IOException.class, () -> answer.body().readAllBytes()));
 
-            assertTrue(String.valueOf(failure.getMessage()).matches("up.test:\\d+: \\w+Exception"), failure.toString());
+            assertEquals("up.test:" + server.port() + ": the body took too long", failure.getMessage());
             // Before the answer is closed, which would end the connection too.
             server.awaitClosed();
         }

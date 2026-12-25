@@ -285,12 +285,13 @@ class UpstreamClientTest {
         try (var server = new TestUpstream((self, out) -> {
             TestUpstream.send(out, TestUpstream.response(200, "", "Content-Length: " + content.length()));
             for (var i = 0; i < content.length(); i++) {
-                // In all longer than the read timeout, each pause far shorter.
+                // In all longer than the limits for one read and for the head, each pause far shorter.
                 TestUpstream.pause(Duration.ofMillis(250));
                 TestUpstream.send(out, content.substring(i, i + 1));
             }
         });
-                var client = server.client(TestUpstream.reading(Duration.ofSeconds(2)));
+                var client = server.client(
+                        new Timeouts(LONG.connect(), Duration.ofSeconds(2), Duration.ofSeconds(2), LONG.body()));
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(content, text(answer));
         }

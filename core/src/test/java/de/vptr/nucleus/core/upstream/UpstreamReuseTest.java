@@ -17,7 +17,8 @@ class UpstreamReuseTest {
         return Stream.of(TestUpstream.redirect(302, "/next"),
                 TestUpstream.response(302, "moved", "Location: /next", "Content-Length: 5"),
                 TestUpstream.response(302, chunked, "Location: /next", "Transfer-Encoding: chunked"),
-                TestUpstream.response(404, "why", "Content-Length: 3"));
+                TestUpstream.response(404, "why", "Content-Length: 3"),
+                TestUpstream.response(404, "a".repeat(8 * 1024), "Content-Length: " + 8 * 1024));
     }
 
     @ParameterizedTest

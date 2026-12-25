@@ -58,17 +58,19 @@ the path at the end. Find out why before you change the configuration.
   network. That is right for a registry of your own: add the address to
   `privateAddresses`. If it starts with `64:ff9b:`, your network reaches IPv4
   through NAT64, which makes every IPv4-only registry look like this. Permitting
-  `64:ff9b::/96` for the upstream helps, but then also lets it lead to private
-  IPv4 addresses. Otherwise your DNS is wrong or tampered with. nucleus went on
-  to the next mirror if there is one, so the download may have worked.
+  the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
+  but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
+  wrong or tampered with. nucleus went on to the next mirror if there is one, so
+  the download may have worked.
 - **A certificate that was refused:** it has expired, belongs to another name or
   comes from an unknown CA. nucleus went on to the host's other addresses, then
   to the next mirror if there is one, so the download may have worked. For a
   registry of your own with a private CA, set `caFile` to the CA's certificate
   as its operator gives it to you, never as the connection shows it. For a
   public one, something may be intercepting the connection.
-- **Not https, or a login in the URL:** the upstream redirected to a URL that
-  nucleus never fetches. No setting permits it.
+- **Not https, a login in the URL, or a URL without a host:** the upstream
+  redirected to a URL that nucleus never fetches. A host name with an underscore
+  counts as none. No setting permits it.
 - **Content that does not match its digest:** what arrived is not what the
   upstream announced. If it stays that way, its copy is damaged or replaced: use
   another mirror, and tell its operator.

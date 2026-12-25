@@ -87,8 +87,8 @@ class UpstreamSecretsTest {
         this.fetchUrl("https:" + TARGET, TestUpstream.ok(""));
         this.fetch(TestUpstream.redirect(302, moved));
         this.fetch(TestUpstream.redirect(302, "https://user:" + PASSWORD + "@up.test" + TARGET));
+        // Unavailable; the listener hears of the refused address too.
         this.fetch(TestUpstream.redirect(302, "https://private.test" + TARGET));
-        // Unavailable.
         this.fetch(TestUpstream.redirect(302, "https://gone.test" + TARGET));
         this.fetch(TestUpstream.response(503, "", "Content-Length: 0", "Location: " + moved));
         this.fetch("");

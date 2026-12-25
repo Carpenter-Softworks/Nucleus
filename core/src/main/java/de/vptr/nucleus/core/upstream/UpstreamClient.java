@@ -73,7 +73,7 @@ public final class UpstreamClient implements Closeable {
      * Trusts the upstream's own certificate authorities if it names any, else the JVM's.
      *
      * @param bodyTime
-     *            the longest a body may take, however steadily it arrives
+     *            the longest a body may take, however steadily it arrives: the {@code fillDuration} of the fills
      */
     public UpstreamClient(final Upstream upstream, final RefusalListener listener, final Duration bodyTime)
             throws GeneralSecurityException, IOException {
@@ -249,7 +249,8 @@ public final class UpstreamClient implements Closeable {
         // A 204 or 304 has none.
         if (entity != null) {
             try {
-                entity.getContent().readNBytes(MAX_UNNEEDED);
+                // One more, or a body of just this length would not be seen to end.
+                entity.getContent().readNBytes(MAX_UNNEEDED + 1);
             } catch (final IOException | RuntimeException ignored) {
                 // The head is all that is needed, and the next line closes the connection.
             }

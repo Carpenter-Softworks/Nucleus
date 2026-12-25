@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future.State;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 
@@ -44,7 +45,8 @@ final class LimitedBody extends InputStream {
         try {
             read = this.content.read(buffer, offset, length);
         } catch (final IOException | RuntimeException e) {
-            throw new IOException(this.host + ": " + e.getClass().getSimpleName());
+            throw new IOException(this.host + ": "
+                    + (this.timer.state() == State.SUCCESS ? "the body took too long" : e.getClass().getSimpleName()));
         }
         this.count += Math.max(read, 0);
         if (this.count > this.maxBytes) {
