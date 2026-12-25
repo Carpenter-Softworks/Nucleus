@@ -68,6 +68,11 @@ final class HookedIndex implements CacheIndex {
     }
 
     @Override
+    public void forget(final ResourceKey key) {
+        this.index.forget(key);
+    }
+
+    @Override
     public SequencedMap<Digest, Long> contents(final Optional<String> repository) {
         return this.index.contents(repository);
     }

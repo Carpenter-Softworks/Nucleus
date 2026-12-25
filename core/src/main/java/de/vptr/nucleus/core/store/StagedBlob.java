@@ -7,11 +7,13 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Digester;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -150,7 +152,7 @@ public final class StagedBlob implements Closeable {
         this.files.syncFile(this.channel);
         final var shard = BlobStore.shard(this.blobs, sha256);
         final var blob = shard.resolve(sha256.hex());
-        final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType);
+        final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType, Instant.now());
         // Until the entry is committed, or removal could take the blob for one that nothing refers to.
         final var publication = this.space.publication();
         publication.lock();
@@ -166,7 +168,7 @@ public final class StagedBlob implements Closeable {
             this.reservation.keep();
             publication.unlock();
         }
-        return new StoredBlob(entry, blob);
+        return new StoredBlob(entry, blob, Freshness.Currency.CURRENT);
     }
 
     /**

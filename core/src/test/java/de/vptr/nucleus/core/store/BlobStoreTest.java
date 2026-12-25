@@ -10,6 +10,9 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Freshness.Currency;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -32,8 +37,11 @@ import de.vptr.nucleus.core.digest.Verification;
 class BlobStoreTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
-    private static final Resource JAR = new Resource(KEY, true, Verification.UNVERIFIED);
+    private static final Resource JAR = new Resource(KEY, Optional.empty(), Verification.UNVERIFIED);
     private static final byte[] CONTENT = { 1, 2, 3 };
+
+    /** For content that can change and stays current for the length of a test. */
+    static final Optional<Freshness> CHANGING = Optional.of(new Freshness(Duration.ofHours(1), Duration.ZERO, false));
 
     /** Limits that no test reaches. */
     static final StoreLimits ROOMY = new StoreLimits(Long.MAX_VALUE, Map.of(), 0);
@@ -83,7 +91,7 @@ class BlobStoreTest {
         Files.delete(stored.file());
         assertEquals(Optional.empty(), store.find(JAR));
         store(store);
-        assertEquals(Optional.of(stored), store.find(JAR));
+        assertEquals(Optional.of(stored.file()), store.find(JAR).map(StoredBlob::file));
         assertArrayEquals(CONTENT, Files.readAllBytes(stored.file()));
     }
 
@@ -96,7 +104,7 @@ class BlobStoreTest {
             assertEquals(Optional.empty(), store.find(JAR));
         }
         store(store);
-        assertEquals(Optional.of(stored), store.find(JAR));
+        assertEquals(Optional.of(stored.file()), store.find(JAR).map(StoredBlob::file));
     }
 
     /** Only a missing file is a miss: an unreadable store is a failure, not a reason to fetch again. */
@@ -116,11 +124,11 @@ class BlobStoreTest {
         final var store = BlobStore.open(this.root, this.index, ROOMY);
         final var stored = store(store);
         final var entry = new CacheEntry(stored.entry().sha256(), CONTENT.length, Verification.CORRUPTION_CHECKED,
-                Optional.empty());
+                Optional.empty(), Instant.now());
         this.index.publish(KEY, entry);
-        assertEquals(Optional.empty(), store.find(new Resource(KEY, true, Verification.VERIFIED)));
-        final var found = Optional.of(new StoredBlob(entry, stored.file()));
-        assertEquals(found, store.find(new Resource(KEY, true, Verification.CORRUPTION_CHECKED)));
+        assertEquals(Optional.empty(), store.find(new Resource(KEY, Optional.empty(), Verification.VERIFIED)));
+        final var found = Optional.of(new StoredBlob(entry, stored.file(), Currency.CURRENT));
+        assertEquals(found, store.find(new Resource(KEY, Optional.empty(), Verification.CORRUPTION_CHECKED)));
         assertEquals(found, store.find(JAR));
     }
 
@@ -137,7 +145,7 @@ class BlobStoreTest {
             }
         };
         final var store = BlobStore.open(this.root, this.index, ROOMY, unsynced);
-        final var found = Optional.of(store(store));
+        final var found = Optional.of(store(store).file());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var publisher = executor.submit(() -> {
                 for (var round = 0; round < 1000; round++) {
@@ -146,7 +154,7 @@ class BlobStoreTest {
                 return null;
             });
             do {
-                assertEquals(found, store.find(JAR));
+                assertEquals(found, store.find(JAR).map(StoredBlob::file));
             } while (!publisher.isDone());
             publisher.get();
         }
@@ -173,10 +181,62 @@ class BlobStoreTest {
     }
 
     @Test
+    void publicationRecordsWhenItWasFetched() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        final var fetchedAt = store(store).entry().fetchedAt();
+        assertFalse(fetchedAt.isBefore(before));
+        assertFalse(fetchedAt.isAfter(Instant.now()));
+    }
+
+    /** Stored content is found whatever its age. */
+    @Test
+    void contentThatCanChangeAgesFromCurrentToStaleToExpired() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var hour = Duration.ofHours(1);
+        final var metadata = new Resource(KEY, Optional.of(new Freshness(hour, hour, false)), Verification.UNVERIFIED);
+        store(store);
+        for (final var currency : List.of(Currency.CURRENT, Currency.STALE, Currency.EXPIRED)) {
+            assertEquals(Optional.of(currency), store.find(metadata).map(StoredBlob::currency));
+            this.index.age(KEY, hour);
+        }
+    }
+
+    @Test
+    void contentJustPublishedIsCurrentEvenWithoutAnyTimeToLive() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var metadata = new Resource(KEY, Optional.of(new Freshness(Duration.ZERO, Duration.ofHours(1), false)),
+                Verification.UNVERIFIED);
+        try (var staged = store.stage(metadata, Set.of())) {
+            assertEquals(Currency.CURRENT, staged.publish(Optional.empty()).currency());
+        }
+        assertEquals(Optional.of(Currency.STALE), store.find(metadata).map(StoredBlob::currency));
+    }
+
+    @Test
+    void contentThatNeverChangesIsCurrentAtAnyAge() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        store(store);
+        this.index.age(KEY, Duration.ofDays(100_000));
+        assertEquals(Optional.of(Currency.CURRENT), store.find(JAR).map(StoredBlob::currency));
+    }
+
+    @Test
+    void forgettingRemovesTheEntryAndKeepsTheFileAndTheHistory() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY);
+        final var stored = store(store);
+        store.forget(KEY);
+        assertEquals(Optional.empty(), store.find(JAR));
+        assertArrayEquals(CONTENT, Files.readAllBytes(stored.file()));
+        final var other = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
+        assertEquals(stored.entry().sha256(), this.index.claimFirstUse(KEY, other));
+    }
+
+    @Test
     void levelBelowTheMinimumIsRefusedWithoutCreatingFiles() throws IOException {
         final var store = BlobStore.open(this.root, this.index, ROOMY);
         final var sha1 = new Digest(DigestAlgorithm.SHA1, "00".repeat(20));
-        final var strict = new Resource(KEY, true, Verification.VERIFIED);
+        final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
         final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
         assertEquals("The content must be VERIFIED but would be CORRUPTION_CHECKED, going by the digests advertised, ["
                 + sha1 + "]", failure.getMessage());

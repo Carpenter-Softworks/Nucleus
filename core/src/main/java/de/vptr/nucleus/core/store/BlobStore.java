@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -11,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 
@@ -22,9 +24,9 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  * <p>
  * The store keeps to its {@link StoreLimits}: when new content does not fit, it deletes the blobs that no entry refers
  * to, and then what was not used for longest. A failed publication deletes no blob, because another resource may refer
- * to it. A crash can leave files in {@code staging}; a crash, a failed publication or replaced content leaves a blob
- * without an index entry. Opening the store removes both, and the entries whose file is missing or of another size. One
- * process at a time may use a store directory and its index.
+ * to it. A crash can leave files in {@code staging}; a crash, a failed publication, replaced content or a forgotten
+ * entry leaves a blob without an index entry. Opening the store removes both, and the entries whose file is missing or
+ * of another size. One process at a time may use a store directory and its index.
  */
 public final class BlobStore {
 
@@ -87,17 +89,39 @@ public final class BlobStore {
     /**
      * Finds the content published under exactly the resource's key. The result is empty, so that the content is fetched
      * again, if its file is missing or not of the recorded size, or if it was verified to a lower level than the
-     * resource's minimum: a minimum that was raised applies to what is already stored.
+     * resource's minimum: a minimum that was raised applies to what is already stored. Content that is no longer
+     * current is found all the same, and {@link StoredBlob#currency} says so.
      *
      * @throws IOException
      *             if the index cannot be read, or the file cannot be looked at for another reason than that it is
      *             missing
      */
     public Optional<StoredBlob> find(final Resource resource) throws IOException {
-        final var stored = this.index.find(resource.key())
-                .filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
-                .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex())));
+        final var stored =
+                this.index.find(resource.key()).filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
+                        .map(entry -> new StoredBlob(entry,
+                                shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex()),
+                                currency(resource, entry)));
         return stored.isPresent() && isWhole(stored.get()) ? stored : Optional.empty();
+    }
+
+    /**
+     * Removes the entry under exactly this key, so that the resource is fetched anew. The history of first uses stays.
+     * So does the file, which keeps its room until the store next makes some or is opened again, and then goes unless
+     * another entry refers to it.
+     *
+     * @throws IOException
+     *             if the index cannot be written; the entry may then be there or not
+     */
+    public void forget(final ResourceKey key) throws IOException {
+        // Not while room is made: the content could drop out of the count with its file still there.
+        final var shared = this.space.publication();
+        shared.lock();
+        try {
+            this.index.forget(key);
+        } finally {
+            shared.unlock();
+        }
     }
 
     /**
@@ -109,6 +133,11 @@ public final class BlobStore {
     public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
         return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space);
+    }
+
+    private static Freshness.Currency currency(final Resource resource, final CacheEntry entry) {
+        return resource.freshness().map(freshness -> freshness.at(entry.fetchedAt(), Instant.now()))
+                .orElse(Freshness.Currency.CURRENT);
     }
 
     /** Whether the file is there with the recorded size. */

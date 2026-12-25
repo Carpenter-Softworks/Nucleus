@@ -256,7 +256,8 @@ class LimitedFillTest {
                 Contents.sending(CONTENT, CONTENT))::open);
         cache.awaitParked(2);
         cache.awaitQueued();
-        final var free = new Resource(new ResourceKey("releases", upstream, "free"), true, Verification.UNVERIFIED);
+        final var free =
+                new Resource(new ResourceKey("releases", upstream, "free"), Optional.empty(), Verification.UNVERIFIED);
         assertArrayEquals(CONTENT,
                 new Request(cache.fills().request(free, client, Contents.sending(CONTENT, CONTENT))::open).body());
         held.end();

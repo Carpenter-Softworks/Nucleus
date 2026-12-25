@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
@@ -64,7 +65,7 @@ final class TestCache implements Executor {
     }
 
     static Resource resource(final String path) {
-        return new Resource(new ResourceKey("releases", "https://upstream.example", path), true,
+        return new Resource(new ResourceKey("releases", "https://upstream.example", path), Optional.empty(),
                 Verification.UNVERIFIED);
     }
 

@@ -77,6 +77,12 @@ final class RecordingSteps extends FileOps implements CacheIndex {
     }
 
     @Override
+    public void forget(final ResourceKey key) throws IOException {
+        this.record("forget " + key.path());
+        this.index.forget(key);
+    }
+
+    @Override
     public SequencedMap<Digest, Long> contents(final Optional<String> repository) throws IOException {
         return this.index.contents(repository);
     }

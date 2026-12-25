@@ -1,5 +1,8 @@
 package de.vptr.nucleus.core.store;
 
+import java.util.Optional;
+
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Verification;
 
 /**
@@ -7,12 +10,20 @@ import de.vptr.nucleus.core.digest.Verification;
  *
  * @param key
  *            identifies the resource
- * @param immutable
- *            whether the first content accepted for this repository and path is the only one ever accepted; see
- *            {@link CacheIndex#claimFirstUse}
+ * @param freshness
+ *            how long content that can change counts as current. Adapters pass the repository's freshness for what can
+ *            change, such as an index or a tag. Empty means that the content never changes
  * @param minimum
  *            the lowest verification level accepted: {@link Verification#VERIFIED} refuses content without a strong
  *            digest, {@link Verification#UNVERIFIED} accepts content without any
  */
-public record Resource(ResourceKey key, boolean immutable, Verification minimum) {
+public record Resource(ResourceKey key, Optional<Freshness> freshness, Verification minimum) {
+
+    /**
+     * Whether the content never changes: the first content accepted for this repository and path is then the only one
+     * ever accepted; see {@link CacheIndex#claimFirstUse}.
+     */
+    public boolean immutable() {
+        return this.freshness.isEmpty();
+    }
 }

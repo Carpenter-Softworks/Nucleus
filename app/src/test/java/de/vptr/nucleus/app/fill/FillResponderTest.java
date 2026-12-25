@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Random;
 import java.util.UUID;
@@ -841,7 +842,7 @@ class FillResponderTest {
     }
 
     private static Resource resource() {
-        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), true,
+        return new Resource(new ResourceKey(UUID.randomUUID().toString(), "upstream", "path"), Optional.empty(),
                 Verification.VERIFIED);
     }
 

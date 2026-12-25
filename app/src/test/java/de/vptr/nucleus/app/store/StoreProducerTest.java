@@ -239,7 +239,7 @@ class StoreProducerTest {
     }
 
     private static Resource resource(final String repository, final String path) {
-        return new Resource(new ResourceKey(repository, "https://upstream.example", path), false,
-                Verification.UNVERIFIED);
+        return new Resource(new ResourceKey(repository, "https://upstream.example", path),
+                Optional.of(new Freshness(Duration.ofHours(1), Duration.ZERO, false)), Verification.UNVERIFIED);
     }
 }

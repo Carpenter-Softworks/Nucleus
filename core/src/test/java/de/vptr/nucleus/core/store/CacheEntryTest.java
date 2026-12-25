@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -17,19 +18,26 @@ class CacheEntryTest {
 
     @Test
     void emptyContentIsAllowed() {
-        assertEquals(0, new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty()).size());
+        assertEquals(0, new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH).size());
     }
 
     @Test
     void negativeSizeIsRejected() {
         assertThrows(IllegalArgumentException.class,
-                () -> new CacheEntry(SHA256, -1, Verification.VERIFIED, Optional.empty()));
+                () -> new CacheEntry(SHA256, -1, Verification.VERIFIED, Optional.empty(), Instant.EPOCH));
     }
 
     @Test
     void anotherAlgorithmIsRejected() {
         final var sha512 = new Digest(DigestAlgorithm.SHA512, "00".repeat(64));
         assertThrows(IllegalArgumentException.class,
-                () -> new CacheEntry(sha512, 0, Verification.VERIFIED, Optional.empty()));
+                () -> new CacheEntry(sha512, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH));
+    }
+
+    @Test
+    void timeIsCutToSeconds() {
+        final var entry = new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty(),
+                Instant.parse("2026-01-02T03:04:05.999999999Z"));
+        assertEquals(Instant.parse("2026-01-02T03:04:05Z"), entry.fetchedAt());
     }
 }
