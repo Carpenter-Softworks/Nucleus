@@ -21,4 +21,5 @@ accepted = [
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#pendingRequests()", reason = "tests count the pending requests" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#waitingThreads()", reason = "tests count the waiting threads" },
+  { method = "de.vptr.nucleus.core.upstream.UpstreamClient#connections()", reason = "a test closes them, as the library does after an Error" },
 ]

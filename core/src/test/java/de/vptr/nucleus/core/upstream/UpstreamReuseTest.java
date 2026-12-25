@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.stream.Stream;
 
+import org.apache.hc.core5.io.CloseMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -61,6 +62,19 @@ class UpstreamReuseTest {
         }); var client = server.client()) {
             assertContent(client, server.url());
 
+            assertEquals(2, server.connections());
+        }
+    }
+
+    /** The library closes them after an {@code Error} in a request, such as memory running out. */
+    @Test
+    void goesOnAfterTheLibraryClosedItsConnections() throws Exception {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+            assertContent(client, server.url());
+            client.connections().close(CloseMode.IMMEDIATE);
+
+            assertContent(client, server.url());
+            assertContent(client, server.url());
             assertEquals(2, server.connections());
         }
     }

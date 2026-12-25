@@ -854,8 +854,8 @@ connection takes its 10 seconds. An answer other than a 200 costs its connection
 if its body is longer than 8 KiB, and waits for a shorter one that stalls. The
 limits of ADR-19 count by the name in the cache, so there is none for a single
 mirror. After an `Error` in a fetch, such as memory running out, the library
-closes the upstream's client until nucleus restarts. Three jars join the closure
-of ADR-14.
+closes all connections to that upstream: downloads that use them break off, and
+the next request opens new ones. Three jars join the closure of ADR-14.
 
 **Premise:** HttpClient asks its resolver for every new connection, also for one
 to an address in the URL, and connects to nothing but the addresses returned.

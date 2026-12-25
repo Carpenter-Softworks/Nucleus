@@ -33,6 +33,7 @@ import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
@@ -63,7 +64,10 @@ public final class UpstreamClient implements Closeable {
     private static final String REQUEST = "nucleus.request";
     private static final String HOST = "nucleus.host";
 
-    private final CloseableHttpClient client;
+    private final PoolingHttpClientConnectionManagerBuilder pools;
+    private PoolingHttpClientConnectionManager connections;
+    private CloseableHttpClient client;
+    private boolean closed;
     private final TargetRules targets;
     private final Optional<Credentials> credentials;
     private final RefusalListener listener;
@@ -88,7 +92,7 @@ public final class UpstreamClient implements Closeable {
         this.timeouts = timeouts;
         final var tls = new DefaultClientTlsStrategy(tlsContext(upstream.authorities()),
                 HostnameVerificationPolicy.BUILTIN, null);
-        final var connections = PoolingHttpClientConnectionManagerBuilder.create()
+        this.pools = PoolingHttpClientConnectionManagerBuilder.create()
                 .setDnsResolver(new AddressGuard(lookup, upstream.privateAddresses()))
                 .setTlsSocketStrategy(reporting(tls, listener))
                 .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(Timeout.of(timeouts.connect()))
@@ -96,12 +100,35 @@ public final class UpstreamClient implements Closeable {
                         // Before every reuse: the server may have closed the connection.
                         .setValidateAfterInactivity(TimeValue.ZERO_MILLISECONDS).build())
                 // The limits on fills bound the connections (ADR-19), for all mirrors together.
-                .setMaxConnPerRoute(Integer.MAX_VALUE).setMaxConnTotal(Integer.MAX_VALUE).build();
-        this.client = HttpClients.custom().setConnectionManager(connections).setUserAgent("nucleus")
+                .setMaxConnPerRoute(Integer.MAX_VALUE).setMaxConnTotal(Integer.MAX_VALUE);
+        this.connections = this.pools.build();
+        this.client = clientOn(this.connections);
+    }
+
+    private static CloseableHttpClient clientOn(final PoolingHttpClientConnectionManager connections) {
+        return HttpClients.custom().setConnectionManager(connections).setUserAgent("nucleus")
                 .setDefaultRequestConfig(
                         RequestConfig.custom().setAuthenticationEnabled(false).setProtocolUpgradeEnabled(false).build())
                 .disableRedirectHandling().disableAutomaticRetries().disableContentCompression()
                 .disableCookieManagement().evictIdleConnections(MAX_IDLE).build();
+    }
+
+    /** The library's client, a new one if the library closed the connections, as it does after an {@code Error}. */
+    private synchronized CloseableHttpClient client() {
+        if (this.connections.isClosed() && !this.closed) {
+            // Its thread for idle connections still runs.
+            this.client.close(CloseMode.IMMEDIATE);
+            final var next = this.pools.build();
+            this.client = clientOn(next);
+            // Last, so that the next request tries again if this one runs out of memory too.
+            this.connections = next;
+        }
+        return this.client;
+    }
+
+    /** For tests, which close them as the library would. */
+    synchronized PoolingHttpClientConnectionManager connections() {
+        return this.connections;
     }
 
     private static SSLContext tlsContext(final List<X509Certificate> authorities)
@@ -215,7 +242,7 @@ public final class UpstreamClient implements Closeable {
         context.setAttribute(REQUEST, request);
         context.setAttribute(HOST, host);
         try {
-            return this.client.executeOpen(null, request, context);
+            return this.client().executeOpen(null, request, context);
         } catch (final ClientProtocolException | MessageConstraintException e) {
             throw new IOException(host + ": " + e.getClass().getSimpleName());
         } catch (final IOException e) {
@@ -293,7 +320,8 @@ public final class UpstreamClient implements Closeable {
 
     /** Closes every connection, also those whose body is still open. */
     @Override
-    public void close() {
+    public synchronized void close() {
+        this.closed = true;
         this.client.close(CloseMode.IMMEDIATE);
     }
 }
