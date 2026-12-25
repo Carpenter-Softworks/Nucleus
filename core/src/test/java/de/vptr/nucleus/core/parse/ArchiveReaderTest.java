@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -15,7 +14,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
@@ -58,14 +56,9 @@ class ArchiveReaderTest {
 
     @Test
     void closesTheGivenStream() throws IOException {
-        final var closed = new AtomicBoolean();
-        new ArchiveReader(new ByteArrayInputStream(new byte[0]) {
-            @Override
-            public void close() {
-                closed.set(true);
-            }
-        }).close();
-        assertTrue(closed.get());
+        final var content = new CloseRecorder(new byte[0]);
+        new ArchiveReader(content).close();
+        assertEquals(1, content.closed);
     }
 
     @Test
@@ -99,6 +92,7 @@ class ArchiveReaderTest {
                 archive.next();
             }
             assertEquals("More than 16 entries", assertThrows(ZipException.class, archive::next).getMessage());
+            assertBroken(archive);
         }
     }
 
@@ -123,6 +117,7 @@ class ArchiveReaderTest {
             archive.content().transferTo(OutputStream.nullOutputStream());
             archive.next();
             assertThrows(IOException.class, () -> archive.content().transferTo(OutputStream.nullOutputStream()));
+            assertBroken(archive);
         }
     }
 
@@ -132,6 +127,34 @@ class ArchiveReaderTest {
             archive.next();
             archive.next();
             assertThrows(IOException.class, archive::next);
+            assertBroken(archive);
+        }
+    }
+
+    /** Each empty block is five bytes of input and unpacks to nothing. */
+    @Test
+    void refusesMoreInputThanAllowedThatUnpacksToNothing() throws IOException {
+        // A local header for the entry "a", deflated, its sizes to follow the data.
+        final var header = "PK\3\4\24\0\10\0\10\0" + "\0".repeat(16) + "\1\0\0\0a";
+        final var input = ParsersTest.padded(header, "\0\0\0\377\377", ArchiveReader.MAX_BYTES + 100, "");
+        try (var archive = new ArchiveReader(input)) {
+            assertEquals("Larger than the " + ArchiveReader.MAX_BYTES + " bytes allowed",
+                    assertThrows(IOException.class, archive::next).getMessage());
+            assertBroken(archive);
+        }
+    }
+
+    @Test
+    void refusesWrongChecksumForGood() throws IOException {
+        final var bytes = zip(List.of(Map.entry("a", "some content"), Map.entry("b", "")));
+        // The first byte of the checksum that follows the first entry's data.
+        bytes[new String(bytes, ISO_8859_1).indexOf("PK\7\10") + 4]++;
+        try (var archive = reader(bytes)) {
+            archive.next();
+            final var content = archive.content();
+            assertThrows(ZipException.class, content::readAllBytes);
+            assertThrows(IOException.class, content::read);
+            assertBroken(archive);
         }
     }
 
@@ -143,7 +166,11 @@ class ArchiveReaderTest {
         bytes[name] = 'a';
         try (var archive = reader(bytes)) {
             assertEquals(Optional.of("a"), archive.next());
+            final var first = archive.content();
             assertEquals("Two entries of the same name", assertThrows(ZipException.class, archive::next).getMessage());
+            // Nor from a stream handed out before, which still holds what was looked at for a nested ZIP.
+            assertThrows(IOException.class, first::read);
+            assertBroken(archive);
         }
     }
 
@@ -152,7 +179,7 @@ class ArchiveReaderTest {
         final var inner = new String(zip(ENTRIES), ISO_8859_1);
         try (var archive = reader(zip(List.of(Map.entry("inner.jar", inner))))) {
             assertEquals("An archive inside the archive", assertThrows(ZipException.class, archive::next).getMessage());
-            assertEquals(-1, archive.content().read());
+            assertBroken(archive);
         }
     }
 
@@ -180,6 +207,13 @@ class ArchiveReaderTest {
         try (var archive = reader(bytes)) {
             assertThrows(ZipException.class, archive::next);
         }
+    }
+
+    /** After a refusal, nothing more comes out. */
+    private static void assertBroken(final ArchiveReader archive) {
+        assertThrows(IOException.class, archive::next);
+        assertThrows(IOException.class, () -> archive.content().read());
+        assertThrows(IOException.class, archive::next);
     }
 
     private static ArchiveReader reader(final byte[] bytes) {

@@ -31,6 +31,11 @@ final class BoundedStream extends InputStream {
         return read;
     }
 
+    /** Starts counting anew. */
+    void restart() {
+        this.count = 0;
+    }
+
     @Override
     public void close() throws IOException {
         this.content.close();

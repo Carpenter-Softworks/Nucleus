@@ -8,18 +8,22 @@ import static de.vptr.nucleus.core.parse.Parsers.MAX_JSON_STRING;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_ATTRIBUTES;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_BYTES;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_DEPTH;
+import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_ITEM;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAME;
+import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAMES;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
-import java.util.Arrays;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -27,7 +31,6 @@ import java.util.stream.Stream;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
-import javax.xml.stream.XMLStreamReader;
 
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -52,19 +55,34 @@ class ParsersTest {
                 limit("nesting of arrays", MAX_JSON_DEPTH, size -> "[".repeat(size) + "]".repeat(size)),
                 limit("nesting of objects", MAX_JSON_DEPTH, size -> "{\"a\":".repeat(size) + "0" + "}".repeat(size)),
                 limit("integer", MAX_JSON_NUMBER, size -> "[" + "1".repeat(size) + "]"),
-                limit("fraction", MAX_JSON_NUMBER, size -> "[0." + "1".repeat(size - 1) + "]"),
-                limit("name", MAX_JSON_NAME, size -> "{\"" + "a".repeat(size) + "\":0}"));
+                limit("fraction", MAX_JSON_NUMBER, size -> "[1." + "1".repeat(size - 1) + "]"),
+                // A leading 0 is not counted.
+                limit("fraction below one", MAX_JSON_NUMBER, size -> "[0." + "1".repeat(size) + "]"),
+                limit("name", MAX_JSON_NAME, size -> "{\"" + "a".repeat(size) + "\":0}"),
+                limit("name of three-byte characters", MAX_JSON_NAME, size -> "{\"" + "€".repeat(size) + "\":0}"));
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void refusedJson(final byte[] document) {
+        assertThrows(IOException.class, () -> readJson(new ByteArrayInputStream(document)));
+    }
+
+    static Stream<Named<byte[]>> refusedJson() {
+        return Stream.of(Named.of("invalid UTF-8", new byte[] { '"', (byte) 0xff, '"' }),
+                Named.of("surrogate in UTF-8", new byte[] { '"', (byte) 0xed, (byte) 0xa0, (byte) 0x80, '"' }),
+                Named.of("UTF-16", "[1]".getBytes(UTF_16LE)), Named.of("byte order mark", "\ufeff[1]".getBytes(UTF_8)));
     }
 
     @Test
     void jsonDocumentLimit() {
-        assertDoesNotThrow(() -> readJson(padded("[", ' ', MAX_JSON_BYTES, "]")));
-        assertThrows(IOException.class, () -> readJson(padded("[", ' ', MAX_JSON_BYTES + 1, "]")));
+        assertDoesNotThrow(() -> readJson(padded("[", " ", MAX_JSON_BYTES, "]")));
+        assertThrows(IOException.class, () -> readJson(padded("[", " ", MAX_JSON_BYTES + 1, "]")));
     }
 
     @Test
     void closingTheJsonParserClosesTheStream() throws IOException {
-        final var content = new CloseRecorder("0");
+        final var content = new CloseRecorder("0".getBytes(UTF_8));
         Parsers.json(content).close();
         assertEquals(1, content.closed);
     }
@@ -78,29 +96,127 @@ class ParsersTest {
 
     static Stream<Arguments> xmlLimit() {
         return Stream.of(limit("depth", MAX_XML_DEPTH, size -> "<a>".repeat(size) + "</a>".repeat(size)),
-                limit("attributes", MAX_XML_ATTRIBUTES,
-                        size -> IntStream.range(0, size).mapToObj(i -> " a" + i + "=''")
-                                .collect(Collectors.joining("", "<r", "/>"))),
+                limit("attributes", MAX_XML_ATTRIBUTES, size -> repeated(size, i -> " a" + i + "=''", "<r", "/>")),
                 limit("element name", MAX_XML_NAME, size -> "<" + "a".repeat(size) + "/>"),
                 limit("attribute name", MAX_XML_NAME, size -> "<r " + "a".repeat(size) + "=''/>"),
-                limit("namespace URI", MAX_XML_NAME, size -> "<r xmlns='" + "a".repeat(size) + "'/>"));
+                limit("namespace declarations", MAX_XML_ATTRIBUTES,
+                        size -> repeated(size, i -> " xmlns:a" + i + "='u'", "<r", "/>")),
+                // The root's name is one of them.
+                limit("different element names", MAX_XML_NAMES - 1,
+                        size -> repeated(size, i -> "<a" + i + "/>", "<r>", "</r>")),
+                limit("different attribute names", MAX_XML_NAMES - 1,
+                        size -> repeated(size, i -> "<r a" + i + "=''/>", "<r>", "</r>")),
+                limit("different element prefixes", MAX_XML_NAMES - 1,
+                        size -> repeated(size, i -> "<p" + i + ":a/>", "<r>", "</r>")),
+                limit("different attribute prefixes", MAX_XML_NAMES - 1,
+                        size -> repeated(size, i -> "<r p" + i + ":a=''/>", "<r>", "</r>")),
+                limit("different targets", MAX_XML_NAMES - 1, ParsersTest::targets));
+    }
+
+    @Test
+    void repeatedNamesCountOnce() {
+        final var document = repeated(MAX_XML_NAMES, i -> "<a b=''/><?c?>", "<r>", "</r>");
+        assertDoesNotThrow(() -> readXml(stream(document)));
+    }
+
+    @Test
+    void namesAreCountedByNextTag() throws XMLStreamException {
+        final var within = Parsers.xml(stream(targets(MAX_XML_NAMES - 1)));
+        within.nextTag();
+        assertDoesNotThrow(within::nextTag);
+        final var beyond = Parsers.xml(stream(targets(MAX_XML_NAMES)));
+        beyond.nextTag();
+        assertThrows(XMLStreamException.class, beyond::nextTag);
+    }
+
+    @Test
+    void namesAreCountedByGetElementText() throws XMLStreamException {
+        final var within = Parsers.xml(stream(targets(MAX_XML_NAMES - 1)));
+        within.nextTag();
+        assertDoesNotThrow(within::getElementText);
+        final var beyond = Parsers.xml(stream(targets(MAX_XML_NAMES)));
+        beyond.nextTag();
+        assertThrows(XMLStreamException.class, beyond::getElementText);
+    }
+
+    @Test
+    void nextTagSkipsWhatIsNoTag() throws XMLStreamException {
+        final var reader = Parsers.xml(stream("<?a?><!--b--> <r> <![CDATA[ ]]><?c?><!--d--></r>"));
+        assertEquals(XMLStreamConstants.START_ELEMENT, reader.nextTag());
+        assertEquals(XMLStreamConstants.END_ELEMENT, reader.nextTag());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "<r>a</r>", "<r><![CDATA[a]]></r>" })
+    void nextTagRefusesText(final String document) throws XMLStreamException {
+        final var reader = Parsers.xml(stream(document));
+        reader.nextTag();
+        assertThrows(XMLStreamException.class, reader::nextTag);
+    }
+
+    @Test
+    void elementTextJoinsItsPieces() throws XMLStreamException {
+        final var reader = Parsers.xml(stream("<r>a<!--b--><![CDATA[<c>]]><?d?> &amp;</r>"));
+        reader.nextTag();
+        assertEquals("a<c> &", reader.getElementText());
+        assertEquals(XMLStreamConstants.END_ELEMENT, reader.getEventType());
+    }
+
+    @Test
+    void elementTextRefusesChildren() throws XMLStreamException {
+        final var reader = Parsers.xml(stream("<r>a<b/></r>"));
+        reader.nextTag();
+        assertThrows(XMLStreamException.class, reader::getElementText);
+    }
+
+    @Test
+    void elementTextStartsAtAnElement() throws XMLStreamException {
+        final var reader = Parsers.xml(stream("<r/>"));
+        assertThrows(XMLStreamException.class, reader::getElementText);
     }
 
     @Test
     void xmlDocumentLimit() {
-        assertDoesNotThrow(() -> readXml(padded("<r>", 'a', MAX_XML_BYTES, "</r>")));
-        assertThrows(XMLStreamException.class, () -> readXml(padded("<r>", 'a', MAX_XML_BYTES + 1, "</r>")));
+        assertDoesNotThrow(() -> readXml(padded("<r>", "a", MAX_XML_BYTES, "</r>")));
+        assertRefusedAsTooLarge(padded("<r>", "a", MAX_XML_BYTES + 1, "</r>"));
     }
 
     @Test
     void xmlDocumentLimitHoldsAfterTheRoot() {
-        assertThrows(XMLStreamException.class, () -> readXml(padded("<r/>", ' ', MAX_XML_BYTES + 1, "")));
+        // Comments, since white space after the root is one item and would run into that limit first.
+        assertRefusedAsTooLarge(padded("<r/>", "<!---->", MAX_XML_BYTES + 1, ""));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "<r a='%s'/>", "<r><!--%s--></r>", "<r><![CDATA[%s]]></r>", "<r><?a %s?></r>" })
+    void xmlItemLimit(final String document) {
+        // The JDK reads ahead in blocks, so the limit is not exact to the byte.
+        final var margin = 1 << 16;
+        assertDoesNotThrow(() -> readXml(stream(document.formatted("a".repeat(MAX_XML_ITEM - margin)))));
+        assertThrows(XMLStreamException.class,
+                () -> readXml(stream(document.formatted("a".repeat(MAX_XML_ITEM + margin)))));
+    }
+
+    @Test
+    void elementTextLimit() throws XMLStreamException {
+        final var within = Parsers.xml(stream("<r>" + "a".repeat(MAX_XML_ITEM) + "</r>"));
+        within.nextTag();
+        assertEquals(MAX_XML_ITEM, within.getElementText().length());
+        final var beyond = Parsers.xml(stream("<r>" + "a".repeat(MAX_XML_ITEM + 1) + "</r>"));
+        beyond.nextTag();
+        assertThrows(XMLStreamException.class, beyond::getElementText);
+    }
+
+    @Test
+    void longTextPassesInPieces() {
+        assertDoesNotThrow(() -> readXml(stream("<r>" + "a".repeat(2 * MAX_XML_ITEM) + "</r>")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "<!DOCTYPE r [<!ENTITY e 'x'>]><r>&e;</r>",
             "<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///etc/hostname'>]><r>&e;</r>",
-            "<!DOCTYPE r SYSTEM 'file:///etc/hostname'><r/>", "<!DOCTYPE r><r/>", "<r>&e;</r>", "<r a='&e;'/>" })
+            "<!DOCTYPE r SYSTEM 'file:///etc/hostname'><r/>", "<!DOCTYPE r><r/>", "<r>&e;</r>", "<r a='&e;'/>",
+            "<?xml version='1.1'?><r/>" })
     void refusedXml(final String document) {
         assertThrows(XMLStreamException.class, () -> readXml(stream(document)));
     }
@@ -121,14 +237,13 @@ class ParsersTest {
                 + "<xi:include href='file:///etc/hostname' parse='text'/></r>"));
         reader.nextTag();
         reader.nextTag();
-        assertEquals("http://www.w3.org/2001/XInclude", reader.getNamespaceURI());
-        assertEquals("include", reader.getLocalName());
+        assertEquals("xi:include", reader.getLocalName());
         assertEquals(XMLStreamConstants.END_ELEMENT, reader.next());
     }
 
     @Test
     void closingTheXmlReaderLeavesTheStreamOpen() throws XMLStreamException {
-        final var content = new CloseRecorder("<r/>");
+        final var content = new CloseRecorder("<r/>".getBytes(UTF_8));
         final var reader = Parsers.xml(content);
         reader.nextTag();
         reader.close();
@@ -139,19 +254,31 @@ class ParsersTest {
         return arguments(Named.of(name, limit), document);
     }
 
+    private static String repeated(final int count, final IntFunction<String> part, final String start,
+            final String end) {
+        return IntStream.range(0, count).mapToObj(part).collect(Collectors.joining("", start, end));
+    }
+
+    /** An element with that many processing instructions, each with a target of its own. */
+    private static String targets(final int count) {
+        return repeated(count, i -> "<?a" + i + "?>", "<r>", "</r>");
+    }
+
     private static InputStream stream(final String content) {
         return new ByteArrayInputStream(content.getBytes(UTF_8));
     }
 
-    /** A document of the given size, made as it is read. */
-    private static InputStream padded(final String start, final char filler, final long size, final String end) {
+    /** A document of the given size, made as it is read: the filler, over and over, between start and end. */
+    static InputStream padded(final String start, final String filler, final long size, final String end) {
+        final var pattern = filler.getBytes(ISO_8859_1);
         final var padding = new InputStream() {
             private long left = size - start.length() - end.length();
+            private int at;
 
             @Override
             public int read() {
                 final var one = new byte[1];
-                return this.read(one, 0, 1) < 0 ? -1 : one[0];
+                return this.read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
             }
 
             @Override
@@ -160,12 +287,17 @@ class ParsersTest {
                     return -1;
                 }
                 final var count = (int) Math.min(length, this.left);
-                Arrays.fill(buffer, offset, offset + count, (byte) filler);
+                for (var i = 0; i < count; i++) {
+                    buffer[offset + i] = pattern[this.at];
+                    this.at = (this.at + 1) % pattern.length;
+                }
                 this.left -= count;
                 return count;
             }
         };
-        return new SequenceInputStream(new SequenceInputStream(stream(start), padding), stream(end));
+        return new SequenceInputStream(
+                new SequenceInputStream(new ByteArrayInputStream(start.getBytes(ISO_8859_1)), padding),
+                new ByteArrayInputStream(end.getBytes(ISO_8859_1)));
     }
 
     /** Reads every token, and every string. */
@@ -179,28 +311,17 @@ class ParsersTest {
         }
     }
 
-    private static void readXml(final InputStream content) throws XMLStreamException {
-        final var reader = Parsers.xml(content);
-        readAll(reader);
-        reader.close();
+    /** By the limit on the document, not by another one. */
+    private static void assertRefusedAsTooLarge(final InputStream content) {
+        final var refusal = assertThrows(XMLStreamException.class, () -> readXml(content));
+        assertTrue(String.valueOf(refusal.getMessage()).contains(Long.toString(MAX_XML_BYTES)), refusal::toString);
     }
 
-    private static void readAll(final XMLStreamReader reader) throws XMLStreamException {
+    private static void readXml(final InputStream content) throws XMLStreamException {
+        final var reader = Parsers.xml(content);
         while (reader.hasNext()) {
             reader.next();
         }
-    }
-
-    private static final class CloseRecorder extends ByteArrayInputStream {
-        private int closed;
-
-        CloseRecorder(final String content) {
-            super(content.getBytes(UTF_8));
-        }
-
-        @Override
-        public void close() {
-            this.closed++;
-        }
+        reader.close();
     }
 }

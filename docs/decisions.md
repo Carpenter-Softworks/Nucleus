@@ -962,20 +962,37 @@ limits do not fit either: they refuse the metadata of every Eclipse release
 measured, because they count each `&lt;` and `&amp;` and stop at 100,000.
 
 Decision: only `core`'s `parse` package makes readers for XML, JSON and ZIP, and
-`ParserFenceTest` fails when other production code makes its own. All of them
-read a stream and count its bytes, for an archive those of all entries once
-unpacked. The other limits are nesting, the length of names, numbers and
-strings, attributes per element, and entries per archive. The values stand in
-`Parsers` and `ArchiveReader`. Those for the size of a document are about three
-times the largest one found on 2026-12-25 among 40 npm documents, six of Maven
-and three Eclipse releases; the others leave more room.
+`ParserFenceTest` fails when other production code makes its own in one of the
+usual ways. All of them read a stream and count its bytes, for an archive both
+as it arrives and unpacked, over all entries. The other limits are nesting, the
+length of names, numbers and strings, attributes per element, different names
+per XML document, the size of a single XML item such as an attribute or a
+comment, and entries per archive. The values stand in `Parsers` and
+`ArchiveReader`. Those for the size of a document are about three times the
+largest one found on 2026-12-25 among 40 npm documents, six of Maven and three
+Eclipse releases; the others leave more room.
 
 XML is read with the JDK's StAX reader. A document with a DOCTYPE is refused,
-even one that declares nothing. The JDK's two limits on the size of entities are
-off, since without a DOCTYPE only the built-in ones such as `&lt;` are left.
+even one that declares nothing. Two of the JDK's limits on the size of entities
+are off, since without a DOCTYPE only the built-in ones such as `&lt;` are left.
+Secure processing is not set, because this reader does not know the switch.
+
+XML 1.1, which none of the documents found uses, is refused: for it the JDK
+ignores the limit on depth and handles namespaces regardless.
+
+`LimitedReader` adds what the JDK's reader lacks. That reader keeps every
+different name in memory until the end, so 14 million of them in 120 MB took 1.5
+GB of heap, and it lets one item be as long as the document. Namespaces are not
+handled, because it would take any number of declarations on one element before
+anything could count them; declarations are attributes instead.
+
+JSON is read with the streaming parser of `jackson-core`, which the application
+already has through Vert.x, so no jar is added to what ADR-14 covers. Its cache
+of names is off, since it kept over 100 MB of long names after a document. Input
+that is not valid UTF-8 is refused.
 
 An archive is never written to disk. It is refused if two entries have the same
-name, if it has none, or if an entry is itself a ZIP.
+name, if it has none, or if an entry starts like a ZIP.
 
 Rejected:
 
@@ -983,22 +1000,33 @@ Rejected:
   still come later.
 - **A limit that each caller passes.** An adapter could forget it or choose it
   too high.
-- **SAX or DOM.** Both can resolve external entities, XInclude and schemas, each
-  with a switch of its own to turn off. StAX has only the first. DOM also holds
-  the whole document in memory.
+- **SAX or DOM.** SAX calls back instead of being read from, and DOM holds the
+  whole document in memory.
 - **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
   one.
 - **Jackson's databind.** It builds objects, and the metadata of one package can
   be 79 MB.
+- **Jackson's check for duplicate names.** It keeps every name of an object: 1.3
+  GB for 15 million of them.
 
 Consequences: a document that outgrows a limit cannot be served until a release
-raises it. An XML attribute can be as long as the document may be. One of 128
-MiB needs more than 384 MB of heap, 512 MB were enough, and several at once need
-that much each. Only a configured upstream can send one. For bytes that are
-invalid in a document's encoding the JDK also writes a line to stderr, which an
-`XMLReporter` does not stop; it names the byte and quotes no text. The directory
-at the end of a ZIP is not compared with the entries, so an archive cut off
-between two of them looks complete; the check of its digest or length has to
-notice that. Metadata compressed with XZ has no reader yet
-([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence
-does not see every way around it: `Properties.loadFromXML`, for example, passes.
+raises it. A refusal can come after content was handed out, so an adapter uses
+nothing from a document or an archive until its end was reached. Two equal names
+in a JSON object are both passed on, and clients such as npm take the last one,
+so an adapter has to do the same or refuse. An XML attribute looked up by its
+local name can be one with a prefix.
+
+The directory at the end of a ZIP is not compared with the entries. An archive
+that is cut off or damaged after an entry looks complete, and entries that only
+the directory names are not seen, while a client may find them. A digest from
+the same upstream does not catch that, so an adapter that acts on an archive's
+content must not pass the original on as checked.
+
+`FillLog` withholds a parser's messages, since they can quote the document, and
+does not mark such a refusal as a security event yet: that comes with the first
+adapter. For bytes that are invalid in a document's encoding the JDK also writes
+a line to stderr, which an `XMLReporter` does not stop; it names the byte and
+quotes no text. Metadata compressed with GZIP or XZ has no reader yet
+([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
+[#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
+not see every way around it: `Properties.loadFromXML`, for example, passes.

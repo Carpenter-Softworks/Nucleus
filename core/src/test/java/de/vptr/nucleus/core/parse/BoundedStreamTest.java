@@ -3,11 +3,9 @@ package de.vptr.nucleus.core.parse;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
@@ -45,14 +43,9 @@ class BoundedStreamTest {
 
     @Test
     void closesTheContent() throws IOException {
-        final var closed = new AtomicBoolean();
-        new BoundedStream(new ByteArrayInputStream(CONTENT) {
-            @Override
-            public void close() {
-                closed.set(true);
-            }
-        }, 0).close();
-        assertTrue(closed.get());
+        final var content = new CloseRecorder(CONTENT);
+        new BoundedStream(content, 0).close();
+        assertEquals(1, content.closed);
     }
 
     private static BoundedStream bounded(final long maxBytes) {
