@@ -35,8 +35,8 @@ test pass; change the code.
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, to learn that a response is over, and no routes (ADR-10); of
-Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
+`RoutingContext`, for what ADR-10 names, and no routes; of Netty only `Unpooled`
+in `FillResponder`, to send a buffer without a copy.
 
 ## Store
 
@@ -90,9 +90,10 @@ cases of `LinkRequests.forgedHeaders` against its own endpoint.
 Every request to an upstream goes through `UpstreamClient` in `core`'s
 `upstream` package, never another HTTP client or a socket (ADR-21). No test
 checks this yet. An adapter asks through `Mirrors`, which goes on to the next
-mirror only after an `UpstreamUnavailableException`, and whose identity is the
-upstream in every cache key (ADR-25). Exception messages name hosts, never a
-path, a query, a header or the HTTP library's own text.
+mirror only after an `UpstreamUnavailableException`, and whose identity, made
+from the first mirror alone, is the upstream in every cache key (ADR-25).
+Exception messages name hosts, never a path, a query, a header or the HTTP
+library's own text.
 
 ## Gates
 

@@ -80,7 +80,7 @@ public final class Mirrors implements Closeable {
     }
 
     Mirrors(final List<Upstream> upstreams, final Clients clients) throws GeneralSecurityException, IOException {
-        this.identity = UpstreamIdentity.of(upstreams);
+        this.identity = UpstreamIdentity.of(upstreams.getFirst());
         try {
             for (final var upstream : upstreams) {
                 this.inOrder.add(new Mirror(upstream.url(), clients.of(upstream)));
@@ -111,9 +111,9 @@ public final class Mirrors implements Closeable {
     }
 
     /**
-     * What content from these mirrors is cached under, for {@code ResourceKey.upstream()}. It changes with the URL, the
-     * login or the order of the mirrors (ADR-17). It names the first mirror's host and holds no credential in readable
-     * form.
+     * What content from these mirrors is cached under, for {@code ResourceKey.upstream()}. It is made from the first
+     * mirror alone and changes with its URL or login (ADR-17), so a fallback can be added while the first is down
+     * without losing what is cached. It names the first mirror's host and holds no credential in readable form.
      */
     public String identity() {
         return this.identity;

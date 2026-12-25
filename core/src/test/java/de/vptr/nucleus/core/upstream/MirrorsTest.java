@@ -7,6 +7,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.text;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -112,10 +113,21 @@ class MirrorsTest {
     }
 
     @Test
-    void namesTheHostAndTheIdentity() throws IOException, GeneralSecurityException {
+    void namesTheHost() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
             assertEquals("up.test:" + server.port(), mirrors.ask(Mirrors.Mirror::host));
-            assertEquals(UpstreamIdentity.of(List.of(mirrorAt(server, "/base/"))), mirrors.identity());
+        }
+    }
+
+    /** Else a fallback added while the first mirror is down would hide what is cached. */
+    @Test
+    void keepsTheIdentityOfTheFirstWhenAnotherIsAdded() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content"));
+                var one = mirrors(mirrorAt(server, "/one/"));
+                var both = mirrors(mirrorAt(server, "/one/"), mirrorAt(server, "/two/"));
+                var turned = mirrors(mirrorAt(server, "/two/"), mirrorAt(server, "/one/"))) {
+            assertEquals(one.identity(), both.identity());
+            assertNotEquals(one.identity(), turned.identity());
         }
     }
 

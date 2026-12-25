@@ -33,29 +33,25 @@ class UpstreamIdentityTest {
      */
     @Test
     void keepsItsForm() throws GeneralSecurityException {
-        final var mirrors = List.of(mirror("https://a.example/maven2/"),
-                mirror("https://b.example:8443/repo/", "reader", "pässwörd-€"));
-
-        assertEquals("a.example+1#5b5fbe3a7d627082f4c3f2c6cddeaf57", UpstreamIdentity.of(mirrors));
+        assertEquals("b.example:8443#d3f74bb63ffb2764cfad1f3e530ce662",
+                UpstreamIdentity.of(mirror("https://b.example:8443/repo/", "reader", "pässwörd-€")));
     }
 
     @Test
-    void changesWithUrlLoginAndOrder() throws GeneralSecurityException {
+    void changesWithUrlAndLogin() throws GeneralSecurityException {
         final var first = mirror("https://a.example/path/", "reader", "secret");
-        final var second = mirror("https://b.example/");
-        final var lists = List.of(List.of(first), List.of(mirror("https://a.example/other/", "reader", "secret")),
-                List.of(mirror("https://a.example/path/", "writer", "secret")),
-                List.of(mirror("https://a.example/path/", "reader", "token")), List.of(first, second),
-                List.of(second, first));
+        final var upstreams = List.of(first, mirror("https://a.example/other/", "reader", "secret"),
+                mirror("https://a.example/path/", "writer", "secret"),
+                mirror("https://a.example/path/", "reader", "token"), mirror("https://a.example/path/"));
 
         final var identities = new ArrayList<String>();
-        for (final var mirrors : lists) {
-            identities.add(UpstreamIdentity.of(mirrors));
+        for (final var upstream : upstreams) {
+            identities.add(UpstreamIdentity.of(upstream));
         }
 
-        assertEquals(identities.getFirst(), UpstreamIdentity.of(List.of(first)));
-        assertEquals(lists.size(), Set.copyOf(identities).size());
-        assertTrue(identities.stream().allMatch(text -> text.matches("[ab]\\.example(\\+1)?#[0-9a-f]{32}")),
+        assertEquals(identities.getFirst(), UpstreamIdentity.of(first));
+        assertEquals(upstreams.size(), Set.copyOf(identities).size());
+        assertTrue(identities.stream().allMatch(text -> text.matches("a\\.example#[0-9a-f]{32}")),
                 identities::toString);
     }
 }

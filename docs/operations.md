@@ -77,9 +77,8 @@ the path at the end. Find out why before you change the configuration.
 - **Content that does not match its digest:** fetch the file and its checksum
   file from the publisher's own server. If they do not match there either, the
   published checksum is wrong, and no setting admits the file. Otherwise the
-  copy of a mirror is damaged or replaced: tell its operator. The line names the
-  first mirror; if `+1` or more follows, one of the others can have sent the
-  file.
+  copy of a mirror is damaged or replaced: tell its operator. The line always
+  names the first mirror, also where one of the others sent the file.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -92,18 +91,44 @@ with a firewall.
 
 ## After a mirror turned out to be compromised
 
-Remove it from `upstreams` and restart nucleus. Then make nucleus forget what it
-has cached for the repository, with its name in place of `maven`:
+Its wrong files passed the check, since the checksum files came from it too. Do
+the following for each repository that named it.
+
+Remove it from `upstreams`, or replace it if it is the only one, and restart
+nucleus. That alone is not enough: files that it sent as a fallback are still
+served, and those that it sent as the first mirror are served again if it is
+ever named first again. So make nucleus forget what it has cached for the
+repository, with its name in place of `maven`:
 
 ```sql
 DELETE FROM cache_entry WHERE repository = 'maven';
 ```
 
-Everything is then fetched again. An artifact whose bytes are not those that
-nucleus saw first is refused: most likely the first ones came from the bad
-mirror. Settle it as described under "Accepting changed bytes for an immutable
-coordinate". Without this step, a mirror that is cleaned up and named again also
-gets its old files back.
+Everything is then fetched again from the mirrors that are left. While none of
+them answers, clients get nothing, not even the files that were right. Until you
+run the statement, they can get the wrong ones.
+
+nucleus still goes by the bytes it saw first. So where the bad mirror sent a
+wrong artifact first, the genuine one is now refused, and builds that need it
+fail until you accept it. Settle each refusal as described under "Accepting
+changed bytes for an immutable coordinate". Most likely the wrong one is on
+record, but the publisher's SHA-256 decides, not this guess.
+
+Clients keep what they downloaded and do not ask for it again, so not every
+wrong artifact shows up as a refusal. This lists all artifacts that nucleus
+first saw since a day, right ones included; take the day on which the mirror was
+added:
+
+```sql
+SELECT first_seen_at, path, sha256 FROM first_use
+WHERE repository = 'maven' AND first_seen_at >= '2026-12-01'
+ORDER BY first_seen_at;
+```
+
+Compare each digest with the publisher's. The list holds the one on record, so
+for a wrong artifact it is the wrong one. Accept the publisher's as above,
+delete the wrong file from the clients' local repositories and caches, and
+rebuild what was built with it.
 
 ## What survives a crash
 

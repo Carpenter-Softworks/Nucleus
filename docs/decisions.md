@@ -305,7 +305,7 @@ Consequences: framework wiring, REST endpoints and database access live in
 ## ADR-10: The threading model, blocking code on virtual threads
 
 **Status:** Accepted
-**Date:** 2026-10-24
+**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25)
 
 Context: the core mechanism is one upstream download that fills the cache
 while several clients read the growing file, each at its own pace, and the
@@ -321,7 +321,9 @@ qualified name and inferred types). An import ban would miss both. Vert.x's
 core API is not banned: where Quarkus REST needs it, it is called from a
 virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
 because only its `addEndHandler` tells beside other users of the response that
-it is over, which is how a client that left is noticed. It defines no routes.
+it is over, which is how a client that left is noticed. A filter may also pass
+the request path it checked to the endpoint in it, and the endpoint may read the
+client's address from it. Code defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -617,11 +619,13 @@ not an unpublish.
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
 **Status:** Accepted
-**Date:** 2026-12-22
+**Date:** 2026-12-22 (the first upstream alone counts: 2026-12-25)
 
 Context: an immutable coordinate must keep its bytes across eviction and
 restarts. Cache mappings are keyed by repository and upstream identity (#13)
-and stop applying when an upstream's routing or credentials change.
+and stop applying when the routing or credentials of the first upstream change.
+The others are mirrors of it and do not count
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 Decision: the history is keyed by repository and path; the upstream is
 recorded, not part of the key. It has no foreign key to the blob table. A fill
@@ -990,7 +994,7 @@ Decision:
   one address, not its /64. Only loopback is trusted unless the operator names a
   proxy.
 - **The upstream identity** names the first mirror and holds a slow hash over
-  URL, user name and password of all. It leaves out `allowedHosts`,
+  its URL, user name and password. It leaves out `allowedHosts`,
   `privateAddresses` and `caFile`, so that adding a download host or renewing a
   CA does not empty the cache.
 
@@ -1001,6 +1005,8 @@ Rejected:
 - **Checksums computed from the stored file.** The index holds SHA-256 only.
 - **Only the user name in the identity.** A new token with fewer rights would
   keep what the old one could see.
+- **All mirrors in the identity.** A fallback added while the first mirror is
+  down would hide the files already cached, just when they are needed.
 - **A fixed largest size, checked at the start.** Small stores could not start.
 - **Counting IPv6 clients by /64.** All machines of a LAN would be one client.
 
@@ -1016,10 +1022,13 @@ Versions, those of plugins included, must be fixed, and a plugin that the POM
 does not name cannot be called by its prefix, since `maven-metadata.xml` is not
 served.
 
-A new password, and a mirror added or moved, make nucleus fetch that repository
-again. Whoever reads the database can try out weak passwords against the hash,
-slowly; the log leaves the hash out. The log and the first-use record name the
-first mirror, also where another sent the file.
+A new URL or login of the first mirror makes nucleus fetch that repository
+again. What another mirror sent stays cached when that mirror is removed or gets
+a new URL or login, until it is evicted or the operator deletes it. If its files
+were wrong, the genuine ones are then refused until the operator accepts each
+([operations](operations.md)). Whoever reads the database can try out weak
+passwords against the hash, slowly; the log leaves the hash out. The log and the
+first-use record name the first mirror, also where another sent the file.
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
