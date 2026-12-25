@@ -949,3 +949,56 @@ are then deleted at the next start.
 **Guard:** watcher: the lock file covers the directory only. Before a second
 instance, or a rolling restart that overlaps, is supported, move the exclusion
 into the database.
+
+## ADR-28: One place that reads XML, JSON and archives, with fixed limits
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: adapters have to read metadata from upstreams, to rewrite links and to
+find digests. A small hostile document can take all memory or hold a thread, and
+the JDK's XML reader opens the files and URLs that a document names. Its default
+limits do not fit either: they refuse the metadata of every Eclipse release
+measured, because they count each `&lt;` and `&amp;` and stop at 100,000.
+
+Decision: only `core`'s `parse` package makes readers for XML, JSON and ZIP, and
+`ParserFenceTest` fails when other production code makes its own. All of them
+read a stream and count its bytes, for an archive those of all entries once
+unpacked. The other limits are nesting, the length of names, numbers and
+strings, attributes per element, and entries per archive. The values stand in
+`Parsers` and `ArchiveReader`. Those for the size of a document are about three
+times the largest one found on 2026-12-25 among 40 npm documents, six of Maven
+and three Eclipse releases; the others leave more room.
+
+XML is read with the JDK's StAX reader. A document with a DOCTYPE is refused,
+even one that declares nothing. The JDK's two limits on the size of entities are
+off, since without a DOCTYPE only the built-in ones such as `&lt;` are left.
+
+An archive is never written to disk. It is refused if two entries have the same
+name, if it has none, or if an entry is itself a ZIP.
+
+Rejected:
+
+- **Limits in the configuration file.** Nobody has needed one yet, and a key can
+  still come later.
+- **A limit that each caller passes.** An adapter could forget it or choose it
+  too high.
+- **SAX or DOM.** Both can resolve external entities, XInclude and schemas, each
+  with a switch of its own to turn off. StAX has only the first. DOM also holds
+  the whole document in memory.
+- **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
+  one.
+- **Jackson's databind.** It builds objects, and the metadata of one package can
+  be 79 MB.
+
+Consequences: a document that outgrows a limit cannot be served until a release
+raises it. An XML attribute can be as long as the document may be. One of 128
+MiB needs more than 384 MB of heap, 512 MB were enough, and several at once need
+that much each. Only a configured upstream can send one. For bytes that are
+invalid in a document's encoding the JDK also writes a line to stderr, which an
+`XMLReporter` does not stop; it names the byte and quotes no text. The directory
+at the end of a ZIP is not compared with the entries, so an archive cut off
+between two of them looks complete; the check of its digest or length has to
+notice that. Metadata compressed with XZ has no reader yet
+([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence
+does not see every way around it: `Properties.loadFromXML`, for example, passes.
