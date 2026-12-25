@@ -23,7 +23,7 @@ and supply-chain safety matter most. The project is developed with heavy LLM
 assistance behind strict gates, up to 100% line and branch coverage, so a
 language is only as good as the gates that exist for it.
 
-Decision: Java 25 on the JVM, with Quarkus for HTTP, security and database
+Decision: Java 25 on the JVM, with Quarkus for HTTP and database
 access. devkit's Java gates (Error Prone with NullAway, SpotBugs, PMD,
 Checkstyle, JaCoCo branch coverage, a license allowlist, plugin checksums)
 already exist and apply as they are, with one limit: the checksums cover only
