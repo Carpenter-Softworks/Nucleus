@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.stream.Stream;
 
 /** The content of the configuration file. */
-public record NucleusConfig(List<Repository> repositories) {
+public record NucleusConfig(List<Repository> repositories, Store store) {
 
     public NucleusConfig {
         repositories = List.copyOf(repositories);

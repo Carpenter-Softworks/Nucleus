@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,8 +20,10 @@ class NucleusConfigTest {
 
     private static final Upstream UPSTREAM =
             new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final NucleusConfig CONFIG = new NucleusConfig(
-            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")));
+            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")),
+            STORE);
 
     @ParameterizedTest
     @CsvSource({ "npm.example.org, true", "NPM.Example.ORG, true", "npm.example.org:443, true",
@@ -40,9 +43,9 @@ class NucleusConfigTest {
     @Test
     void keepsItsOwnLists() {
         final var upstreams = new ArrayList<>(List.of(UPSTREAM));
-        final var repositories = new ArrayList<>(
-                List.of(new Repository("npm", Format.NPM, URI.create("https://npm.example.org/"), upstreams)));
-        final var config = new NucleusConfig(repositories);
+        final var repositories = new ArrayList<>(List.of(new Repository("npm", Format.NPM,
+                URI.create("https://npm.example.org/"), upstreams, Optional.empty())));
+        final var config = new NucleusConfig(repositories, STORE);
         upstreams.clear();
         repositories.clear();
         assertEquals(List.of(UPSTREAM), config.repositories().getFirst().upstreams());
@@ -63,6 +66,6 @@ class NucleusConfigTest {
     }
 
     private static Repository repository(final String publicUrl) {
-        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM));
+        return new Repository("name", Format.OCI, URI.create(publicUrl), List.of(UPSTREAM), Optional.empty());
     }
 }

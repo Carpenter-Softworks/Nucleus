@@ -105,7 +105,7 @@ class FailedFillTest {
             failures.add(failure);
         }
         assertEquals(3, failures.size(), "each request gets an exception of its own");
-        assertEquals(List.of(), this.cache.filesIn("tmp"), "the file goes before the failure shows");
+        assertEquals(List.of(), this.cache.filesIn("staging"), "the file goes before the failure shows");
         this.cache.awaitFillsOver();
         assertEquals(1, this.cache.failures().size());
         final var cause = this.cache.failures().getFirst();
@@ -281,7 +281,7 @@ class FailedFillTest {
             throw new IOException("reset");
         });
         closing.awaitArrival();
-        assertEquals(List.of(), this.cache.filesIn("tmp"));
+        assertEquals(List.of(), this.cache.filesIn("staging"));
         final var late = this.cache.request(new FedUpstream(CONTENT));
         this.cache.awaitParked(2);
         assertEquals(List.of(), this.cache.failures());

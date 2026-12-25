@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
+import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StagedBlob;
+import de.vptr.nucleus.core.store.StoreFullException;
 
 /** The work of a fill, done on its thread: from the upstream into the store, within the {@link FillLimits}. */
 final class Fetcher {
@@ -46,6 +48,9 @@ final class Fetcher {
         this.gate.enter(client, resource.key().upstream(), fill::giveUpIfUnwatched);
         try {
             return this.fetch(fill, resource, source);
+        } catch (final StoreFullException e) {
+            // Room may come back, so the clients are told to try again, unlike for content that can never fit.
+            throw new FillException(Reason.BUSY, "No room in the store", e);
         } finally {
             this.gate.leave(client, resource.key().upstream());
         }
@@ -65,6 +70,8 @@ final class Fetcher {
 
     private Content receive(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start)
             throws IOException {
+        // Before anything is described, so that content which is refused is described to nobody.
+        staged.expect(response.length().orElse(0));
         // Shorter content releases nothing before its publication, and a description of it can wait for the digest.
         if (response.length().orElse(0) > Arriving.HOLD_BACK) {
             final var arriving = new Arriving(staged, response.length().getAsLong(), response.contentType());

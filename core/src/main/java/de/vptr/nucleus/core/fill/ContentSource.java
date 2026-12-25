@@ -7,7 +7,8 @@ import java.io.IOException;
 public interface ContentSource {
 
     /**
-     * Requests the content. It is called at most once per {@link BlobRequest}, on the fill's thread, and the fill
+     * Requests the content. It is called at most twice per {@link BlobRequest}, the second time if the content that the
+     * first call brought was evicted before the request could open it. Each call is on a fill's thread, and the fill
      * closes the response, without having read the body if nothing but a {@linkplain BlobRequest#describe description}
      * was asked of a content that it declares to be longer than 64 KiB. Only an answer with status 200 is content: a
      * 206 carries a part of a file, which must never be stored as the file. The body is in the form clients get,

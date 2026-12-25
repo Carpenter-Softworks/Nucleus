@@ -2,24 +2,29 @@ package de.vptr.nucleus.core.store;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 
 /**
  * Cached content on disk, one file per distinct content however many resources share it. A complete file is
- * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code tmp/<random UUID>}. Safe for
+ * {@code blobs/<first two hex digits>/<sha256>}; content still arriving is {@code staging/<random UUID>}. Safe for
  * concurrent use.
  *
  * <p>
- * The store never deletes a blob, not even after a failed publication, because another resource may refer to it. A
- * crash can leave files in {@code tmp}; a crash, a failed publication or replaced content leaves a blob without an
- * index entry. All of them stay until recovery (#6) and eviction (#7) handle them.
+ * The store keeps to its {@link StoreLimits}: when new content does not fit, it deletes the blobs that no entry refers
+ * to, and then what was not used for longest. A failed publication deletes no blob, because another resource may refer
+ * to it. A crash can leave files in {@code staging}; a crash, a failed publication or replaced content leaves a blob
+ * without an index entry. Opening the store removes both, and the entries whose file is missing or of another size. One
+ * process at a time may use a store directory and its index.
  */
 public final class BlobStore {
 
@@ -29,39 +34,70 @@ public final class BlobStore {
     private final Path blobs;
     private final CacheIndex index;
     private final FileOps files;
+    private final Space space;
+    private final Recovered recovered;
 
-    private BlobStore(final Path root, final CacheIndex index, final FileOps files) {
-        this.staging = root.resolve("tmp");
-        this.blobs = root.resolve("blobs");
+    private BlobStore(final Path staging, final Path blobs, final CacheIndex index, final FileOps files,
+            final Space space, final Recovered recovered) {
+        this.staging = staging;
+        this.blobs = blobs;
         this.index = index;
         this.files = files;
+        this.space = space;
+        this.recovered = recovered;
     }
 
-    /** Opens the store under a directory, creating what is missing. Both subdirectories must be on one file system. */
-    public static BlobStore open(final Path root, final CacheIndex index) throws IOException {
-        return open(root, index, new FileOps());
+    /**
+     * Opens the store under a directory, removing what a crash left behind and then creating what is missing. The
+     * directory itself has to exist, and a refused start leaves it as it was. Both subdirectories must be on one file
+     * system.
+     *
+     * @throws IOException
+     *             also if the index lists content and none of it is intact in the directory, or the directory holds
+     *             content and no store was ever opened with the index; nothing is removed then
+     */
+    public static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits) throws IOException {
+        return open(root, index, limits, new FileOps());
     }
 
-    static BlobStore open(final Path root, final CacheIndex index, final FileOps files) throws IOException {
-        final var store = new BlobStore(root, index, files);
-        Files.createDirectories(store.staging);
-        for (var shard = 0; shard < SHARDS; shard++) {
-            Files.createDirectories(store.blobs.resolve(HexFormat.of().toHexDigits((byte) shard)));
+    static BlobStore open(final Path root, final CacheIndex index, final StoreLimits limits, final FileOps files)
+            throws IOException {
+        final var staging = root.resolve("staging");
+        final var blobs = root.resolve("blobs");
+        // Recovery first: nothing is created before it can refuse, and the room that is taken is measured from what
+        // it leaves.
+        final var recovered = Recovery.run(staging, blobs, index, files);
+        Files.createDirectories(staging);
+        for (final var shard : shards(blobs)) {
+            Files.createDirectories(shard);
         }
-        files.syncDirectory(store.blobs);
+        files.syncDirectory(blobs);
         files.syncDirectory(root);
-        return store;
+        final var space = new Space(index, files, blobs, limits);
+        // Last, so that after a refused or failed start the database still counts as one that never saw a store.
+        index.recordOpening();
+        return new BlobStore(staging, blobs, index, files, space, recovered);
+    }
+
+    /** What opening the store removed. */
+    public Recovered recovered() {
+        return this.recovered;
     }
 
     /**
      * Finds the content published under exactly the resource's key. The result is empty, so that the content is fetched
-     * again, if its file is missing or if it was verified to a lower level than the resource's minimum: a minimum that
-     * was raised applies to what is already stored.
+     * again, if its file is missing or not of the recorded size, or if it was verified to a lower level than the
+     * resource's minimum: a minimum that was raised applies to what is already stored.
+     *
+     * @throws IOException
+     *             if the index cannot be read, or the file cannot be looked at for another reason than that it is
+     *             missing
      */
     public Optional<StoredBlob> find(final Resource resource) throws IOException {
-        return this.index.find(resource.key()).filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
-                .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex())))
-                .filter(blob -> Files.exists(blob.file()));
+        final var stored = this.index.find(resource.key())
+                .filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
+                .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex())));
+        return stored.isPresent() && isWhole(stored.get()) ? stored : Optional.empty();
     }
 
     /**
@@ -72,7 +108,22 @@ public final class BlobStore {
      */
     public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
-        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised);
+        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space);
+    }
+
+    /** Whether the file is there with the recorded size. */
+    private static boolean isWhole(final StoredBlob blob) throws IOException {
+        try {
+            return Files.size(blob.file()) == blob.entry().size();
+        } catch (final NoSuchFileException e) {
+            return false;
+        }
+    }
+
+    /** All the directories that hold blobs. */
+    static List<Path> shards(final Path blobs) {
+        return IntStream.range(0, SHARDS).mapToObj(shard -> blobs.resolve(HexFormat.of().toHexDigits((byte) shard)))
+                .toList();
     }
 
     /** The directory holding the blob with this digest. */

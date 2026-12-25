@@ -4,3 +4,8 @@ repositories:
     publicUrl: https://npm.example.org/
     upstreams:
       - url: https://registry.example.net/
+store:
+  # A directory checked in beside this file, since nucleus does not create it. The build copies it below target/, so
+  # that a test run leaves nothing elsewhere on the machine.
+  directory: '${project.build.testOutputDirectory}/store'
+  quota: 1 GiB

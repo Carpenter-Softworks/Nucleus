@@ -2,6 +2,8 @@ package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.SequencedMap;
+import java.util.Set;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.store.CacheEntry;
@@ -63,5 +65,30 @@ final class HookedIndex implements CacheIndex {
         this.beforePublish.run();
         this.index.publish(key, entry);
         this.afterPublish.run();
+    }
+
+    @Override
+    public SequencedMap<Digest, Long> contents(final Optional<String> repository) {
+        return this.index.contents(repository);
+    }
+
+    @Override
+    public void drop(final Optional<String> repository, final Set<Digest> contents) {
+        this.index.drop(repository, contents);
+    }
+
+    @Override
+    public Set<Digest> collect() {
+        return this.index.collect();
+    }
+
+    @Override
+    public boolean isBlank() {
+        return this.index.isBlank();
+    }
+
+    @Override
+    public void recordOpening() {
+        this.index.recordOpening();
     }
 }

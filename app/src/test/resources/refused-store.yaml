@@ -1,0 +1,10 @@
+repositories:
+  npm:
+    format: npm
+    publicUrl: https://npm.example.org/
+    upstreams:
+      - url: https://registry.example.net/
+store:
+  # Holds a blob file, checked in under this directory's name.
+  directory: '${project.build.testOutputDirectory}/refused-store'
+  quota: 1 GiB

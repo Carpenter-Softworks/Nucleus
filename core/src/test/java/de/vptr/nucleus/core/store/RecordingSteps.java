@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.SequencedMap;
+import java.util.Set;
 
 import de.vptr.nucleus.core.digest.Digest;
 
@@ -52,6 +54,12 @@ final class RecordingSteps extends FileOps implements CacheIndex {
     }
 
     @Override
+    void delete(final Path file) throws IOException {
+        this.record("delete " + this.root.relativize(file));
+        super.delete(file);
+    }
+
+    @Override
     public Optional<CacheEntry> find(final ResourceKey key) throws IOException {
         return this.index.find(key);
     }
@@ -66,6 +74,34 @@ final class RecordingSteps extends FileOps implements CacheIndex {
     public void publish(final ResourceKey key, final CacheEntry entry) throws IOException {
         this.record("commit " + entry.sha256());
         this.index.publish(key, entry);
+    }
+
+    @Override
+    public SequencedMap<Digest, Long> contents(final Optional<String> repository) throws IOException {
+        return this.index.contents(repository);
+    }
+
+    @Override
+    public void drop(final Optional<String> repository, final Set<Digest> contents) throws IOException {
+        this.record("drop " + contents);
+        this.index.drop(repository, contents);
+    }
+
+    @Override
+    public Set<Digest> collect() throws IOException {
+        this.record("collect");
+        return this.index.collect();
+    }
+
+    @Override
+    public boolean isBlank() throws IOException {
+        return this.index.isBlank();
+    }
+
+    @Override
+    public void recordOpening() throws IOException {
+        this.record("record opening");
+        this.index.recordOpening();
     }
 
     private void record(final String step) throws IOException {

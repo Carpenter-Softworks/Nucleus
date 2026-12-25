@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.app.store.IndexTables;
 import de.vptr.nucleus.app.store.JdbcCacheIndex;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.CacheFills;
@@ -51,8 +54,8 @@ import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.store.StoreLimits;
 import io.agroal.api.AgroalDataSource;
-import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.vertx.core.Context;
@@ -66,8 +69,9 @@ import io.vertx.ext.web.RoutingContext;
  */
 @QuarkusTest
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-// One method for each thing a client can see, and they all share the server and the helpers that drive it.
-@SuppressWarnings("PMD.TooManyMethods")
+// One method for each thing a client can see, and they all share the server and the helpers that drive it. The class's
+// complexity is the sum of those many simple methods.
+@SuppressWarnings({ "PMD.TooManyMethods", "PMD.CyclomaticComplexity" })
 class FillResponderTest {
 
     private static final int REPETITIONS = 20;
@@ -85,6 +89,9 @@ class FillResponderTest {
 
     @Inject
     FillEndpoint endpoint;
+
+    @Inject
+    AgroalDataSource dataSource;
 
     @TestHTTPResource("/fills/")
     URL url;
@@ -122,16 +129,19 @@ class FillResponderTest {
         }
     }
 
+    /** Opening a store refuses or drops entries whose files another test had, so the shared tables are emptied. */
     @BeforeEach
-    void open() throws IOException {
+    void open() throws IOException, SQLException {
+        IndexTables.empty(this.dataSource);
         this.fills = this.fills(this.index, 9, 1);
         this.log = new LogCapture();
     }
 
     @AfterEach
-    void close() {
+    void close() throws SQLException {
         this.endpoint.clear();
         this.log.close();
+        IndexTables.empty(this.dataSource);
     }
 
     @ParameterizedTest
@@ -545,15 +555,29 @@ class FillResponderTest {
         this.assertLogged(logged);
     }
 
+    /** A reserve that no disk can satisfy, so the disk counts as full. */
+    @Test
+    void fullStoreIsUnavailable() throws Exception {
+        final var full = new CacheFills(
+                BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), Long.MAX_VALUE)),
+                FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+        try (var client = this.connect()) {
+            client.get(this.serve(full, new PausedUpstream(SMALL).resume()));
+            assertEquals(UNAVAILABLE, client.response().raw());
+        }
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("StoreFullException"), () -> this.log.entries().toString());
+    }
+
     @Test
     void unreadableIndexGivesBadGatewayAndIsLoggedOnce() throws Exception {
-        final var closed = AgroalDataSource
-                .from(new AgroalDataSourceConfigurationSupplier().connectionPoolConfiguration(pool -> pool.maxSize(1)
-                        .connectionFactoryConfiguration(database -> database.jdbcUrl("jdbc:postgresql:"))));
-        closed.close();
+        // A pool of its own, closed only once the store has read the index to open.
+        final var pool = AgroalDataSource.from(this.dataSource.getConfiguration());
+        final var cache = this.fills(new JdbcCacheIndex(pool), 9, 9);
+        pool.close();
         final var upstream = new PausedUpstream(SMALL);
         try (var client = this.connect()) {
-            client.get(this.serve(this.fills(new JdbcCacheIndex(closed), 9, 9), upstream));
+            client.get(this.serve(cache, upstream));
             assertEquals(BAD_GATEWAY, client.response().raw());
         }
         assertEquals(0, upstream.fetches());
@@ -562,8 +586,7 @@ class FillResponderTest {
 
     @Test
     void damagedFileIsCutOffAndLoggedOnce() throws Exception {
-        final var path = this.serve(this.fills, new PausedUpstream(LARGE).resume());
-        this.publishDamaged(path);
+        final var path = this.serveDamaged(new FillLog());
         try (var client = this.connect()) {
             client.get(path);
             client.head();
@@ -574,8 +597,7 @@ class FillResponderTest {
 
     @Test
     void damagedPartIsCutOff() throws Exception {
-        final var path = this.serve(this.fills, new PausedUpstream(LARGE).resume());
-        this.publishDamaged(path);
+        final var path = this.serveDamaged(new FillLog());
         try (var client = this.connect()) {
             client.request("GET", path, "Range: bytes=50000-199999");
             client.head();
@@ -609,13 +631,10 @@ class FillResponderTest {
     /** Quarkus can end the response as soon as it has the thread back, so the connection must be closed by then. */
     @Test
     void keepsTheThreadUntilTheConnectionIsClosed() throws Exception {
-        final var resource = resource();
-        final var upstream = new PausedUpstream(LARGE).resume();
-        this.publishDamaged(this.serve(this.fills, resource, upstream, new FillLog(), Map.of()));
         final var closing = new CountDownLatch(1);
         final var release = new CountDownLatch(1);
         // The responder reports the damage on its own thread, just before it closes the connection.
-        final var path = this.serve(this.fills, resource, upstream, (key, cause) -> {
+        final var path = this.serveDamaged((key, cause) -> {
             final var blocked = new CountDownLatch(1);
             Vertx.currentContext().runOnContext(nothing -> {
                 blocked.countDown();
@@ -623,7 +642,7 @@ class FillResponderTest {
             });
             await(blocked);
             closing.countDown();
-        }, Map.of());
+        });
         try (var client = this.connect()) {
             try {
                 client.get(path);
@@ -874,7 +893,7 @@ class FillResponderTest {
 
     private CacheFills fills(final CacheIndex cacheIndex, final int places, final int pending, final int readers,
             final long unwatched) throws IOException {
-        return new CacheFills(BlobStore.open(this.root, cacheIndex),
+        return new CacheFills(BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0)),
                 new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
@@ -934,18 +953,30 @@ class FillResponderTest {
         this.handlings.take().thread().join();
     }
 
-    /** Gets the content once, and then takes most of it away from the published file. */
-    private void publishDamaged(final String path) throws Exception {
+    /**
+     * Stores content and returns a path that serves it from a file which loses most of itself once the reader is open,
+     * as the head of the response is about to go out: a file damaged before that would be fetched again.
+     */
+    private String serveDamaged(final FillListener listener) throws Exception {
+        final var resource = resource();
+        final var upstream = new PausedUpstream(LARGE).resume();
         try (var client = this.connect()) {
-            client.get(path);
-            client.response();
+            this.store(client, this.serve(this.fills, resource, upstream, new FillLog(), Map.of()), LARGE);
         }
-        this.awaitHandled();
-        try (var files = Files.walk(this.root.resolve("blobs"))) {
-            try (var file = FileChannel.open(files.filter(Files::isRegularFile).findFirst().orElseThrow(),
-                    StandardOpenOption.WRITE)) {
-                file.truncate(100_000);
-            }
+        final var responder = new FillResponder(this.fills, listener);
+        return this.handle(context -> {
+            context.addHeadersEndHandler(nothing -> this.truncateStored());
+            responder.send(context, resource, "client", upstream, Map.of());
+        });
+    }
+
+    private void truncateStored() {
+        try (var files = Files.walk(this.root.resolve("blobs"));
+                var file = FileChannel.open(files.filter(Files::isRegularFile).findFirst().orElseThrow(),
+                        StandardOpenOption.WRITE)) {
+            file.truncate(100_000);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 }

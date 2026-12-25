@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
@@ -13,13 +14,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -28,8 +33,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.store.StoreLimits;
 
 /**
  * Requests that come and go at the moment a fill changes. The tests that fix the order prove one interleaving each; the
@@ -39,6 +47,11 @@ import de.vptr.nucleus.core.store.Resource;
 class FillRaceTest {
 
     private static final int ROUNDS = 200;
+    private static final long SEED = 7;
+    /** Of 400 requests under eviction: far fewer than are served, far more than by a store that refuses most. */
+    private static final int MIN_SERVED = 200;
+    /** The store's limit where content has to go. */
+    private static final int QUOTA = 256 * 1024;
     private static final byte[] CONTENT = Contents.ofLength(HOLD_BACK + 1000);
     private static final byte[] CORRUPTED = Contents.corrupted(CONTENT);
     private static final ContentSource UNUSED = () -> {
@@ -320,6 +333,75 @@ class FillRaceTest {
         upstream.end();
         assertArrayEquals(CONTENT, first.body(), "both places for fills are free again");
         cache.assertNothingLeft();
+    }
+
+    /**
+     * Many clients and a store that holds less than half of what they ask for, so that content goes while others want
+     * it. A content can never be too large here, as none is longer than the quota: the only refusals left are that the
+     * running downloads leave no room, and that content went before each of the two times that a request opened it.
+     */
+    @Test
+    void clientsUnderEvictionGetRightContentOrAreToldItIsFull() throws Exception {
+        final var contents =
+                IntStream.of(0, 1000, 20_000, 40_000, HOLD_BACK, HOLD_BACK + 1, 70_000, 90_000, 100_000, 120_000)
+                        .mapToObj(Contents::ofLength).toList();
+        final var cache = new TestCache(this.root, TestCache.queueing(4, 4, 4), new StoreLimits(QUOTA, Map.of(), 0));
+        final var clients = IntStream.range(0, 16).mapToObj(client -> new FutureTask<>(() -> {
+            final var random = new Random(SEED + client);
+            var served = 0;
+            for (var round = 0; round < 25; round++) {
+                final var wanted = random.nextInt(contents.size());
+                // Every other content comes without a declared length.
+                served += assertServedOrFull(cache, TestCache.resource("r" + wanted), contents.get(wanted),
+                        wanted % 2 == 0) ? 1 : 0;
+            }
+            return served;
+        })).toList();
+        clients.forEach(client -> Thread.ofVirtual().start(client));
+        var served = 0;
+        for (final var client : clients) {
+            try {
+                served += client.get();
+            } catch (final ExecutionException e) {
+                throw new AssertionError("With seed " + SEED, e);
+            }
+        }
+        cache.assertNothingLeft();
+        final var total = served;
+        assertTrue(total >= MIN_SERVED, () -> "With seed " + SEED + ": only " + total + " requests served");
+        assertEquals(List.of(), cache.errors());
+        assertTrue(
+                cache.failures().stream().allMatch(
+                        failure -> failure instanceof final FillException refusal && refusal.reason() == Reason.BUSY),
+                () -> "With seed " + SEED + ": " + cache.failures());
+        final var stored = cache.index().contents(Optional.empty());
+        assertTrue(stored.values().stream().mapToLong(Long::longValue).sum() <= QUOTA, () -> "With seed " + SEED);
+        assertEquals(
+                stored.keySet().stream().map(Digest::hex).collect(Collectors.toSet()), cache.filesIn("blobs").stream()
+                        .map(file -> String.valueOf(file.getFileName())).collect(Collectors.toSet()),
+                () -> "With seed " + SEED);
+        final var whole = Contents.ofLength(QUOTA);
+        assertArrayEquals(whole,
+                new Request(cache.fills().request(TestCache.JAR, "client", Contents.sending(whole, whole))::open)
+                        .body(),
+                "no room leaked");
+        cache.assertNothingLeft();
+    }
+
+    /** Returns whether the content was served. */
+    private static boolean assertServedOrFull(final TestCache cache, final Resource resource, final byte[] content,
+            final boolean declared) throws Exception {
+        final ContentSource upstream = () -> new UpstreamResponse(new ByteArrayInputStream(content),
+                declared ? OptionalLong.of(content.length) : OptionalLong.empty(), Optional.empty(),
+                Set.of(Contents.sha256(content)));
+        final var request = new Request(cache.fills().request(resource, "client", upstream)::open);
+        final var served = request.succeeded();
+        if (served) {
+            assertArrayEquals(content, request.body());
+        } else {
+            assertEquals(Reason.BUSY, request.failure(FillException.class).reason());
+        }
+        return served;
     }
 
     /** Reads at most so many times and returns whether that was enough to reach the end. */

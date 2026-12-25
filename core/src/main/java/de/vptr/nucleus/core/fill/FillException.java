@@ -21,7 +21,7 @@ public final class FillException extends IOException {
         this.reason = reason;
     }
 
-    /** Passes the failure of a shared fill on to one of its requests. */
+    /** With what caused it: a store without room, or the failure of a shared fill, passed on to one of its requests. */
     FillException(final Reason reason, final String message, final Throwable cause) {
         super(message, cause);
         this.reason = reason;
@@ -44,13 +44,16 @@ public final class FillException extends IOException {
     /** Why there is no content. */
     public enum Reason {
         /**
-         * The {@link FillLimits} have no place for the request, its reader or its fill; the same request can succeed
-         * later.
+         * The {@link FillLimits} have no place for the request, its reader or its fill, or the store has no room for
+         * the content now; the same request can succeed later.
          */
         BUSY,
         /** The upstream says that there is no such content. */
         NOT_FOUND,
-        /** The fill went wrong, as the cause says, which includes reaching its duration or its unwatched bytes. */
+        /**
+         * The fill went wrong, as the cause says, which includes reaching its duration or its unwatched bytes, and
+         * content that is larger than a limit of the store.
+         */
         FAILED
     }
 }

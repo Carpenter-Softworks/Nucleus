@@ -42,10 +42,10 @@ public final class BlobRequest implements Closeable {
      *
      * @throws FillException
      *             with {@link FillException.Reason#BUSY} if there is no place for this request, its reader or its fill,
-     *             {@link FillException.Reason#NOT_FOUND} if the upstream says that there is no such content, or
-     *             {@link FillException.Reason#FAILED} if the fill failed otherwise; the next request tries again. Its
-     *             message and cause can name a client, an upstream or a digest: they are for the log, never for the
-     *             client
+     *             or no room in the store for the content, {@link FillException.Reason#NOT_FOUND} if the upstream says
+     *             that there is no such content, or {@link FillException.Reason#FAILED} if the fill failed otherwise;
+     *             the next request tries again. Its message and cause can name a client, an upstream or a digest: they
+     *             are for the log, never for the client
      * @throws AsynchronousCloseException
      *             if this request is closed before there is a reader
      * @throws InterruptedIOException
@@ -55,7 +55,7 @@ public final class BlobRequest implements Closeable {
      */
     public BlobReader open() throws IOException {
         this.checkOpen();
-        return this.fills.serve(this.resource, this.client, this.source, this::joined);
+        return this.fills.serve(this.resource, this.client, this.source, this::joined, () -> this.closed);
     }
 
     /**

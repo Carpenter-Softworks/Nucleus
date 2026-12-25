@@ -86,6 +86,23 @@
   </dependencies>
 
   <build>
+    <!-- YAML is filtered, since a test's configuration names a store below target/ by an absolute path. The rest is
+         copied as it is, since filtering damages binary files. -->
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+        <filtering>true</filtering>
+        <includes>
+          <include>**/*.yaml</include>
+        </includes>
+      </testResource>
+      <testResource>
+        <directory>src/test/resources</directory>
+        <excludes>
+          <exclude>**/*.yaml</exclude>
+        </excludes>
+      </testResource>
+    </testResources>
     <pluginManagement>
       <plugins>
         <!-- The root's checkstyle-suppressions.xml, as for every module. -->

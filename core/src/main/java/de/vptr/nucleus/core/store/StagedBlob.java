@@ -22,8 +22,13 @@ import de.vptr.nucleus.core.digest.Verification;
  * {@link #size} may be called from any thread; everything else belongs to the one thread that writes.
  *
  * <p>
- * The content ends with {@link #publish}, {@link #close} or a failed {@link #write}. A write or publish after that
- * throws {@link IllegalStateException}.
+ * Room in the store is promised to the content, all at once with {@link #expect} or else with each {@link #write}, and
+ * taken as the bytes are written, which removes other content if it has to. Closing content that was not published
+ * gives the room back, unless its file cannot be deleted.
+ *
+ * <p>
+ * The content ends with {@link #publish}, {@link #close} or a failed {@link #expect} or {@link #write}. A call of
+ * {@code expect}, {@code write} or {@code publish} after that throws {@link IllegalStateException}.
  */
 public final class StagedBlob implements Closeable {
 
@@ -34,6 +39,8 @@ public final class StagedBlob implements Closeable {
     private final Resource resource;
     private final Verification verification;
     private final Digester digester;
+    private final Space space;
+    private final Space.Reservation reservation;
     private final FileChannel channel;
     private final AtomicLong size = new AtomicLong();
     private final AtomicBoolean ended = new AtomicBoolean();
@@ -41,7 +48,7 @@ public final class StagedBlob implements Closeable {
     private Path file;
 
     StagedBlob(final CacheIndex index, final FileOps files, final Path blobs, final Path staged,
-            final Resource resource, final Set<Digest> advertised) throws IOException {
+            final Resource resource, final Set<Digest> advertised, final Space space) throws IOException {
         this.verification = Verification.of(advertised);
         if (this.verification.compareTo(resource.minimum()) < 0) {
             throw new UntrustedContentException("The content must be " + resource.minimum() + " but would be "
@@ -53,14 +60,42 @@ public final class StagedBlob implements Closeable {
         this.staged = staged;
         this.resource = resource;
         this.digester = new Digester(advertised);
+        this.space = space;
+        this.reservation = space.reservation(resource.key().repository());
         this.file = staged;
         this.channel = FileChannel.open(staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     }
 
-    /** Appends the next bytes of the content. */
+    /**
+     * Promises room for all of the content before it arrives, so that content which cannot fit fails at once. Nothing
+     * is removed for it: that happens as the bytes are written.
+     *
+     * @param length
+     *            the content's length, or 0 if nobody knows it
+     * @throws StoreFullException
+     *             if there is no room now
+     * @throws IOException
+     *             if the content is larger than a limit
+     */
+    public void expect(final long length) throws IOException {
+        this.end();
+        this.reservation.promise(length);
+        this.ended.set(false);
+    }
+
+    /**
+     * Appends the next bytes of the content, after taking room for them. This removes other content if it has to, which
+     * the caller waits for.
+     *
+     * @throws StoreFullException
+     *             if there is no room now
+     * @throws IOException
+     *             if the content is larger than a limit, or making room or writing fails
+     */
     public void write(final byte[] buffer, final int offset, final int length) throws IOException {
         final var source = ByteBuffer.wrap(buffer, offset, length);
         this.end();
+        this.reservation.take(length);
         while (source.hasRemaining()) {
             this.channel.write(source);
         }
@@ -115,19 +150,36 @@ public final class StagedBlob implements Closeable {
         this.files.syncFile(this.channel);
         final var shard = BlobStore.shard(this.blobs, sha256);
         final var blob = shard.resolve(sha256.hex());
-        this.moveTo(blob);
-        this.files.syncDirectory(shard);
         final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType);
-        this.index.publish(key, entry);
+        // Until the entry is committed, or removal could take the blob for one that nothing refers to.
+        final var publication = this.space.publication();
+        publication.lock();
+        try {
+            this.space.publishing(sha256);
+            this.moveTo(blob);
+            this.files.syncDirectory(shard);
+            this.index.publish(key, entry);
+            this.space.published(sha256);
+        } finally {
+            // After a failure too: the content may or may not be there. Before the release, so that removal never sees
+            // the entry without its count.
+            this.reservation.keep();
+            publication.unlock();
+        }
         return new StoredBlob(entry, blob);
     }
 
-    /** Ends writing and deletes the content unless it reached the blob directory. Closing again has no effect. */
+    /**
+     * Ends writing and deletes the content unless it reached the blob directory. Closing again after that has no
+     * effect.
+     */
     @Override
     public void close() throws IOException {
         this.ended.set(true);
         try (this.channel) {
             Files.deleteIfExists(this.staged);
+            // Not in a finally: a file that cannot be deleted keeps all that was promised to it, until the next start.
+            this.reservation.giveBack();
         }
     }
 
@@ -137,10 +189,11 @@ public final class StagedBlob implements Closeable {
         this.file = blob;
     }
 
-    /** Ends the content; {@link #write} takes this back when it completes. */
+    /** Ends the content; {@link #expect} and {@link #write} take this back when they complete. */
     private void end() {
         if (this.ended.getAndSet(true)) {
-            throw new IllegalStateException("The content was already published or closed, or a write failed");
+            throw new IllegalStateException(
+                    "The content was already published or closed, or taking room or a write failed");
         }
     }
 }

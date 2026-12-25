@@ -1,10 +1,13 @@
 package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
+import java.nio.channels.AsynchronousCloseException;
+import java.nio.file.NoSuchFileException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -87,8 +90,33 @@ public final class CacheFills {
         return new BlobRequest(this, resource, client, source);
     }
 
-    /** Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. */
+    /**
+     * Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. A file that is
+     * gone when it is opened was evicted after it was found or published, so one more attempt follows, which misses it
+     * and fetches. A request that was called off meanwhile gets none. If that file is gone too, the store is too small
+     * for what is asked of it now, which the listener hears.
+     */
     BlobReader serve(final Resource resource, final String client, final ContentSource source,
+            final Consumer<Watcher> joined, final BooleanSupplier calledOff) throws IOException {
+        for (var retried = false;; retried = true) {
+            try {
+                return this.attempt(resource, client, source, joined);
+            } catch (final NoSuchFileException e) {
+                if (calledOff.getAsBoolean()) {
+                    throw (IOException) new AsynchronousCloseException().initCause(e);
+                }
+                if (retried) {
+                    final var refusal =
+                            new FillException(Reason.BUSY, "The content was evicted twice before it was opened", e);
+                    this.listener.failed(resource.key(), refusal);
+                    throw refusal;
+                }
+            }
+        }
+    }
+
+    /** One try at {@link #serve}, which gives back all that it took if it fails. */
+    private BlobReader attempt(final Resource resource, final String client, final ContentSource source,
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.store.find(resource);
         final var watcher = stored.isPresent() ? this.watch(resource, stored.get()) : this.join(resource, true);

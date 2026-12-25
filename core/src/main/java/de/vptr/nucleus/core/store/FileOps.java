@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
-/** The file system operations that publication's crash safety rests on, replaceable in tests. */
+/** The file system operations that the store's safety rests on, replaceable in tests. */
 class FileOps {
 
     /** Makes the file's content durable. */
@@ -25,5 +25,15 @@ class FileOps {
         try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) {
             channel.force(true);
         }
+    }
+
+    /** Deletes a file, if it is there. */
+    void delete(final Path file) throws IOException {
+        Files.deleteIfExists(file);
+    }
+
+    /** How many bytes files in the directory can still grow by; zero if that cannot be told. */
+    long usableSpace(final Path directory) {
+        return directory.toFile().getUsableSpace();
     }
 }

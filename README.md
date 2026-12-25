@@ -11,9 +11,8 @@ upstream, and hosting your own packages is out of scope
 
 ## Status
 
-Pre-alpha. This repository is the scaffold: the build, the quality gates and
-the decision record exist. The application checks its configuration and starts,
-but serves no repository yet.
+Pre-alpha. The application checks its configuration and opens its store,
+removing what a crash left behind, but serves no repository yet.
 
 ## Building
 

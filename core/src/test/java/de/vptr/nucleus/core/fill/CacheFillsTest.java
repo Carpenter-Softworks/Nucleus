@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.fill;
 import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,7 @@ import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedByInterruptException;
@@ -24,6 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -31,9 +35,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
 
 /** What requests get while everything goes well upstream. */
@@ -245,34 +251,110 @@ class CacheFillsTest {
     }
 
     /**
-     * Someone cuts off the file as soon as it is published: neither an earlier nor a later reader takes that for the
-     * end.
+     * Someone cuts off the file once the later reader has found it, and before either reader reads that far: neither
+     * takes that for the end.
      */
     @Test
     void damagedFileDoesNotEndNormally() throws Exception {
         final var cache = new TestCache(this.root);
-        cache.index().afterPublish(() -> {
-            try (var file = FileChannel.open(cache.filesIn("blobs").getFirst(), StandardOpenOption.WRITE)) {
-                file.truncate(RELEASED);
-            }
-        });
         final var upstream = new FedUpstream(CONTENT);
+        cache.index().afterPublish(() -> truncate(cache));
         final var early = cache.request(upstream);
         upstream.send(CONTENT);
         cache.awaitParked(1);
         upstream.end();
         early.failure(EOFException.class);
-        final var late = cache.request(upstream).failure(EOFException.class);
+        // Whole again, so that the later request finds it.
+        Files.write(cache.filesIn("blobs").getFirst(), CONTENT);
+        final var reader = cache.open(upstream);
+        truncate(cache);
+        final var late = new Request(() -> reader).failure(EOFException.class);
         assertEquals("The file has no byte at " + RELEASED + " of " + CONTENT.length, late.getMessage());
         cache.assertNothingLeft();
     }
 
-    @Test
-    void fileThatVanishesBeforeItIsOpenedIsAnError() throws Exception {
-        final var cache = new TestCache(this.root);
-        cache.index().afterPublish(() -> Files.delete(cache.filesIn("blobs").getFirst()));
-        cache.request(Contents.sending(new byte[1], new byte[1])).failure(NoSuchFileException.class);
+    private static void truncate(final TestCache cache) throws IOException {
+        try (var file = FileChannel.open(cache.filesIn("blobs").getFirst(), StandardOpenOption.WRITE)) {
+            file.truncate(RELEASED);
+        }
+    }
+
+    /**
+     * Content evicted after it was found in the store, or after this request's own fill published it. There is one
+     * place to wait and one to read, so the second attempt needs what the first one held.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void contentEvictedBeforeItIsOpenedIsFetchedAgain(final boolean stored) throws Exception {
+        final var content = Contents.ofLength(1000);
+        final var cache = new TestCache(this.root, TestCache.limits(1, 1, 1, Long.MAX_VALUE));
+        final var fetches = new AtomicInteger();
+        final var upstream = counting(content, fetches);
+        final var evicted = new AtomicBoolean();
+        final Runnable evictOnce = () -> {
+            if (!evicted.getAndSet(true)) {
+                evict(cache);
+            }
+        };
+        final Request request;
+        if (stored) {
+            assertArrayEquals(content, cache.request(upstream).body());
+            cache.awaitFillsOver();
+            // Where a request hears of its watcher, it has found the content and not yet opened it.
+            request = new Request(() -> cache.fills().serve(TestCache.JAR, "client", upstream,
+                    watcher -> evictOnce.run(), () -> false));
+        } else {
+            cache.index().afterPublish(evictOnce::run);
+            request = cache.request(upstream);
+        }
+        assertArrayEquals(content, request.body());
+        assertEquals(2, fetches.get());
+        assertEquals(List.of(), cache.failures());
         cache.assertNothingLeft();
+    }
+
+    @Test
+    void requestCalledOffDuringTheFirstAttemptGetsNoSecond() throws Exception {
+        final var content = Contents.ofLength(1000);
+        final var cache = new TestCache(this.root);
+        final var fetches = new AtomicInteger();
+        final var upstream = counting(content, fetches);
+        assertArrayEquals(content, cache.request(upstream).body());
+        cache.awaitFillsOver();
+        assertThrows(AsynchronousCloseException.class,
+                () -> cache.fills().serve(TestCache.JAR, "client", upstream, watcher -> evict(cache), () -> true));
+        assertEquals(1, fetches.get());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void contentEvictedBeforeBothOpeningsIsBusy() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var fetches = new AtomicInteger();
+        cache.index().afterPublish(() -> Files.delete(cache.filesIn("blobs").getFirst()));
+        final var refusal = cache.request(counting(new byte[1], fetches)).failure(FillException.class);
+        assertEquals(Reason.BUSY, refusal.reason());
+        assertInstanceOf(NoSuchFileException.class, refusal.getCause());
+        assertEquals(2, fetches.get());
+        assertEquals(List.of(refusal), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    private static ContentSource counting(final byte[] content, final AtomicInteger fetches) {
+        return () -> {
+            fetches.incrementAndGet();
+            return Contents.sending(content, content).fetch();
+        };
+    }
+
+    /** Takes the one stored content away, entry first. */
+    private static void evict(final TestCache cache) {
+        cache.index().evict(TestCache.JAR.key());
+        try {
+            Files.delete(cache.filesIn("blobs").getFirst());
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Test

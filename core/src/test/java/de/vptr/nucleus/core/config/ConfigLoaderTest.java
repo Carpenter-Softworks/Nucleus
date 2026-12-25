@@ -22,6 +22,7 @@ import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -41,7 +42,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ConfigLoaderTest {
 
-    private static final String VALID = """
+    private static final String STORE = """
+            store:
+              directory: /var/lib/nucleus
+              quota: 200 GiB
+            """;
+    private static final String REPOSITORIES = """
             repositories:
               npm:
                 format: npm
@@ -52,6 +58,7 @@ class ConfigLoaderTest {
                       username: bob
                       password: {env: TOKEN}
             """;
+    private static final String VALID = REPOSITORIES + STORE;
     private static final String FORMAT = "format: npm";
     private static final String PUBLIC_URL = "https://npm.example.org/";
     private static final String UPSTREAM_URL = "https://registry.npmjs.org/";
@@ -81,6 +88,12 @@ class ConfigLoaderTest {
     private static final String NO_PEM = "names a file without a PEM certificate";
     /** Stands for the test's temporary directory in a row of {@link #reportsFirstProblem}. */
     private static final String HERE = "$DIR";
+    private static final String BAD_PATH = "must be an absolute path";
+    private static final String BAD_SIZE = "must be a whole number of MiB, GiB or TiB above zero, such as 20 GiB";
+    private static final String DIRECTORY = "/var/lib/nucleus";
+    private static final String QUOTA = "200 GiB";
+    private static final String BAD_DIRECTORY = ":11: store.directory: ";
+    private static final String BAD_QUOTA = ":12: store.quota: ";
 
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
@@ -134,9 +147,9 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "? [format]\n    : npm"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
-                arguments("repository: {}\n", ":1: configuration: unknown key; expected one of: repositories"),
+                arguments("repository: {}\n", ":1: configuration: unknown key; expected one of: repositories, store"),
                 arguments(with(FORMAT, "format: npm\n    ttl: 5"),
-                        ":4: repositories.npm: unknown key; expected one of: format, publicUrl, upstreams"),
+                        ":4: repositories.npm: unknown key; expected one of: format, publicUrl, upstreams, quota"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
@@ -160,13 +173,13 @@ class ConfigLoaderTest {
                 // Values
                 arguments(with(FORMAT, "format: NPM"),
                         BAD_FORMAT + "unknown format; expected one of: maven, npm, nvd, oci, p2, pypi"),
-                arguments(VALID + """
+                arguments(REPOSITORIES + """
                           copy:
                             format: npm
                             publicUrl: https://NPM.example.org:443
                             upstreams: [{url: https://registry.npmjs.org/}]
                         """, ":12: repositories.copy.publicUrl: same URL as repository \"npm\""),
-                arguments(VALID + "      - url: https://registry.npmjs.org\n",
+                arguments(REPOSITORIES + "      - url: https://registry.npmjs.org\n",
                         ":10: repositories.npm.upstreams[1].url: listed twice"),
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
                         ":6: repositories.npm.upstreams[0].url: " + BAD_URL),
@@ -214,8 +227,7 @@ class ConfigLoaderTest {
                 arguments(withKey("caFile: ca.pem"), BAD_CA + "must be an absolute path"),
                 arguments(withKey("caFile: /nonexistent/ca.pem"),
                         BAD_CA + "names a file that cannot be read (NoSuchFileException)"),
-                arguments(withKey("caFile: \"/ca\\0\""),
-                        BAD_CA + "names a file that cannot be read (InvalidPathException)"),
+                arguments(withKey("caFile: \"/ca\\0\""), BAD_CA + BAD_PATH),
                 arguments(withKey("caFile: " + HERE + "/notes.txt"),
                         BAD_CA + "names a file that cannot be read (CertificateException)"),
                 arguments(withKey("caFile: /dev/null"), BAD_CA + NO_PEM),
@@ -236,8 +248,46 @@ class ConfigLoaderTest {
                 arguments(with(PASSWORD, "{file: secrets/npm}"), BAD_PASSWORD + ".file: must be an absolute path"),
                 arguments(with(PASSWORD, "{file: /nonexistent/npm}"),
                         BAD_PASSWORD + ".file: names a file that cannot be read (NoSuchFileException)"),
-                arguments(with(PASSWORD, "{file: \"/npm\\0\"}"),
-                        BAD_PASSWORD + ".file: names a file that cannot be read (InvalidPathException)"));
+                arguments(with(PASSWORD, "{file: \"/npm\\0\"}"), BAD_PASSWORD + ".file: " + BAD_PATH),
+
+                // The store
+                arguments(REPOSITORIES, ":1: configuration: missing key \"store\""),
+                arguments(with(STORE, "store: /var/lib/nucleus"), ":10: store: must be a mapping"),
+                arguments(with("quota: 200 GiB", "size: 200 GiB"),
+                        ":12: store: unknown key; expected one of: directory, quota"),
+                arguments(with("directory: /var/lib/nucleus", ""), ":10: store: missing key \"directory\""),
+                arguments(with("quota: 200 GiB", ""), ":10: store: missing key \"quota\""),
+                arguments(with(DIRECTORY, "var/lib/nucleus"), BAD_DIRECTORY + BAD_PATH),
+                arguments(with(DIRECTORY, "\"/var\\0\""), BAD_DIRECTORY + BAD_PATH),
+                arguments(with(FORMAT, "format: npm\n    quota: 1 KiB"), ":4: repositories.npm.quota: " + BAD_SIZE));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1 MiB, 1048576", "007 MiB, 7340032", "20 GiB, 21474836480", "3 TiB, 3298534883328",
+            "8388607 TiB, 9223370937343148032" })
+    void readsSizesInBinaryUnits(final String written, final long bytes) throws IOException {
+        final var config = this.load(with(QUOTA, written).replace(FORMAT, "format: npm\n    quota: " + written));
+        assertEquals(new Store(Path.of(DIRECTORY), bytes), config.store());
+        assertEquals(Optional.of(bytes), config.repositories().getFirst().quota());
+    }
+
+    @Test
+    void leavesRepositoryWithoutQuota() throws IOException {
+        assertEquals(Optional.empty(), this.load(VALID).repositories().getFirst().quota());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "200", "200GiB", "200  GiB", "200 GB", "200 gib", "200 KiB", "0 GiB", "00 MiB", "-1 GiB",
+            "+1 GiB", "1.5 GiB", "1e3 MiB", "GiB" })
+    void refusesSize(final String size) throws IOException {
+        assertEquals(this.file + BAD_QUOTA + BAD_SIZE, this.loadInvalid(with(QUOTA, "'" + size + "'")).getMessage());
+    }
+
+    /** The first does not fit a {@code long} in bytes, the second not even as a number. */
+    @ParameterizedTest
+    @ValueSource(strings = { "8388608 TiB", "9223372036854775808 MiB" })
+    void refusesSizeThatOverflows(final String size) throws IOException {
+        assertEquals(this.file + BAD_QUOTA + "is too large", this.loadInvalid(with(QUOTA, size)).getMessage());
     }
 
     /** A row without a problem stands for {@link #BAD_URL}. */
@@ -366,8 +416,10 @@ class ConfigLoaderTest {
                 .map(value -> withKey("privateAddresses: " + value));
         final var authorities = Stream.of("hunter2", "/hunter2", "\"/hunter2\\0\"", "[hunter2]")
                 .map(value -> withKey("caFile: " + value));
+        final var store = Stream.of(with(DIRECTORY, "hunter2"), with(DIRECTORY, "\"/hunter2\\0\""),
+                with(QUOTA, "hunter2"), with(QUOTA, "hunter2 GiB"), with("quota:", "hunter2:"));
         return Stream
-                .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials,
+                .of(hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)), credentials, store,
                         urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
@@ -481,6 +533,8 @@ class ConfigLoaderTest {
         final var internal = config.repositories().getLast().upstreams().getFirst();
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
+        assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
+        assertEquals(Optional.of(20L << 30), maven.quota());
     }
 
     private static String with(final String target, final String replacement) {

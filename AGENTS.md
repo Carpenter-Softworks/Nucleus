@@ -39,6 +39,16 @@ REST needs it, called from a virtual thread and awaited; of vertx-web only
 `RoutingContext`, to learn that a response is over, and no routes (ADR-10); of
 Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
 
+## Store
+
+Only `Space` deletes blobs while nucleus runs, under the lock that excludes
+publications, and only `Recovery` does at start. Entries go before their files.
+No production statement may delete from `first_use`. A migration must be able to
+run twice, since a crash can lose Flyway's record of it. A test that records
+content in the shared test database, or opens a `BlobStore` on it, empties
+`cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
+run can be refused.
+
 ## Responses
 
 Adapters answer requests for content through `FillResponder`. `Answer` in `core`
@@ -56,7 +66,9 @@ listener and proxy settings stay in Quarkus's configuration (ADR-6).
 `docs/nucleus.example.yaml` is the file's reference and is loaded by a test. The
 model and its checks are in `core`'s `config` package. Further keys land with
 the code that acts on them. No error quotes a value from the file, nor an
-unknown key, since a misplaced secret can become one.
+unknown key, since a misplaced secret can become one. The one exception is
+`store.directory` once nucleus has locked its file there: a path below it may
+then appear in errors, since it is a directory and no secret.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative
