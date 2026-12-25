@@ -787,3 +787,56 @@ arrives. Each HEAD for large missing content costs an upstream request, and a
 GET after it another one. Without a declared length, a client that always gives
 up on its HEAD early never gets an answer until a GET has fetched the content. A
 304 and a refused HEAD have no `Content-Length`.
+
+## ADR-21: One client for upstream fetches, checking the address it connects to
+
+**Status:** Proposed
+**Date:** 2026-12-25
+
+Context: an upstream, its DNS or a redirect can point nucleus at an address
+inside the operator's network. A check made before the HTTP client resolves the
+name again can be bypassed, which a probe of the JDK's client showed.
+
+Decision: every upstream has one `UpstreamClient` in `core`, built on Apache
+HttpClient 5, whose resolver hook returns only checked addresses. A name with
+any address outside the public internet is refused, unless that upstream's
+`privateAddresses` permit it. Only https and the hosts named for the upstream
+are fetched from, with defaults for well-known registries; redirects are
+followed by hand, at most five, with each hop checked. Credentials go to the
+origin of `url` only, and stay dropped once a redirect left it. There is no
+global switch.
+
+A server without a valid certificate counts as a connection error of ADR-16: the
+next mirror is asked, and the refusal is logged as a security event.
+
+A token service is fetched like anything else. Credentials go only to a token
+origin configured for that upstream, never because a challenge names one, and a
+cached token is bound to upstream, service, scope and expiry. The flow comes
+with #17.
+
+Rejected:
+
+- **The JDK's HTTP client.** It gives no control over the address, and a stalled
+  body has no timeout.
+- **An own HTTP/1.1 client on sockets.** It needs no dependency, but about 250
+  more lines of protocol code, and a handshake per request.
+- **Vert.x's client.** It needs a bridge from a reactive body to a blocking one,
+  the boundary ADR-10 avoids.
+- **Wildcards for download hosts.** One on a storage provider admits anyone's
+  bucket.
+- **Ending the search at an invalid certificate.** Whoever can present one can
+  also drop the connection, which leads to the next mirror anyway.
+
+Consequences: when a registry moves its downloads to another host, fetches fail
+until the operator adds it, which the log names, or a release updates the
+defaults. `registry.k8s.io` has no defaults, because its project declares its
+hosts unstable. A response with neither a length nor chunking is refused,
+because nobody could tell that it was cut off. A host that reaches IPv4 only
+through NAT64 cannot use IPv4-only registries. Outbound proxies are not
+supported yet (#67). Every redirect costs one more TLS handshake, because the
+answer that redirects is dropped unread. Three jars join the closure of ADR-14.
+
+**Premise:** HttpClient asks its resolver for every new connection and connects
+to nothing but the addresses returned.
+**Guard:** watcher: `UpstreamClientTest`, `refusesNameThatResolvesToLoopback`
+and `connectsOnlyToTheCheckedAddresses`.
