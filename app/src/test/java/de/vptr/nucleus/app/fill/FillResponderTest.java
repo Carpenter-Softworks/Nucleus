@@ -83,6 +83,8 @@ class FillResponderTest {
     private static final String NOT_FOUND = "HTTP/1.1 404 Not Found\r\n" + REFUSAL;
     private static final String BAD_GATEWAY = "HTTP/1.1 502 Bad Gateway\r\n" + REFUSAL;
     private static final String UNAVAILABLE = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 30\r\n" + REFUSAL;
+    private static final Map<String, String> UNGUARDED = Map.of("x-content-type-options", "filter",
+            "Content-SECURITY-policy", "script-src *", "content-disposition", "inline");
 
     @Inject
     CacheIndex index;
@@ -325,11 +327,13 @@ class FillResponderTest {
             client.request("GET", path, "If-None-Match: \"other\"", "If-None-Match: " + Capture.tag(SMALL));
             final var unchanged = client.head();
             assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
-            assertEquals(Map.of("etag", Capture.tag(SMALL), "cache-control", "public", "content-type", "a/upstream"),
+            assertEquals(Capture.ofContent(
+                    Map.of("etag", Capture.tag(SMALL), "cache-control", "public", "content-type", "a/upstream")),
                     unchanged.headers());
             this.awaitHandled();
             client.request("GET", adapted, "If-None-Match: " + Capture.tag(SMALL));
-            assertEquals(Map.of("etag", Capture.tag(SMALL), "content-type", "a/adapter"), client.head().headers());
+            assertEquals(Capture.ofContent(Map.of("etag", Capture.tag(SMALL), "content-type", "a/adapter")),
+                    client.head().headers());
             this.awaitHandled();
             client.get(this.serve(this.fills, new PausedUpstream(SMALL).resume()));
             client.response().assertVerified(SMALL);
@@ -397,7 +401,9 @@ class FillResponderTest {
             client.request("HEAD", path);
             final var head = client.head();
             assertEquals("HTTP/1.1 200 OK", head.status());
-            assertEquals(Map.of("content-length", Integer.toString(LARGE.length), "cache-control", "no-store"),
+            assertEquals(
+                    Capture.ofContent(
+                            Map.of("content-length", Integer.toString(LARGE.length), "cache-control", "no-store")),
                     head.headers());
             this.assertLogged(0);
             assertEquals(1, upstream.fetches());
@@ -423,7 +429,8 @@ class FillResponderTest {
             starter.get(path);
             starter.head().assertArriving(LARGE, given);
             client.request("HEAD", path);
-            assertEquals(Map.of("content-length", length, "cache-control", "no-store"), client.head().headers());
+            assertEquals(Capture.ofContent(Map.of("content-length", length, "cache-control", "no-store")),
+                    client.head().headers());
             client.get(path);
             client.head().assertArriving(LARGE, given);
             upstream.resume();
@@ -433,8 +440,8 @@ class FillResponderTest {
             // All three, so that the content is published and the readers are closed.
             this.assertLogged(0);
             client.request("HEAD", path);
-            assertEquals(Map.of("content-length", length, "cache-control", "public", "etag", Capture.tag(LARGE),
-                    "accept-ranges", "bytes"), client.head().headers());
+            assertEquals(Capture.ofContent(Map.of("content-length", length, "cache-control", "public", "etag",
+                    Capture.tag(LARGE), "accept-ranges", "bytes")), client.head().headers());
         }
         assertEquals(1, upstream.fetches());
         this.assertLogged(0);
@@ -449,8 +456,8 @@ class FillResponderTest {
         final var upstream = declared ? whole : whole.withoutLength();
         try (var client = this.connect()) {
             client.request("HEAD", this.serve(this.fills, upstream));
-            assertEquals(Map.of("content-length", Integer.toString(length), "etag", Capture.tag(content),
-                    "accept-ranges", "bytes"), client.head().headers());
+            assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(length), "etag",
+                    Capture.tag(content), "accept-ranges", "bytes")), client.head().headers());
         }
         this.assertLogged(0);
         assertEquals(1, upstream.fetches());
@@ -481,8 +488,10 @@ class FillResponderTest {
     void callerCannotSetWhatAnswerDecides() throws Exception {
         try (var client = this.connect()) {
             client.get(this.servePrepared(this.fills, new PausedUpstream(SMALL).resume(), Map.of()));
-            assertEquals(Map.of("content-length", Integer.toString(SMALL.length), "etag", Capture.tag(SMALL),
-                    "accept-ranges", "bytes", "cache-control", "public"), client.response().headers());
+            assertEquals(
+                    Capture.ofContent(Map.of("content-length", Integer.toString(SMALL.length), "etag",
+                            Capture.tag(SMALL), "accept-ranges", "bytes", "cache-control", "public")),
+                    client.response().headers());
         }
         this.assertLogged(0);
     }
@@ -531,6 +540,69 @@ class FillResponderTest {
             assertArrayEquals(LARGE, whole.body().getBytes(StandardCharsets.ISO_8859_1));
         }
         this.assertLogged(1);
+    }
+
+    /** Neither an earlier filter nor the adapter wins, in whatever case it names them, and none appears twice. */
+    @Test
+    void callerCannotChangeWhatGuardsAgainstActiveContent() throws Exception {
+        final var path = this.serveUnguarded(new PausedUpstream(SMALL).resume());
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertVerified(SMALL);
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=10-19");
+            client.response().assertPart(SMALL, 10, 20);
+            this.awaitHandled();
+            final var verified = Capture.ofContent(Map.of("etag", Capture.tag(SMALL)));
+            client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
+            assertEquals(verified, client.head().headers());
+            this.awaitHandled();
+            client.request("HEAD", path);
+            verified.putAll(Map.of("accept-ranges", "bytes", "content-length", Integer.toString(SMALL.length)));
+            assertEquals(verified, client.head().headers());
+        }
+        this.assertLogged(0);
+    }
+
+    @Test
+    void answersWithoutContentCarryNothingAgainstActiveContent() throws Exception {
+        final var path = this.serveUnguarded(new PausedUpstream(SMALL).resume());
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response();
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=1024-");
+            assertEquals(Map.of("content-range", "bytes */1024", "content-length", "0"), client.head().headers());
+            this.awaitHandled();
+            client.get(this.serveUnguarded(Fault.CORRUPT.upstream(SMALL).resume()));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+            client.get(this.serveUnguarded(() -> {
+                throw FillException.notFound("gone");
+            }));
+            assertEquals(NOT_FOUND, client.response().raw());
+        }
+        this.assertLogged(1);
+    }
+
+    @Test
+    void notFoundIsTheAnswerForContentThatDoesNotExist() throws Exception {
+        final var unserved = this.handle(context -> {
+            UNGUARDED.forEach(context.response()::putHeader);
+            FillResponder.notFound(context);
+        });
+        final var missing = this.serve(this.fills, () -> {
+            throw FillException.notFound("gone");
+        });
+        try (var client = this.connect()) {
+            client.get(missing);
+            final var sent = client.response().raw();
+            assertEquals(NOT_FOUND, sent);
+            client.get(unserved);
+            assertEquals(sent, client.response().raw());
+            client.request("HEAD", unserved);
+            assertEquals(headOf(sent), client.head().raw());
+        }
+        this.assertLogged(0);
     }
 
     /** A fill that finds no place has failed, which is logged. A request that finds none is only told to come again. */
@@ -930,6 +1002,17 @@ class FillResponderTest {
                     .forEach(name -> context.response().putHeader(name, "9"));
             context.response().putHeader("cache-control", "public");
             responder.send(context, resource, "client", upstream, headers);
+        });
+    }
+
+    /** Serves a new resource for a caller that tries to replace the headers against active content, twice. */
+    private String serveUnguarded(final ContentSource upstream) {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var resource = resource();
+        return this.handle(context -> {
+            UNGUARDED.forEach(context.response()::putHeader);
+            responder.send(context, resource, "client", upstream, Map.of("X-CONTENT-TYPE-OPTIONS", "adapter",
+                    "content-security-policy", "default-src *", "CONTENT-disposition", "inline"));
         });
     }
 

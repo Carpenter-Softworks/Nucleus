@@ -29,6 +29,17 @@ record Capture(String raw) {
     /** The tag that content gets while it arrives, a new one for each response. */
     private static final Pattern ARRIVING = Pattern.compile("\"arriving-[0-9a-f-]{36}\"");
 
+    /**
+     * The header fields of every response with content, or about it: the {@code others}, and those against running it.
+     */
+    static Map<String, String> ofContent(final Map<String, String> others) {
+        final var headers = new HashMap<>(others);
+        headers.put("x-content-type-options", "nosniff");
+        headers.put("content-security-policy", "default-src 'none'; sandbox");
+        headers.put("content-disposition", "attachment");
+        return headers;
+    }
+
     /** The strong tag that verified content gets. */
     static String tag(final byte[] content) {
         try {
@@ -86,7 +97,7 @@ record Capture(String raw) {
         final var tag = headers.remove("etag");
         assertNotNull(tag, "no ETag");
         assertTrue(ARRIVING.matcher(tag).matches(), tag);
-        final var expected = new HashMap<>(others);
+        final var expected = ofContent(others);
         expected.put("content-length", Integer.toString(content.length));
         assertEquals(expected, headers);
     }
@@ -151,7 +162,7 @@ record Capture(String raw) {
     }
 
     private static Map<String, String> verified(final byte[] content, final int from, final int to) {
-        final var headers = new HashMap<>(
+        final var headers = ofContent(
                 Map.of("content-length", Integer.toString(to - from), "accept-ranges", "bytes", "etag", tag(content)));
         if (to - from < content.length) {
             headers.put("content-range", "bytes %d-%d/%d".formatted(from, to - 1, content.length));

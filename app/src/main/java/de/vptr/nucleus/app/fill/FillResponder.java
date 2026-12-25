@@ -43,6 +43,9 @@ public final class FillResponder {
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
+    /** Keep a browser from running content, which comes from a third party, on the origin of nucleus. */
+    private static final Map<String, String> AGAINST_ACTIVE_CONTENT = Map.of("X-Content-Type-Options", "nosniff",
+            "Content-Security-Policy", "default-src 'none'; sandbox", "Content-Disposition", "attachment");
 
     private final CacheFills fills;
     private final FillListener listener;
@@ -77,6 +80,12 @@ public final class FillResponder {
      * {@link Answer#HEADERS} are not the caller's to set: they are removed, and only those of {@link Answer} are sent.
      * A shared cache is told to store neither a refusal nor the head of content that is not verified yet, since nothing
      * would correct that later.
+     *
+     * <p>
+     * Content comes from third parties, and a browser must not run it on the origin of nucleus. So a 200, 206 or 304
+     * always carries {@code X-Content-Type-Options: nosniff}, a sandboxing {@code Content-Security-Policy} and
+     * {@code Content-Disposition: attachment}, and no other answer does. The caller cannot set, change or drop these
+     * three.
      *
      * <p>
      * This blocks for as long as the upstream and the client take, so it belongs on a virtual thread. A client that
@@ -136,6 +145,15 @@ public final class FillResponder {
     }
 
     /**
+     * Answers a request that names nothing nucleus serves, with the same empty 404 as {@link #send} gives for content
+     * that the upstream does not have. The caller must not have begun the response. This blocks until it is over, so it
+     * must not run on the event loop.
+     */
+    public static void notFound(final RoutingContext context) {
+        refuse(context.response(), Status.NOT_FOUND);
+    }
+
+    /**
      * Writes the part of the content that the answer names.
      *
      * @return false if the client left, so there is nothing to end
@@ -160,7 +178,8 @@ public final class FillResponder {
         final var request = context.request();
         final var response = context.response();
         final var answer = Answer.to(head, name -> header(request, name), description.length(), description.sha256());
-        if (answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode()) {
+        final var content = answer.status() != Status.REQUESTED_RANGE_NOT_SATISFIABLE.getStatusCode();
+        if (content) {
             // With a 304 too: the type can have changed while the content, and so the ETag, stayed the same.
             description.contentType().ifPresent(type -> response.putHeader(HttpHeaders.CONTENT_TYPE, type));
             headers.forEach(response::putHeader);
@@ -170,13 +189,17 @@ public final class FillResponder {
         }
         removeReserved(response);
         answer.headers().forEach(response::putHeader);
+        if (content) {
+            AGAINST_ACTIVE_CONTENT.forEach(response::putHeader);
+        }
         response.setStatusCode(answer.status());
         return answer;
     }
 
-    /** The names of Vert.x's header fields have no case. */
+    /** Removes what no caller may set. The names of Vert.x's header fields have no case. */
     private static void removeReserved(final HttpServerResponse response) {
         Answer.HEADERS.forEach(response.headers()::remove);
+        AGAINST_ACTIVE_CONTENT.keySet().forEach(response.headers()::remove);
     }
 
     private static Optional<String> header(final HttpServerRequest request, final String name) {

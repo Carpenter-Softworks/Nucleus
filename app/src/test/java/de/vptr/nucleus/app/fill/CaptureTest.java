@@ -13,8 +13,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 class CaptureTest {
 
     private static final byte[] HELLO = "hello".getBytes(StandardCharsets.US_ASCII);
-    private static final String OK = "HTTP/1.1 200 OK\r\n";
-    private static final String PARTIAL = "HTTP/1.1 206 Partial Content\r\n";
+    private static final String GUARDS = """
+            X-Content-Type-Options: nosniff\r
+            Content-Security-Policy: default-src 'none'; sandbox\r
+            Content-Disposition: attachment\r
+            """;
+    private static final String OK = "HTTP/1.1 200 OK\r\n" + GUARDS;
+    private static final String PARTIAL = "HTTP/1.1 206 Partial Content\r\n" + GUARDS;
     private static final String VALIDATOR =
             "Accept-Ranges: bytes\r\nETag: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\r\n";
     private static final String ARRIVING = "ETag: \"arriving-01234567-89ab-cdef-0123-456789abcdef\"\r\n";
