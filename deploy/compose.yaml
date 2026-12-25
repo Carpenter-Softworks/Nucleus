@@ -1,5 +1,6 @@
 name: nucleus
 
+# No service has a memory or process limit: nobody has measured what they need.
 services:
   nucleus:
     build:
@@ -60,7 +61,8 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    # Rotates the log, unlike Docker's default driver.
+    # Rotates the log, unlike Docker's default driver. So many requests can push a security event
+    # out of it, which is accepted: the next request for that content logs it again.
     logging:
       driver: local
 

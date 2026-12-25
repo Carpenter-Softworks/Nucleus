@@ -174,8 +174,8 @@ tests alone do not count.
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
   asks for. Renovate (`renovate.json`) proposes each bump as one pull request
   moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
-  upgrade steps in `.devkit/README.md` and these checks stay by hand on that
-  pull request.
+  upgrade steps in `.devkit/README.md`, these checks and those of the deployment
+  (see "Deployment") stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

@@ -50,15 +50,16 @@ upstreams included. A port that Docker publishes bypasses ufw.
 
 Edit `nucleus.yaml`: its comments describe every key. Leave `store.directory` at
 `/var/lib/nucleus`. A file that it names, such as a `caFile`, needs a mount in
-`compose.override.yaml` like that of `nucleus.yaml` in `compose.yaml`. Then
-build the image and start:
+`compose.override.yaml` like that of `nucleus.yaml` in `compose.yaml`, and user
+10001 has to be able to read it. Then build the image and start:
 
 ```sh
 docker compose up -d --build --wait
 ```
 
 `docker compose up` does not notice a later change to `nucleus.yaml` or to the
-Caddyfile. Apply it with `docker compose restart nucleus proxy`.
+Caddyfile. Apply it with `docker compose restart nucleus proxy`. That reports no
+failed start, so run the [checks](#check-the-installation) after it.
 
 ### The database password
 
@@ -132,9 +133,8 @@ host can write these files, with a DNS challenge.
 Only the proxy publishes a port: 443, on IPv4. Give the names an A record and no
 AAAA record.
 
-Clients that share an address share one client's limit of downloads. Requests
-from the Docker host to `127.0.0.1` are logged with the address of a Docker
-network's gateway. Rootless Docker is not tested.
+Clients that share an address share one client's limit of downloads. Rootless
+Docker is not tested.
 
 ## Check the installation
 
@@ -204,8 +204,8 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 8. `docker compose exec nucleus stat -c '%a %u:%g' /var/lib/nucleus` prints
    `700 10001:10001`: only nucleus's user can read the store.
 
-No check covers the options at the top of the Caddyfile, `compression off`, or
-the limits on the containers in `compose.yaml`. Read a change to them closely.
+The checks do not cover every setting. Read a change to the Caddyfile or to
+`compose.yaml` closely.
 
 Content through the proxy, such as cut-off downloads and ranges, is not tested
 yet. That is part of
@@ -228,18 +228,22 @@ within its limits, so ask again later.
 
 The new container starts with an empty log, so look for
 [security events](operations.md#security-events-from-fetching) in the old one
-first. [Back up](operations.md#backup), then in the checkout:
+first. [Back up](operations.md#backup), then in the top directory of the
+checkout:
 
 ```sh
-git pull
-make install
-cd deploy
-chmod 644 Caddyfile
-docker compose up -d --build --wait
-docker compose restart proxy
+git pull &&
+  make install &&
+  cd deploy &&
+  chmod 644 Caddyfile &&
+  docker compose up -d --build --wait &&
+  docker compose restart proxy
 ```
+
+Then run the [checks](#check-the-installation).
 
 Compose stops the old nucleus before it starts the new one. Migrations of the
 database only go forward. So to return to an older version, check it out, run
-`make install`, [restore](operations.md#restore) the backup made before the
-upgrade and restart the proxy.
+`make install` and `chmod 644 deploy/Caddyfile`,
+[restore](operations.md#restore) the backup made before the upgrade,
+`nucleus.yaml` included, and restart the proxy.

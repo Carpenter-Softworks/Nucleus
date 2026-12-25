@@ -1144,8 +1144,9 @@ built, and a Caddyfile. Images are pinned by tag and digest; none is published
   replaces the port in `Host`: a wrong port was accepted, and a `publicUrl` with
   a port of its own refused. Its certificates come from its own CA or from
   files, never from a public CA.
-- nucleus and the proxy run on a read-only file system and without privileges.
-  PostgreSQL keeps its image's defaults, and nucleus is its superuser.
+- nucleus and the proxy run on a read-only file system and without capabilities,
+  the proxy as root. PostgreSQL keeps its image's defaults, and nucleus is its
+  superuser.
 - The health check expects nucleus's 421 for an unknown `Host`. The port opens
   only after the migration and the opening of the store. PostgreSQL has its own
   check.

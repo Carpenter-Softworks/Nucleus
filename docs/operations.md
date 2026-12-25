@@ -2,8 +2,8 @@
 
 With [the compose file](deployment.md), run commands in `deploy/`. There,
 `docker compose stop nucleus` stops nucleus, `docker compose up -d --wait`
-starts it, and `docker compose restart nucleus` applies a change to
-`nucleus.yaml`. `psql` is
+starts it and reports a failed start, and `docker compose restart nucleus`
+applies a change to `nucleus.yaml`. `psql` is
 `docker compose exec postgres psql -X -U nucleus nucleus`.
 
 ## Accepting changed bytes for an immutable coordinate
@@ -250,14 +250,15 @@ another machine and as safe as the secrets in it. Back up:
     >~/backup/nucleus-"$(date -Iminutes | tr -d :)".dump)
   ```
 
-  If it fails, delete the file that it leaves. Keep several dumps, since a new
-  one can be of a database that lost something.
+  Keep several dumps, since a new one can be of a database that lost something.
 - With Caddy's own CA, that CA, once. Without it, every client needs the new
   root certificate after a loss.
 
   ```sh
   (umask 077 && set -C && docker compose exec -T proxy tar -C /data/caddy -c pki >~/backup/caddy-ca.tar)
   ```
+
+If a command fails, delete the empty or cut file that it leaves.
 
 The store is optional: everything in it can be fetched again. The dump cannot be
 replaced: only the database holds which bytes each artifact had first. What was
@@ -268,8 +269,9 @@ refused again.
 
 On a new machine, put your files into `deploy/` and go through
 [Install](deployment.md#install) up to the start: its commands do not replace
-them. Certificate files have to belong to root again. With Caddy's own CA, put
-it back before the proxy ever starts:
+them. Correct `PROXY_ADDRESS`, run `chmod 600 .env`, give certificate files back
+to root, and create the directory of a store on another disk. With Caddy's own
+CA, put it back before the proxy ever starts:
 
 ```sh
 docker compose run --rm --no-deps -T --entrypoint tar proxy -C /data/caddy -x <~/backup/caddy-ca.tar
@@ -340,8 +342,9 @@ database, nucleus refuses to start and deletes nothing: the record of which
 bytes each artifact had first is probably lost with the old database. Check
 first that `store.directory` and the database both belong to this nucleus.
 
-Then [restore](#restore) the database from a backup. Artifacts first seen after
-the backup was made are trusted anew.
+Then [restore](#restore) the database from a backup. Without the compose file,
+restore into a new one: the refused start has already created tables in this
+one. Artifacts first seen after the backup was made are trusted anew.
 
 Only if there is no backup, stop nucleus, delete the directories `blobs` and
 `staging` in the store directory and start again. From then on nucleus trusts
