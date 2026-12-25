@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -81,12 +83,19 @@ class MavenRepositoryTest {
 
     /** A server that answers each path with what is given for it, and every other with a 404. */
     private static TestUpstream serving(final Map<String, String> answers) throws IOException {
-        return new TestUpstream((server, out) -> TestUpstream.send(out,
-                answers.getOrDefault(requested(server.requests().getLast()), NOT_FOUND)));
+        return TestUpstream
+                .byHead((head, out) -> TestUpstream.send(out, answers.getOrDefault(requested(head), NOT_FOUND)));
     }
 
+    /** What was asked for, in order. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
     private static List<String> paths(final TestUpstream server) {
-        return server.requests().stream().map(MavenRepositoryTest::requested).toList();
+        final var paths = new ArrayList<>(server.requests().stream().map(MavenRepositoryTest::requested).toList());
+        for (var i = 1; i < paths.size(); i++) {
+            if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
+                Collections.swap(paths, i - 1, i);
+            }
+        }
+        return paths;
     }
 
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
@@ -131,14 +140,44 @@ class MavenRepositoryTest {
         }
     }
 
-    @Test
-    void stopsAtSha512() throws Exception {
-        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512"))));
+    /** What comes of SHA-256 does not matter then. */
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 404, 503 })
+    void stopsAtSha512(final int sha256) throws Exception {
+        final var weaker = sha256 == 200 ? file(hex("SHA-256")) : status(sha256);
+        try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512")),
+                "/" + JAR + ".sha256", weaker));
                 var repository = repository(server);
                 var response = repository.source(ARTIFACT).fetch()) {
             assertEquals(Set.of(new Digest(DigestAlgorithm.SHA512, hex("SHA-512"))), response.advertised());
             assertEquals(CONTENT, text(response));
-            assertEquals(List.of("/" + JAR, "/" + JAR + ".sha512"), paths(server));
+            assertEquals(List.of("/" + JAR, "/" + JAR + ".sha512", "/" + JAR + ".sha256"), paths(server));
+        }
+    }
+
+    /** The server answers neither before it was asked for both. */
+    @Test
+    void asksForTheStrongChecksumsAtOnce() throws Exception {
+        final var both = new CountDownLatch(2);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var path = requested(head);
+            if (path.endsWith(".sha512") || path.endsWith(".sha256")) {
+                both.countDown();
+                await(both);
+            }
+            TestUpstream.send(out,
+                    path.endsWith(".sha512") ? NOT_FOUND : file(path.endsWith(".sha256") ? hex("SHA-256") : CONTENT));
+        }); var repository = repository(server); var response = repository.source(ARTIFACT).fetch()) {
+            assertEquals(Set.of(new Digest(DigestAlgorithm.SHA256, hex("SHA-256"))), response.advertised());
+            assertEquals(CONTENT, text(response));
+        }
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -170,16 +209,20 @@ class MavenRepositoryTest {
         }
     }
 
-    @Test
-    void takesArtifactAndChecksumFromTheNextMirrorIfOneChecksumIsUnavailable() throws Exception {
-        try (var server = serving(Map.of("/one/" + JAR, file(CONTENT), "/one/" + JAR + ".sha512", status(503),
-                "/two/" + JAR, file(CONTENT), "/two/" + JAR + ".sha1", file(hex("SHA-1"))));
+    @ParameterizedTest
+    @ValueSource(strings = { ".sha512", ".sha256" })
+    void takesArtifactAndChecksumFromTheNextMirrorIfOneChecksumIsUnavailable(final String suffix) throws Exception {
+        try (var server = serving(
+                Map.of("/one/" + JAR, file(CONTENT), "/one/" + JAR + suffix, status(503), "/one/" + JAR + ".sha1",
+                        file(hex("SHA-1")), "/two/" + JAR, file(CONTENT), "/two/" + JAR + ".sha1", file(hex("SHA-1"))));
                 var repository = repository(server, 1000, "/one/", "/two/");
                 var response = repository.source(ARTIFACT).fetch()) {
             assertEquals(Set.of(new Digest(DigestAlgorithm.SHA1, hex("SHA-1"))), response.advertised());
             assertEquals(CONTENT, text(response));
-            assertEquals(List.of("/one/" + JAR, "/one/" + JAR + ".sha512", "/two/" + JAR, "/two/" + JAR + ".sha512",
-                    "/two/" + JAR + ".sha256", "/two/" + JAR + ".sha1"), paths(server));
+            assertEquals(
+                    List.of("/one/" + JAR, "/one/" + JAR + ".sha512", "/one/" + JAR + ".sha256", "/two/" + JAR,
+                            "/two/" + JAR + ".sha512", "/two/" + JAR + ".sha256", "/two/" + JAR + ".sha1"),
+                    paths(server));
         }
     }
 
@@ -292,8 +335,8 @@ class MavenRepositoryTest {
     @ValueSource(strings = { "cut off", "too large", "unavailable" })
     void closesTheArtifactIfChecksumCannotBeFetched(final String failure) throws Exception {
         final var gone = new CountDownLatch(1);
-        try (var server = new TestUpstream((self, out) -> {
-            if (("/" + JAR).equals(requested(self.requests().getLast()))) {
+        try (var server = TestUpstream.byHead((head, out) -> {
+            if (("/" + JAR).equals(requested(head))) {
                 try {
                     TestUpstream.trickle(out, TestUpstream.response(200, "", "Content-Length: 1000"), "x",
                             Duration.ofMillis(50));
@@ -313,7 +356,7 @@ class MavenRepositoryTest {
             final var thrown = assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
 
             assertEquals("unavailable".equals(failure), thrown instanceof UpstreamUnavailableException);
-            assertEquals(2, server.requests().size());
+            assertEquals(3, server.requests().size());
             assertTrue(gone.await(10, TimeUnit.SECONDS), "the artifact's connection is still open");
         }
     }

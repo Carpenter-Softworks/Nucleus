@@ -47,8 +47,19 @@ public final class TestUpstream implements Closeable {
 
     /** Answers one request on an open connection. */
     @FunctionalInterface
-    public interface Handler {
+    interface Handler {
         void answer(TestUpstream server, OutputStream out) throws IOException;
+    }
+
+    /** Answers one request by its head, for requests that come at once. */
+    @FunctionalInterface
+    public interface HeadHandler {
+        void answer(String head, OutputStream out) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface Exchange {
+        void answer(TestUpstream server, String head, OutputStream out) throws IOException;
     }
 
     /** Limits that no test reaches. */
@@ -66,7 +77,7 @@ public final class TestUpstream implements Closeable {
     private static final Key KEY = Key.generate();
 
     private final ServerSocket socket;
-    private final Handler handler;
+    private final Exchange exchange;
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final List<Socket> accepted = new CopyOnWriteArrayList<>();
     private final AtomicInteger connections = new AtomicInteger();
@@ -74,10 +85,19 @@ public final class TestUpstream implements Closeable {
     private final CountDownLatch closed = new CountDownLatch(1);
 
     /** A server that answers every request as the handler does. */
-    public TestUpstream(final Handler handler) throws IOException {
-        this.handler = handler;
+    TestUpstream(final Handler handler) throws IOException {
+        this((server, _, out) -> handler.answer(server, out));
+    }
+
+    private TestUpstream(final Exchange exchange) throws IOException {
+        this.exchange = exchange;
         this.socket = KEY.context().getServerSocketFactory().createServerSocket(0, 50, ADDRESS);
         Thread.ofVirtual().start(this::accept);
+    }
+
+    /** A server that answers every request by its head. */
+    public static TestUpstream byHead(final HeadHandler handler) throws IOException {
+        return new TestUpstream((_, head, out) -> handler.answer(head, out));
     }
 
     /** A server that gives every request the same answer. */
@@ -244,8 +264,9 @@ public final class TestUpstream implements Closeable {
     private void serve(final Socket connection) {
         try (connection) {
             while (true) {
-                this.requests.add(readHead(connection.getInputStream()));
-                this.handler.answer(this, connection.getOutputStream());
+                final var head = readHead(connection.getInputStream());
+                this.requests.add(head);
+                this.exchange.answer(this, head, connection.getOutputStream());
                 if (connection.isClosed()) {
                     return;
                 }

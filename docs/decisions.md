@@ -956,7 +956,7 @@ into the database.
 **Date:** 2026-12-25
 
 Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
-and rarely a stronger one. This is also the first production endpoint, so
+and a stronger one beside some. This is also the first production endpoint, so
 request paths, the client's address and content that a browser could run are
 settled here for all formats.
 
@@ -965,9 +965,10 @@ Decision:
 - **Served** are release artifacts, checksum files and signatures, recognised by
   the Maven layout. Everything else gets a 404 without asking the upstream.
 - **An artifact** is checked against the strongest checksum file its mirror has,
-  asked for in the order SHA-512, SHA-256, SHA-1, MD5. It must reach
-  `CORRUPTION_CHECKED`. A checksum file that cannot be fetched makes the mirror
-  unavailable; one that does not exist or cannot be read counts as not offered.
+  first SHA-512 and SHA-256, asked for at once, then SHA-1, then MD5. It must
+  reach `CORRUPTION_CHECKED`. A checksum file that cannot be fetched makes the
+  mirror unavailable; one that does not exist or cannot be read counts as not
+  offered.
 - **Checksum files and signatures** are stored as they are, immutable and
   `UNVERIFIED`, after a check that they are what their name says.
 - **A request path** is decoded once and refused with a 400 if it then holds an
@@ -995,14 +996,17 @@ Rejected:
 - **A fixed largest size, checked at the start.** Small stores could not start.
 - **Counting IPv6 clients by /64.** All machines of a LAN would be one client.
 
-Consequences: a new artifact on Central costs four upstream requests, a missing
-one costs one. An artifact whose published checksum is wrong is refused, where
-Maven 3 only warns. Versions, those of plugins included, must be fixed, since
-`maven-metadata.xml` is not served. A new password, and a mirror added or moved,
-make nucleus fetch everything again. Whoever reads the log can try out weak
-passwords against the hash, slowly. A proxy that appends to `X-Forwarded-For`
-instead of replacing it lets every client choose its address. With forwarding
-headers evaluated, Quarkus reduces a repeated `Host` to its first value before
-nucleus sees it. The headers do not protect a UI on the same host, whose
-`script-src 'self'` would admit cached scripts: the UI needs a host that no
-`publicUrl` uses (#20).
+Consequences: a new artifact on Central costs four upstream requests, and a
+fifth when the client asks for its checksum file; a missing one costs one.
+Central takes about ten times as long to say that a checksum file does not exist
+as to send one, so the first build through an empty nucleus is several times
+slower than from Central itself. Later ones are several times faster. An
+artifact whose published checksum is wrong is refused, where Maven 3 only warns.
+Versions, those of plugins included, must be fixed, since `maven-metadata.xml`
+is not served. A new password, and a mirror added or moved, make nucleus fetch
+everything again. Whoever reads the log can try out weak passwords against the
+hash, slowly. A proxy that appends to `X-Forwarded-For` instead of replacing it
+lets every client choose its address. With forwarding headers evaluated, Quarkus
+reduces a repeated `Host` to its first value before nucleus sees it. The headers
+do not protect a UI on the same host, whose `script-src 'self'` would admit
+cached scripts: the UI needs a host that no `publicUrl` uses (#20).

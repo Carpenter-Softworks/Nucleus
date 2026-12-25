@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Repository;
@@ -37,10 +39,21 @@ public final class MavenRepository implements Closeable {
 
     /** The most that a checksum file or a signature may hold. */
     private static final int MAX_SIDECAR = 64 * 1024;
-    private static final List<DigestAlgorithm> STRONGEST_FIRST =
-            List.of(DigestAlgorithm.SHA512, DigestAlgorithm.SHA256, DigestAlgorithm.SHA1, DigestAlgorithm.MD5);
+    /**
+     * The strongest first. The two strong ones are asked for at once: Maven Central mostly has neither, and takes about
+     * ten times as long to say so as to send a file.
+     */
+    private static final List<List<DigestAlgorithm>> CHECKSUMS =
+            List.of(List.of(DigestAlgorithm.SHA512, DigestAlgorithm.SHA256), List.of(DigestAlgorithm.SHA1),
+                    List.of(DigestAlgorithm.MD5));
 
     private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
+
+    /** What came of asking for a checksum file: the checksum, empty if none is offered, or the failure. */
+    @FunctionalInterface
+    private interface Reply {
+        Optional<Digest> get() throws IOException;
+    }
 
     private final String name;
     private final long largestFile;
@@ -119,16 +132,42 @@ public final class MavenRepository implements Closeable {
 
     /**
      * The strongest checksum that the mirror has for the artifact, none if it has no readable checksum file. A failure
-     * to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's, which then is left.
+     * to fetch one is thrown, never answered with a weaker checksum: it may be the mirror's, which then is left. Beside
+     * a stronger one that was read it does not matter.
      */
     private static Set<Digest> checksumOf(final Mirrors.Mirror mirror, final String path) throws IOException {
-        for (final var algorithm : STRONGEST_FIRST) {
-            final var digest = offered(mirror, path, algorithm);
-            if (digest.isPresent()) {
-                return Set.of(digest.get());
+        for (final var algorithms : CHECKSUMS) {
+            for (final var reply : ask(mirror, path, algorithms)) {
+                final var digest = reply.get();
+                if (digest.isPresent()) {
+                    return Set.of(digest.get());
+                }
             }
         }
         return Set.of();
+    }
+
+    /** Asks for these checksum files at once, and returns when all have been answered, in the order given. */
+    private static List<Reply> ask(final Mirrors.Mirror mirror, final String path,
+            final List<DigestAlgorithm> algorithms) {
+        final List<Future<Reply>> replies;
+        // Closing it waits for them.
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            replies =
+                    algorithms.stream().map(algorithm -> threads.submit(() -> reply(mirror, path, algorithm))).toList();
+        }
+        return replies.stream().map(Future::resultNow).toList();
+    }
+
+    private static Reply reply(final Mirrors.Mirror mirror, final String path, final DigestAlgorithm algorithm) {
+        try {
+            final var digest = offered(mirror, path, algorithm);
+            return () -> digest;
+        } catch (final IOException | RuntimeException | Error e) {
+            return () -> {
+                throw e;
+            };
+        }
     }
 
     /** What the artifact's checksum file of this algorithm says, empty if there is none that can be read. */

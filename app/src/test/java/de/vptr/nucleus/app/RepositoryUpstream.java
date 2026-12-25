@@ -9,7 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -115,9 +117,15 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return this.requests;
     }
 
-    /** The paths of {@link #requests}. */
+    /** The paths of {@link #requests}. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
     List<String> paths() {
-        return this.requests.stream().map(Seen::path).toList();
+        final var paths = new ArrayList<>(this.requests.stream().map(Seen::path).toList());
+        for (var i = 1; i < paths.size(); i++) {
+            if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
+                Collections.swap(paths, i - 1, i);
+            }
+        }
+        return paths;
     }
 
     void forgetRequests() {
