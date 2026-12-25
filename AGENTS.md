@@ -36,16 +36,18 @@ test pass; change the code.
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, to learn that a response is over, and no routes (ADR-10).
+`RoutingContext`, to learn that a response is over, and no routes (ADR-10); of
+Netty only `Unpooled` in `FillResponder`, to send a buffer without a copy.
 
 ## Responses
 
 Adapters answer requests for content through `FillResponder`. `Answer` in `core`
-decides ranges, conditions and HEAD, and it alone sets `Content-Length`,
-`Content-Range`, `Accept-Ranges` and `ETag`. Content that is not verified yet is
-always sent whole and without a validator (ADR-20). An adapter passes on the
-upstream's content type and no other upstream header. It treats every upstream
-status but 200 as no content, a 206 included.
+decides ranges, conditions and HEAD, and it alone sets the header fields in
+`Answer.HEADERS`. Content that is not verified yet is always sent whole; a GET
+of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes on
+the upstream's content type, or sets its own where the format defines one, and
+no other upstream header. It treats every upstream status but 200 as no content,
+a 206 included. Closing the body it hands over must not read the rest.
 
 ## Configuration
 
