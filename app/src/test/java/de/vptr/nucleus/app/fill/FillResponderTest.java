@@ -69,8 +69,9 @@ import io.vertx.ext.web.RoutingContext;
  */
 @QuarkusTest
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-// One method for each thing a client can see, and they all share the server and the helpers that drive it.
-@SuppressWarnings("PMD.TooManyMethods")
+// One method for each thing a client can see, and they all share the server and the helpers that drive it. The class's
+// complexity is the sum of those many simple methods.
+@SuppressWarnings({ "PMD.TooManyMethods", "PMD.CyclomaticComplexity" })
 class FillResponderTest {
 
     private static final int REPETITIONS = 20;
@@ -552,6 +553,20 @@ class FillResponderTest {
             second.response().assertVerified(SMALL);
         }
         this.assertLogged(logged);
+    }
+
+    /** A reserve that no disk can satisfy, so the disk counts as full. */
+    @Test
+    void fullStoreIsUnavailable() throws Exception {
+        final var full = new CacheFills(
+                BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), Long.MAX_VALUE)),
+                FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+        try (var client = this.connect()) {
+            client.get(this.serve(full, new PausedUpstream(SMALL).resume()));
+            assertEquals(UNAVAILABLE, client.response().raw());
+        }
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("StoreFullException"), () -> this.log.entries().toString());
     }
 
     @Test

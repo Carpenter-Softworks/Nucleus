@@ -14,12 +14,13 @@ public interface FillListener {
     /**
      * Called once for each fill that failed, whether or not anyone was waiting for its content, after its requests were
      * told. It is not called for a fill that ended in {@link FillException.Reason#NOT_FOUND}, nor for one that was
-     * given up because everyone left while it waited for a place, or while only its description was wanted. It can be
-     * called from several threads at once.
+     * given up because everyone left while it waited for a place, or while only its description was wanted. Also called
+     * for each request whose content was evicted twice before it could be opened. It can be called from several threads
+     * at once.
      *
      * @param cause
-     *            what went wrong; a {@link FillException} if the {@link FillLimits} had no place for the fill. It may
-     *            name the client, the upstream and digests
+     *            what went wrong; a {@link FillException} if the {@link FillLimits} had no place for the fill or the
+     *            store no room for its content. It may name the client, the upstream and digests
      */
     void failed(ResourceKey key, IOException cause);
 }

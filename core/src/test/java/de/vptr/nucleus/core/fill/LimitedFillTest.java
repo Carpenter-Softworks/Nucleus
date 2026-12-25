@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
@@ -31,6 +33,7 @@ import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.store.StoreFullException;
 import de.vptr.nucleus.core.store.StoreLimits;
 
 /** What the {@link FillLimits} do to requests and fills. */
@@ -60,6 +63,82 @@ class LimitedFillTest {
                 cache.fills().request(other, "client", new FedUpstream(CONTENT)).describe().length());
         cache.awaitFillsOver();
         assertEquals(1, cache.filesIn("blobs").size(), "the stored content stays");
+        cache.assertNothingLeft();
+    }
+
+    /** A running download has all the room but what the stored content takes, so nothing can be made for more. */
+    @Test
+    void fullStoreIsBusyAndLeavesHitsAlone() throws Exception {
+        final var small = Contents.ofLength(1000);
+        final var more = Contents.ofLength(1001);
+        final var cache = new TestCache(this.root, TestCache.limits(2, 9, 9, Long.MAX_VALUE),
+                new StoreLimits(CONTENT.length + small.length, Map.of(), 0));
+        final var stored = TestCache.resource("stored");
+        cache.fills().request(stored, "client", Contents.sending(small, small)).open().close();
+        final var held = new FedUpstream(CONTENT);
+        final var running = cache.request(held);
+        held.send(CONTENT);
+        assertBusy(cache, "other", Contents.sending(more, more));
+        assertArrayEquals(small, new Request(cache.fills().request(stored, "client", held)::open).body());
+        held.end();
+        assertArrayEquals(CONTENT, running.body());
+        cache.awaitFillsOver();
+        assertEquals(1, cache.failures().size());
+        final var refusal = assertInstanceOf(FillException.class, cache.failures().getFirst());
+        assertEquals(Reason.BUSY, refusal.reason());
+        assertInstanceOf(StoreFullException.class, refusal.getCause());
+        assertArrayEquals(more, new Request(
+                cache.fills().request(TestCache.resource("other"), "client", Contents.sending(more, more))::open)
+                .body(), "there is room once the download is over");
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void contentLargerThanTheStoreFails() throws Exception {
+        final var small = Contents.ofLength(1000);
+        final var cache = new TestCache(this.root, TestCache.limits(1, 9, 9, Long.MAX_VALUE),
+                new StoreLimits(CONTENT.length - 1, Map.of(), 0));
+        cache.fills().request(TestCache.resource("stored"), "client", Contents.sending(small, small)).open().close();
+        final var failure = cache.request(Contents.sending(CONTENT, CONTENT)).fillFailure(IOException.class);
+        assertEquals(IOException.class, failure.getClass());
+        cache.awaitFillsOver();
+        assertEquals(1, cache.filesIn("blobs").size(), "nothing went for it");
+        assertEquals(1, cache.failures().size());
+        cache.assertNothingLeft();
+    }
+
+    /**
+     * There is room for all of the content but its last byte, in the whole store or beside a running download. Nothing
+     * of content without a declared length is released before it is published, so its clients have none of it.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void contentWithoutLengthThatOutgrowsTheStoreGivesNobodyOneByte(final boolean besideAnother) throws Exception {
+        final var room = CONTENT.length - 1;
+        final var cache = new TestCache(this.root, TestCache.limits(2, 9, 9, Long.MAX_VALUE),
+                new StoreLimits(besideAnother ? room + CONTENT.length : room, Map.of(), 0));
+        final var held = new FedUpstream(CONTENT);
+        final var running = besideAnother
+                ? Optional.of(new Request(cache.fills().request(TestCache.resource("running"), "client", held)::open))
+                : Optional.<Request>empty();
+        if (besideAnother) {
+            held.send(CONTENT);
+        }
+        final var upstream = new FedUpstream(OptionalLong.empty());
+        final var clients = List.of(cache.request(upstream), cache.request(upstream));
+        upstream.send(CONTENT, 0, room);
+        cache.awaitParked(besideAnother ? 3 : 2);
+        upstream.feed(ONE_BYTE);
+        for (final var client : clients) {
+            assertEquals(besideAnother ? Reason.BUSY : Reason.FAILED, client.failure(FillException.class).reason());
+            assertEquals(0, client.received().length);
+        }
+        if (running.isPresent()) {
+            held.end();
+            assertArrayEquals(CONTENT, running.get().body());
+        }
+        cache.awaitFillsOver();
+        assertEquals(1, cache.failures().size());
         cache.assertNothingLeft();
     }
 
