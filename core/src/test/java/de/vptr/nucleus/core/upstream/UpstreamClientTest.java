@@ -293,7 +293,7 @@ class UpstreamClientTest {
                 var client = server.client(
                         new Timeouts(LONG.connect(), Duration.ofSeconds(2), Duration.ofSeconds(2), LONG.body()));
                 // Allowed more than a small body, which would get the head's time.
-                var answer = client.get(server.url(), "*/*", 100_000)) {
+                var answer = client.get(server.url(), "*/*", UpstreamClient.SMALL_BODY + 1)) {
             assertEquals(content, text(answer));
         }
     }

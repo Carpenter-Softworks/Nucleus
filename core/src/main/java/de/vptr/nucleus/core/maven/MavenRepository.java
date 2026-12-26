@@ -49,9 +49,12 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
 public final class MavenRepository implements Closeable {
 
     /** The most that a checksum file or a signature may hold. */
-    private static final int MAX_SIDECAR = UpstreamClient.SMALL_BODY;
-    /** The most that metadata may hold; the largest measured on Maven Central on 2026-12-26 had 66 KB. */
-    private static final int MAX_METADATA = 1 << 20;
+    private static final int MAX_SIDECAR = 64 * 1024;
+    /**
+     * The most that metadata may hold; the largest measured on Maven Central on 2026-12-26 had 66 KB. No more than a
+     * small body, which gets a minute: metadata is read whole before the fill can watch it.
+     */
+    private static final int MAX_METADATA = UpstreamClient.SMALL_BODY;
     /**
      * The strongest first. The two strong ones are asked for at once: Maven Central mostly has neither, and takes about
      * ten times as long to say so as to send a file.
@@ -86,7 +89,8 @@ public final class MavenRepository implements Closeable {
      * @param largestFile
      *            the most bytes an artifact may hold
      * @param bodyTime
-     *            as for {@link Mirrors}; a checksum file or signature gets less, since it may hold 64 KiB at most
+     *            as for {@link Mirrors}; a checksum file, a signature or metadata gets a minute, since it may hold 1
+     *            MiB at most
      */
     public MavenRepository(final Repository repository, final long largestFile, final RefusalListener listener,
             final Duration bodyTime) throws GeneralSecurityException, IOException {

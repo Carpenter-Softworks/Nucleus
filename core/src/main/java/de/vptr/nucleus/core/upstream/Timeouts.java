@@ -15,7 +15,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
  *            for each read of an answer
  * @param answer
  *            for everything up to the head of the final answer, redirects included; and again for all of a body for
- *            which at most 64 KiB are allowed
+ *            which at most 1 MiB is allowed
  * @param body
  *            for all of a body for which more is allowed
  */

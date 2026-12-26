@@ -35,6 +35,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.TestUpstream;
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
 /** How the metadata of a Maven repository is cached and fetched. */
@@ -42,7 +43,8 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 class MavenMetadataTest {
 
     static final String DOCUMENT = "<?xml version=\"1.0\"?>\n<metadata><groupId>g</groupId></metadata>\n";
-    private static final int LARGEST = 1 << 20;
+    /** No more than a small body: a mirror then gets a minute for it, not the time of a fill. */
+    private static final int LARGEST = UpstreamClient.SMALL_BODY;
 
     @ParameterizedTest
     @ValueSource(strings = { "", ".md5", ".sha1", ".sha256", ".sha384", ".sha512" })
