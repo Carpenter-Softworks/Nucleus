@@ -180,8 +180,9 @@ class ArchiveReaderTest {
     @Test
     void refusesTwoEntriesOfTheSameName() throws IOException {
         final var bytes = zip(List.of(Map.entry("a", ""), Map.entry("b", "")));
-        // ZipOutputStream refuses to write them, so the name in the second local header is patched
-        final var name = new String(bytes, ISO_8859_1).indexOf('b', new String(bytes, ISO_8859_1).indexOf('a') + 1);
+        // ZipOutputStream refuses to write them, so the name in the second local header is patched. It is found by its
+        // place: at some times of day a header's time holds the letter too.
+        final var name = new String(bytes, ISO_8859_1).indexOf("PK\3\4", 1) + ZipEntry.LOCHDR;
         bytes[name] = 'a';
         try (var archive = reader(bytes)) {
             assertEquals(Optional.of("a"), archive.next());
@@ -222,7 +223,8 @@ class ArchiveReaderTest {
     @Test
     void refusesNamesThatAreNotUtf8() throws IOException {
         final var bytes = zip(List.of(Map.entry("a", "")));
-        bytes[new String(bytes, ISO_8859_1).indexOf('a')] = (byte) 0xff;
+        // The name follows the local header. At some times of day the header's time holds the letter too.
+        bytes[ZipEntry.LOCHDR] = (byte) 0xff;
         try (var archive = reader(bytes)) {
             assertThrows(ZipException.class, archive::next);
         }
