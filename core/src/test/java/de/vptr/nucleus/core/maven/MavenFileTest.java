@@ -21,8 +21,15 @@ class MavenFileTest {
             "g/a/1/a-1.jar.sha512, SHA512, false", "g/a/1/a-1.jar.sha384, SHA384, false",
             "g/a/1/a-1.jar.SHA1, SHA1, false", "g/a/1/a-1.jar.asc, none, true", "g/a/1/a-1.jar.asc.sha1, SHA1, false",
             "g/a/1/a-1.jar.sha1.asc, none, true", "g/a/1-SNAPSHOT-2/a-1-SNAPSHOT-2.jar, none, false",
-            "g/SNAPSHOT/1/SNAPSHOT-1.jar, none, false", "g/a/1/a-1.sha1, SHA1, false" })
-    void servesFileOfRelease(final String path, final DigestAlgorithm checksum, final boolean signature) {
+            "g/SNAPSHOT/1/SNAPSHOT-1.jar, none, false", "g/a/1/a-1.sha1, SHA1, false",
+            "g/a/1/a-1-20261226.101500-3.jar, none, false", "g/a/1-SNAPSHOT/a-1-20260101.120000-1.jar, none, false",
+            "com/example/app/1.0-SNAPSHOT/app-1.0-20261226.101500-3.jar, none, false",
+            "com/example/app/1.0-SNAPSHOT/app-1.0-20261226.101500-12.pom, none, false",
+            "com/example/app/1.0-SNAPSHOT/app-1.0-20261226.101500-3-sources.jar, none, false",
+            "com/example/app/1.0-SNAPSHOT/app-1.0-20261226.101500-3.jar.sha1, SHA1, false",
+            "com/example/app/1.0-SNAPSHOT/app-1.0-20261226.101500-3.jar.asc, none, true",
+            "com/example/app/SNAPSHOT/app-20261226.101500-3.jar, none, false" })
+    void servesFileOfReleaseOrSnapshot(final String path, final DigestAlgorithm checksum, final boolean signature) {
         final var file = MavenFile.of(path).orElseThrow();
 
         assertEquals(path, file.path());
@@ -34,7 +41,19 @@ class MavenFileTest {
     @ValueSource(strings = { "", "a-1.jar", "a/1/a-1.jar", "g/a/1/a-1.jar/", "g/a/1/", "g/a/1/a-1", "g/a/1/a-1.",
             "g/a/1/a-1-", "g/a/1/a-1_x", "g/a/1/a-10.jar", "g/a/1/b-1.jar", "g/a/1/a-2.jar", "g/a/1/a.jar",
             "g/a/1/maven-metadata.xml", "g/a/maven-metadata.xml", "g/a/1-SNAPSHOT/a-1-SNAPSHOT.jar",
-            "g/a/1-snapshot/a-1-snapshot.jar", "g/a/1-SNAPSHOT/a-1-20260101.120000-1.jar",
+            "g/a/1-snapshot/a-1-snapshot.jar", "g/a/1-SNAPSHOT/a-1-SNAPSHOT.pom",
+            "g/a/1-snapshot/a-1-20261226.101500-3.jar", "g/a/1-Snapshot/a-1-20261226.101500-3.jar",
+            "g/a/1SNAPSHOT/a-1-20261226.101500-3.jar", "g/a/1.SNAPSHOT/a-1.20261226.101500-3.jar",
+            "a/SNAPSHOT/a-20261226.101500-3.jar", "g/a/2/a-1-20261226.101500-3.jar",
+            "g/a/1-SNAPSHOT/a-1-2026122.101500-3.jar", "g/a/1-SNAPSHOT/a-1-202612260.101500-3.jar",
+            "g/a/1-SNAPSHOT/a-1-20261226.10150-3.jar", "g/a/1-SNAPSHOT/a-1-20261226.1015000-3.jar",
+            "g/a/1-SNAPSHOT/a-1-20261226.101500.jar", "g/a/1-SNAPSHOT/a-1-20261226.101500-.jar",
+            "g/a/1-SNAPSHOT/a-1-20261226101500-3.jar", "g/a/1-SNAPSHOT/b-1-20261226.101500-3.jar",
+            "g/a/1-SNAPSHOT/a-2-20261226.101500-3.jar", "g/a/1-SNAPSHOT/a-20261226.101500-3.jar",
+            "g/a/1-SNAPSHOT/a-1-20261226.101500-3", "g/a/1-SNAPSHOT/a-1-20261226.101500-3.",
+            "g/a/1-SNAPSHOT/a-1-20261226.101500-3-", "g/a/1-SNAPSHOT/a-1-20261226.101500-3_x",
+            "g/a/1-SNAPSHOT/maven-metadata.xml",
+            "g/maven/metadata.xml-SNAPSHOT/maven-metadata.xml-20261226.101500-3.jar",
             "com/example/maven/metadata/maven-metadata.xml", "com/example/maven/metadata/maven-metadata.xml.sha1" })
     void servesNothingElse(final String path) {
         assertFalse(MavenFile.of(path).isPresent());
