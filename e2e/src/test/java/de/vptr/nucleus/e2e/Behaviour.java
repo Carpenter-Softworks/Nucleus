@@ -8,7 +8,16 @@ import java.util.Locale;
  */
 enum Behaviour {
 
-    PLAIN, CORRUPT, TRUNCATED, INTERRUPTED, MOVED;
+    /** The file as it is. */
+    PLAIN,
+    /** The file with one wrong byte in its second half. */
+    CORRUPT,
+    /** Half of the file, then the end of the connection, every time. */
+    TRUNCATED,
+    /** Like {@link #TRUNCATED} for the first request of a path, and like {@link #PLAIN} after it. */
+    INTERRUPTED,
+    /** A redirect to the same file under {@link #PLAIN} on the host {@code files}. */
+    MOVED;
 
     /** The first segment of the paths that are answered this way. */
     String segment() {

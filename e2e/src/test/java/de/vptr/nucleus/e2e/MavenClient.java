@@ -1,8 +1,6 @@
 package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,7 +12,10 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 /** One Maven version, in a container that stays up. Each build has a local repository of its own. */
-final class MavenClient implements AutoCloseable {
+final class MavenClient {
+
+    /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
+    static final String USER = "e2e-reader";
 
     private final GenericContainer<?> container;
     private final String service;
@@ -33,16 +34,16 @@ final class MavenClient implements AutoCloseable {
      * {@code NUCLEUS_TOKEN}, and into no file.
      */
     Build build(final String repository, final Library library, final Map<String, String> environment,
-            final String... options) throws IOException, InterruptedException {
+            final String option) throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
         final var server = Nucleus.RESTRICTED.equals(repository) ? """
                 <servers>
                   <server>
                     <id>nucleus</id>
-                    <username>ci</username>
+                    <username>%s</username>
                     <password>${env.NUCLEUS_TOKEN}</password>
                   </server>
-                </servers>""" : "";
+                </servers>""".formatted(USER) : "";
         this.container.copyFileToContainer(Transferable.of("""
                 <settings>
                   <mirrors>
@@ -67,19 +68,10 @@ final class MavenClient implements AutoCloseable {
                   </build>
                 </project>
                 """.formatted(library.element("extension"))), directory + "/pom.xml");
-        final var command =
-                new ArrayList<>(List.of("timeout", "120", "mvn", "-B", "-ntp", "-s", directory + "/settings.xml", "-f",
-                        directory + "/pom.xml", "-Dmaven.repo.local=" + directory + "/repository"));
-        command.addAll(List.of(options));
-        command.add("validate");
+        final var command = new String[] { "timeout", "120", "mvn", "-B", "-ntp", "-s", directory + "/settings.xml",
+                "-f", directory + "/pom.xml", "-Dmaven.repo.local=" + directory + "/repository", option, "validate" };
         return Build.run(this.service, this.container,
-                ExecConfig.builder().command(command.toArray(String[]::new)).envVars(environment).build(),
-                directory + "/repository/");
-    }
-
-    @Override
-    public void close() {
-        this.container.close();
+                ExecConfig.builder().command(command).envVars(environment).build(), directory + "/repository/");
     }
 
     /** A finished build: Maven's exit code and output, which names the version first, and its local repository. */

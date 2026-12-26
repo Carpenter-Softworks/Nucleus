@@ -20,7 +20,7 @@ import org.testcontainers.utility.MountableFile;
  * The container that runs {@link UpstreamServer}, as {@code upstream} and {@code files}, with a key and a certificate
  * made for this run.
  */
-final class Upstream implements AutoCloseable {
+final class Upstream {
 
     private static final String FILES = "/srv/files/";
 
@@ -77,11 +77,6 @@ final class Upstream implements AutoCloseable {
     /** Returns the server's certificate as PEM. */
     String certificate() {
         return this.certificate;
-    }
-
-    @Override
-    public void close() {
-        this.container.close();
     }
 
     private static void keytool(final Path store, final String password, final String... arguments)

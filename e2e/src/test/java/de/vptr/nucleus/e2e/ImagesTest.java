@@ -18,7 +18,7 @@ class ImagesTest {
     private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
 
     @Test
-    void listsSixImagesPinnedByTagAndDigest() {
+    void listsImagesPinnedByTagAndDigest() {
         final var images = Images.all();
 
         assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4"), images.keySet());
