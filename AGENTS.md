@@ -159,8 +159,11 @@ No gate builds or starts it, and most of its settings fail without a message
 when they are lost, those that make nucleus believe only its proxy included.
 After a change there, a new digest included, and after a devkit bump, which can
 change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
-the checks there and report their output. Only the proxy publishes a port, and
-only it and nucleus join `front`.
+the checks there and report their output. Those of `deploy/checks/` are among
+them: `baseline` has to pass, and `encode` has to fail in `wrong` and `short`,
+or the checks notice nothing. Their upstream is `Upstream.java`, which the host
+compiles and the nucleus image runs, so that they add no image to keep current.
+Only the proxy publishes a port, and only it and nucleus join `front`.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties`: change both. A security release of

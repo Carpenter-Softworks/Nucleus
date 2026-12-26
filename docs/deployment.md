@@ -280,9 +280,52 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 The checks do not cover every setting. Read a change to the Caddyfile or to
 `compose.yaml` closely.
 
-Content through the proxy, such as cut-off downloads and ranges, is not tested
-yet. That is part of
-[#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22).
+What the proxy does with content, such as cut-off downloads and ranges, has
+[checks of its own](#check-content-through-the-proxy).
+
+## Check content through the proxy
+
+Run these after a change to the Caddyfile, to `compose.yaml` or to the proxy's
+image, and after a devkit bump. They start a stack of their own, the compose
+project `nucleus-check`, from the tracked files in `deploy/` and the
+application as `make install` left it. Its upstream is a program that
+misbehaves on purpose. They leave your installation alone, but they need port
+443 on 127.0.0.1, which an installation on this machine takes if it has no
+`PROXY_ADDRESS`.
+
+They also need `javac` of JDK 25, a `curl` with HTTP/2, and half a gigabyte
+under `deploy/checks/work/`, where everything they write goes. In the top
+directory of the checkout:
+
+```sh
+deploy/checks/up.sh baseline &&
+  deploy/checks/checks.sh baseline
+deploy/checks/down.sh
+```
+
+This takes about five minutes and ends with one line for each check, which has
+to say `PASS`:
+
+- `start`: the stack is healthy, an unknown host gets a 421, and a `.jar` and a
+  `.pom` arrive whole.
+- `wrong`: content that does not match its checksum never looks like a whole
+  file. Over HTTP/2, 1.1 and 1.0, with and without `--compressed`, every
+  download ends with an error of curl or without a 200.
+- `short`: the same for an upstream that closes after half of a file.
+- `cache`: every request reaches nucleus, so the proxy keeps nothing.
+- `range`: a range of content that is still arriving gets all of it with a 200
+  and `no-store`, and afterwards a 206.
+- `silence`: an answer whose first byte comes after 80 seconds arrives whole.
+- `busy`: nucleus's 503 with `Retry-After` reaches the client.
+
+`up.sh encode` and `checks.sh encode` do the same with `encode gzip zstd` added
+to the Caddyfile of that stack. `wrong` and `short` then have to say `FAIL`, for
+a `.pom` over HTTP/1.0 with `--compressed`: the proxy compresses it and drops
+its length, so curl takes the cut-off file for a whole one. This shows that the
+checks notice, and it is why the Caddyfile does not compress.
+
+Tried on 2026-12-26 with Caddy 2.11.9 and curl 8.14.1: `baseline` passed, and
+`encode` failed in just that way.
 
 ## Health
 
