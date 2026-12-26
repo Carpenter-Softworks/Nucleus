@@ -1512,16 +1512,16 @@ Rejected:
 
 Consequences: a restart fails builds that are downloading, and what had arrived
 is fetched again. A fill that the interrupt ended is logged with it, or with the
-index as the reason if a statement was interrupted. A download from a stored
-file leaves no line, nor does a fill that was given up while it waited for a
-place. The interrupts go out one after another, and one that meets an fsync
-returns only after it. A fill that gets its interrupt late for that reason, or
-that does not notice it, such as one waiting for DNS, delays the stop by up to
-five seconds; if it goes on, it fails when the connections close under it, and
-the log then blames the upstream. An interrupted publication can leave a file
-without an entry, which the next start deletes. PostgreSQL can still carry out a
-statement that the interrupt ended for nucleus, also after the lock is free: an
-entry without its file counts as a miss
+index as the reason if a statement was interrupted. Not every download that a
+stop breaks off leaves a line: one from a stored file does not. The interrupts
+go out one after another, and one that meets an fsync returns only after it. A
+fill that gets its interrupt late for that reason, or that does not notice it,
+such as one waiting for DNS, delays the stop by up to five seconds. One whose
+interrupt has not come by then goes on, and if a request of it fails as the
+connections close, the log blames the upstream. An interrupted publication can
+leave a file without an entry, which the next start deletes. PostgreSQL can
+still carry out a statement that the interrupt ended for nucleus, also after the
+lock is free: an entry without its file counts as a miss
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
 A recorded first use stays. Quarkus sets no limit on the stop as a whole; if it
 hangs, Docker kills the process, which is safe like a crash.

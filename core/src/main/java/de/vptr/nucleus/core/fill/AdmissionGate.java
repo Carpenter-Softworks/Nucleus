@@ -68,8 +68,8 @@ final class AdmissionGate {
                 nanos = this.left.awaitNanos(nanos);
                 checkWanted(givenUp);
             }
-            // No wait tells: one that is woken and interrupted together can return as woken, and with a place at once
-            // there is none.
+            // A wait need not tell: one that is woken and interrupted together can return as woken, and with a place at
+            // once there is none.
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedIOException(INTERRUPTED);
             }

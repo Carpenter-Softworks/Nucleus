@@ -198,10 +198,10 @@ class AdmissionGateTest {
             return assertInstanceOf(type, assertThrows(ExecutionException.class, this.admission::get).getCause());
         }
 
-        /** Ends the wait: only a waiter without a place can be interrupted. */
+        /** Ends the wait: only a waiter without a place can be interrupted, and only a wait gives this cause. */
         void assertWaiting() {
             this.thread.interrupt();
-            this.failure(InterruptedIOException.class);
+            assertInstanceOf(InterruptedException.class, this.failure(InterruptedIOException.class).getCause());
         }
     }
 }
