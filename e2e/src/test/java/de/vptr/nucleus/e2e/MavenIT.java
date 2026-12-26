@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,13 +19,12 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.testcontainers.containers.Network;
 
 /** Real Maven of each version against nucleus, with content that the tests generate. */
 class MavenIT {
@@ -32,26 +34,19 @@ class MavenIT {
     /** The clients by the service of their image. */
     private static final Map<String, MavenClient> CLIENTS = new LinkedHashMap<>();
 
-    private static Network network;
     private static Upstream upstream;
     private static Nucleus nucleus;
 
     @BeforeAll
     static void start() throws IOException, InterruptedException {
-        network = IsolatedNetwork.create();
+        // Nothing is stopped here: Ryuk removes the containers and the network when the
+        // test JVM ends, also after a start that failed half way.
+        final var network = IsolatedNetwork.create();
         upstream = new Upstream(network);
         nucleus = new Nucleus(network, upstream);
         for (final var version : versions()) {
             CLIENTS.put(version, new MavenClient(network, version));
         }
-    }
-
-    @AfterAll
-    static void stop() {
-        CLIENTS.values().forEach(MavenClient::close);
-        nucleus.close();
-        upstream.close();
-        network.close();
     }
 
     static List<String> versions() {
@@ -96,7 +91,7 @@ class MavenIT {
     @ParameterizedTest
     @MethodSource("versions")
     void cutsOffWhatTheUpstreamCutsShort(final String version) throws IOException, InterruptedException {
-        assertCutOff(version, Behaviour.TRUNCATED, "No content:");
+        assertCutOff(version, Behaviour.TRUNCATED, "No content: BrokenBodyException");
     }
 
     @ParameterizedTest
@@ -105,7 +100,8 @@ class MavenIT {
         final var library = published(new Library());
 
         final var first = client(version).build(Behaviour.INTERRUPTED.segment(), library, Map.of(), "-C");
-        final var last = first.exitCode() == 0 ? first : first.again();
+        assertNotEquals(0, first.exitCode(), first.output());
+        final var last = first.again();
 
         assertEquals(0, last.exitCode(), last.output());
         assertEquals(Optional.of(library.jarSha256()), last.sha256(library.jarPath()), last.output());
@@ -143,9 +139,17 @@ class MavenIT {
         assertNotEquals(0, refused.exitCode(), refused.output());
         assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),
                 refused.output());
-        final var log = nucleus.log();
+        // The line of the download that carried the token: without it, the log was read too early.
+        final var download = "\"GET /" + Nucleus.RESTRICTED + "/" + library.jarPath() + " HTTP/1.1\" 200 ";
+        final var log = logWith(download);
+        assertTrue(log.contains(download), version + ": " + download);
+        final var sha256 = Library.checksum("SHA-256", token.getBytes(StandardCharsets.US_ASCII));
+        final var login = Base64.getEncoder()
+                .encodeToString((MavenClient.USER + ":" + token).getBytes(StandardCharsets.US_ASCII));
         assertFalse(log.contains(token), version + ": the token was found");
-        assertFalse(log.contains(Nucleus.sha256(token)), version + ": the SHA-256 of the token was found");
+        assertFalse(log.contains(sha256), version + ": the SHA-256 of the token was found");
+        assertFalse(log.contains(login), version + ": the Basic login was found");
+        assertFalse(log.contains(MavenClient.USER), version + ": the user name was found");
     }
 
     private static MavenClient client(final String version) {
@@ -164,6 +168,19 @@ class MavenIT {
     }
 
     /**
+     * Returns nucleus's log once it holds each text, or as it is after five seconds: a line can follow the response.
+     */
+    private static String logWith(final String... texts) throws InterruptedException {
+        final var deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        var log = nucleus.log();
+        while (!Stream.of(texts).allMatch(log::contains) && System.nanoTime() < deadline) {
+            Thread.sleep(Duration.ofMillis(100));
+            log = nucleus.log();
+        }
+        return log;
+    }
+
+    /**
      * A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200. The
      * event is how nucleus's line about the jar starts.
      */
@@ -176,13 +193,13 @@ class MavenIT {
         assertNotEquals(0, build.exitCode(), build.output());
         assertTrue(build.output().contains("Premature end of Content-Length delimited message body"), build.output());
         assertEquals(Optional.empty(), build.sha256(library.jarPath()), build.output());
-        final var log = nucleus.log();
-        assertTrue(
-                log.lines().anyMatch(line -> line.contains(event) && line.contains("path=" + library.jarPath() + "]")),
-                version + ": " + event);
+        final var path = "path=" + library.jarPath() + "]";
         final var request = "\"GET /" + behaviour.segment() + "/" + library.jarPath() + " HTTP/1.1\" ";
-        final var answers = log.lines().filter(line -> line.contains(request)).toList();
-        assertFalse(answers.isEmpty(), version + ": " + request);
+        final var lines = logWith(path, request).lines().filter(line -> line.contains(library.jarPath())).toList();
+        assertTrue(lines.stream().anyMatch(line -> line.contains(event) && line.contains(path)),
+                version + ": " + lines);
+        final var answers = lines.stream().filter(line -> line.contains(request)).toList();
+        assertFalse(answers.isEmpty(), version + ": " + lines);
         assertTrue(answers.stream().allMatch(line -> line.contains(request + "200 ")), version + ": " + answers);
     }
 }

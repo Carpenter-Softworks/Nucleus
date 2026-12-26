@@ -102,11 +102,17 @@ final class UpstreamServer {
         }
         if (behaviour == Behaviour.CORRUPT) {
             content[content.length / 2] ^= 1;
+            half(content, out);
+            out.write(content, content.length / 2, content.length - content.length / 2);
+            return;
         }
         out.write(content);
     }
 
-    /** Sends half of the content, and pauses before the connection is closed. */
+    /**
+     * Sends the first half, then pauses, so that nucleus has most likely begun its answer before the rest, or the end,
+     * shows that the content is bad.
+     */
     private static void half(final byte[] content, final OutputStream out) throws IOException {
         out.write(content, 0, content.length / 2);
         out.flush();

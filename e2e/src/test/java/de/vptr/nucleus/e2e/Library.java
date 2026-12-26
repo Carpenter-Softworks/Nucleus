@@ -89,7 +89,8 @@ final class Library {
         return bytes.toByteArray();
     }
 
-    private static String checksum(final String algorithm, final byte[] content) {
+    /** Returns the digest of the content by this algorithm, in hex. */
+    static String checksum(final String algorithm, final byte[] content) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(content));
         } catch (final NoSuchAlgorithmException e) {
