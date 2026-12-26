@@ -772,7 +772,7 @@ class ConfigLoaderTest {
         final var login = config.repositories().get(4).upstreams().getFirst().credentials().orElseThrow();
         assertEquals("example-user", login.username());
         assertEquals("hunter2", login.password().reveal());
-        assertEquals(Set.of("/api/v4/projects/"),
+        assertEquals(Set.of("/api/v4/projects/42/packages/npm/", "/api/v4/projects/43/packages/npm/"),
                 config.repositories().get(2).upstreams().getFirst().credentialPaths());
         final var internal = config.repositories().getLast().upstreams().getFirst();
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
