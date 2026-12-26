@@ -12,11 +12,13 @@ upstream, and hosting your own packages is out of scope
 ## Status
 
 Pre-alpha. nucleus serves Maven repositories: release artifacts, snapshots,
-`maven-metadata.xml`, checksum files and signatures. The other formats can be
+`maven-metadata.xml`, checksum files and signatures. It serves the packages of
+npm registries to npm and pnpm, without `npm audit`: name the repository's
+`publicUrl` as `registry`, and see
+[operations](docs/operations.md#npm-and-pnpm). The other formats can be
 configured but are not served yet.
 
-To use it, name the repository's `publicUrl` as a mirror in Maven's
-`settings.xml`:
+For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 
 ```xml
 <mirror>
@@ -39,7 +41,7 @@ is seen only once it is over, also with `mvn -U`.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
-where Maven takes it from.
+where Maven and npm take it from.
 
 ## Building
 
