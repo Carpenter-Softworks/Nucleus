@@ -73,7 +73,7 @@ class NpmFileTest {
         assertEquals(upstream + "/1.0.0", tarball.upstreamPath());
         assertEquals("https://npm.example.org/npm/" + name + "/-/" + unscoped + "-1.0.0.tgz",
                 tarball.link(URI.create("https://npm.example.org/npm/")));
-        assertEquals(abbreviated, tarball.abbreviated());
+        assertEquals(abbreviated, tarball.listing());
     }
 
     @Test

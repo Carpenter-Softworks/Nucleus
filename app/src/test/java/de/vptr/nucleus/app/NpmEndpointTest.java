@@ -1,6 +1,5 @@
 package de.vptr.nucleus.app;
 
-import static de.vptr.nucleus.app.RepositoryEndpointTest.assertHeadOf;
 import static de.vptr.nucleus.app.RepositoryUpstream.ABBREVIATED;
 import static de.vptr.nucleus.app.RepositoryUpstream.FULL;
 import static de.vptr.nucleus.app.RepositoryUpstream.NPM;
@@ -39,7 +38,7 @@ import io.quarkus.test.junit.QuarkusTest;
 class NpmEndpointTest extends RepositoryTests {
 
     private static final byte[] CONTENT = randomBytes(1024);
-    /** What npm sends to install. */
+    /** What npm sends where it wants the abbreviated document, as for {@code npm outdated}. */
     private static final String INSTALL = "Accept: " + ABBREVIATED + "; q=1.0, application/json; q=0.8, */*";
 
     @Test
@@ -163,6 +162,16 @@ class NpmEndpointTest extends RepositoryTests {
             "/npm/one-version/-/one-version-1.0.0.tgz", "/npm/one-version/-/one-version-1%2E0%2E0.tgz" })
     void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
         this.assertDenied(path);
+    }
+
+    /** The rule for a package covers the representation that is stored under a path of its own. */
+    @Test
+    void refusesTheAbbreviatedDocumentOfDeniedPackage() throws IOException {
+        final var client = this.connect();
+        client.request("GET", "/npm/denied-package", INSTALL);
+
+        assertEquals("HTTP/1.1 403 Forbidden", client.response().status());
+        assertEquals(List.of(), this.upstream.paths());
     }
 
     @Test

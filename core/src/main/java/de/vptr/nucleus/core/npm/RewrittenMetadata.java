@@ -61,12 +61,6 @@ final class RewrittenMetadata extends InputStream {
     }
 
     @Override
-    public int read() throws IOException {
-        final var one = this.readNBytes(1);
-        return one.length == 0 ? -1 : Byte.toUnsignedInt(one[0]);
-    }
-
-    @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         var read = this.ready.read(buffer, offset, length);
         while (read < 0 && !this.ended) {
@@ -79,6 +73,12 @@ final class RewrittenMetadata extends InputStream {
             }
         }
         return read;
+    }
+
+    @Override
+    public int read() throws IOException {
+        final var one = new byte[1];
+        return this.read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
     }
 
     /** Closes the upstream's stream too, without reading the rest. */

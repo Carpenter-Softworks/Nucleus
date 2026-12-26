@@ -69,7 +69,8 @@ public final class NpmRepository implements Closeable {
 
     /**
      * Where a fill gets the file from: the first mirror that answers, which is asked for everything about it. A tarball
-     * whose document names no readable digest is advertised without one, which the store refuses for {@link #resource}.
+     * whose document names no digest that nucleus knows is advertised without one, which the store refuses for
+     * {@link #resource}.
      */
     public ContentSource source(final NpmFile file) {
         return () -> this.mirrors.ask(mirror -> switch (file) {
@@ -100,7 +101,7 @@ public final class NpmRepository implements Closeable {
 
     private UpstreamResponse tarball(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball) throws IOException {
         final var dist = this.dist(mirror, tarball);
-        // Both before the download, so that nothing is downloaded that could not be used.
+        // Both before the download, so that one that cannot be read costs none.
         final var digests = digests(mirror, dist);
         final var answer = mirror.get(url(mirror, dist), "*/*", this.largestFile);
         try {
@@ -118,7 +119,7 @@ public final class NpmRepository implements Closeable {
         if (single.isPresent()) {
             return single.get();
         }
-        final var listing = tarball.abbreviated();
+        final var listing = tarball.listing();
         try (var answer = mirror.get(listing.upstreamPath(), listing.accept(), this.largestFile)) {
             UpstreamResponse.requireContent(mirror, answer);
             return Dist.ofPackage(answer.body(), tarball.version()).orElseThrow(() -> {
@@ -129,8 +130,9 @@ public final class NpmRepository implements Closeable {
     }
 
     /**
-     * Empty if the mirror answers, but with no usable document of this version. A mirror that is unavailable, a 5xx or
-     * a 429 included, is asked nothing more, as with every request.
+     * Empty if the mirror answers with another status than 200, with a {@code Content-Encoding}, with another version
+     * or without a {@code dist} object. A mirror that is unavailable, a 5xx or a 429 included, is asked nothing more,
+     * as with every request.
      */
     private Optional<Dist> distOfVersion(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball)
             throws IOException {

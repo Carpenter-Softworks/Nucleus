@@ -52,7 +52,8 @@ public final class Mirrors implements Closeable {
          * As {@link UpstreamClient#get}, for a path below this mirror's URL.
          *
          * @param path
-         *            a canonical path relative to the repository, without a leading slash. It is sent as it is
+         *            a path relative to the mirror's URL, without a leading slash. It is sent as it is, so the caller
+         *            has escaped what needs it
          */
         public UpstreamAnswer get(final String path, final String accept, final long maxBytes) throws IOException {
             // Not URI.resolve, which reads "a:b/c" as a URL with the scheme "a". The mirror's URL ends in a slash.
