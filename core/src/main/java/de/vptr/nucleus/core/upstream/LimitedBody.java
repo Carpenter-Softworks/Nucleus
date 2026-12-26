@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.upstream;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future.State;
@@ -45,8 +46,13 @@ final class LimitedBody extends InputStream {
         try {
             read = this.content.read(buffer, offset, length);
         } catch (final IOException | RuntimeException e) {
-            throw new BrokenBodyException(this.host + ": "
-                    + (this.timer.state() == State.SUCCESS ? "the body took too long" : e.getClass().getSimpleName()));
+            final var text = this.host + ": " + e.getClass().getSimpleName();
+            // Not a broken body, which would let a stale copy stand in and blame the upstream.
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException(text);
+            }
+            throw new BrokenBodyException(
+                    this.timer.state() == State.SUCCESS ? this.host + ": the body took too long" : text);
         }
         this.count += Math.max(read, 0);
         if (this.count > this.maxBytes) {

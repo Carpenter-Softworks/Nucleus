@@ -17,8 +17,10 @@ public interface ContentSource {
      *
      * <p>
      * Both this call and the body need a timeout of their own for connecting and for each read: a fill checks its
-     * duration only between reads, so nothing else ends one that is stuck in here. It must not call {@link CacheFills}:
-     * the inner fill would wait for a place while the outer one holds one, and enough of those block each other.
+     * duration only between reads. Both must also end soon after an interrupt of the fill's thread, together with every
+     * thread they started, and with neither of the two exceptions that let a stale copy stand in: nucleus ended the
+     * download then, not the upstream. This must not call {@link CacheFills}: the inner fill would wait for a place
+     * while the outer one holds one, and enough of those block each other.
      *
      * @throws FillException
      *             if an upstream answers that the content does not exist, with 404 or 410: from

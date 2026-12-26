@@ -27,6 +27,8 @@ import java.util.function.Function;
  */
 final class AdmissionGate {
 
+    private static final String INTERRUPTED = "Interrupted before the fill had a place";
+
     private final FillLimits limits;
     private final Lock lock = new ReentrantLock();
     private final Condition left = this.lock.newCondition();
@@ -49,7 +51,8 @@ final class AdmissionGate {
      * @throws GivenUpException
      *             if the fill is given up
      * @throws InterruptedIOException
-     *             if the thread is interrupted while it waits; it stays interrupted
+     *             if the thread is interrupted before it has the place, also if it came interrupted; it stays
+     *             interrupted
      */
     void enter(final String client, final String upstream, final BooleanSupplier givenUp) throws IOException {
         var nanos = TimeUnit.NANOSECONDS.convert(this.limits.admissionWait());
@@ -65,9 +68,14 @@ final class AdmissionGate {
                 nanos = this.left.awaitNanos(nanos);
                 checkWanted(givenUp);
             }
+            // A wait need not tell: one that is woken and interrupted together can return as woken, and with a place at
+            // once there is none.
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException(INTERRUPTED);
+            }
             this.taken.add(new Place(client, upstream));
         } catch (final InterruptedException e) {
-            throw interrupted("Interrupted while waiting for a place for a fill", e);
+            throw interrupted(INTERRUPTED, e);
         } finally {
             this.lock.unlock();
         }

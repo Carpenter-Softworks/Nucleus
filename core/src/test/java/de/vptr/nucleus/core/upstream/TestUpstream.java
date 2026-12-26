@@ -239,7 +239,7 @@ public final class TestUpstream implements Closeable {
     }
 
     /** Waits until every connection accepted so far has ended. */
-    void awaitClosed() throws InterruptedException {
+    public void awaitClosed() throws InterruptedException {
         final var open = this.connections.get();
         assertTrue(this.ended.tryAcquire(open, 30, TimeUnit.SECONDS), "a connection is still open");
         this.ended.release(open);

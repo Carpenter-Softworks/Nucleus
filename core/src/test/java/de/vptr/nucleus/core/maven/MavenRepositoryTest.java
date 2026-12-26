@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -22,10 +24,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -192,6 +196,40 @@ class MavenRepositoryTest {
             latch.await();
         } catch (final InterruptedException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** The strong checksum files are asked for on threads of their own, which have to end with the fill's. */
+    @Test
+    void interruptWhileWaitingForTheChecksumsEndsBothRequests() throws Exception {
+        final var asked = new CountDownLatch(2);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var path = requested(head);
+            if (path.endsWith(".sha512") || path.endsWith(".sha256")) {
+                // No answer. The server goes on to read from the connection, and so sees the client close it.
+                asked.countDown();
+            } else {
+                TestUpstream.send(out, file(CONTENT));
+            }
+        }); var repository = repository(server, 1000, "/one/", "/two/")) {
+            final var failure = new CompletableFuture<Exception>();
+            final var interrupted = new AtomicBoolean();
+            final var thread = Thread.ofVirtual().start(() -> {
+                final var thrown = assertThrows(Exception.class, () -> repository.source(ARTIFACT).fetch());
+                interrupted.set(Thread.currentThread().isInterrupted());
+                failure.complete(thrown);
+            });
+
+            assertTrue(asked.await(10, TimeUnit.SECONDS));
+            thread.interrupt();
+
+            // The client's own limits for an answer are 30 s and more, so none of them is what ends it.
+            final var thrown = failure.get(5, TimeUnit.SECONDS);
+            assertEquals(InterruptedIOException.class, thrown.getClass(), thrown.toString());
+            assertTrue(interrupted.get());
+            // Those of the artifact and of both checksum files.
+            assertTimeoutPreemptively(Duration.ofSeconds(5), server::awaitClosed);
+            assertEquals(List.of("/one/" + JAR, "/one/" + JAR + ".sha512", "/one/" + JAR + ".sha256"), paths(server));
         }
     }
 

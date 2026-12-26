@@ -98,7 +98,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
             this.server.setExecutor(this.threads);
             this.server.createContext("/", this::handle);
             this.server.start();
-            Files.createDirectory(this.directory.resolve("store"));
+            Files.createDirectory(this.store());
             return Map.of("nucleus.config.file", this.configuration().toString());
         } catch (final IOException | GeneralSecurityException | InterruptedException e) {
             throw new IllegalStateException(e);
@@ -121,6 +121,11 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The store directory that the configuration names. */
+    Path store() {
+        return this.directory.resolve("store");
     }
 
     /** Answers requests for this path as the handler does. */
@@ -265,7 +270,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           quota: 1 GiB
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                        upstream.formatted("restricted"), upstream.formatted("npm"), this.directory.resolve("store"),
+                        upstream.formatted("restricted"), upstream.formatted("npm"), this.store(),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),

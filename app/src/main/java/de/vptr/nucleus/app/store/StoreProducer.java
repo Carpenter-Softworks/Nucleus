@@ -6,6 +6,8 @@ import java.nio.channels.FileLock;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
@@ -25,8 +27,8 @@ import io.quarkus.runtime.Startup;
 
 /**
  * Provides the configured store. It is opened during the start, after the database migration and before the port opens,
- * and a store that cannot be opened stops the start. A lock on its directory, held until the application ends, keeps a
- * second nucleus out.
+ * and a store that cannot be opened stops the start. A lock on its directory keeps a second nucleus out. It is freed
+ * when the application ends, but only if no thread of {@link StoreThreads} is left, or else it goes with the process.
  */
 @Singleton
 public class StoreProducer {
@@ -36,7 +38,16 @@ public class StoreProducer {
 
     private static final Logger LOG = Logger.getLogger(StoreProducer.class);
 
+    // Every lock file that is open. One that a stop leaves to the process has nothing else that refers to it once this
+    // bean is gone, and a garbage collection of the channel would free the lock.
+    private static final Set<FileChannel> OPEN = ConcurrentHashMap.newKeySet();
+
+    private final StoreThreads threads;
     private Optional<FileChannel> lockFile = Optional.empty();
+
+    StoreProducer(final StoreThreads threads) {
+        this.threads = threads;
+    }
 
     @Produces
     @Singleton
@@ -67,8 +78,10 @@ public class StoreProducer {
 
     @PreDestroy
     void release() throws IOException {
-        if (this.lockFile.isPresent()) {
+        // Never waits: StoreThreads.end did, at a stop.
+        if (this.lockFile.isPresent() && this.threads.shut()) {
             this.lockFile.get().close();
+            OPEN.remove(this.lockFile.get());
         }
     }
 
@@ -81,6 +94,7 @@ public class StoreProducer {
             final var channel =
                     FileChannel.open(directory.resolve("lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
             this.lockFile = Optional.of(channel);
+            OPEN.add(channel);
             lock = channel.tryLock();
         } catch (final IOException e) {
             throw new IOException("store.directory: must be an existing directory in which nucleus can create and lock "

@@ -92,12 +92,13 @@ final class FedUpstream extends InputStream implements ContentSource {
         return new UpstreamResponse(this, this.length, Optional.empty(), this.advertised);
     }
 
+    /** An interrupt ends the wait for a step as it ends a read of a real body. */
     @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         try {
             return this.steps.take().read(buffer, offset);
         } catch (final InterruptedException e) {
-            throw new IllegalStateException(e);
+            throw AdmissionGate.interrupted("Interrupted while reading", e);
         }
     }
 

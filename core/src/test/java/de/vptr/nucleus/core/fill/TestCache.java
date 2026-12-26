@@ -234,6 +234,16 @@ final class TestCache implements Executor {
         await(() -> this.fills.waitingThreads() == count);
     }
 
+    /** Interrupts every fill, as a stop does. */
+    void interruptFills() {
+        this.threads.forEach(Thread::interrupt);
+    }
+
+    /** Interrupts the fill started last, and no other. */
+    void interruptLastFill() {
+        this.threads.getLast().interrupt();
+    }
+
     /** Waits until the fill started last waits for a place, the one thing a fill waits for with a time limit. */
     void awaitQueued() {
         await(() -> this.threads.getLast().getState() == Thread.State.TIMED_WAITING);

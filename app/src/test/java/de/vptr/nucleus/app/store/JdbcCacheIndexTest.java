@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
@@ -491,6 +492,31 @@ class JdbcCacheIndexTest {
         }
     }
 
+    /** A stop interrupts the fills, which must not sit out the limit of a statement that waits. */
+    @Test
+    void interruptEndsWaitingStatement() throws Exception {
+        try (var locking = this.dataSource.getConnection(); var statement = locking.createStatement()) {
+            locking.setAutoCommit(false);
+            statement.execute("LOCK TABLE cache_entry IN ACCESS EXCLUSIVE MODE");
+            final var outcome = new CompletableFuture<Optional<CacheEntry>>();
+            // Virtual, as a fill's thread: an interrupt does not end a platform thread's read from a socket.
+            final var lookup = Thread.startVirtualThread(() -> {
+                try {
+                    outcome.complete(this.index.find(this.key));
+                } catch (final IOException e) {
+                    outcome.completeExceptionally(e);
+                }
+            });
+            this.awaitWaitingStatement();
+            lookup.interrupt();
+            assertTrue(lookup.join(Duration.ofSeconds(3)));
+            final var failure = assertThrows(ExecutionException.class, outcome::get);
+            assertInstanceOf(SQLException.class, assertInstanceOf(IOException.class, failure.getCause()).getCause());
+            locking.rollback();
+        }
+        assertEquals(Optional.empty(), this.index.find(this.key));
+    }
+
     /** The pool looks after idle connections itself, and must not wait for a silent server without a limit either. */
     @Test
     void returnedConnectionKeepsLimitForSilentServer() throws Exception {
@@ -546,6 +572,22 @@ class JdbcCacheIndexTest {
                     log.entries());
         }
         assertEquals(outdated, this.accessedAt(this.key));
+    }
+
+    /** Returns once a statement waits for a lock on the entries. */
+    private void awaitWaitingStatement() throws SQLException, InterruptedException {
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.prepareStatement(
+                        "SELECT FROM pg_locks WHERE NOT granted AND relation = 'cache_entry'::regclass")) {
+            while (true) {
+                try (var waiting = statement.executeQuery()) {
+                    if (waiting.next()) {
+                        return;
+                    }
+                }
+                Thread.sleep(10);
+            }
+        }
     }
 
     private static String newSchema() {
