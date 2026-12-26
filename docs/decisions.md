@@ -1571,9 +1571,10 @@ fail with a 502; Maven 3.10.2 and later try again for 30 seconds. A document
 that is whole but old or wrong is not noticed. Metadata above 1 MiB is not
 served until a release raises the limit, and neither is metadata with a DOCTYPE
 or an entity that XML does not define. Repositories that keep only `-SNAPSHOT`
-names are not supported. A deny rule that names only a checksum file of metadata
-has no effect: the rule for the metadata covers both. Maven 4 and Gradle were
-not measured.
+names are not supported
+([#86](https://github.com/Carpenter-Softworks/Nucleus/issues/86)). A deny rule
+that names only a checksum file of metadata has no effect: the rule for the
+metadata covers both. Maven 4 and Gradle were not measured.
 
 If the copy is replaced after a client got the document and before it gets the
 checksum, the two do not fit, and Maven asks for both once more. Metadata that
@@ -1589,3 +1590,13 @@ names for [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61) can
 happen now: a client without a free place that starts a refresh leaves everyone
 who joins it with the old copy, and one that takes all the pending places turns
 metadata that is due into a 503.
+
+A later mirror's metadata is taken as it comes, because `upstreams` lists
+mirrors of the same content
+([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)):
+while the first one cannot be reached or answers 5xx or 429, a mirror that lags
+sends builds back to older versions, and a hostile one can list versions that
+were never published. The checksum comes from the same mirror and does not help.
+This is accepted, and the log names the host. Keeping the stored copy instead
+would hold new versions back although a mirror answers, and comparing dates
+would mean acting on what the document says.
