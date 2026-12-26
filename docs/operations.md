@@ -94,8 +94,8 @@ you change the configuration.
   files from the publisher's own server. If one of them does not match there
   either, the published checksum is wrong, and no setting admits the file.
   Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
-  line always names the first mirror, also where one of the others sent the
-  file.
+  line names the first mirror, also where one of the others sent the file; only
+  for an NVD feed does the reason start with the mirror that sent it.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -108,9 +108,9 @@ you change the configuration.
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
   and a copy that is kept logs this line up to once a minute. Release files that
-  are stored are not asked for again, and neither is an NVD feed under its
-  date, so they are still served until you
-  [deny them](#denying-a-package-or-a-file).
+  are stored are not asked for again, so they are still served until you
+  [deny them](#denying-a-package-or-a-file). A stored NVD feed is not asked for
+  again under its date either, and is served for as long as its `.meta` is.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -131,8 +131,9 @@ Clients then get a 403.
   `.meta` is an entry of its own, and nucleus still asks the upstream for it
   while only the feed is denied: it reads the `.meta` before it looks for the
   feed. So an entry for the `.meta` alone refuses the feed too. And while the
-  `.meta` is neither stored nor to be had, a request for a denied feed gets
-  that failure, a 404, 502 or 503, instead of the 403, and logs no denial.
+  `.meta` cannot be fetched and no stored copy may stand in, a request for a
+  denied feed gets that failure, a 404, 502 or 503, instead of the 403, and logs
+  no denial.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -318,8 +319,7 @@ repository anonymous that ever had an upstream with `credentials`,
 
 Stored release files need no upstream. Content that can change, such as an
 index, a tag or the `.meta` of an NVD feed, is asked for again once its `ttl` is
-over. For as long as `maxStale`
-allows, clients get the copy that nucleus has if
+over. For as long as `maxStale` allows, clients get the copy that nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
@@ -372,11 +372,12 @@ alone, it asks for names that NVD does not have. No other client was tried.
 
 A `.meta` is asked for again once its `ttl` is over. A feed is downloaded when
 it is first asked for under the date in its `.meta`, and not again while it is
-stored: so after the date has changed, after it was evicted and after it was
-refused. The log and the database name it by its file name and that date, such
-as `nvdcve-2.0-2024.json.gz/2026-12-25T08:02:30Z`. Feeds of earlier dates stay
-until the room is needed. A stored feed is found through its `.meta` alone:
-while that is neither stored nor to be had, the feed gets the same failure.
+stored. So it is downloaded again after the date has changed, after it was
+evicted and after it was refused. The log and the database name it by its file
+name and that date, such as `nvdcve-2.0-2024.json.gz/2026-12-25T08:02:30Z`.
+Feeds of earlier dates stay until the room is needed. A stored feed is found
+through its `.meta` alone: while that cannot be fetched and no stored copy may
+stand in, the feed gets the same failure.
 
 Each feed is checked against the `.meta` that the same mirror sends just before
 it, by its length and by the SHA-256 of its unpacked content. A feed that does
@@ -387,11 +388,12 @@ line says why:
   another length than the `.meta` names, twice in a row. Most likely the
   upstream was replacing its files, and a later request succeeds.
 - **"a feed of another length than its .meta names":** the same for a feed that
-  declared no length, so that the download had begun and broke off. It is not
-  asked for a second time; a later request is.
+  declared no length, which nucleus notices only while it downloads it. It does
+  not ask a second time; the next request does.
 - **"a feed older than the .meta that is stored":** this mirror is behind the
   one that the stored `.meta` came from. It passes once this mirror has caught
-  up, or once the mirror in front of it sends its feed again.
+  up, once the mirror in front of it sends its feed again, or once the `.meta`
+  itself is refreshed from this mirror.
 - **"not the .meta that was asked for":** the answer does not name a date, a
   size and a SHA-256 as NVD's files do. Some servers answer with a web page.
 - **"Security event" with "a damaged GZIP", or with "The content has" and two
@@ -399,9 +401,10 @@ line says why:
   `.meta` names. If it stays that way, check the upstream by hand.
 - **"A GZIP header with optional fields", or "Larger than the 2147483648 bytes
   allowed":** the file is not a GZIP as this version reads it, or it is larger
-  than 2 GiB, packed or unpacked. A mirror that packs the feeds itself causes
-  the first, since `gzip` stores the name of the file in the header; so can a
-  file that is no feed. If NVD's own files do it, a newer nucleus is needed.
+  than 2 GiB, packed or unpacked. A mirror that packs the feeds itself can cause
+  the first, since `gzip` stores the name of a file it packs in the header; so
+  can a file that is no feed. If NVD's own files do it, a newer nucleus is
+  needed.
 
 To check a feed by hand, compare the SHA-256 of its unpacked content with the
 `sha256` line of its `.meta`, case aside. That is not the digest that

@@ -1038,12 +1038,13 @@ failure that takes longer than five seconds, such as a 403, a wrong digest or a
 removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
-its timeout. Stored release files, and NVD's feeds under their date, are not
-asked for again, so a takedown does not reach them; stopping those takes a deny
-rule
-([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
-Every refresh downloads all of the content. Clients are not told that content is
-stale.
+its timeout. Stored release files are not asked for again, so a takedown does
+not reach them; stopping those takes a deny rule
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+stored NVD feed is not asked for again under its date either, and is served for
+as long as its `.meta` is
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). Every refresh
+downloads all of the content. Clients are not told that content is stale.
 
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
@@ -1051,7 +1052,8 @@ instead, what it has replaces the copy, even if it is older, for as long as the
 first one is blocked. A stale path on which the upstream keeps failing can win
 the one try after each pause and start the next one, which keeps the others
 stale. A clock that is set back makes copies seem younger, and those from after
-the new time count as expired, Maven's checksum files and signatures included.
+the new time count as expired, Maven's checksum files and signatures and NVD's
+feeds included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1549,20 +1551,20 @@ Rejected:
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
-is behind the stored `.meta`, and while an upstream has replaced only one of
-the two files and declares the feed's length; without a declared length the
-download breaks off instead. A stored feed is served only through a `.meta`:
-while none is stored and none can be fetched, the feed gets that refusal. Feeds
-of old dates stay until they are evicted.
+is behind the stored `.meta`, and while an upstream has replaced only one of the
+two files and no feed is stored under the date. A stored feed is served only
+through a `.meta`: while none can be fetched and no stored copy may stand in,
+the feed gets that refusal. Feeds of old dates stay until they are evicted.
 
 The date alone names a feed. If the upstream moves on before a feed is stored,
 the newer one is stored under the older date and downloaded once more later, so
 a client can get a feed that is newer than the `.meta` it read. A later mirror
 that lags can replace a `.meta` with an older one, and the feed of that older
 date is served then. The hash in the stored `.meta` is compared with nothing: if
-a `.meta` of the same date names another hash, as another mirror's can, the
-feed that is stored is served beside it, and a mirror's feed of that date is
-stored whatever its hash. The hash finds damage, not a mirror that lies.
+a `.meta` of the same date names another hash, as another mirror's can, the feed
+that is stored is served beside it, and a mirror's feed of that date is stored
+if it fits that mirror's own `.meta`, whatever the stored one names. The hash
+finds damage, not a mirror that lies.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
 release. A request for a denied feed still reads its `.meta` first: a rule on
