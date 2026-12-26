@@ -8,10 +8,10 @@ import java.util.stream.Collectors;
 final class CredentialPaths {
 
     /**
-     * No leading slash, a character outside printable ASCII or a space, one of {@code %;?#\}, an empty segment or a dot
-     * segment.
+     * No leading slash, a character outside printable ASCII or a space, one of {@code %*;?#\}, an empty segment or a
+     * dot segment. A {@code *} would stand for itself alone, and a rule that matches nothing gives no sign.
      */
-    private static final Pattern BAD = Pattern.compile("^(?!/)|[^!-~]|[%;?#\\\\]|//|/\\.\\.?(/|$)");
+    private static final Pattern BAD = Pattern.compile("^(?!/)|[^!-~]|[%*;?#\\\\]|//|/\\.\\.?(/|$)");
 
     private CredentialPaths() {
     }
@@ -29,8 +29,8 @@ final class CredentialPaths {
     private static String path(final YamlNode node) {
         final var path = node.text();
         if (BAD.matcher(path).find()) {
-            throw node.error("must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash "
-                    + "and without an empty or a dot segment, a space, an invisible character or any of %;?#\\");
+            throw node.error("must be a path on the upstream's host, such as /api/v4/projects/, in printable ASCII, "
+                    + "with a leading slash and without an empty or a dot segment, a space or any of %*;?#\\");
         }
         return path.endsWith("/") ? path : path + "/";
     }

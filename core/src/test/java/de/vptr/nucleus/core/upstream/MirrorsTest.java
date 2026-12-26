@@ -135,9 +135,12 @@ class MirrorsTest {
 
     /** A mirror at {@code /base/} with a login, which also goes below {@code /files/}. */
     private static Upstream withLogin(final TestUpstream server) {
-        return new Upstream(server.url("up.test", "/base/"),
-                Optional.of(new Credentials("user", new Secret("password"))), Set.of("/files/"), Set.of(),
-                TestUpstream.loopback(), List.of(TestUpstream.certificate()));
+        return withLogin(server, "/base/", "/files/");
+    }
+
+    private static Upstream withLogin(final TestUpstream server, final String path, final String also) {
+        return new Upstream(server.url("up.test", path), Optional.of(new Credentials("user", new Secret("password"))),
+                Set.of(also), Set.of(), TestUpstream.loopback(), List.of(TestUpstream.certificate()));
     }
 
     /** Every link is fetched, with or without the login. */
@@ -169,6 +172,11 @@ class MirrorsTest {
             /base/%00/pkg.tgz                                | true  | false
             /base/a%20b.tgz                                  | true  | false
             /base/%C3%A9.tgz                                 | true  | false
+            /base%2fpkg.tgz                                  | true  | false
+            /files%2F7/pkg-1.0.0.tgz                         | true  | false
+            /base/..%3felsewhere/pkg.tgz                     | true  | false
+            /base/..%23elsewhere/pkg.tgz                     | true  | false
+            /base/a%3fb.tgz                                  | true  | false
             """)
     void sendsTheLoginWithLinkOnlyBelowItsPaths(final String path, final boolean byOrigin, final boolean login)
             throws IOException, GeneralSecurityException {
@@ -180,6 +188,21 @@ class MirrorsTest {
             assertEquals(login, server.requests().getFirst().contains("Authorization: Basic "));
             assertTrue(server.requests().getFirst().startsWith("GET " + path + " HTTP/1.1\r\n"));
             assertTrue(server.requests().getFirst().contains("Accept: text/plain\r\n"));
+        }
+    }
+
+    /** A later mirror goes by its own paths, not by those of the first. */
+    @ParameterizedTest
+    @CsvSource({ "/other/pkg.tgz, true", "/own/pkg.tgz, true", "/base/pkg.tgz, false", "/files/pkg.tgz, false" })
+    void sendsTheLoginOfLaterMirrorOnlyBelowItsOwnPaths(final String path, final boolean login)
+            throws IOException, GeneralSecurityException {
+        try (var down = TestUpstream.answering(response(503, "", "Content-Length: 0"));
+                var server = TestUpstream.answering(ok("content"));
+                var mirrors = mirrors(withLogin(down), withLogin(server, "/other/", "/own/"));
+                var answer = mirrors.ask(mirror -> mirror.get((mirror.first() ? down : server).url("up.test", path),
+                        "*/*", 100, true))) {
+            assertEquals("content", text(answer));
+            assertEquals(login, server.requests().getFirst().contains("Authorization: Basic "));
         }
     }
 
