@@ -140,6 +140,25 @@ repositories:
       - '@example-scope'
       - compromised-package/1.4.2
 
+  # A registry whose documents link the tarballs outside its own path, as the
+  # registry of a GitLab group does.
+  npm-internal:
+    format: npm
+    publicUrl: https://npm-internal.example.org/
+    access: [ci]
+    upstreams:
+      - url: https://gitlab.example.org/api/v4/groups/7/-/packages/npm/
+        credentials:
+          username: example-user
+          password: {env: NPM_INTERNAL_TOKEN}
+        # Optional: further paths on this host. The login goes with a download
+        # link from a document of this upstream only below `url` or one of
+        # them; any other link is fetched without it. Name no more than the
+        # registry's links need: whoever can make its documents name a link
+        # gets through nucleus what the login may read below these paths.
+        credentialPaths:
+          - /api/v4/projects/
+
   pypi:
     format: pypi
     publicUrl: https://pypi.example.org/

@@ -339,13 +339,20 @@ a registry:
 - **No document of a single version,** such as `lib/latest`. pnpm asks for it
   when it adds a package without a version while `minimumReleaseAge` is 0, and
   fails with the 404. `pnpm add lib@latest`, or a version or range, works.
-- **Lockfiles name nucleus.** The links in a package's document are built from
-  `publicUrl`, and npm writes them to `package-lock.json`. With such a lockfile,
-  `npm ci` fails where nucleus cannot be reached, also with the public registry
-  configured there. Set `omit-lockfile-registry-resolved=true` in the `.npmrc`
-  of those who write the lockfile: npm then leaves the links out, keeps the
-  checksums and asks the configured registry, for each package's document too
-  when it runs `npm ci`. pnpm's lockfile holds no links.
+- **Lockfiles name nucleus, or need its documents.** The links in a package's
+  document are built from `publicUrl`, and npm writes them to
+  `package-lock.json`. With such a lockfile, `npm ci` asks only for the
+  tarballs, and nucleus serves a stored tarball however long the upstream is
+  down. It fails where nucleus cannot be reached, also with the public registry
+  configured there. With `omit-lockfile-registry-resolved=true` in the `.npmrc`
+  of those who write the lockfile, npm leaves the links out, keeps the checksums
+  and asks the configured registry, so the lockfile works with any registry.
+  `npm ci` then needs each package's document too. While the upstream is down,
+  nucleus serves a document only until `maxStale` is over: after that, `npm ci`
+  fails with a 502 although every tarball is stored. It also fails for a package
+  whose document nucleus refuses. Whoever uses the setting sets `maxStale` to
+  the longest outage that builds have to get through. pnpm's lockfile holds no
+  links.
   A lockfile from elsewhere whose links name `registry.npmjs.org` works: npm
   asks the configured registry for those. One that names a file without its
   version, such as `express-3.0.0rc3.tgz`, gets a 404 for it.
@@ -358,11 +365,23 @@ a registry:
   public registry.
 
 A tarball is fetched from the link that the registry's document names. If the
-upstream has `credentials`, nucleus sends them with every link on the upstream's
-own host that a document from that host names, wherever there it points. So give
-that login no more than this repository needs to read. A link in a document that
-a redirect to another host produced gets no login: if such a tarball needs one,
-it fails with a 502, and the line that starts with "No content" names the 401.
+upstream has `credentials`, nucleus sends them with a link only if a document
+from the upstream's own host names it and it lies below the upstream's `url` or
+a path in its `credentialPaths`. Any other link is fetched without the login,
+and a private tarball then fails as the registry answers such a request: with a
+502 after its 401 or 403, where the line that starts with "No content" names the
+status, or with a 404 after its 404.
+
+- A registry that keeps its tarballs outside its own path needs that path in
+  `credentialPaths`. The registry of a GitLab group or instance links them below
+  `/api/v4/projects/`, as seen on gitlab.com.
+- A link whose path has a `.` or `..` segment, or holds a `%` after one
+  decoding, a backslash, a space or a character outside ASCII, gets no login,
+  whatever is listed. Nor does a link in a document that a redirect to another
+  host produced.
+- Whoever can make the registry's documents name a link gets through nucleus
+  what the login may read below `url` and the listed paths. So list no more than
+  the links need, and give the login no more than this repository needs to read.
 
 A repository that needs a [token](#tokens-for-clients) takes it as the password
 of a login, not as `_authToken`, which gets a 401. The user name can be
