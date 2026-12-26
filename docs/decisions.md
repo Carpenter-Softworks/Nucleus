@@ -1509,8 +1509,10 @@ Decision:
   asked for under a date, not when it ages. What is stored is of that date or
   newer, never older.
 - **The check** is against the `.meta` of the mirror that sends the feed, asked
-  for just before it. If the feed declares another length than the one named
-  there, both are asked for once more, and then the download fails. A feed that
+  for just before it. A mirror whose `.meta` is older than the stored one is
+  refused, and so, as a security event, is one whose `.meta` has the stored date
+  and names another hash. If the feed declares another length than its `.meta`
+  names, both are asked for once more, and then the download fails. A feed that
   declares none is refused once it is longer than that, or at its end. The
   unpacked bytes are hashed as the feed arrives. Damage and a wrong hash are
   security events.
@@ -1545,9 +1547,9 @@ Rejected:
   the date would record it under the new one.
 - **`GZIPInputStream`.** It pulls its input, so the packed bytes would have to
   be recorded beside it, without a bound of its own.
-- **Reading optional header fields.** Neither feed whose header was looked at,
-  the modified one and that of 2003, has one. A header with one is refused as
-  not read, not as damage.
+- **Reading optional header fields.** None of the 26 feeds has one: the first
+  ten bytes of each were read on 2026-12-26. A header with one is refused as not
+  read, not as damage.
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
@@ -1560,11 +1562,13 @@ The date alone names a feed. If the upstream moves on before a feed is stored,
 the newer one is stored under the older date and downloaded once more later, so
 a client can get a feed that is newer than the `.meta` it read. A later mirror
 that lags can replace a `.meta` with an older one, and the feed of that older
-date is served then. The hash in the stored `.meta` is compared with nothing: if
-a `.meta` of the same date names another hash, as another mirror's can, the feed
-that is stored is served beside it, and a mirror's feed of that date is stored
-if it fits that mirror's own `.meta`, whatever the stored one names. The hash
-finds damage, not a mirror that lies.
+date is served then. A feed that is stored is not compared with the hash in the
+stored `.meta`: if a `.meta` of the same date and another hash replaces that
+one, as a later mirror's can, the stored feed is served beside it. If an
+upstream replaced a feed without a new date, that feed would get a 502 while it
+is not stored, until its `.meta` is asked for again. The hash finds damage and a
+mirror that differs at the stored date, not a mirror that lies, which can name a
+newer date.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
 release. A request for a denied feed still reads its `.meta` first: a rule on

@@ -20,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,9 +40,8 @@ import de.vptr.nucleus.core.fill.TestFills;
 class NvdFillTest {
 
     /** The stored content of the feed of that date, one {@code char} per byte. */
-    private static String feed(final CacheFills fills, final NvdRepository repository, final Instant date)
+    private static String feed(final CacheFills fills, final NvdRepository repository, final FeedMeta asked)
             throws IOException {
-        final var asked = asked(date);
         try (var request = fills.request(repository.feed(FEED, asked), "client", repository.feedSource(FEED, asked));
                 var reader = request.open()) {
             final var content = ByteBuffer.allocate(4096);
@@ -65,16 +63,16 @@ class NvdFillTest {
                 Map.of(META_PATH, file(meta(DATE, first.length(), JSON)), FEED_PATH, file(first)));
         final var fills = TestFills.open(root);
         try (var server = serving(files); var repository = repository(server)) {
-            assertEquals(first, feed(fills, repository, DATE));
-            assertEquals(first, feed(fills, repository, DATE));
+            assertEquals(first, feed(fills, repository, asked(DATE)));
+            assertEquals(first, feed(fills, repository, asked(DATE)));
             assertEquals(2, server.requests().size());
 
             files.put(META_PATH, file(meta(later, second.length(), json)));
             files.put(FEED_PATH, file(second));
-            assertEquals(second, feed(fills, repository, later));
+            assertEquals(second, feed(fills, repository, asked(later, json)));
             assertEquals(4, server.requests().size());
 
-            assertEquals(first, feed(fills, repository, DATE));
+            assertEquals(first, feed(fills, repository, asked(DATE)));
             assertEquals(4, server.requests().size());
         }
     }
@@ -83,8 +81,8 @@ class NvdFillTest {
     @ValueSource(strings = { "another hash", "damaged GZIP", "another length" })
     void publishesNothingThatDoesNotFitItsMeta(final String fault, @TempDir final Path root) throws Exception {
         final var packed = packed(JSON);
-        final var meta = meta(DATE, "another length".equals(fault) ? packed.length() + 1 : packed.length(),
-                "another hash".equals(fault) ? new byte[0] : JSON);
+        final var unpacked = "another hash".equals(fault) ? new byte[0] : JSON;
+        final var meta = meta(DATE, "another length".equals(fault) ? packed.length() + 1 : packed.length(), unpacked);
         // The last byte is the length in the trailer.
         final var sent = "damaged GZIP".equals(fault) ? packed.substring(0, packed.length() - 1) + "x" : packed;
         final var fills = TestFills.open(root);
@@ -92,8 +90,8 @@ class NvdFillTest {
                 Map.of(META_PATH, file(meta), FEED_PATH, "another length".equals(fault) ? chunked(sent) : file(sent)));
                 var repository = repository(server)) {
             for (var i = 1; i <= 2; i++) {
-                final var failure = TestFills.refusal(fills, repository.feed(FEED, asked(DATE)),
-                        repository.feedSource(FEED, asked(DATE)));
+                final var failure = TestFills.refusal(fills, repository.feed(FEED, asked(DATE, unpacked)),
+                        repository.feedSource(FEED, asked(DATE, unpacked)));
                 assertEquals(FillException.Reason.FAILED, failure.reason());
                 assertEquals("another length".equals(fault) ? IOException.class : UntrustedContentException.class,
                         Objects.requireNonNull(failure.getCause()).getClass());

@@ -11,6 +11,7 @@ import java.util.Set;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.MirrorContent;
@@ -97,7 +98,8 @@ public final class NvdRepository implements Closeable {
 
     /**
      * Where a fill gets the feed of that date from: the first mirror that answers, which gives its {@code .meta} and
-     * the feed that belongs to it. That feed may be newer than the one asked for, never older.
+     * the feed that belongs to it. That feed may be newer than the one asked for, never older. A mirror whose
+     * {@code .meta} has the date asked for and another hash is refused.
      *
      * @param asked
      *            as for {@link #feed}
@@ -145,13 +147,19 @@ public final class NvdRepository implements Closeable {
                 .orElseThrow(() -> new IOException(mirror.host() + ": a feed and a .meta that do not belong together"));
     }
 
-    /** Empty if the feed declares another length than the {@code .meta} names. */
+    /**
+     * Empty if the feed declares another length than the {@code .meta} names. The feed is not asked for if that
+     * {@code .meta} is older than the stored one, or of its date with another hash.
+     */
     @SuppressWarnings("PMD.UseTryWithResources") // the answer stays open if it is handed on
     private Optional<UpstreamResponse> attempt(final Mirrors.Mirror mirror, final NvdFile file, final FeedMeta asked)
             throws IOException {
         final var says = metaOf(mirror, file.meta().path()).says();
         if (says.lastModified().isBefore(asked.lastModified())) {
             throw new IOException(mirror.host() + ": a feed older than the .meta that is stored");
+        }
+        if (says.lastModified().equals(asked.lastModified()) && !says.sha256().equals(asked.sha256())) {
+            throw new UntrustedContentException(mirror.host() + ": a .meta of the stored date that names another hash");
         }
         final var answer = MirrorContent.get(mirror, file.path(), "*/*", this.largestFile);
         var feed = Optional.<UpstreamResponse>empty();

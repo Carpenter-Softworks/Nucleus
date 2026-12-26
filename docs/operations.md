@@ -394,6 +394,12 @@ line says why:
   one that the stored `.meta` came from. It passes once this mirror has caught
   up, once the mirror in front of it sends its feed again, or once the `.meta`
   itself is refreshed from this mirror.
+- **"Security event" with "a .meta of the stored date that names another
+  hash":** this mirror's feed of that date is not the one that the stored
+  `.meta` describes, so it was not asked for. Either this mirror differs from
+  the one that the stored `.meta` came from, or the upstream replaced a feed
+  without a new date. The second passes once the `.meta` is asked for again; for
+  the first, compare the mirrors' `.meta` by hand.
 - **"not the .meta that was asked for":** the answer does not name a date, a
   size and a SHA-256 as NVD's files do. Some servers answer with a web page.
 - **"Security event" with "a damaged GZIP", or with "The content has" and two

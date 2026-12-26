@@ -104,9 +104,14 @@ class NvdRepositoryTest {
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
-    /** What a stored {@code .meta} of this date says; the rest of it plays no part in a fetch. */
+    /** What a stored {@code .meta} of this date says of the feed of {@link #JSON}. */
     static FeedMeta asked(final Instant date) {
-        return new FeedMeta(date, 1, Digest.sha256Of(new byte[0]));
+        return asked(date, JSON);
+    }
+
+    /** As {@link #asked(Instant)}, of these unpacked bytes. The length plays no part in a fetch. */
+    static FeedMeta asked(final Instant date, final byte[] unpacked) {
+        return new FeedMeta(date, 1, Digest.sha256Of(unpacked));
     }
 
     private static List<String> paths(final TestUpstream server) {
@@ -256,7 +261,10 @@ class NvdRepositoryTest {
             } else {
                 TestUpstream.send(out, file(feed));
             }
-        }); var repository = repository(server); var response = repository.feedSource(FEED, asked(DATE)).fetch()) {
+        });
+                var repository = repository(server);
+                // Both are newer than the stored one, so that their hashes are not compared with its own.
+                var response = repository.feedSource(FEED, asked(DATE.minusSeconds(1))).fetch()) {
             assertArrayEquals(feed.getBytes(ISO_8859_1), body(response));
             assertEquals(List.of(META_PATH, FEED_PATH, META_PATH, FEED_PATH), paths(server));
         }
@@ -296,12 +304,22 @@ class NvdRepositoryTest {
     }
 
     @Test
+    void refusesMirrorWhoseMetaOfTheStoredDateNamesAnotherHash() throws Exception {
+        try (var server = serving(Map.of(META_PATH, file(meta(DATE, 7, new byte[0]))));
+                var repository = repository(server)) {
+            assertFails(UntrustedContentException.class, ": a .meta of the stored date that names another hash", server,
+                    () -> repository.feedSource(FEED, asked(DATE)).fetch());
+            assertEquals(List.of(META_PATH), paths(server));
+        }
+    }
+
+    @Test
     void takesNewerFeedAndChecksItAgainstTheMirrorsMeta() throws Exception {
         final var feed = packed(JSON);
         try (var server =
                 serving(Map.of(META_PATH, file(meta(DATE.plusSeconds(1), feed.length(), JSON)), FEED_PATH, file(feed)));
                 var repository = repository(server);
-                var response = repository.feedSource(FEED, asked(DATE)).fetch()) {
+                var response = repository.feedSource(FEED, asked(DATE, new byte[0])).fetch()) {
             assertArrayEquals(feed.getBytes(ISO_8859_1), body(response));
         }
     }
@@ -323,7 +341,7 @@ class NvdRepositoryTest {
         try (var server =
                 serving(Map.of(META_PATH, file(meta(DATE, feed.length(), new byte[0])), FEED_PATH, file(feed)));
                 var repository = repository(server);
-                var response = repository.feedSource(FEED, asked(DATE)).fetch()) {
+                var response = repository.feedSource(FEED, asked(DATE, new byte[0])).fetch()) {
             assertThrows(UntrustedContentException.class, () -> body(response));
         }
     }
@@ -385,7 +403,7 @@ class NvdRepositoryTest {
         final var feed = packed(unpacked);
         try (var server = serving(Map.of(META_PATH, file(meta(DATE, feed.length(), unpacked)), FEED_PATH, file(feed)));
                 var repository = repository(server, tooLarge ? feed.length() - 1 : feed.length())) {
-            final var source = repository.feedSource(FEED, asked(DATE));
+            final var source = repository.feedSource(FEED, asked(DATE, unpacked));
             if (tooLarge) {
                 assertFails(IOException.class, ": a body larger than allowed", server, source::fetch);
                 return;
