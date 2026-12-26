@@ -29,8 +29,8 @@ import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 
 /**
- * A SIGTERM to the packaged application while a download runs. Only here is Quarkus's stop the real one, and the fills
- * run as the application sets them up. The profile is this class's own, since the test ends the process.
+ * A SIGTERM to the packaged application while a download runs. Only here is Quarkus's stop the real one. The profile is
+ * this class's own, since the test ends the process.
  */
 @QuarkusIntegrationTest
 @TestProfile(StopIT.Stopped.class)
@@ -66,7 +66,8 @@ class StopIT {
         try (var client = new WireClient(this.url.getPort())) {
             client.request("GET", "/maven/" + file);
             assertEquals(Integer.toString(SIZE), client.head().headers().get("content-length"));
-            assertEquals(SIZE / 4, client.receive(SIZE / 4).body().length());
+            // All that the upstream sent: the fill has written it then and waits in a read, where the stop meets it.
+            assertEquals(SIZE / 2, client.receive(SIZE / 2).body().length());
             assertNotEquals(List.of(), list(staging));
 
             assertTrue(application.destroy());
