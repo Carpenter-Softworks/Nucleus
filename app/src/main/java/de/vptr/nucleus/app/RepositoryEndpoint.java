@@ -20,7 +20,8 @@ import io.vertx.ext.web.RoutingContext;
 
 /**
  * Serves the content of the Maven repositories, which the {@code Host} header and the path name; other formats are not
- * served yet. A GET method, which Quarkus REST calls for HEAD too.
+ * served yet. A checksum file of Maven's metadata is answered with a checksum that is computed from the stored
+ * metadata. A GET method, which Quarkus REST calls for HEAD too.
  */
 @Path("")
 public class RepositoryEndpoint {
@@ -40,8 +41,8 @@ public class RepositoryEndpoint {
     }
 
     /**
-     * Sends the file, or an empty 404 if the request names none that nucleus serves. A request that may not read the
-     * repository it names is refused before the file is looked at.
+     * Sends the file, or the checksum that it stands for, or an empty 404 if the request names none that nucleus
+     * serves. A request that may not read the repository it names is refused before the file is looked at.
      */
     // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET
@@ -62,8 +63,11 @@ public class RepositoryEndpoint {
         final var maven = this.mavenRepositories.find(repository.name());
         final var file = MavenFile.of(path.substring(repository.publicUrl().getRawPath().length()));
         if (maven.isPresent() && file.isPresent()) {
-            this.responder.send(context, grant, maven.get().resource(file.get()), maven.get().source(file.get()),
-                    Map.of());
+            final var resource = maven.get().resource(file.get());
+            final var source = maven.get().source(file.get());
+            file.get().computedChecksum().ifPresentOrElse(
+                    algorithm -> this.responder.sendChecksum(context, grant, resource, source, algorithm),
+                    () -> this.responder.send(context, grant, resource, source, Map.of()));
         } else {
             FillResponder.refuse(context, Status.NOT_FOUND);
         }

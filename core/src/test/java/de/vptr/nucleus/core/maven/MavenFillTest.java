@@ -1,8 +1,10 @@
 package de.vptr.nucleus.core.maven;
 
+import static de.vptr.nucleus.core.maven.MavenMetadataTest.DOCUMENT;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.ARTIFACT;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.CONTENT;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.JAR;
+import static de.vptr.nucleus.core.maven.MavenRepositoryTest.METADATA;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.file;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.hex;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.repository;
@@ -33,6 +35,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -161,6 +164,42 @@ class MavenFillTest {
                 final var failure = assertThrows(FillException.class, request::open);
                 assertInstanceOf(UntrustedContentException.class, failure.getCause());
             }
+        }
+    }
+
+    @Test
+    void asksForMetadataAgainOnceItsTtlIsOver(@TempDir final Path root) throws Exception {
+        final var file = new MavenFile(METADATA);
+        final var index = new InMemoryCacheIndex();
+        final var fills = fills(root, index);
+        try (var server =
+                serving(Map.of("/" + METADATA, file(DOCUMENT), "/" + METADATA + ".sha1", file(hex("SHA-1", DOCUMENT))));
+                var repository = repository(server, new Freshness(Duration.ofHours(1), Duration.ofDays(1), false))) {
+            assertAsksOnce(fills, repository, server, file);
+
+            index.age(repository.resource(file).key(), Duration.ofMinutes(59));
+            assertAsksOnce(fills, repository, server, new MavenFile(METADATA + ".sha1"));
+            assertEquals(2, server.requests().size());
+
+            index.age(repository.resource(file).key(), Duration.ofMinutes(2));
+            assertAsksOnce(fills, repository, server, file);
+            assertEquals(4, server.requests().size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "0000000000000000000000000000000000000000", "" })
+    void storeRefusesMetadataWithoutRightChecksum(final String checksum, @TempDir final Path root) throws Exception {
+        final var file = new MavenFile(METADATA);
+        final var files = checksum.isEmpty() ? Map.of("/" + METADATA, file(DOCUMENT))
+                : Map.of("/" + METADATA, file(DOCUMENT), "/" + METADATA + ".sha1", file(checksum));
+        final var fills = fills(root);
+        try (var server = serving(files);
+                var repository = repository(server);
+                var request = fills.request(repository.resource(file), "client", repository.source(file))) {
+            final var failure = assertThrows(FillException.class, request::open);
+
+            assertInstanceOf(UntrustedContentException.class, failure.getCause());
         }
     }
 

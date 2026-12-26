@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -37,6 +39,7 @@ import de.vptr.nucleus.app.fill.Capture;
 import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.app.fill.WireClient;
 import de.vptr.nucleus.app.store.IndexTables;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
@@ -44,8 +47,8 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 
 /**
- * Maven releases and timestamped snapshot files from the request to the upstream and back. First uses stay in the
- * shared database, so each test has artifacts of its own.
+ * Maven releases, timestamped snapshot files and metadata from the request to the upstream and back. First uses stay in
+ * the shared database, so each test has artifacts of its own.
  */
 @QuarkusTest
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
@@ -142,23 +145,134 @@ class RepositoryEndpointTest {
         final var client = this.connect();
         client.request("GET", "/maven/" + file);
         final var response = client.response();
-        assertEquals("HTTP/1.1 200 OK", response.status());
-        assertEquals(
-                Capture.ofContent(Map.of("content-type", "text/x-upstream", "content-length",
-                        Integer.toString(bytes.length), "accept-ranges", "bytes", "etag", Capture.tag(bytes))),
-                response.headers());
+        assertVerified("text/x-upstream", bytes, response);
         assertEquals(content, response.body());
         assertEquals(List.of("/one/" + file), this.upstream.paths());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/maven/com/example/a/maven-metadata.xml",
-            "/maven/com/example/maven/metadata/maven-metadata.xml",
+    @ValueSource(strings = { "/maven/com/example/a/maven-metadata.xml.asc", "/maven/maven-metadata.xml",
             "/maven/com/example/a/1.0-SNAPSHOT/a-1.0-SNAPSHOT.jar", "/maven/com/example/a/1.0/", "/maven/", "/",
             "/unknown/com/example/a/1.0/a-1.0.jar", "/npm/com/example/a/1.0/a-1.0.jar" })
     void servesNothingElseAndAsksNoUpstream(final String path) throws IOException {
         this.assertRefused("HTTP/1.1 404 Not Found", path);
         assertEquals(List.of(), this.upstream.paths());
+    }
+
+    /**
+     * The checksum files are what a client computes from the metadata that nucleus has stored, before and after it was
+     * fetched again.
+     */
+    @Test
+    void servesMetadataAndTheChecksumsOfIt() throws IOException, SQLException {
+        final var file = metadata();
+        final var first = this.publishMetadata("one", file, "<metadata/>");
+        final var client = this.connect();
+
+        this.assertMetadataServed(client, file, first);
+        assertEquals(List.of("/one/" + file, "/one/" + file + ".sha1"), this.upstream.paths());
+
+        final var second = this.publishMetadata("one", file, "<metadata><groupId>com.example</groupId></metadata>");
+        try (var connection = this.dataSource.getConnection(); var statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate("UPDATE cache_entry SET fetched_at = 'epoch'"));
+        }
+        this.assertMetadataServed(client, file, second);
+    }
+
+    private void assertMetadataServed(final WireClient client, final String file, final byte[] document)
+            throws IOException {
+        for (final var algorithm : List.of(DigestAlgorithm.SHA1, DigestAlgorithm.MD5, DigestAlgorithm.SHA256,
+                DigestAlgorithm.SHA512)) {
+            final var checksum = HexFormat.of().formatHex(algorithm.newMessageDigest().digest(document))
+                    .getBytes(StandardCharsets.US_ASCII);
+            final var path = "/maven/" + file + "." + algorithm.label();
+            client.request("GET", path);
+            final var response = client.response();
+            assertVerified("text/plain", checksum, response);
+            assertArrayEquals(checksum, response.body().getBytes(StandardCharsets.US_ASCII));
+            client.request("HEAD", path);
+            assertVerified("text/plain", checksum, client.head());
+        }
+        client.request("GET", "/maven/" + file);
+        final var response = client.response();
+        assertVerified("text/xml", document, response);
+        assertArrayEquals(document, response.body().getBytes(StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void refusesWebPageInPlaceOfMetadata() throws IOException {
+        final var file = metadata();
+        this.publishMetadata("one", file, "<html><body><br></body></html>");
+
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/maven/" + file);
+
+        final var line = this.awaitLine("WARN Security event, no content");
+        assertTrue(line.contains("RefusedDocumentException: XML that is not well-formed"), line);
+    }
+
+    /** Once an hour for a repository and host, so the second document adds no line. */
+    @Test
+    void logsLaterMirrorThatSentMetadata() throws IOException {
+        final var client = this.connect();
+        for (var i = 0; i < 2; i++) {
+            final var file = metadata();
+            final var document = this.publishMetadata("two", file, "<metadata/>");
+            this.upstream.refuse("/one/" + file, 503);
+            client.request("GET", "/maven/" + file);
+            assertVerified("text/xml", document, client.response());
+            this.awaitLine("WARN Later mirror answered, its content can be older: localhost:");
+        }
+        assertEquals(1, this.log.entries().stream().filter(entry -> entry.contains("Later mirror")).count());
+    }
+
+    @Test
+    void servesMetadataOfRestrictedRepositoryWithTokenOnly() throws IOException {
+        final var file = metadata();
+        final var document = this.publishMetadata("restricted", file, "<metadata/>");
+        final var client = this.connect();
+        for (final var path : List.of("/restricted/" + file, "/restricted/" + file + ".sha1")) {
+            client.request("GET", path);
+            assertEquals("HTTP/1.1 401 Unauthorized", client.response().status());
+        }
+        assertEquals(List.of(), this.upstream.paths());
+
+        final var login = AccessTest.basic(this.upstream.valid);
+        client.request("GET", "/restricted/" + file, login);
+        assertVerified("text/xml", document, AccessTest.restricted(client.response()));
+        client.request("GET", "/restricted/" + file + ".sha1", login);
+        assertVerified("text/plain", sha1(document).getBytes(StandardCharsets.US_ASCII),
+                AccessTest.restricted(client.response()));
+    }
+
+    /** A new metadata path, so that no stored copy and no log line of another test is in the way. */
+    private static String metadata() {
+        return artifact().replaceFirst("/1\\.0/.*", "/maven-metadata.xml");
+    }
+
+    /** Puts the metadata with its SHA-1 on a mirror and returns its bytes. */
+    private byte[] publishMetadata(final String mirror, final String file, final String document) {
+        final var bytes = document.getBytes(StandardCharsets.US_ASCII);
+        this.upstream.publish("/" + mirror + "/" + file, bytes, "text/xml");
+        this.upstream.publish("/" + mirror + "/" + file + ".sha1", sha1(bytes).getBytes(StandardCharsets.US_ASCII));
+        return bytes;
+    }
+
+    /** A line can follow its response; the timeout of the class ends a wait for one that never comes. */
+    private String awaitLine(final String start) {
+        while (true) {
+            final var line = this.log.entries().stream().filter(entry -> entry.startsWith(start)).findFirst();
+            if (line.isPresent()) {
+                return line.get();
+            }
+            LockSupport.parkNanos(1000);
+        }
+    }
+
+    /** A 200, or the head of one, for verified content of this type, without its body. */
+    private static void assertVerified(final String type, final byte[] content, final Capture response) {
+        assertEquals("HTTP/1.1 200 OK", response.status());
+        assertEquals(Capture.ofContent(Map.of("content-type", type, "content-length", Integer.toString(content.length),
+                "accept-ranges", "bytes", "etag", Capture.tag(content))), response.headers());
     }
 
     @Test
@@ -176,7 +290,13 @@ class RepositoryEndpointTest {
             "/maven/com/example/%64enied/1%2E0/denied-1%2e0.jar", "/m%61ven/com/example/denied/1.0/denied-1.0.jar",
             "/maven/com/example/one-file/1.0/one-file-1.0.jar", "/maven/com/example/one-file/1.0/one-file-1.0%2Ejar",
             "/maven/com/example/denied/2.0-SNAPSHOT/denied-2.0-20261226.101500-3.jar",
-            "/maven/com/example/denied/2%2E0-%53NAPSHOT/denied-2.0-20261226%2E101500-3.jar" })
+            "/maven/com/example/denied/2%2E0-%53NAPSHOT/denied-2.0-20261226%2E101500-3.jar",
+            "/maven/com/example/denied/1.0/maven-metadata.xml", "/maven/com/example/denied/1.0/maven-metadata.xml.sha1",
+            "/maven/com/example/denied/1%2E0/maven%2Dmetadata.xml",
+            "/maven/com/example/denied/1.0/maven-metadata%2Exml%2E%73ha1",
+            "/maven/com/example/one-file/maven-metadata.xml", "/maven/com/example/one-file/maven-metadata.xml.sha1",
+            "/maven/com/example/one-file/maven-metadata%2Exml",
+            "/maven/com/example/one%2Dfile/maven-metadata.xml.md%35" })
     void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
         this.assertRefused("HTTP/1.1 403 Forbidden", path);
         final var client = this.connect();
@@ -214,10 +334,7 @@ class RepositoryEndpointTest {
             this.upstream.publish("/one/" + file + ".sha1", sha1(randomBytes(1)).getBytes(StandardCharsets.US_ASCII));
         }
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/maven/" + file);
-        // The line can follow the response; the timeout of the class ends a wait for one that never comes.
-        while (this.log.entries().stream().noneMatch(entry -> entry.contains("Security event"))) {
-            LockSupport.parkNanos(1000);
-        }
+        this.awaitLine("WARN Security event");
     }
 
     @Test
