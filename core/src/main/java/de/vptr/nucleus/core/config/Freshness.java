@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.config;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 /**
  * How long a repository's content that can change may be served without asking the upstream again.
@@ -14,6 +15,10 @@ import java.time.Instant;
  *            whether the content is still served, whatever its age, while the upstream says that it is gone
  */
 public record Freshness(Duration ttl, Duration maxStale, boolean keepRemoved) {
+
+    /** A hundred years: as long as the content is stored, it is not asked for again. */
+    public static final Optional<Freshness> UNTIL_EVICTED =
+            Optional.of(new Freshness(Duration.ofDays(36_500), Duration.ZERO, false));
 
     /** What may be done with stored content. */
     public enum Currency {

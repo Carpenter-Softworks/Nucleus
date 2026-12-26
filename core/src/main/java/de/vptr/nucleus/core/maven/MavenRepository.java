@@ -64,10 +64,6 @@ public final class MavenRepository implements Closeable {
     private static final List<List<DigestAlgorithm>> METADATA_CHECKSUMS =
             List.of(List.of(DigestAlgorithm.SHA1), List.of(DigestAlgorithm.MD5));
 
-    /** A hundred years: as long as a checksum file or signature of an artifact is stored, it is not asked for again. */
-    private static final Optional<Freshness> UNTIL_EVICTED =
-            Optional.of(new Freshness(Duration.ofDays(36_500), Duration.ZERO, false));
-
     /** What came of asking for a checksum file: the checksum, empty if none is offered, or the failure. */
     @FunctionalInterface
     private interface Reply {
@@ -109,7 +105,7 @@ public final class MavenRepository implements Closeable {
             return new Resource(key, Optional.of(this.freshness), Verification.CORRUPTION_CHECKED);
         }
         return artifact(file) ? new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED)
-                : new Resource(key, UNTIL_EVICTED, Verification.UNVERIFIED);
+                : new Resource(key, Freshness.UNTIL_EVICTED, Verification.UNVERIFIED);
     }
 
     /**
