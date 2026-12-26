@@ -15,10 +15,12 @@ Pre-alpha. nucleus serves release artifacts, checksum files and signatures of
 Maven repositories. It does not serve `maven-metadata.xml` or snapshots yet, so
 a build has to fix every version, those of its plugins included, and a plugin
 that the POM does not name needs its full name and version on the command line.
-The other formats can be configured but are not served yet.
+It serves the packages of npm registries to npm and pnpm, without `npm audit`:
+name the repository's `publicUrl` as `registry`, and see
+[operations](docs/operations.md#npm-and-pnpm). The other formats can be
+configured but are not served yet.
 
-To use it, name the repository's `publicUrl` as a mirror in Maven's
-`settings.xml`:
+For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 
 ```xml
 <mirror>
@@ -33,7 +35,7 @@ nucleus, for your private artifacts by name.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
-where Maven takes it from.
+where Maven and npm take it from.
 
 ## Building
 

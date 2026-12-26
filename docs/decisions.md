@@ -1532,9 +1532,11 @@ Decision:
 - **A tarball** is cached under `<name>/<version>`, which the file name gives.
   It is immutable and its first use is recorded. A fill asks the mirror for the
   document of that one version, and for the abbreviated package document where
-  that is no 200 or names another version. From there it takes the strongest
-  algorithm of `integrity`, or `shasum` if `integrity` has none it knows, and
-  the link, which it fetches under the rules of
+  the mirror answers that with another status than 200 or with another version.
+  A mirror that is unavailable is asked nothing more, as with every request:
+  the next one is. From the document it takes the strongest algorithm of
+  `integrity`, or `shasum` if `integrity` has none it knows, and the link, which
+  it fetches from the same mirror under the rules of
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
   The tarball must reach `CORRUPTION_CHECKED`.
 - **A version with neither digest is not served:** a 502 and a security event.
@@ -1572,7 +1574,9 @@ Rejected:
 Consequences: a mirror that lies supplies the digest and the tarball together,
 as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
 tarball only at its end
-([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)):
+pnpm then failed after three tries and kept nothing, and npm failed but left
+some files of the package in `node_modules`. A
 new tarball costs two upstream requests, or three where the mirror has no
 document for a single version. A document is fetched whole again after each
 `ttl` ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)); the
@@ -1586,10 +1590,23 @@ upstream, only the representation that was asked for is forgotten; the other
 follows with its next request, and tarballs stay as release files do. A lockfile
 from elsewhere that names a file without its version gets a 404. `npm install`
 skips its audit without a message, `npm audit` and `pnpm audit` fail, and the
-registry's signing keys are not served. A package with one version outside the
-grammar is not served at all; none of 34,895 versions in 66 documents was.
-A refused document is not marked as a security event yet
-([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+registry's signing keys, its search and its dist-tags are not served. Nor is
+the document of a single version: with `minimumReleaseAge` at 0, `pnpm add` of
+a package without a version asks for `<name>/latest` and fails. With a version,
+a range or a tag, and with its default setting, it does not ask.
+
+A package with one version outside the grammar is not served at all. None of
+34,895 versions in 66 documents was, and none of the 472 packages that the run
+by hand installed was refused. A name in a document that holds half of a
+surrogate pair fails the document too, since the JSON library refuses it
+(jackson-core 2.21.10). A refused document is not marked as a security event
+yet ([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+
+A repository that needs a token takes it as the password of a Basic login
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
+which both clients send for
+`_auth`, or for `username` with `_password`. The `_authToken` of npm's own
+documentation is sent as `Bearer` and gets a 401.
 
 **Premise:** npm and pnpm ask for a tarball under the link in the document, or
 under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
