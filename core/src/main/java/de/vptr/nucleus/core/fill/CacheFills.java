@@ -73,7 +73,8 @@ public final class CacheFills {
      *
      * @param executor
      *            runs each fill, which blocks for as long as it takes, in a thread of its own. It can refuse a fill by
-     *            throwing, which fails that fill, but must run each one it accepts
+     *            throwing, which fails that fill, but must run each one it accepts. An interrupt of a fill's thread
+     *            ends that fill
      */
     public CacheFills(final BlobStore store, final FillLimits limits, final FillListener listener,
             final Executor executor) {
