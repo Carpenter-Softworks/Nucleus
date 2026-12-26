@@ -1,7 +1,6 @@
 package de.vptr.nucleus.core.nvd;
 
 import java.io.ByteArrayInputStream;
-import java.io.Closeable;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
@@ -13,10 +12,10 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.Resource;
-import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 
@@ -29,7 +28,7 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * and is not asked for again under that date. When it has to be fetched, the mirror is first asked for its own
  * {@code .meta}, and the feed is checked against that one as it arrives.
  */
-public final class NvdRepository implements Closeable {
+public final class NvdRepository extends Adapter {
 
     /**
      * The most that a {@code .meta} may hold. No more than a small body, which gets a minute: a {@code .meta} is read
@@ -41,11 +40,6 @@ public final class NvdRepository implements Closeable {
     private record Meta(UpstreamResponse response, FeedMeta says) {
     }
 
-    private final String name;
-    private final long largestFile;
-    private final Freshness freshness;
-    private final Mirrors mirrors;
-
     /**
      * Takes about 0.1 s, see {@link Mirrors}.
      *
@@ -56,10 +50,7 @@ public final class NvdRepository implements Closeable {
      */
     public NvdRepository(final Repository repository, final long largestFile, final RefusalListener listener,
             final Duration bodyTime) throws GeneralSecurityException, IOException {
-        this.name = repository.name();
-        this.largestFile = largestFile;
-        this.freshness = repository.freshness();
-        this.mirrors = new Mirrors(repository.upstreams(), listener, bodyTime);
+        super(repository, largestFile, listener, bodyTime);
     }
 
     /**
@@ -69,7 +60,7 @@ public final class NvdRepository implements Closeable {
      *            a {@code .meta}, or the feed whose {@code .meta} is meant
      */
     public Resource meta(final NvdFile file) {
-        return this.resource(file.meta().path(), Optional.of(this.freshness));
+        return this.resource(file.meta().path(), Optional.of(this.freshness()));
     }
 
     /**
@@ -81,7 +72,7 @@ public final class NvdRepository implements Closeable {
      */
     public ContentSource metaSource(final NvdFile file) {
         final var path = file.meta().path();
-        return () -> this.mirrors.ask(mirror -> metaOf(mirror, path).response());
+        return () -> this.ask(mirror -> metaOf(mirror, path).response());
     }
 
     /**
@@ -112,12 +103,11 @@ public final class NvdRepository implements Closeable {
      */
     public ContentSource feedSource(final NvdFile file, final FeedMeta asked) {
         requireFeed(file);
-        return () -> this.mirrors.ask(mirror -> this.pair(mirror, file, asked));
+        return () -> this.ask(mirror -> this.pair(mirror, file, asked));
     }
 
     private Resource resource(final String path, final Optional<Freshness> current) {
-        return new Resource(new ResourceKey(this.name, this.mirrors.identity(), path), current,
-                Verification.UNVERIFIED);
+        return new Resource(this.key(path), current, Verification.UNVERIFIED);
     }
 
     private static void requireFeed(final NvdFile file) {
@@ -166,7 +156,7 @@ public final class NvdRepository implements Closeable {
         if (says.lastModified().equals(asked.lastModified()) && !says.sha256().equals(asked.sha256())) {
             throw new UntrustedContentException(mirror.host() + ": a .meta of the stored date that names another hash");
         }
-        final var answer = mirror.get(file.path(), "*/*", this.largestFile);
+        final var answer = mirror.get(file.path(), "*/*", this.largestFile());
         var feed = Optional.<UpstreamResponse>empty();
         try {
             UpstreamResponse.requireContent(mirror, answer);
@@ -181,10 +171,5 @@ public final class NvdRepository implements Closeable {
                 answer.close();
             }
         }
-    }
-
-    @Override
-    public void close() throws IOException {
-        this.mirrors.close();
     }
 }

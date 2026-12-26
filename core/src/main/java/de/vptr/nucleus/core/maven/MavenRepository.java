@@ -1,7 +1,6 @@
 package de.vptr.nucleus.core.maven;
 
 import java.io.ByteArrayInputStream;
-import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -20,12 +19,12 @@ import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.Resource;
-import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.UpstreamAnswer;
@@ -44,7 +43,7 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * and against the mirror's {@code .sha1} or {@code .md5}, and passed on as it is. The mirror's checksum files of it are
  * never passed on: its checksum files are answered from the stored metadata.
  */
-public final class MavenRepository implements Closeable {
+public final class MavenRepository extends Adapter {
 
     /** The most that a checksum file or a signature may hold. */
     private static final int MAX_SIDECAR = 64 * 1024;
@@ -70,11 +69,6 @@ public final class MavenRepository implements Closeable {
         Optional<Digest> get() throws IOException;
     }
 
-    private final String name;
-    private final long largestFile;
-    private final Mirrors mirrors;
-    private final Freshness freshness;
-
     /**
      * Takes about 0.1 s, see {@link Mirrors}.
      *
@@ -86,10 +80,7 @@ public final class MavenRepository implements Closeable {
      */
     public MavenRepository(final Repository repository, final long largestFile, final RefusalListener listener,
             final Duration bodyTime) throws GeneralSecurityException, IOException {
-        this.name = repository.name();
-        this.largestFile = largestFile;
-        this.freshness = repository.freshness();
-        this.mirrors = new Mirrors(repository.upstreams(), listener, bodyTime);
+        super(repository, largestFile, listener, bodyTime);
     }
 
     /**
@@ -100,9 +91,9 @@ public final class MavenRepository implements Closeable {
      * resource, from which it is computed.
      */
     public Resource resource(final MavenFile file) {
-        final var key = new ResourceKey(this.name, this.mirrors.identity(), file.contentPath());
+        final var key = this.key(file.contentPath());
         if (file.metadata()) {
-            return new Resource(key, Optional.of(this.freshness), Verification.CORRUPTION_CHECKED);
+            return new Resource(key, Optional.of(this.freshness()), Verification.CORRUPTION_CHECKED);
         }
         return artifact(file) ? new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED)
                 : new Resource(key, Freshness.UNTIL_EVICTED, Verification.UNVERIFIED);
@@ -114,7 +105,7 @@ public final class MavenRepository implements Closeable {
      * checksum file of metadata, this is the source of the metadata.
      */
     public ContentSource source(final MavenFile file) {
-        return () -> this.mirrors
+        return () -> this
                 .ask(mirror -> file.metadata() ? metadata(mirror, file.contentPath()) : this.fetch(mirror, file));
     }
 
@@ -124,7 +115,7 @@ public final class MavenRepository implements Closeable {
 
     private UpstreamResponse fetch(final Mirrors.Mirror mirror, final MavenFile file) throws IOException {
         final var artifact = artifact(file);
-        final var answer = mirror.get(file.path(), "*/*", artifact ? this.largestFile : MAX_SIDECAR);
+        final var answer = mirror.get(file.path(), "*/*", artifact ? this.largestFile() : MAX_SIDECAR);
         try {
             UpstreamResponse.requireContent(mirror, answer);
             return artifact ? new UpstreamResponse(answer.body(), answer.length(), answer.contentType(),
@@ -256,10 +247,5 @@ public final class MavenRepository implements Closeable {
         }
         return new UpstreamResponse(new ByteArrayInputStream(bytes), OptionalLong.of(bytes.length),
                 answer.contentType(), Set.of());
-    }
-
-    @Override
-    public void close() throws IOException {
-        this.mirrors.close();
     }
 }
