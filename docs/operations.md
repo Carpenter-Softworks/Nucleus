@@ -379,11 +379,16 @@ request: with a 502 after its 401 or 403, where the line that starts with
   `credentialPaths`. The registry of a GitLab group or instance links them below
   `/api/v4/projects/`, each under the number of its project, such as
   `/api/v4/projects/42/packages/npm/`, as seen on gitlab.com with public
-  packages. The entry `/api/v4/projects/` covers every project, also one created
-  later, and all that the login may read of them; an entry for each project is
-  narrower. By its source, GitLab takes a deploy token as the password of such a
-  login, and nothing in the routes read takes a personal access token that way;
-  no private package of GitLab was fetched through nucleus.
+  packages. List one such entry for each project, as the example file does: a
+  project that is not listed gets no login. The entry `/api/v4/projects/` alone
+  covers every project, also one created later, and all that the login may read
+  of them. By its source, GitLab builds each link itself, from the project's
+  number and the package's name and version, and takes nothing from a link that
+  a publisher uploads, so there only the server could name a link into another
+  project. Also by its source, it takes a deploy token as the password of such a
+  login, and nothing in the routes read takes a personal access token that way.
+  The source was read, not tried: no private package of GitLab was fetched
+  through nucleus, and nothing was published to it.
 - The start of the path is compared as the link writes it, in its exact case, so
   an escape there, such as `%2F`, gets no login. If the registry writes a
   character of `url` itself as an escape, list a path that ends before it. Nor

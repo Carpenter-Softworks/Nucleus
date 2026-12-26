@@ -1654,9 +1654,11 @@ repository, gets what the login may read below the mirror's URL and the paths in
 `credentialPaths`; of a file whose digest they do not know, at most all but the
 last 64 KiB, as of all content that is not verified yet
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
-Whether a publisher can choose the link depends on the registry's software,
-which was not checked. A redirect with which the host answers such a link keeps
-the login within the origin
+Whether a publisher can choose the link depends on the registry's software.
+GitLab's source builds it from the project's number and the package's name and
+version, and takes nothing from the link in an uploaded manifest, which was read
+on 2026-12-26, not tried; no other registry was checked for this. A redirect
+with which the host answers such a link keeps the login within the origin
 ([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)),
 so the limit is as good as that host's redirects. A link outside those paths is
 still fetched, without the login, and so gives what the host shows nucleus

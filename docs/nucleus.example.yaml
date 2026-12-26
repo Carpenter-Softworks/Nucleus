@@ -156,11 +156,14 @@ repositories:
         # them; any other link gets none. Name no more than the registry's
         # links need: whoever can make its documents name a link gets through
         # nucleus what the login may read below these paths, and what a
-        # redirect of this host leads to from there. This entry covers every
-        # project of the instance; /api/v4/projects/42/packages/npm/ would
-        # cover one.
+        # redirect of this host leads to from there. GitLab links the tarballs
+        # of each project under its number, so there is one entry for each
+        # project of the group that holds packages, and a project that is not
+        # listed gets no login. /api/v4/projects/ alone would cover every
+        # project of the instance, and all that the login may read of them.
         credentialPaths:
-          - /api/v4/projects/
+          - /api/v4/projects/42/packages/npm/
+          - /api/v4/projects/43/packages/npm/
 
   pypi:
     format: pypi
