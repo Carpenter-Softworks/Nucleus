@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedByInterruptException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
 
@@ -11,7 +12,10 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.core.access.Grant;
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.fill.BlobReader;
+import de.vptr.nucleus.core.fill.BlobRequest;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.Description;
@@ -29,7 +33,7 @@ import io.vertx.core.http.HttpServerResponse;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Answers a GET or HEAD request with a resource, possibly while it is still being fetched.
+ * Answers a GET or HEAD request with a resource, possibly while it is still being fetched, or with the checksum of one.
  *
  * <p>
  * A client that gets content is told its {@code Content-Length}, and a response with content ends normally only after
@@ -119,19 +123,9 @@ public final class FillResponder {
      */
     public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
-        final var client = client(grant, resource);
+        final var blobRequest = this.request(context, grant, resource, source);
         final var request = context.request();
         final var response = context.response();
-        final var blobRequest = this.fills.request(resource, client, source);
-        // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
-        // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
-        // which belongs to Quarkus's connection limit. A virtual thread, because closing takes locks, which the event
-        // loop must not wait for.
-        context.addEndHandler(result -> Thread.startVirtualThread(blobRequest::close));
-        // Only after that: the response is marked closed before it runs its handlers, so one of the two sees it.
-        if (response.closed()) {
-            blobRequest.close();
-        }
         final var head = HttpMethod.HEAD.equals(request.method());
         // A HEAD has no reader, and nothing to copy.
         final BlobReader reader;
@@ -160,6 +154,37 @@ public final class FillResponder {
     }
 
     /**
+     * Sends the checksum of the resource's content instead of the content, as lower-case hex without a line break, and
+     * returns when the response is over. {@link #send} says what holds for the grant, for refusals, for the listener
+     * and for a client that leaves. The checksum is a {@code text/plain} content of its own, so status, part and header
+     * fields, its {@code ETag} included, are those that {@link #send} would give a stored text.
+     *
+     * <p>
+     * The content is read whole for every request, a HEAD too, so this is for small content only. The response begins
+     * after that, so a failure on the way there, also one while reading, gives an empty refusal.
+     *
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
+     */
+    public void sendChecksum(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source, final DigestAlgorithm algorithm) {
+        final var blobRequest = this.request(context, grant, resource, source);
+        final byte[] checksum;
+        try (var reader = blobRequest.open()) {
+            checksum = checksum(reader, algorithm);
+        } catch (final IOException e) {
+            this.report(resource, e);
+            refuseFailed(context, e);
+            return;
+        }
+        final var description =
+                new Description(checksum.length, Optional.of("text/plain"), Optional.of(Digest.sha256Of(checksum)));
+        final var head = HttpMethod.HEAD.equals(context.request().method());
+        final var answer = begin(context, grant, head, description, Map.of());
+        await(context.response().end(wrap(ByteBuffer.wrap(checksum, (int) answer.offset(), (int) answer.count()))));
+    }
+
+    /**
      * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
      * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
      * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
@@ -175,6 +200,33 @@ public final class FillResponder {
             throw new IllegalArgumentException("The grant does not cover this resource");
         }
         return grant.client();
+    }
+
+    /** Makes the request for the resource's content, which is closed with the HTTP request at the latest. */
+    private BlobRequest request(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source) {
+        final var client = client(grant, resource);
+        final var blobRequest = this.fills.request(resource, client, source);
+        // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
+        // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
+        // which belongs to Quarkus's connection limit. A virtual thread, because closing takes locks, which the event
+        // loop must not wait for.
+        context.addEndHandler(result -> Thread.startVirtualThread(blobRequest::close));
+        // Only after that: the response is marked closed before it runs its handlers, so one of the two sees it.
+        if (context.response().closed()) {
+            blobRequest.close();
+        }
+        return blobRequest;
+    }
+
+    /** The hex of the content's digest. Reading to the end means that the content is verified. */
+    private static byte[] checksum(final BlobReader reader, final DigestAlgorithm algorithm) throws IOException {
+        final var digest = algorithm.newMessageDigest();
+        final var buffer = ByteBuffer.allocate(CHUNK);
+        while (reader.read(buffer.clear()) >= 0) {
+            digest.update(buffer.flip());
+        }
+        return Digest.ofBytes(algorithm, digest.digest()).hex().getBytes(StandardCharsets.US_ASCII);
     }
 
     /**
