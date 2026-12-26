@@ -210,7 +210,10 @@ class RepositoryEndpointTest {
         assertTrue(line.contains("RefusedDocumentException: XML that is not well-formed"), line);
     }
 
-    /** Once an hour for a repository and host, so the second document adds no line. */
+    /**
+     * Once an hour for a repository and host, so the second document adds no line. That holds only while no other test
+     * of this class gets metadata from the mirror {@code two}, and because the line is written before the response.
+     */
     @Test
     void logsLaterMirrorThatSentMetadata() throws IOException {
         final var client = this.connect();

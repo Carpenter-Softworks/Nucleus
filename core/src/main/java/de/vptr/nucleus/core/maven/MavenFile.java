@@ -14,7 +14,8 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
  * A release or snapshot file has the path {@code <group…>/<artifact>/<version>/<file>}, at least four segments. In a
  * release the file is {@code <artifact>-<version>}, then {@code -} or {@code .} and at least one more character. A
  * version that is {@code SNAPSHOT} or ends in {@code -SNAPSHOT} has the stamp {@code <yyyyMMdd>.<HHmmss>-<build>} in
- * place of {@code SNAPSHOT} there. Files named {@code SNAPSHOT} are no such files.
+ * place of {@code SNAPSHOT} there. Files named {@code SNAPSHOT} are no such files, and a version that ends in
+ * {@code snapshot} in another form, such as {@code 1-snapshot} or {@code 1.SNAPSHOT}, has none.
  *
  * <p>
  * Metadata is {@code maven-metadata.xml} below at least one directory. Its checksum files add {@code .} and the
@@ -26,7 +27,7 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
  *
  * @param path
  *            below the repository, without a leading slash, in canonical form: it is sent upstream as it is, but for a
- *            checksum file of metadata, which is not asked for
+ *            checksum file of metadata, which is never requested for a client
  */
 public record MavenFile(String path) {
 
@@ -53,8 +54,8 @@ public record MavenFile(String path) {
     }
 
     /**
-     * The algorithm of a checksum file of metadata, which nucleus computes from the metadata instead of asking for the
-     * file. Empty for the metadata itself and for every other file.
+     * The algorithm of a checksum file of metadata, which nucleus computes from the metadata instead of passing on the
+     * mirror's. Empty for the metadata itself and for every other file.
      */
     public Optional<DigestAlgorithm> computedChecksum() {
         // The suffix of the metadata itself names no algorithm.

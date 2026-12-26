@@ -680,8 +680,9 @@ is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
 digest of the stored form. After a minimum was raised, content below it is
 unavailable while the upstream is down, stale serving
 ([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
-no strong enough digest. Maven's checksum files and signatures are exempt from
-the minimum, and Maven's minimum is fixed until a repository needs another
+no strong enough digest. The checksum files and signatures of Maven's artifacts
+are exempt from the minimum, and Maven's minimum is fixed until a repository
+needs another
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
@@ -823,9 +824,11 @@ their upstream, since a private registry can hand downloads to private storage.
 
 Everything up to the head of the final answer has to arrive within a minute, and
 a body within the time a fill may take, or within a minute if it may hold at
-most 64 KiB. A timer on a platform thread then cancels the request. A limit for
-each read alone would never end a server that sends one byte at a time, or
-interim answers without a pause.
+most 1 MiB, as Maven's checksum files, signatures and metadata do
+([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
+A timer on a platform thread then cancels the request. A limit for each read
+alone would never end a server that sends one byte at a time, or interim
+answers without a pause.
 
 For the order of mirrors
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
@@ -977,7 +980,7 @@ fetched again at some point, and that can fail. The old copy keeps builds going,
 but it can also hide a lost login, a removal, or someone who blocks updates.
 
 Decision: an immutable resource is not fetched again while it is stored, and
-neither are Maven's checksum files and signatures
+neither are the checksum files and signatures of Maven's artifacts
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 Any other is current for its repository's `ttl` after its download was complete,
 and for `maxStale` after that it may stand in for a refresh that failed.
@@ -1036,8 +1039,8 @@ failure that takes longer than five seconds, such as a 403, a wrong digest or a
 removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
-its timeout. Stored release files are not asked for again, so a takedown does
-not reach them; stopping those takes a deny rule
+its timeout. Stored release files and timestamped snapshot files are not asked
+for again, so a takedown does not reach them; stopping those takes a deny rule
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
 Every refresh downloads all of the content. Clients are not told that content is
 stale.
@@ -1045,13 +1048,14 @@ stale.
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
-first one is blocked. For Maven's metadata the log names that mirror, at first
-and then at most once an hour
+first one is blocked. For Maven's metadata the log names that mirror's host, at
+first and then at most once an hour
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 A stale path on which the upstream keeps failing can win
 the one try after each pause and start the next one, which keeps the others
 stale. A clock that is set back makes copies seem younger, and those from after
-the new time count as expired, Maven's checksum files and signatures included.
+the new time count as expired, the checksum files and signatures of Maven's
+artifacts included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1160,8 +1164,9 @@ Decision:
   else, such as a body that breaks off or is too long, to a 502. One that the
   mirror answers with another status, or that cannot be read, counts as not
   offered.
-- **Checksum files and signatures** are stored as they are, `UNVERIFIED`, after
-  a check that they are what their name says. Their first use is not recorded
+- **Checksum files and signatures** of artifacts are stored as they are,
+  `UNVERIFIED`, after a check that they are what their name says. Their first
+  use is not recorded
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
   two honest mirrors can write the same checksum differently, and nobody
   publishes a digest that would settle it. Like artifacts, they are not asked
@@ -1216,7 +1221,8 @@ were wrong, the genuine ones are then refused until the operator accepts each
 ([operations](operations.md)). Whoever reads the database can try out weak
 passwords against the hash, slowly; the log leaves the hash out. The log and the
 first-use record name the first mirror, also where another sent the file. For
-metadata, a line of its own names a later mirror that sent it (ADR-29).
+metadata, a line of its own names the host of a later mirror that sent it, at
+most once an hour (ADR-29).
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
@@ -1473,14 +1479,16 @@ content must not pass the original on as checked.
 A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
-Its text names the limit and never quotes the document. For limits that the
-JDK's XML reader checks, only the code in its message is read, since the text
-around it quotes the document and is in the language of the machine. `FillLog`
-still withholds the messages of the libraries. Jackson's own limits get their
-names with the first adapter that reads JSON
+Its text names the reason, a limit where one was passed, and never quotes the
+document. For limits that the JDK's XML reader checks, only the code in its
+message is read, since the text around it quotes the document and is in the
+language of the machine. `FillLog` still withholds the messages of the
+libraries, those of the JDK's ZIP reader included. Jackson's own limits get
+their names with the first adapter that reads JSON
 ([#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16)). For bytes
 that are invalid in a document's encoding the JDK also writes a line to stderr,
-which an `XMLReporter` does not stop; it names the byte and quotes no text.
+which an `XMLReporter` does not stop; it names the byte and quotes no text. An
+upstream can cause one with each `maven-metadata.xml` that is fetched.
 Metadata compressed with GZIP or XZ has no reader yet
 ([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
 [#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
@@ -1500,18 +1508,25 @@ over. A 404 deletes that copy. A 502 does neither.
 
 Decision:
 
-- **Metadata** is served in every directory and kept for the repository's `ttl`.
-  `maxStale` and `whenRemoved` apply as to any content that can change
+- **Metadata** is served in every directory below the repository's root and kept
+  for the repository's `ttl`. `maxStale` and `whenRemoved` apply as to any
+  content that can change
   ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 - **It is read to its end** before it is stored: it has to be one whole XML
-  document whose root is `metadata`, of at most 1 MiB. Clients get its bytes
-  unchanged, and none before it is verified.
+  document whose root is `metadata`, of at most 1 MiB. A mirror gets a minute
+  for that body
+  ([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)),
+  since the fill cannot give it up while the adapter reads it. Clients get its
+  bytes unchanged, and none before it is verified.
 - **It is checked** against the mirror's `.sha1`, or `.md5` if there is none,
   and must reach `CORRUPTION_CHECKED`. Without either, the answer is a 502. No
   SHA-256 of the mirror is passed on for it: nothing is sent before the store
-  has computed the one that deny rules check.
+  has computed the one that deny rules check. Metadata that `deniedDigests`
+  names is thus downloaded before it is refused; a denied path is refused before
+  any request.
 - **Its checksum files** are not fetched for clients. nucleus computes them from
-  the metadata it has stored, so both always fit each other.
+  the metadata it has stored, so a checksum fits the copy that is stored when it
+  is asked for.
 - **Timestamped snapshot files** are treated as release artifacts: checked the
   same way, never asked for again while stored, and with their first use
   recorded. Which build is the current one stands in the metadata.
@@ -1521,10 +1536,12 @@ Decision:
   can change follows from its path alone. If a format ever has one, the store
   serves what it has under that path, whatever its age, and records the first
   use only at the next fetch. Such a format has to change that first.
-- **A refused document** is logged as a security event that names the limit
+- **A document that the `parse` package refuses** is logged as a security event
+  that names the reason
   ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+  Another root, or more than 1 MiB, is an ordinary failure.
 - **A later mirror** that sends content which can change is named in the log, at
-  first and then at most once an hour for each repository and mirror.
+  first and then at most once an hour for each repository and mirror host.
 
 Rejected:
 
@@ -1558,3 +1575,17 @@ or an entity that XML does not define. Repositories that keep only `-SNAPSHOT`
 names are not supported. A deny rule that names only a checksum file of metadata
 has no effect: the rule for the metadata covers both. Maven 4 and Gradle were
 not measured.
+
+If the copy is replaced between a client's request for the document and the one
+for its checksum, the two do not fit, and Maven asks for both once more.
+Metadata that is damaged on disk at the same size gets checksums that fit the
+damaged bytes, so the client's own check does not notice it either. Every
+request for a checksum file reads the stored metadata whole, a HEAD too, and a
+fill that such a HEAD started goes on after the client has left
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). Metadata is
+the first content of an adapter that can be stale, so what
+[ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)
+names for [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61) can
+happen now: a client without a free place that starts a refresh leaves everyone
+who joins it with the old copy, and one that takes all the pending places turns
+metadata that is due into a 503.

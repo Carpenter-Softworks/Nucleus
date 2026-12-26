@@ -134,7 +134,10 @@ unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
 status. It names a later mirror that sent content which can change in
-`UpstreamResponse.laterMirror`, for the log.
+`UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
+`fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
+bytes: the fill cannot give such a read up, and a body of that size gets a
+minute.
 
 ## Parsing
 
@@ -146,10 +149,10 @@ made there too, since the fence bans Jackson's factories everywhere else. Parse
 only what has to be read or rewritten; everything else is passed on byte for
 byte. Maven's metadata is read only to see that it is whole. Use nothing from a
 document or an archive until its end was reached without an exception.
-`Parsers.xml` returns only after the end of the document and throws only a
-`RefusedDocumentException`, which names the limit and is logged as a security
-event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can quote
-the document: never log their messages or pass them on.
+`Parsers.xml` returns only after the end of the document and refuses one only
+with a `RefusedDocumentException`, which names the reason and is logged as a
+security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
+quote the document: never log their messages or pass them on.
 
 ## Deployment
 
