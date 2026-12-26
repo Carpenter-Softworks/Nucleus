@@ -40,7 +40,7 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
- * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and a denied file, the
+ * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, and the repository
  * {@code npm} of another format. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
  * All files are in a temporary directory.
@@ -251,6 +251,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                               - com/example/denied/1.0
                               - com/example/denied/2.0-SNAPSHOT
                               - com/example/one-file/1.0/one-file-1.0.jar
+                              - com/example/one-file/maven-metadata.xml
                             upstreams:
                         %s%s  restricted:
                             format: maven
