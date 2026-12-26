@@ -39,11 +39,13 @@ public sealed interface NpmFile permits NpmFile.Metadata, NpmFile.Tarball {
         final var file = path.substring(separator + 3);
         final var prefix = Tarball.unscoped(name) + "-";
         return file.startsWith(prefix) && file.endsWith(".tgz")
-                ? Tarball.of(name, file.substring(prefix.length(), file.length() - 4)).map(tarball -> tarball)
+                ? Tarball.of(name, file.substring(prefix.length(), file.length() - 4)).map(NpmFile.class::cast)
                 : Optional.empty();
     }
 
-    /** The canonical path for cache keys: {@code <name>/-/full}, {@code <name>/-/abbreviated}, {@code name/version}. */
+    /**
+     * The canonical path for cache keys: {@code <name>/-/full}, {@code <name>/-/abbreviated}, {@code <name>/<version>}.
+     */
     String path();
 
     /**
@@ -113,7 +115,7 @@ public sealed interface NpmFile permits NpmFile.Metadata, NpmFile.Tarball {
 
         /** The path at a registry of the document of this one version, not of the tarball. */
         public String upstreamPath() {
-            return this.abbreviated().upstreamPath() + "/" + this.version;
+            return this.listing().upstreamPath() + "/" + this.version;
         }
 
         /**
@@ -127,7 +129,7 @@ public sealed interface NpmFile permits NpmFile.Metadata, NpmFile.Tarball {
         }
 
         /** The abbreviated document of the package, which lists this version too. */
-        public Metadata abbreviated() {
+        public Metadata listing() {
             return new Metadata(this.name, true);
         }
 

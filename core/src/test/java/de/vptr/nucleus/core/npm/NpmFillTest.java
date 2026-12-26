@@ -26,6 +26,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -129,8 +130,9 @@ class NpmFillTest {
     void refusesDeniedPathWithoutAskingTheUpstream(@TempDir final Path root) throws Exception {
         final var fills = fills(root, new InMemoryCacheIndex(), new DenyRules(Set.of(), Map.of("npm", Set.of("pkg"))));
         try (var server = serving(Map.of()); var repository = repository(server)) {
-            assertEquals(FillException.Reason.DENIED, refusal(fills, repository, FULL).reason());
-            assertEquals(FillException.Reason.DENIED, refusal(fills, repository, TARBALL).reason());
+            for (final var file : List.of(FULL, new NpmFile.Metadata("pkg", true), TARBALL)) {
+                assertEquals(FillException.Reason.DENIED, refusal(fills, repository, file).reason());
+            }
 
             assertEquals(0, server.requests().size());
         }

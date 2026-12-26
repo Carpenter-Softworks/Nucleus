@@ -52,8 +52,7 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
     }
 
     /**
-     * What an adapter checks before it hands an answer on: a 200 without a {@code Content-Encoding}. It is called
-     * before anything else is asked of the mirror.
+     * What an adapter checks before it hands an answer on: a 200 without a {@code Content-Encoding}.
      *
      * @throws FillException
      *             if the mirror does not have the content, that is, at a 404 or 410

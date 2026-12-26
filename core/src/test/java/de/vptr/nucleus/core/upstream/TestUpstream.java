@@ -146,7 +146,7 @@ public final class TestUpstream implements Closeable {
     }
 
     static String ok(final String body) {
-        return response(200, body, "Content-Length: " + body.length());
+        return file(body);
     }
 
     public static void send(final OutputStream out, final String text) throws IOException {

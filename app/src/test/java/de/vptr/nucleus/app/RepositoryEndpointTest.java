@@ -2,7 +2,6 @@ package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.artifact;
 import static de.vptr.nucleus.app.RepositoryUpstream.sha1;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -43,7 +42,6 @@ class RepositoryEndpointTest extends RepositoryTests {
     private static final int LARGEST = 1 << 20;
     private static final int FILLS_PER_CLIENT = 8;
     private static final byte[] CONTENT = randomBytes(1024);
-    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
 
     /** A test that needs an untrusted peer replaces the setting. Quarkus believes every peer if it is empty. */
     @Test
@@ -248,12 +246,5 @@ class RepositoryEndpointTest extends RepositoryTests {
         final var client = this.connect();
         client.request("GET", path, fields);
         return client;
-    }
-
-    static void assertHeadOf(final byte[] content, final Capture response) {
-        assertEquals("HTTP/1.1 200 OK", response.status());
-        assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
-                "bytes", "etag", Capture.tag(content))), response.headers());
-        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
     }
 }

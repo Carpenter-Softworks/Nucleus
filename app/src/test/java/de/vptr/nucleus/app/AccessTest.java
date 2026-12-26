@@ -84,7 +84,7 @@ class AccessTest {
             client.request("GET", path, login);
             restricted(client.response()).assertVerified(CONTENT);
             client.request("HEAD", path, login);
-            RepositoryEndpointTest.assertHeadOf(CONTENT, restricted(client.head()));
+            RepositoryTests.assertHeadOf(CONTENT, restricted(client.head()));
             client.request("GET", path, login, RANGE);
             restricted(client.response()).assertPart(CONTENT, 10, 20);
             client.request("GET", path, login, UNCHANGED);
@@ -164,7 +164,7 @@ class AccessTest {
             client.request("GET", "/maven/" + file, UNCHANGED);
             final var response = client.response();
             assertEquals("HTTP/1.1 404 Not Found", response.status());
-            assertEquals(RepositoryEndpointTest.REFUSED, response.headers());
+            assertEquals(RepositoryTests.REFUSED, response.headers());
         }
         assertEquals(List.of("/one/" + file), this.upstream.paths());
     }
@@ -210,7 +210,7 @@ class AccessTest {
     }
 
     private static Map<String, String> refusal(final String status) {
-        final var headers = new HashMap<>(RepositoryEndpointTest.REFUSED);
+        final var headers = new HashMap<>(RepositoryTests.REFUSED);
         if (status.startsWith("401")) {
             headers.put("www-authenticate", "Basic realm=\"nucleus\"");
         }

@@ -6,7 +6,7 @@ import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 
 import jakarta.annotation.PreDestroy;
 
@@ -39,9 +39,9 @@ public abstract class Repositories<T extends Closeable> {
         super();
     }
 
-    /** The repository of this name, empty if there is none of this format. */
-    public Optional<T> find(final String name) {
-        return Optional.ofNullable(this.byName.get(name));
+    /** The repository of this name, which the configuration has in this format. */
+    public T get(final String name) {
+        return Objects.requireNonNull(this.byName.get(name));
     }
 
     /**

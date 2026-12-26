@@ -257,7 +257,7 @@ class NpmRepositoryTest {
                 assertEquals(CONTENT, text(response));
             }
             assertEquals(List.of(SINGLE, LISTING, FILE), paths(server));
-            assertTrue(server.requests().get(1).contains("Accept: " + TARBALL.abbreviated().accept() + "\r\n"));
+            assertTrue(server.requests().get(1).contains("Accept: " + TARBALL.listing().accept() + "\r\n"));
         }
     }
 
@@ -433,10 +433,11 @@ class NpmRepositoryTest {
      * refused: compressed, or no JSON.
      */
     @ParameterizedTest
-    @CsvSource({ "document, /pkg, gzip", "version, /pkg/1.0.0, gzip", "version, /pkg/1.0.0, identity",
-            "listing, /pkg, gzip", "listing, /pkg, identity", "tarball, /files/pkg-1.0.0.tgz, gzip" })
-    void closesTheAnswerThatItRefuses(final String kind, final String trickled, final String encoding)
-            throws Exception {
+    @CsvSource({ "document, /pkg, gzip, Content-Encoding", "version, /pkg/1.0.0, gzip, status 404",
+            "version, /pkg/1.0.0, identity, ''", "listing, /pkg, gzip, Content-Encoding", "listing, /pkg, identity, ''",
+            "tarball, /files/pkg-1.0.0.tgz, gzip, Content-Encoding" })
+    void closesTheAnswerThatItRefuses(final String kind, final String trickled, final String encoding,
+            final String reason) throws Exception {
         final var gone = new CountDownLatch(1);
         final var files = new ConcurrentHashMap<String, String>();
         try (var server = TestUpstream.byHead((head, out) -> {
@@ -456,7 +457,11 @@ class NpmRepositoryTest {
             }
 
             // A compressed document of the version is passed over, and the package's is not there.
-            assertThrows(IOException.class, () -> repository.source("document".equals(kind) ? FULL : TARBALL).fetch());
+            final var refusal = assertThrows(IOException.class,
+                    () -> repository.source("document".equals(kind) ? FULL : TARBALL).fetch());
+
+            // What is no JSON has the parser's message, which is not the project's to pin.
+            assertTrue(refusal.toString().contains(reason), refusal.getClass().getName());
 
             assertTrue(gone.await(10, TimeUnit.SECONDS), "the connection is still open");
         }

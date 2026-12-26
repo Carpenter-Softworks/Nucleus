@@ -5,11 +5,14 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The single spelling of a request path, which nucleus uses as cache key and upstream path. */
+/** The single spelling of a request path, from which an adapter makes its cache key and upstream path. */
 public final class RequestPath {
 
     private static final int MAX_LENGTH = 1000;
-    /** The escaped slash directly after a segment that starts with {@code @}, and what precedes it in the segment. */
+    /**
+     * The escaped slash directly after a segment that starts with {@code @}, and what precedes it in the segment. A
+     * segment with another escape than that of its {@code @} does not match, so its slash stays refused.
+     */
     private static final Pattern SCOPE_SLASH = Pattern.compile("(/(?:@|%40)[^/%]*+)%2[Ff]");
     /** Every escape but that of a slash, which would change what the segments are. */
     private static final Pattern ESCAPE = Pattern.compile("%(?!2[Ff])([0-9A-Fa-f]{2})");

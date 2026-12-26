@@ -27,6 +27,9 @@ import io.vertx.ext.web.RoutingContext;
 @Path("")
 public class RepositoryEndpoint {
 
+    /** For a response whose representation the request's {@code Accept} chose. */
+    private static final Map<String, String> BY_ACCEPT = Map.of(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+
     private final NucleusConfig config;
     private final AccessCheck access;
     private final MavenRepositories mavenRepositories;
@@ -68,17 +71,17 @@ public class RepositoryEndpoint {
         // A later format is added here. A repository of a served format is among those of its format.
         switch (repository.format()) {
             case MAVEN -> {
-                final var maven = this.mavenRepositories.find(repository.name()).orElseThrow();
+                final var maven = this.mavenRepositories.get(repository.name());
                 MavenFile.of(below).ifPresentOrElse(
                         file -> this.responder.send(context, grant, maven.resource(file), maven.source(file), Map.of()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
             }
             case NPM -> {
-                final var npm = this.npmRepositories.find(repository.name()).orElseThrow();
+                final var npm = this.npmRepositories.get(repository.name());
                 final var accept = String.join(",", headers.getRequestHeader(HttpHeaders.ACCEPT));
                 NpmFile.of(below, accept).ifPresentOrElse(
                         file -> this.responder.send(context, grant, npm.resource(file), npm.source(file),
-                                file instanceof NpmFile.Metadata ? Map.of("Vary", "Accept") : Map.of()),
+                                file instanceof NpmFile.Metadata ? BY_ACCEPT : Map.of()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
             }
             default -> FillResponder.refuse(context, Status.NOT_FOUND);

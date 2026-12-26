@@ -1,12 +1,15 @@
 package de.vptr.nucleus.app;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.locks.LockSupport;
 
@@ -15,6 +18,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
+import de.vptr.nucleus.app.fill.Capture;
 import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.app.fill.WireClient;
 import de.vptr.nucleus.app.store.IndexTables;
@@ -23,6 +27,8 @@ import io.quarkus.test.common.http.TestHTTPResource;
 
 /** What the tests of the repositories of {@link RepositoryUpstream} share: a clean start and requests on the wire. */
 abstract class RepositoryTests {
+
+    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
 
     @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
     RepositoryUpstream upstream;
@@ -66,7 +72,7 @@ abstract class RepositoryTests {
         client.request("GET", path);
         final var response = client.response();
         assertEquals(status, response.status());
-        assertEquals(RepositoryEndpointTest.REFUSED, response.headers());
+        assertEquals(REFUSED, response.headers());
     }
 
     /** Checks that a GET and a HEAD of this path are denied, and that no upstream was asked. */
@@ -76,6 +82,13 @@ abstract class RepositoryTests {
         client.request("HEAD", path);
         assertEquals("HTTP/1.1 403 Forbidden", client.head().status());
         assertEquals(List.of(), this.upstream.paths());
+    }
+
+    static void assertHeadOf(final byte[] content, final Capture response) {
+        assertEquals("HTTP/1.1 200 OK", response.status());
+        assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
+                "bytes", "etag", Capture.tag(content))), response.headers());
+        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
     }
 
     /** The line can follow the response; the timeout of the class ends a wait for one that never comes. */
