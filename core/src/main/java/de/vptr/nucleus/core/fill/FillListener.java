@@ -7,8 +7,9 @@ import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 
 /**
- * Hears of failed fills, of failed refreshes and of content that is gone, for the log. A caller of {@link CacheFills}
- * can also use it for a request that fails without a failed fill, because the index or a stored file cannot be read.
+ * Hears of failed fills, of failed refreshes, of content that is gone and of content that a later mirror sent, for the
+ * log. A caller of {@link CacheFills} can also use it for a request that fails without a failed fill, because the index
+ * or a stored file cannot be read.
  */
 @FunctionalInterface
 public interface FillListener {
@@ -52,5 +53,15 @@ public interface FillListener {
      */
     default void gone(final ResourceKey key, final boolean kept, final IOException cause) {
         this.failed(key, cause);
+    }
+
+    /**
+     * Called once after content was published whose response named a later mirror, before the requests are told; not
+     * for content that was refused. Unless overridden, this does nothing.
+     *
+     * @param host
+     *            the mirror's host, as the response named it
+     */
+    default void fromLaterMirror(final ResourceKey key, final String host) {
     }
 }

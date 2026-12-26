@@ -18,6 +18,15 @@ class UpstreamResponseTest {
     }
 
     @Test
+    void laterMirrorIsNamedOnlyWhenGiven() {
+        assertEquals(Optional.empty(),
+                new UpstreamResponse(InputStream.nullInputStream(), OptionalLong.empty(), Optional.empty(), Set.of())
+                        .laterMirror());
+        assertEquals(Optional.of("mirror.example"), new UpstreamResponse(InputStream.nullInputStream(),
+                OptionalLong.empty(), Optional.empty(), Set.of(), Optional.of("mirror.example")).laterMirror());
+    }
+
+    @Test
     void unusableContentTypeIsDropped() {
         for (final var unusable : List.of("", "   ", " text/plain", "a".repeat(256), "text/plain\r\nSet-Cookie: a=b",
                 "text/plain\n", "text/\tplain", "text/pläin", "text/plain" + (char) 0x7F)) {

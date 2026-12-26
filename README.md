@@ -11,11 +11,9 @@ upstream, and hosting your own packages is out of scope
 
 ## Status
 
-Pre-alpha. nucleus serves release artifacts, checksum files and signatures of
-Maven repositories. It does not serve `maven-metadata.xml` or snapshots yet, so
-a build has to fix every version, those of its plugins included, and a plugin
-that the POM does not name needs its full name and version on the command line.
-The other formats can be configured but are not served yet.
+Pre-alpha. nucleus serves Maven repositories: release artifacts, snapshots,
+`maven-metadata.xml`, checksum files and signatures. The other formats can be
+configured but are not served yet.
 
 To use it, name the repository's `publicUrl` as a mirror in Maven's
 `settings.xml`:
@@ -30,6 +28,14 @@ To use it, name the repository's `publicUrl` as a mirror in Maven's
 
 With `*` instead of `central`, Maven would also ask Maven Central, through
 nucleus, for your private artifacts by name.
+
+A snapshot repository is a repository of its own in nucleus, with its own
+`publicUrl`. It takes a second `<mirror>`, whose `mirrorOf` is the id that the
+POM gives that repository.
+
+nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
+`ttl` is over, which is 10 minutes by default. A new version or snapshot build
+is seen only once it is over, also with `mvn -U`.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and

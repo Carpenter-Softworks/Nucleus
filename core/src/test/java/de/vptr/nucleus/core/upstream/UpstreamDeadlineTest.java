@@ -115,9 +115,9 @@ class UpstreamDeadlineTest {
     @Test
     void givesSmallBodyOnlyTheTimeOfTheHead() throws Exception {
         try (var server = new TestUpstream((self, out) -> TestUpstream.trickle(out,
-                TestUpstream.response(200, "", "Content-Length: 65536"), "a", DRIP));
+                TestUpstream.response(200, "", "Content-Length: " + UpstreamClient.SMALL_BODY), "a", DRIP));
                 var client = server.client(new Timeouts(LONG.connect(), LONG.read(), LIMIT, Duration.ofHours(1)));
-                var answer = client.get(server.url(), "*/*", 64 * 1024)) {
+                var answer = client.get(server.url(), "*/*", UpstreamClient.SMALL_BODY)) {
             assertBodyTooLong(server, answer);
         }
     }
@@ -146,7 +146,7 @@ class UpstreamDeadlineTest {
     void endsBodyThatTakesTooLong(final TestUpstream.Handler slow) throws Exception {
         try (var server = new TestUpstream(slow);
                 var client = server.client(new Timeouts(LONG.connect(), LONG.read(), LONG.answer(), LIMIT));
-                var answer = client.get(server.url(), "*/*", 100_000)) {
+                var answer = client.get(server.url(), "*/*", UpstreamClient.SMALL_BODY + 1)) {
             assertBodyTooLong(server, answer);
         }
     }

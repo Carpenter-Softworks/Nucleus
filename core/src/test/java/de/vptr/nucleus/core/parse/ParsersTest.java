@@ -17,8 +17,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.ByteArrayInputStream;
@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -42,7 +43,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonToken;
 
+@SuppressWarnings("PMD.TooManyMethods") // one test for each limit and each refusal, and their helpers
 class ParsersTest {
+
+    private static final String NOT_WELL_FORMED = "XML that is not well-formed";
+    private static final Parsers.Reading<String> NOTHING = _ -> "";
 
     @ParameterizedTest
     @MethodSource
@@ -78,7 +83,9 @@ class ParsersTest {
     @Test
     void jsonDocumentLimit() {
         assertDoesNotThrow(() -> readJson(padded("[", " ", MAX_JSON_BYTES, "]")));
-        assertThrows(IOException.class, () -> readJson(padded("[", " ", MAX_JSON_BYTES + 1, "]")));
+        final var refusal =
+                assertThrows(RefusedDocumentException.class, () -> readJson(padded("[", " ", MAX_JSON_BYTES + 1, "]")));
+        assertEquals("A document larger than the " + MAX_JSON_BYTES + " bytes allowed", refusal.getMessage());
     }
 
     /** Jackson's cache would give the same String for both, and keep it after the document. */
@@ -268,6 +275,101 @@ class ParsersTest {
         assertEquals(0, content.closed);
     }
 
+    @Test
+    void xmlGivesTheResultOfTheReading() throws RefusedDocumentException {
+        assertEquals("r", Parsers.xml("<r><a/></r>".getBytes(UTF_8), reader -> {
+            reader.nextTag();
+            return reader.getLocalName();
+        }));
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void namesTheRefusal(final String document, final String text) {
+        assertRefused(text, stream(document), NOTHING);
+    }
+
+    static Stream<Arguments> namesTheRefusal() {
+        final var depth = MAX_XML_DEPTH + 1;
+        return Stream.of(refusal("DOCTYPE", "<!DOCTYPE secret><secret/>", "A DOCTYPE, which is not read"),
+                refusal("depth", "<secret>".repeat(depth) + "</secret>".repeat(depth),
+                        "Elements nested deeper than the " + MAX_XML_DEPTH + " allowed"),
+                refusal("attributes", repeated(MAX_XML_ATTRIBUTES + 1, i -> " secret" + i + "=''", "<r", "/>"),
+                        "More than the " + MAX_XML_ATTRIBUTES + " attributes allowed on one element"),
+                refusal("element name", "<" + "a".repeat(MAX_XML_NAME + 1) + "/>",
+                        "A name longer than the " + MAX_XML_NAME + " characters allowed"),
+                refusal("attribute name", "<r " + "a".repeat(MAX_XML_NAME + 1) + "=''/>",
+                        "A name longer than the " + MAX_XML_NAME + " characters allowed"),
+                refusal("different names", targets(MAX_XML_NAMES),
+                        "More than the " + MAX_XML_NAMES + " different names allowed"),
+                refusal("item", "<r><!--" + "a".repeat(2 * MAX_XML_ITEM) + "--></r>",
+                        "One item of a document larger than the " + MAX_XML_ITEM + " bytes allowed"),
+                refusal("XML 1.1", "<?xml version='1.1'?><secret/>", "XML 1.1, which is not read"),
+                refusal("web page", "<!doctype html><html><body>secret<br></body></html>", NOT_WELL_FORMED),
+                refusal("half a document", "<secret><a>secret", NOT_WELL_FORMED),
+                refusal("empty body", "", NOT_WELL_FORMED),
+                refusal("undeclared entity", "<secret>&oslash;</secret>", NOT_WELL_FORMED),
+                refusal("text after the root", "<r/>secret", NOT_WELL_FORMED),
+                refusal("a name like a code", "<JAXP00010006></secret>", NOT_WELL_FORMED));
+    }
+
+    @Test
+    void invalidUtf8IsNotWellFormed() {
+        assertRefused(NOT_WELL_FORMED, new ByteArrayInputStream(new byte[] { '<', 'r', '>', (byte) 0xff }), NOTHING);
+    }
+
+    @Test
+    void namesWhatTheReadingRanInto() {
+        assertRefused("Expected the start or end of an element", stream("<r>secret</r>"), reader -> {
+            reader.nextTag();
+            return reader.nextTag();
+        });
+        assertRefused("Not at the start of an element", stream("<r/>"), XMLStreamReader::getElementText);
+        assertRefused("Expected text only", stream("<r><secret/></r>"), ParsersTest::rootText);
+        assertRefused("Text longer than the " + MAX_XML_ITEM + " characters allowed",
+                stream("<r>" + "a".repeat(MAX_XML_ITEM + 1) + "</r>"), ParsersTest::rootText);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "<r></r><", "<r></r><secret/>", "<r></secret>" })
+    void refusesDamageAfterTheReadingReturned(final String document) {
+        assertRefused(NOT_WELL_FORMED, stream(document), reader -> {
+            reader.nextTag();
+            return "a result";
+        });
+    }
+
+    /** No document reaches this with the reader's settings, so the failure is made here. */
+    @Test
+    void namesAnotherLimitOfTheJdk() throws XMLStreamException {
+        final var location = Parsers.xml(stream("<r/>")).getLocation();
+        final var failure = new XMLStreamException("JAXP00010001: secret", location);
+        assertEquals("XML beyond a limit of the reader", Parsers.refusal(failure).getMessage());
+    }
+
+    /** Without the place in front of it, the code is not the JDK's. */
+    @Test
+    void readsNoCodeElsewhere() {
+        final var failure = new XMLStreamException("JAXP00010006: secret");
+        assertEquals(NOT_WELL_FORMED, Parsers.refusal(failure).getMessage());
+    }
+
+    private static Arguments refusal(final String name, final String document, final String text) {
+        return arguments(Named.of(name, document), text);
+    }
+
+    private static String rootText(final XMLStreamReader reader) throws XMLStreamException {
+        reader.nextTag();
+        return reader.getElementText();
+    }
+
+    private static <T> void assertRefused(final String text, final InputStream document,
+            final Parsers.Reading<T> reading) {
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> Parsers.xml(document, reading));
+        assertEquals(text, refusal.getMessage());
+        assertNull(refusal.getCause());
+    }
+
     private static Arguments limit(final String name, final int limit, final IntFunction<String> document) {
         return arguments(Named.of(name, limit), document);
     }
@@ -331,8 +433,7 @@ class ParsersTest {
 
     /** By the limit on the document, not by another one. */
     private static void assertRefusedAsTooLarge(final InputStream content) {
-        final var refusal = assertThrows(XMLStreamException.class, () -> readXml(content));
-        assertTrue(String.valueOf(refusal.getMessage()).contains(Long.toString(MAX_XML_BYTES)), refusal::toString);
+        assertRefused("A document larger than the " + MAX_XML_BYTES + " bytes allowed", content, NOTHING);
     }
 
     private static void readXml(final InputStream content) throws XMLStreamException {

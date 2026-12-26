@@ -42,7 +42,8 @@ public enum DigestAlgorithm {
         return this.length;
     }
 
-    MessageDigest newMessageDigest() {
+    /** A new hasher for this algorithm. */
+    public MessageDigest newMessageDigest() {
         return lookUp(this.jcaName);
     }
 

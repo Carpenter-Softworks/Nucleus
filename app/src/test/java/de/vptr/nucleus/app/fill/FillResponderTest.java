@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.URL;
 import java.nio.channels.FileChannel;
@@ -14,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -21,6 +24,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -748,6 +752,209 @@ class FillResponderTest {
             client.untilClosed().assertCutOffWithin(LARGE);
         }
         this.assertLogged(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "MD5, MD5", "SHA1, SHA-1", "SHA256, SHA-256", "SHA512, SHA-512" })
+    void checksumOfTheContentIsSentInsteadOfIt(final DigestAlgorithm algorithm, final String jcaName) throws Exception {
+        final var upstream = new PausedUpstream(SMALL).type("a/upstream").resume();
+        final var path = this.serveChecksum(this.fills, resource(), upstream, algorithm);
+        final var checksum = checksum(jcaName, SMALL);
+        try (var client = this.connect()) {
+            client.get(path);
+            final var got = client.response();
+            assertChecksum(got, checksum);
+            this.awaitHandled();
+            client.request("HEAD", path, "Range: bytes=0-9");
+            final var head = client.head();
+            assertEquals(got.status(), head.status());
+            assertEquals(got.headers(), head.headers());
+            this.awaitHandled();
+            // Were there a body, it would come before this response.
+            client.request("GET", path, "If-None-Match: " + Capture.tag(checksum));
+            final var unchanged = client.head();
+            assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
+            assertEquals(Capture.ofContent(Map.of("etag", Capture.tag(checksum), "content-type", "text/plain")),
+                    unchanged.headers());
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=4-11");
+            final var part = client.response();
+            assertEquals("HTTP/1.1 206 Partial Content", part.status());
+            assertEquals("bytes 4-11/" + checksum.length, part.headers().get("content-range"));
+            assertEquals(new String(checksum, 4, 8, StandardCharsets.US_ASCII), part.body());
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** It arrives in several chunks, and HEAD needs all of it too. */
+    @ParameterizedTest
+    @ValueSource(strings = { "GET", "HEAD" })
+    void checksumOfLargeMissingContentIsThatOfAllOfIt(final String method) throws Exception {
+        final var upstream = new PausedUpstream(LARGE).resume();
+        try (var client = this.connect()) {
+            client.request(method, this.serveChecksum(this.fills, resource(), upstream, DigestAlgorithm.SHA1));
+            final var checksum = checksum("SHA-1", LARGE);
+            final var head = client.head();
+            assertEquals("HTTP/1.1 200 OK", head.status());
+            assertEquals(Capture.tag(checksum), head.headers().get("etag"));
+            if ("GET".equals(method)) {
+                assertChecksum(client.rest(), checksum);
+            }
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void checksumOfContentThatNeedsTokenIsForNoSharedCache() throws Exception {
+        final var resource = resource();
+        final var grant = tokenGrant(resource);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var path = this
+                .handle(context -> responder.sendChecksum(context, grant, resource, upstream, DigestAlgorithm.SHA256));
+        try (var client = this.connect()) {
+            client.get(path);
+            assertEquals("private", client.response().headers().get("cache-control"));
+        }
+        this.assertLogged(0);
+    }
+
+    /** Also where the content is refused only at its end, long after a GET of it would have begun. */
+    @Test
+    void refusedChecksumHasTheStatusOfTheContent() throws Exception {
+        final var denied = resource();
+        final var sha256 = new Digest(DigestAlgorithm.SHA256, Capture.tag(LARGE).replace("\"", ""));
+        final var denying = this
+                .denying(new DenyRules(Set.of(sha256), Map.of(denied.key().repository(), Set.of(denied.key().path()))));
+        final var limited = this.fills(this.index, 1, 9);
+        final var blocking = new PausedUpstream(LARGE);
+        final var unchecked = new Resource(resource().key(), Optional.empty(), Verification.UNVERIFIED);
+        try (var client = this.connect(); var first = this.connect()) {
+            client.get(this.serveChecksum(this.fills, resource(), () -> {
+                throw FillException.notFound("gone");
+            }, DigestAlgorithm.SHA1));
+            assertEquals(NOT_FOUND, client.response().raw());
+            client.get(this.serveChecksum(denying, denied, new PausedUpstream(SMALL).resume(), DigestAlgorithm.SHA1));
+            assertEquals(FORBIDDEN, client.response().raw());
+            client.get(this.serveChecksum(denying, unchecked, new PausedUpstream(LARGE).withoutDigest().resume(),
+                    DigestAlgorithm.SHA1));
+            assertEquals(FORBIDDEN, client.response().raw());
+            for (final var upstream : List.of(Fault.CORRUPT.upstream(LARGE),
+                    Fault.CORRUPT.upstream(LARGE).withoutLength())) {
+                client.get(this.serveChecksum(this.fills, resource(), upstream.resume(), DigestAlgorithm.SHA1));
+                assertEquals(BAD_GATEWAY, client.response().raw());
+            }
+            client.request("HEAD", this.serveChecksum(this.fills, resource(), Fault.CORRUPT.upstream(SMALL).resume(),
+                    DigestAlgorithm.SHA1));
+            assertEquals(headOf(BAD_GATEWAY), client.head().raw());
+            first.get(this.serve(limited, blocking));
+            first.head();
+            client.get(
+                    this.serveChecksum(limited, resource(), new PausedUpstream(SMALL).resume(), DigestAlgorithm.SHA1));
+            assertEquals(UNAVAILABLE, client.response().raw());
+            blocking.resume();
+            first.rest().assertComplete(LARGE);
+        }
+        // All but the 404, each once.
+        this.assertLogged(6);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** The file loses most of itself as it is published, before the reader got its end. */
+    @Test
+    void checksumOfDamagedFileIsRefusedAndLoggedOnce() throws Exception {
+        final var damaging = (CacheIndex) Proxy.newProxyInstance(Thread.currentThread().getContextClassLoader(),
+                new Class<?>[] { CacheIndex.class }, (proxy, method, arguments) -> {
+                    if ("publish".equals(method.getName())) {
+                        this.truncateStored();
+                    }
+                    return method.invoke(this.index, arguments);
+                });
+        try (var client = this.connect()) {
+            client.get(this.serveChecksum(this.fills(damaging, 9, 1), resource(), new PausedUpstream(LARGE).resume(),
+                    DigestAlgorithm.SHA1));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+        }
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("EOFException"), () -> this.log.entries().toString());
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** A file that is gone is fetched again, which fails here. */
+    @Test
+    void checksumOfMissingFileThatCannotBeFetchedAgainIsRefused() throws Exception {
+        final var resource = resource();
+        try (var client = this.connect()) {
+            this.store(client,
+                    this.serve(this.fills, resource, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of()),
+                    SMALL);
+            try (var files = Files.walk(this.root.resolve("blobs"))) {
+                Files.delete(files.filter(Files::isRegularFile).findFirst().orElseThrow());
+            }
+            client.get(this.serveChecksum(this.fills, resource, () -> {
+                throw new UpstreamUnavailableException("upstream.example: 503");
+            }, DigestAlgorithm.SHA1));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+        }
+        this.assertLogged(1);
+    }
+
+    /** The content never ends, so only the disconnect can end the request. */
+    @Test
+    void clientThatLeavesEndsTheWaitForTheChecksum() throws Exception {
+        final var upstream = new PausedUpstream(LARGE);
+        final var path = this.serveChecksum(this.fills, resource(), upstream, DigestAlgorithm.SHA1);
+        final Handling waiting;
+        try (var leaving = this.connect()) {
+            leaving.get(path);
+            waiting = this.handlings.take();
+            await(() -> upstream.fetches() == 1 && waiting.thread().getState() == Thread.State.WAITING);
+        }
+        waiting.thread().join();
+        upstream.resume();
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** Were the request made, the handler would not get to refuse it. */
+    @Test
+    void checksumNeedsGrantForTheRepository() throws Exception {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var path = this.handle(context -> {
+            try {
+                responder.sendChecksum(context, grant(resource()), resource(), upstream, DigestAlgorithm.SHA1);
+            } catch (final IllegalArgumentException e) {
+                FillResponder.refuse(context, Status.NOT_FOUND);
+            }
+        });
+        try (var client = this.connect()) {
+            client.get(path);
+            assertEquals(NOT_FOUND, client.response().raw());
+        }
+        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    private String serveChecksum(final CacheFills cache, final Resource resource, final ContentSource upstream,
+            final DigestAlgorithm algorithm) {
+        final var responder = new FillResponder(cache, new FillLog());
+        return this.handle(context -> responder.sendChecksum(context, grant(resource), resource, upstream, algorithm));
+    }
+
+    /** The checksum file's content, made without the code under test. */
+    private static byte[] checksum(final String jcaName, final byte[] content) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance(jcaName).digest(content))
+                .getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /** A 200 with the header fields of verified content and its type. */
+    private static void assertChecksum(final Capture response, final byte[] checksum) {
+        response.assertVerified(checksum, Map.of("content-type", "text/plain"));
     }
 
     private CacheFills denying(final DenyRules rules) throws IOException {
