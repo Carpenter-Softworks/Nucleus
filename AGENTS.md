@@ -134,7 +134,7 @@ An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
-status. `MirrorContent.get` does this for every adapter.
+status. `MirrorContent.get` reports the statuses this way for every adapter.
 
 ## Parsing
 

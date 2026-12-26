@@ -32,9 +32,9 @@ To use it, name the repository's `publicUrl` as a mirror in Maven's
 With `*` instead of `central`, Maven would also ask Maven Central, through
 nucleus, for your private artifacts by name.
 
-For NVD's data feeds, give the client the repository's `publicUrl` with the
-pattern of the file names; the directory alone does not work. dependency-check
-takes it as `nvdDatafeedUrl`:
+For NVD's data feeds, give dependency-check the repository's `publicUrl` with
+the pattern of the file names, as `nvdDatafeedUrl`; with the directory alone it
+asks for names that NVD does not have:
 
 ```text
 https://nvd.example.org/nvdcve-2.0-{0}.json.gz
