@@ -42,7 +42,7 @@ public final class NpmRepository implements Closeable {
      * Takes about 0.1 s, see {@link Mirrors}.
      *
      * @param largestFile
-     *            the most bytes a tarball or a document of the upstream may hold
+     *            the most bytes a tarball or a document may hold, as the upstream sends it and as nucleus stores it
      * @param bodyTime
      *            as for {@link Mirrors}
      */
@@ -84,8 +84,8 @@ public final class NpmRepository implements Closeable {
         final var answer = mirror.get(metadata.upstreamPath(), metadata.accept(), this.largestFile);
         try {
             UpstreamResponse.requireContent(mirror, answer);
-            final var body =
-                    new RewrittenMetadata(answer.body(), version -> this.link(mirror, metadata.name(), version));
+            final var body = new RewrittenMetadata(answer.body(), this.largestFile,
+                    version -> this.link(mirror, metadata.name(), version));
             return new UpstreamResponse(body, OptionalLong.empty(), answer.contentType(), Set.of());
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();

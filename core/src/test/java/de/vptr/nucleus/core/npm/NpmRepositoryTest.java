@@ -29,6 +29,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -403,6 +404,54 @@ class NpmRepositoryTest {
             files.put(FILE, file("x".repeat(1001)));
 
             assertFails(IOException.class, ": a body larger than allowed", server, repository, TARBALL);
+        }
+    }
+
+    /** The limit on a document, as the upstream sends it and as nucleus gives it out. */
+    @Nested
+    class LargestDocument {
+
+        @Test
+        void failsAtDocumentThatGrowsBeyondTheLargestFileAsRewritten() throws Exception {
+            final var document = listing("{\"tarball\":0}");
+            try (var server = serving(Map.of(LISTING, file(document)));
+                    var repository = repository(server, document.length() + 10);
+                    var response = repository.source(FULL).fetch()) {
+                final var failure = assertThrows(IOException.class, () -> response.body().readAllBytes());
+
+                assertEquals("The rewritten document is larger than allowed", failure.getMessage());
+            }
+        }
+
+        /**
+         * The package's document, that of one version, and that of the package when the version's is not there. A
+         * length that is declared is refused before the body is read, a chunked body while it is.
+         */
+        @ParameterizedTest
+        @CsvSource({ "document, false", "document, true", "version, false", "version, true", "listing, false",
+                "listing, true" })
+        void refusesDocumentLargerThanAllowed(final String kind, final boolean chunked) throws Exception {
+            final var files = new ConcurrentHashMap<String, String>();
+            try (var server = serving(files); var repository = repository(server, 1000)) {
+                final var document = "version".equals(kind) ? single(right(server)) : listing(right(server));
+                // Right in all but its size, so that only the limit refuses it.
+                final var large =
+                        document.substring(0, document.length() - 1) + ",\"readme\":\"" + "x".repeat(1000) + "\"}";
+                files.put("version".equals(kind) ? SINGLE : LISTING,
+                        chunked ? TestUpstream.response(200,
+                                Integer.toHexString(large.length()) + "\r\n" + large + "\r\n0\r\n\r\n",
+                                "Transfer-Encoding: chunked") : file(large));
+                files.put(FILE, file(CONTENT));
+                final var wanted = "document".equals(kind) ? FULL : TARBALL;
+
+                final var failure = assertThrows(IOException.class, () -> {
+                    try (var response = repository.source(wanted).fetch()) {
+                        response.body().readAllBytes();
+                    }
+                });
+
+                assertEquals("localhost:" + server.port() + ": a body larger than allowed", failure.getMessage());
+            }
         }
     }
 

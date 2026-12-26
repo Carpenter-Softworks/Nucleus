@@ -1529,7 +1529,8 @@ Decision:
   ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
   It follows the repository's `ttl` and `maxStale`. A document that is no single
   JSON object, or links a tarball for a version outside the grammar, is refused
-  with a 502.
+  with a 502. So is one whose rewritten form is larger than the largest file of
+  the repository, since a link can be far longer than the one it replaces.
 - **A tarball** is cached under `<name>/<version>`, which the file name gives.
   It is immutable and its first use is recorded. A fill asks the mirror for the
   document of that one version, and for the abbreviated package document where
