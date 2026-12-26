@@ -29,26 +29,26 @@ class BoundedStreamTest {
     @Test
     void refusesOneByteMore() throws IOException {
         try (var stream = bounded(CONTENT.length - 1L)) {
-            assertEquals("Larger than the 3 bytes allowed",
-                    assertThrows(IOException.class, stream::readAllBytes).getMessage());
+            final var refusal = assertThrows(RefusedDocumentException.class, stream::readAllBytes);
+            assertEquals("A document larger than the 3 bytes allowed", refusal.getMessage());
         }
     }
 
     @Test
     void countsWhatIsSkipped() throws IOException {
         try (var stream = bounded(CONTENT.length - 1L)) {
-            assertThrows(IOException.class, () -> stream.skipNBytes(CONTENT.length));
+            assertThrows(RefusedDocumentException.class, () -> stream.skipNBytes(CONTENT.length));
         }
     }
 
     @Test
     void closesTheContent() throws IOException {
         final var content = new CloseRecorder(CONTENT);
-        new BoundedStream(content, 0).close();
+        new BoundedStream(content, 0, "A document").close();
         assertEquals(1, content.closed);
     }
 
     private static BoundedStream bounded(final long maxBytes) {
-        return new BoundedStream(new ByteArrayInputStream(CONTENT), maxBytes);
+        return new BoundedStream(new ByteArrayInputStream(CONTENT), maxBytes, "A document");
     }
 }

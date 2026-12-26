@@ -9,7 +9,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
 /**
@@ -18,7 +17,9 @@ import java.util.zip.ZipInputStream;
  * <p>
  * It refuses more than {@link #MAX_BYTES} bytes, packed or unpacked over all entries together, more than
  * {@link #MAX_ENTRIES} entries, two entries of the same name, an input without an entry and an entry that starts like a
- * ZIP. Entry names come from the upstream and are not safe to use as paths or to log.
+ * ZIP. Entry names come from the upstream and are not safe to use as paths or to log. Each of these refusals is a
+ * {@link RefusedDocumentException}. An archive that is damaged in another way fails with an {@link IOException} of the
+ * JDK.
  *
  * <p>
  * Checks run only as far as the caller has read: use nothing from the archive until {@link #next()} has returned empty.
@@ -47,8 +48,8 @@ public final class ArchiveReader implements Closeable {
     /** Reads the archive from the given stream, which {@link #close()} closes. */
     public ArchiveReader(final InputStream content) {
         // Packed input needs a limit of its own: empty deflate blocks unpack to nothing.
-        this.zip = new ZipInputStream(new BoundedStream(content, MAX_BYTES));
-        this.unpacked = new BoundedStream(this.zip, MAX_BYTES);
+        this.zip = new ZipInputStream(new BoundedStream(content, MAX_BYTES, "An archive"));
+        this.unpacked = new BoundedStream(this.zip, MAX_BYTES, "An archive's unpacked content");
     }
 
     /** Moves to the next entry and returns its name, or empty after the last one. */
@@ -70,16 +71,16 @@ public final class ArchiveReader implements Closeable {
         final var entry = this.zip.getNextEntry();
         if (entry == null) {
             if (this.names.isEmpty()) {
-                throw new ZipException("Not a ZIP, or no entry in it");
+                throw new RefusedDocumentException("Not a ZIP, or no entry in it");
             }
             this.ended = true;
             return Optional.empty();
         }
         if (this.names.size() == MAX_ENTRIES) {
-            throw new ZipException("More than " + MAX_ENTRIES + " entries");
+            throw new RefusedDocumentException("More than " + MAX_ENTRIES + " entries");
         }
         if (!this.names.add(entry.getName())) {
-            throw new ZipException("Two entries of the same name");
+            throw new RefusedDocumentException("Two entries of the same name");
         }
         this.content = this.checked();
         return Optional.of(entry.getName());
@@ -107,7 +108,7 @@ public final class ArchiveReader implements Closeable {
         final var entry = new PushbackInputStream(this.unpacked, LOCAL_HEADER.length);
         final var start = entry.readNBytes(LOCAL_HEADER.length);
         if (Arrays.equals(start, LOCAL_HEADER)) {
-            throw new ZipException("An archive inside the archive");
+            throw new RefusedDocumentException("An archive inside the archive");
         }
         entry.unread(start);
         return new Content(entry);

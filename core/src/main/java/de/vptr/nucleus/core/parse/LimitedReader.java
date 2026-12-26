@@ -13,7 +13,8 @@ import javax.xml.stream.util.StreamReaderDelegate;
 /**
  * Holds a document to two limits that the JDK's reader lacks: the size of one item, and the number of different names,
  * which are those of elements and attributes and the targets of processing instructions. The JDK keeps every name until
- * the reader is gone, so without this a document within all other limits can fill the heap with them.
+ * the reader is gone, so without this a document within all other limits can fill the heap with them. What it refuses
+ * is an {@link XMLStreamException} around a {@link RefusedDocumentException}.
  */
 final class LimitedReader extends StreamReaderDelegate {
 
@@ -42,7 +43,7 @@ final class LimitedReader extends StreamReaderDelegate {
             this.names.add(this.getPITarget());
         }
         if (this.names.size() > MAX_XML_NAMES) {
-            throw new XMLStreamException("More than the " + MAX_XML_NAMES + " different names allowed");
+            throw refused("More than the " + MAX_XML_NAMES + " different names allowed");
         }
         return event;
     }
@@ -55,7 +56,7 @@ final class LimitedReader extends StreamReaderDelegate {
             event = this.next();
         }
         if (event != START_ELEMENT && event != END_ELEMENT) {
-            throw new XMLStreamException("Expected the start or end of an element");
+            throw refused("Expected the start or end of an element");
         }
         return event;
     }
@@ -64,12 +65,12 @@ final class LimitedReader extends StreamReaderDelegate {
     @Override
     public String getElementText() throws XMLStreamException {
         if (!this.isStartElement()) {
-            throw new XMLStreamException("Not at the start of an element");
+            throw refused("Not at the start of an element");
         }
         final var text = new StringBuilder();
         for (var event = this.next(); event != END_ELEMENT; event = this.next()) {
             if (event == START_ELEMENT) {
-                throw new XMLStreamException("Expected text only");
+                throw refused("Expected text only");
             }
             if (event != COMMENT && event != PROCESSING_INSTRUCTION) {
                 this.join(text);
@@ -78,9 +79,14 @@ final class LimitedReader extends StreamReaderDelegate {
         return text.toString();
     }
 
+    /** A refusal in the type that the methods of StAX may throw. */
+    static XMLStreamException refused(final String text) {
+        return new XMLStreamException(new RefusedDocumentException(text));
+    }
+
     private void join(final StringBuilder text) throws XMLStreamException {
         if (text.append(this.getText()).length() > MAX_XML_ITEM) {
-            throw new XMLStreamException("Text longer than the " + MAX_XML_ITEM + " characters allowed");
+            throw refused("Text longer than the " + MAX_XML_ITEM + " characters allowed");
         }
     }
 }

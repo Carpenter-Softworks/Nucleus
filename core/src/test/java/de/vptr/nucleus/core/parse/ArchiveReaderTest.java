@@ -110,7 +110,8 @@ class ArchiveReaderTest {
             for (var i = 0; i < ArchiveReader.MAX_ENTRIES; i++) {
                 archive.next();
             }
-            assertEquals("More than 16 entries", assertThrows(ZipException.class, archive::next).getMessage());
+            assertEquals("More than 16 entries",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
             assertBroken(archive);
         }
     }
@@ -135,7 +136,8 @@ class ArchiveReaderTest {
             archive.next();
             archive.content().transferTo(OutputStream.nullOutputStream());
             archive.next();
-            assertThrows(IOException.class, () -> archive.content().transferTo(OutputStream.nullOutputStream()));
+            assertUnpackedTooLarge(assertThrows(RefusedDocumentException.class,
+                    () -> archive.content().transferTo(OutputStream.nullOutputStream())));
             assertBroken(archive);
         }
     }
@@ -145,7 +147,7 @@ class ArchiveReaderTest {
         try (var archive = reader(zeros(ArchiveReader.MAX_BYTES + 1))) {
             archive.next();
             archive.next();
-            assertThrows(IOException.class, archive::next);
+            assertUnpackedTooLarge(assertThrows(RefusedDocumentException.class, archive::next));
             assertBroken(archive);
         }
     }
@@ -157,8 +159,8 @@ class ArchiveReaderTest {
         final var header = "PK\3\4\24\0\10\0\10\0" + "\0".repeat(16) + "\1\0\0\0a";
         final var input = ParsersTest.padded(header, "\0\0\0\377\377", ArchiveReader.MAX_BYTES + 100, "");
         try (var archive = new ArchiveReader(input)) {
-            assertEquals("Larger than the " + ArchiveReader.MAX_BYTES + " bytes allowed",
-                    assertThrows(IOException.class, archive::next).getMessage());
+            assertEquals("An archive larger than the " + ArchiveReader.MAX_BYTES + " bytes allowed",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
             assertBroken(archive);
         }
     }
@@ -186,7 +188,8 @@ class ArchiveReaderTest {
         try (var archive = reader(bytes)) {
             assertEquals(Optional.of("a"), archive.next());
             final var first = archive.content();
-            assertEquals("Two entries of the same name", assertThrows(ZipException.class, archive::next).getMessage());
+            assertEquals("Two entries of the same name",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
             // Nor from a stream handed out before, which still holds what was looked at for a nested ZIP.
             assertThrows(IOException.class, first::read);
             assertBroken(archive);
@@ -197,7 +200,8 @@ class ArchiveReaderTest {
     void refusesAnArchiveInside() throws IOException {
         final var inner = new String(zip(ENTRIES), ISO_8859_1);
         try (var archive = reader(zip(List.of(Map.entry("inner.jar", inner))))) {
-            assertEquals("An archive inside the archive", assertThrows(ZipException.class, archive::next).getMessage());
+            assertEquals("An archive inside the archive",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
             assertBroken(archive);
         }
     }
@@ -206,7 +210,8 @@ class ArchiveReaderTest {
     @ValueSource(strings = { "", "<?xml version=\"1.0\"?><repository/>", "PK\5\6\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0" })
     void refusesWhatHasNoEntry(final String input) throws IOException {
         try (var archive = reader(input.getBytes(ISO_8859_1))) {
-            assertEquals("Not a ZIP, or no entry in it", assertThrows(ZipException.class, archive::next).getMessage());
+            assertEquals("Not a ZIP, or no entry in it",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
         }
     }
 
@@ -226,6 +231,11 @@ class ArchiveReaderTest {
         try (var archive = reader(bytes)) {
             assertThrows(ZipException.class, archive::next);
         }
+    }
+
+    private static void assertUnpackedTooLarge(final RefusedDocumentException refusal) {
+        assertEquals("An archive's unpacked content larger than the " + ArchiveReader.MAX_BYTES + " bytes allowed",
+                refusal.getMessage());
     }
 
     /** After a refusal, nothing more comes out. */
