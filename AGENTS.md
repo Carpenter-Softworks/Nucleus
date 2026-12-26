@@ -157,8 +157,8 @@ An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
-status. `UpstreamResponse.requireContent` does this for every adapter. It names
-a later mirror that sent content which can change in
+status. `UpstreamResponse.requireContent` reports the statuses this way for
+every adapter. It names a later mirror that sent content which can change in
 `UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
 `fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
 bytes: the fill cannot give such a read up, and a body of that size gets a

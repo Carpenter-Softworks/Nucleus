@@ -40,9 +40,9 @@ nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
 `ttl` is over, which is 10 minutes by default. A new version or snapshot build
 is seen only once it is over, also with `mvn -U`.
 
-For NVD's data feeds, give the client the repository's `publicUrl` with the
-pattern of the file names; the directory alone does not work. dependency-check
-takes it as `nvdDatafeedUrl`:
+For NVD's data feeds, give dependency-check the repository's `publicUrl` with
+the pattern of the file names, as `nvdDatafeedUrl`; with the directory alone it
+asks for names that NVD does not have:
 
 ```text
 https://nvd.example.org/nvdcve-2.0-{0}.json.gz
