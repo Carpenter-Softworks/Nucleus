@@ -26,6 +26,8 @@ class ArchiveReaderTest {
 
     private static final List<Map.Entry<String, String>> ENTRIES = List.of(Map.entry("content.xml", "<repository/>"),
             Map.entry("short", "PK"), Map.entry("empty", ""), Map.entry("dir/", ""), Map.entry("last", "PK\3\5 more"));
+    /** Where the name starts in a local header. The header is found by its place, never by a letter of the name. */
+    private static final int NAME = 30;
 
     @ParameterizedTest
     @ValueSource(ints = { 0, 1, 1000 })
@@ -181,8 +183,7 @@ class ArchiveReaderTest {
     void refusesTwoEntriesOfTheSameName() throws IOException {
         final var bytes = zip(List.of(Map.entry("a", ""), Map.entry("b", "")));
         // ZipOutputStream refuses to write them, so the name in the second local header is patched
-        final var name = new String(bytes, ISO_8859_1).indexOf('b', new String(bytes, ISO_8859_1).indexOf('a') + 1);
-        bytes[name] = 'a';
+        bytes[new String(bytes, ISO_8859_1).indexOf("PK\3\4", 1) + NAME] = 'a';
         try (var archive = reader(bytes)) {
             assertEquals(Optional.of("a"), archive.next());
             final var first = archive.content();
@@ -222,7 +223,7 @@ class ArchiveReaderTest {
     @Test
     void refusesNamesThatAreNotUtf8() throws IOException {
         final var bytes = zip(List.of(Map.entry("a", "")));
-        bytes[new String(bytes, ISO_8859_1).indexOf('a')] = (byte) 0xff;
+        bytes[NAME] = (byte) 0xff;
         try (var archive = reader(bytes)) {
             assertThrows(ZipException.class, archive::next);
         }
