@@ -683,6 +683,8 @@ unavailable while the upstream is down, stale serving
 no strong enough digest. Maven's checksum files and signatures are exempt from
 the minimum, and Maven's minimum is fixed until a repository needs another
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+So are npm's
+([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -1137,8 +1139,9 @@ Metadata can list a version that is then refused.
 Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
 and a stronger one beside some. This is also the first production endpoint, so
 request paths, the client's address and content that a browser could run are
-settled here too. npm asks for a scoped package with an encoded slash, which is
-left to [#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16).
+settled here too. npm asks for a scoped package with an encoded slash, which
+[ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
+settles.
 
 Decision:
 
@@ -1165,9 +1168,11 @@ Decision:
   is not for files of a release.
 - **A request path** is decoded once and refused with a 400 if it then holds an
   empty or dot segment, a semicolon, a character that would need an escape or
-  more than 1000 characters; an encoded slash is refused too. The result is the
-  key and the upstream path. `PathFilter` does this before any resource is
-  matched.
+  more than 1000 characters; an encoded slash is refused too, except the one
+  after a scope
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+  The result is the key and the upstream path. `PathFilter` does this before any
+  resource is matched.
 - **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy,
   as an attachment, and for no other site to load.
 - **The largest file** is the smaller quota that applies, divided by one more
@@ -1474,3 +1479,122 @@ compressed with GZIP or XZ has no reader yet
 ([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
 [#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
 not see every way around it: `Properties.loadFromXML`, for example, passes.
+
+## ADR-30: npm packages, with rewritten metadata and tarballs keyed by version
+
+**Status:** Proposed
+**Date:** 2026-12-26
+
+Context: the npm registry describes a package in one JSON document, which
+`Accept` selects in a full or an abbreviated form and which links each version's
+tarball on the registry's own host. Measured on 2026-12-26 with npm 10.9.9 and
+pnpm 12.30.1: `npm install` and `npm view` ask for the full document, pnpm and
+`npm outdated` for the abbreviated one, and `npm ci` for none, only for the
+tarballs under the file names of its lockfile. Both write a scoped package with
+an encoded slash (`@scope%2fname`). All 4,325 versions of 17 packages had a
+SHA-512 `integrity` and a `shasum`. This is the first adapter with two
+representations of one resource
+([#11](https://github.com/Carpenter-Softworks/Nucleus/issues/11)), and the first
+that rewrites a document.
+
+Decision:
+
+- **Served** are package documents and tarballs:
+
+  ```text
+  document = name
+  tarball  = name "/-/" unscoped "-" version ".tgz"
+  name     = part | "@" part "/" part
+  part     = [A-Za-z0-9-][A-Za-z0-9._-]*
+  version  = digits "." digits "." digits [ "-" ids ] [ "+" ids ]
+  ids      = [0-9A-Za-z.-]+
+  ```
+
+  `unscoped` is the last part of the name. Everything else gets a 404 without
+  asking the upstream.
+- **A representation is the end of the path.** A document is cached under
+  `<name>/-/full` or `<name>/-/abbreviated`, each with its own entry, so one
+  deny rule for the name covers both and the tarballs. A request is for the
+  abbreviated one if its `Accept` names `application/vnd.npm.install-v1+json`,
+  whatever else it holds, as the registry decides it. nucleus sends an `Accept`
+  of its own upstream, never the client's, and answers with `Vary: Accept`.
+  Another format with representations does the same.
+- **A document is rewritten while the fill reads it.** Only the links of the
+  tarballs change: every `versions.<version>.dist.tarball`, by its place in the
+  document and at every occurrence, becomes
+  `<publicUrl><name>/-/<unscoped>-<version>.tgz`, made from the requested name
+  and the version's key. The upstream's link is not read. The rewritten bytes
+  are stored without a digest, `UNVERIFIED`, and nobody gets one before the
+  document's end was reached, so each response has a length and a strong `ETag`
+  ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
+  It follows the repository's `ttl` and `maxStale`. A document that is no single
+  JSON object, or has a version outside the grammar, is refused with a 502.
+- **A tarball** is cached under `<name>/<version>`, which the file name gives.
+  It is immutable and its first use is recorded. A fill asks the mirror for the
+  document of that one version, and for the abbreviated package document where
+  that is no 200 or names another version. From there it takes the strongest
+  algorithm of `integrity`, or `shasum` if `integrity` has none it knows, and
+  the link, which it fetches under the rules of
+  [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
+  The tarball must reach `CORRUPTION_CHECKED`.
+- **A version with neither digest is not served:** a 502 and a security event.
+- **The encoded slash** directly after a path segment that starts with `@`
+  counts as a slash, in every repository. Every other one stays refused
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+- **`npm audit` is not supported.** Its POST gets a 405
+  ([ADR-5](#adr-5-pull-through-only)).
+
+Rejected:
+
+- **The representation as a fourth part of the key.** A column in the primary
+  key needs a migration that can run twice and touches five statements, for
+  nothing that a path segment does not give.
+- **`publicUrl` in the key of a document,** so that a change of it leaves no old
+  link. It puts an opaque part into every path in the log and in SQL.
+- **Rewriting each response.** A response would have no length before it ends
+  (ADR-11), and each would be parsed again.
+- **The digest from the stored document.** A fill must not read the cache, and
+  `npm ci` asks for no document.
+- **The abbreviated document alone as the source of the digest.** It was up to
+  2.5 MB, for every new tarball.
+- **The tarball under the registry's usual path instead of the link.** It fails
+  for a registry with another layout, and for 28 old prereleases of express
+  among the versions measured, whose file names lack a hyphen.
+- **A rule that maps such a file name to its version.** Links from nucleus use
+  the version, so only a lockfile made elsewhere names such a file.
+- **The encoded slash for npm repositories only.** The path is checked before a
+  repository is known, so the repository would be matched twice.
+- **Passing `npm audit` through.** It sends what is installed to the upstream,
+  with the operator's login, and needs a client for POST.
+- **Answering `npm audit` with no findings.** It would call a compromised
+  package clean.
+
+Consequences: a mirror that lies supplies the digest and the tarball together,
+as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
+tarball only at its end
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+new tarball costs two upstream requests, or three where the mirror has no
+document for a single version. A document is fetched whole again after each
+`ttl` ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)); the
+full one of `npm` had 26 MB, and the largest found had 79 MB, which needs a
+quota of 1.3 GiB.
+
+After a change of `publicUrl`, stored documents keep the old links until their
+`ttl` is over, or `maxStale` while the upstream is down;
+[operations](operations.md) says how to drop them. When a package is removed
+upstream, only the representation that was asked for is forgotten; the other
+follows with its next request, and tarballs stay as release files do. A lockfile
+from elsewhere that names a file without its version gets a 404. `npm install`
+skips its audit without a message, `npm audit` and `pnpm audit` fail, and the
+registry's signing keys are not served. A package with one version outside the
+grammar is not served at all; none of 34,895 versions in 66 documents was.
+A refused document is not marked as a security event yet
+([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+
+**Premise:** npm and pnpm ask for a tarball under the link in the document, or
+under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
+on a response that is cut off.
+**Guard:** watcher: the run with both clients against the packaged application,
+by hand for this entry and before each new major version of a client is
+supported, until [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21)
+runs it as a gate.
