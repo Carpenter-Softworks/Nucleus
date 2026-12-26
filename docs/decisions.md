@@ -1385,8 +1385,8 @@ so it does not belong on the internet, and certificates through a public port
 Caddy's volume holds a CA key that can impersonate any host to clients that
 trust it. nucleus closes a connection on which nothing moved for 30 minutes,
 also while it still works on the answer. The isolated networks need Docker
-Engine 28. Ending fills at shutdown and tests of content through the proxy are
-still open ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+Engine 28. Tests of content through the proxy are still open
+([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.
@@ -1474,3 +1474,49 @@ compressed with GZIP or XZ has no reader yet
 ([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
 [#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
 not see every way around it: `Properties.loadFromXML`, for example, passes.
+
+## ADR-33: A stop breaks off running downloads and frees the store last
+
+**Status:** Proposed
+**Date:** 2026-12-26
+
+Context: a lock keeps a second nucleus out of the store directory
+([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
+nucleus freed it while downloads could still run. Another one that started at
+that moment took their files for leftovers of a crash and deleted them.
+
+Decision: a stop breaks off every download at once and waits up to five seconds
+for their threads. Clients see a connection that closes too early, as with
+refused content
+([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
+No stale copy stands in. Fills run on `StoreThreads`, and the lock is freed only
+if none of these threads is left. Otherwise it goes with the process. So no
+order in which Quarkus ends things can free it too early.
+
+Rejected:
+
+- **Waiting for running downloads.** Only Quarkus can, with
+  `quarkus.shutdown.timeout`, since it closes the connections before nucleus
+  hears of the stop. It serves new requests meanwhile, so a withdrawn token or a
+  new deny rule would take effect late. Large downloads would break off anyway,
+  and Docker's ten seconds would have to be raised too. It can still be added by
+  configuration alone.
+- **Leaving downloads to the end of the process.** They would fail as the
+  database and the connections close under them, and the log would blame those.
+  A restart within one JVM, as in tests, would find the store locked.
+- **A lock that `BlobStore` frees with the last content being written.** It
+  covers writers of every kind, but there is only one.
+- **An order among beans.** Quarkus promises none.
+- **A setting for the five seconds.** Nothing is lost when they are over.
+
+Consequences: a restart fails builds that are downloading, and what had arrived
+is fetched again. Each such download is logged, with the index as the reason if
+a statement was interrupted. A fill that does not notice the interrupt, such as
+one waiting for DNS, delays the stop by five seconds. An interrupted publication
+can leave a file without an entry, which the next start deletes. A recorded
+first use stays. Quarkus sets no limit on the stop as a whole; if it hangs,
+Docker kills the process, which is safe like a crash.
+
+**Premise:** only fills write into the store or remove index entries.
+**Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
+the lock into `BlobStore`.

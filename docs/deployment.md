@@ -315,8 +315,8 @@ git pull &&
 
 Then run the [checks](#check-the-installation).
 
-Compose stops the old nucleus before it starts the new one. Migrations of the
-database only go forward. So to return to an older version, check it out, run
-`make install` and `chmod 644 deploy/Caddyfile`,
-[restore](operations.md#restore) the backup made before the upgrade,
-`nucleus.yaml` included, and restart the proxy.
+Compose stops the old nucleus, which breaks off running downloads, before it
+starts the new one. Migrations of the database only go forward. So to return to
+an older version, check it out, run `make install` and
+`chmod 644 deploy/Caddyfile`, [restore](operations.md#restore) the backup made
+before the upgrade, `nucleus.yaml` included, and restart the proxy.
