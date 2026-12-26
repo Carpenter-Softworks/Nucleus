@@ -166,10 +166,11 @@ and `.github/download_jdk.sh`.
 
 `make e2e` runs real clients against nucleus in containers (ADR-32). It builds
 the application first; CI runs `make -o install e2e` right after `make test`,
-which built it. The containers share one network without a way out, and
-`IsolationIT` proves that: do not weaken it, and do not publish ports or expose
-host ports. The tests reach a container through exec, logs and file copies only.
-Copy files in, never mount them.
+which built it. nucleus, PostgreSQL, the upstream and the clients share one
+network without a way out. `IsolatedNetwork` makes it, and `IsolationIT` proves
+that such a network has none: do not weaken it, and do not publish ports or
+expose host ports. The tests reach a container through exec, logs and file
+copies only. Copy files in, never mount them.
 
 Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
 Only `make e2e-images` pulls. The first segment of a path tells the upstream how
@@ -187,9 +188,9 @@ shows that the client got a 200 that was cut off, not a 502.
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage,
   plus the Java gates of `make lint`, so `make lint-repo test` covers all of
   `make lint`. It also runs `app`'s integration tests (`*IT`), which start the
-  packaged application, the only place where `%prod` settings apply. It needs a
-  running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
-  Services.
+  packaged application, the only place in `make test` where `%prod` settings
+  apply. It needs a running Docker daemon: `app`'s tests start PostgreSQL
+  through Quarkus Dev Services.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application and pulls missing images first, and needs Docker

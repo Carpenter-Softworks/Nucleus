@@ -1,6 +1,6 @@
 # Every image the end-to-end tests use, pinned by digest (ADR-32). No service in this file is ever
 # started: `make e2e-images` pulls these images, `make lint` checks the pins, and the tests take
-# their references from here through Images.
+# their references from here through Images, except Ryuk's, which testcontainers.properties repeats.
 services:
   ryuk:
     image: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
