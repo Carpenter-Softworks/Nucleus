@@ -12,7 +12,9 @@ import de.vptr.nucleus.core.digest.Verification;
  *            identifies the resource
  * @param freshness
  *            how long content that can change counts as current. Adapters pass the repository's freshness for what can
- *            change, such as an index or a tag. Empty means that the content never changes
+ *            change, such as an index or a tag. Empty means that the content never changes. Which of the two it is has
+ *            to follow from the path alone: content that was stored as changing and is asked for as immutable later is
+ *            served from that copy, whatever its age, and its first use is recorded only at the next fetch (ADR-29)
  * @param minimum
  *            the lowest verification level accepted: {@link Verification#VERIFIED} refuses content without a strong
  *            digest, {@link Verification#UNVERIFIED} accepts content without any
