@@ -12,7 +12,6 @@ import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.meta;
 import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.packed;
 import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.repository;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
-import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
 import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
@@ -38,7 +37,6 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
-import de.vptr.nucleus.core.upstream.TestUpstream;
 
 /** What becomes of the files of an NVD repository in the store. */
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -68,9 +66,7 @@ class NvdFillTest {
         final var files = new ConcurrentHashMap<>(
                 Map.of(META_PATH, file(meta(DATE, first.length(), JSON)), FEED_PATH, file(first)));
         final var fills = TestFills.open(root);
-        try (var server = TestUpstream
-                .byHead((head, out) -> TestUpstream.send(out, files.getOrDefault(requested(head), status(404))));
-                var repository = repository(server)) {
+        try (var server = serving(files); var repository = repository(server)) {
             assertEquals(first, feed(fills, repository, DATE));
             assertEquals(first, feed(fills, repository, DATE));
             assertEquals(2, server.requests().size());

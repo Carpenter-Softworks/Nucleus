@@ -84,8 +84,10 @@ public final class NvdRepository implements Closeable {
     }
 
     /**
-     * What the feed of that date is cached under. A feed of one date does not change, so it stays cached until it is
-     * evicted. Its hash is not of the packed bytes that are stored, so the store has no digest to check.
+     * What the feed of that date is cached under. It stays cached until it is evicted, and its first use is not
+     * recorded: what a mirror gives for a date can be a newer feed (see {@link #feedSource}), and a first use on record
+     * would later refuse the genuine one. Its hash is not of the packed bytes that are stored, so the store has no
+     * digest to check.
      *
      * @param asked
      *            what the stored {@code .meta} says
@@ -149,6 +151,7 @@ public final class NvdRepository implements Closeable {
     }
 
     /** Empty if the feed declares another length than the {@code .meta} names. */
+    @SuppressWarnings("PMD.UseTryWithResources") // the answer stays open if it is handed on
     private Optional<UpstreamResponse> attempt(final Mirrors.Mirror mirror, final NvdFile file, final FeedMeta asked)
             throws IOException {
         final var says = metaOf(mirror, file.meta().path()).says();
@@ -156,19 +159,20 @@ public final class NvdRepository implements Closeable {
             throw new IOException(mirror.host() + ": a feed older than the .meta that is stored");
         }
         final var answer = mirror.get(file.path(), "*/*", this.largestFile);
+        var feed = Optional.<UpstreamResponse>empty();
         try {
             UpstreamResponse.requireContent(mirror, answer);
-        } catch (final IOException | RuntimeException | Error e) {
-            answer.close();
-            throw e;
+            final var length = answer.length();
+            if (length.isEmpty() || length.getAsLong() == says.gzSize()) {
+                feed = Optional.of(new UpstreamResponse(new FeedBody(answer.body(), says, mirror.host()), length,
+                        answer.contentType(), Set.of()));
+            }
+            return feed;
+        } finally {
+            if (feed.isEmpty()) {
+                answer.close();
+            }
         }
-        final var length = answer.length();
-        if (length.isPresent() && length.getAsLong() != says.gzSize()) {
-            answer.close();
-            return Optional.empty();
-        }
-        return Optional.of(new UpstreamResponse(new FeedBody(answer.body(), says, mirror.host()), length,
-                answer.contentType(), Set.of()));
     }
 
     @Override

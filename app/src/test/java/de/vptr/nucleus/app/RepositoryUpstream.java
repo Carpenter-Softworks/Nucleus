@@ -48,10 +48,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
- * {@code nvd} with the mirror {@code /nvd/} and a denied feed, the npm repository {@code npm} with the mirror
- * {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that is not served
- * yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are in a
- * temporary directory.
+ * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
+ * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
+ * is not served yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are
+ * in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -222,9 +222,14 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /** The {@code .meta} of a feed with this packed length and these unpacked bytes, as NVD writes it. */
     static byte[] meta(final long gzSize, final byte[] unpacked) {
+        return meta(gzSize, unpacked, "2026-12-25T18:00:09-05:00");
+    }
+
+    /** The same with this {@code lastModifiedDate}. */
+    static byte[] meta(final long gzSize, final byte[] unpacked, final String date) {
         final var hash = Digest.sha256Of(unpacked).hex().toUpperCase(Locale.ROOT);
-        return ("lastModifiedDate:2026-12-25T18:00:09-05:00\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:"
-                + gzSize + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
+        return ("lastModifiedDate:" + date + "\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:" + gzSize
+                + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
     }
 
     /** Puts a packed feed and this {@code .meta} on the NVD mirror, under the feed's name such as {@code 2024}. */
@@ -332,55 +337,53 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     sha256: '%s'
                     expires: %s
                 """;
-        return Files.writeString(this.directory.resolve("nucleus.yaml"),
-                """
-                        repositories:
-                          releases:
-                            format: maven
-                            publicUrl: https://npm.example.org/maven/
-                            access: [anonymous]
-                            quota: 17 MiB
-                            deniedPaths:
-                              - com/example/denied/1.0
-                              - com/example/denied/2.0-SNAPSHOT
-                              - com/example/one-file/1.0/one-file-1.0.jar
-                              - com/example/one-file/maven-metadata.xml
-                            upstreams:
-                        %s%s  restricted:
-                            format: maven
-                            publicUrl: https://npm.example.org/restricted/
-                            access: [valid, second, expired]
-                            deniedPaths: [com/example/denied/1.0]
-                            upstreams:
-                        %s  nvd:
-                            format: nvd
-                            publicUrl: https://npm.example.org/nvd/
-                            access: [anonymous]
-                            quota: 17 MiB
-                            deniedPaths: [nvdcve-2.0-2003.json.gz]
-                            upstreams:
-                        %s  npm:
-                            format: npm
-                            publicUrl: https://npm.example.org/npm/
-                            access: [anonymous]
-                            quota: 17 MiB
-                            deniedPaths: ['@denied', denied-package, one-version/1.0.0]
-                            upstreams:
-                        %s  pypi:
-                            format: pypi
-                            publicUrl: https://npm.example.org/pypi/
-                            access: [anonymous]
-                            upstreams:
-                        %sstore:
-                          directory: '%s'
-                          quota: 1 GiB
-                        tokens:
-                        %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                        upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), this.store(),
-                        token.formatted("valid", hash(this.valid), "9999-12-31"),
-                        token.formatted("second", hash(this.second), "9999-12-31"),
-                        token.formatted("expired", hash(this.expired), "2000-01-01"),
-                        token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
+        return Files.writeString(this.directory.resolve("nucleus.yaml"), """
+                repositories:
+                  releases:
+                    format: maven
+                    publicUrl: https://npm.example.org/maven/
+                    access: [anonymous]
+                    quota: 17 MiB
+                    deniedPaths:
+                      - com/example/denied/1.0
+                      - com/example/denied/2.0-SNAPSHOT
+                      - com/example/one-file/1.0/one-file-1.0.jar
+                      - com/example/one-file/maven-metadata.xml
+                    upstreams:
+                %s%s  restricted:
+                    format: maven
+                    publicUrl: https://npm.example.org/restricted/
+                    access: [valid, second, expired]
+                    deniedPaths: [com/example/denied/1.0]
+                    upstreams:
+                %s  nvd:
+                    format: nvd
+                    publicUrl: https://npm.example.org/nvd/
+                    access: [anonymous]
+                    quota: 17 MiB
+                    deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
+                    upstreams:
+                %s  npm:
+                    format: npm
+                    publicUrl: https://npm.example.org/npm/
+                    access: [anonymous]
+                    quota: 17 MiB
+                    deniedPaths: ['@denied', denied-package, one-version/1.0.0]
+                    upstreams:
+                %s  pypi:
+                    format: pypi
+                    publicUrl: https://npm.example.org/pypi/
+                    access: [anonymous]
+                    upstreams:
+                %sstore:
+                  directory: '%s'
+                  quota: 1 GiB
+                tokens:
+                %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
+                upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
+                upstream.formatted("pypi"), this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
+                token.formatted("second", hash(this.second), "9999-12-31"),
+                token.formatted("expired", hash(this.expired), "2000-01-01"),
+                token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
     }
 }

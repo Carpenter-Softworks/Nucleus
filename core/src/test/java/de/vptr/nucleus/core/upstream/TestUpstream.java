@@ -145,10 +145,6 @@ public final class TestUpstream implements Closeable {
                 + String.join("", List.of(headers).stream().map(header -> header + "\r\n").toList()) + "\r\n" + body;
     }
 
-    static String ok(final String body) {
-        return file(body);
-    }
-
     public static void send(final OutputStream out, final String text) throws IOException {
         out.write(text.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();

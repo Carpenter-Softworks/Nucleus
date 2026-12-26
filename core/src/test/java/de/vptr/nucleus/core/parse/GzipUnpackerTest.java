@@ -1,11 +1,12 @@
 package de.vptr.nucleus.core.parse;
 
+import static de.vptr.nucleus.core.parse.Gzips.gzip;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayOutputStream;
@@ -15,13 +16,12 @@ import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32;
-import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
-import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class GzipUnpackerTest {
@@ -142,7 +142,8 @@ class GzipUnpackerTest {
         // The last block, of the type that is reserved.
         final var packed = member(new byte[] { 7, 0 }, new byte[0]);
         final var damage = assertDamage("Damaged deflate data in a GZIP", packed);
-        assertInstanceOf(DataFormatException.class, damage.getCause());
+        // zlib's text can quote the input.
+        assertNull(damage.getCause());
     }
 
     @Test
@@ -205,6 +206,20 @@ class GzipUnpackerTest {
         assertBroken(unpacker);
     }
 
+    /** Offset and length, against an array of 30 bytes. */
+    @ParameterizedTest
+    @CsvSource({ "0, -1", "1, 30", "31, 0" })
+    void leavesTheUnpackerAsItWasAfterBadArguments(final int offset, final int length) throws IOException {
+        final var packed = gzip(new byte[10]);
+        final var bytes = new ByteArrayOutputStream();
+        try (var unpacker = new GzipUnpacker(bytes::write)) {
+            assertThrows(IndexOutOfBoundsException.class, () -> unpacker.write(new byte[30], offset, length));
+            write(unpacker, packed);
+            unpacker.finish();
+        }
+        assertArrayEquals(new byte[10], bytes.toByteArray());
+    }
+
     /** After a refusal, and after closing, nothing more is taken. */
     private static void assertBroken(final GzipUnpacker unpacker) {
         final var refusal = "The input was refused or the reader closed";
@@ -249,14 +264,6 @@ class GzipUnpackerTest {
         return content;
     }
 
-    private static byte[] gzip(final byte[] content) throws IOException {
-        final var bytes = new ByteArrayOutputStream();
-        try (var gzip = new GZIPOutputStream(bytes)) {
-            gzip.write(content);
-        }
-        return bytes.toByteArray();
-    }
-
     private static byte[] deflate(final byte[] content, final int level) {
         final var bytes = new ByteArrayOutputStream();
         final var buffer = new byte[1 << 16];
@@ -284,21 +291,15 @@ class GzipUnpackerTest {
 
     /**
      * Writes a header and deflate data that unpacks to exactly as many zeros as allowed, without its end, and returns
-     * their checksum. One piece of deflate data is written again and again: after a full flush it needs nothing that
-     * came before.
+     * their checksum.
      */
     private static CRC32 writeZeros(final GzipUnpacker unpacker) throws IOException {
         final var zeros = new byte[1 << 16];
-        final var piece = new byte[1 << 10];
-        final int length;
-        try (var deflater = new Deflater(Deflater.BEST_COMPRESSION, true)) {
-            deflater.setInput(zeros);
-            length = deflater.deflate(piece, 0, piece.length, Deflater.FULL_FLUSH);
-        }
+        final var piece = Gzips.zeroPiece();
         final var checksum = new CRC32();
         write(unpacker, HEADER);
         for (var left = GzipUnpacker.MAX_BYTES; left > 0; left -= zeros.length) {
-            unpacker.write(piece, 0, length);
+            write(unpacker, piece);
             checksum.update(zeros);
         }
         return checksum;
