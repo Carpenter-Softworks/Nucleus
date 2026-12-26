@@ -17,9 +17,11 @@ import org.testcontainers.utility.DockerImageName;
 final class MavenClient implements AutoCloseable {
 
     private final GenericContainer<?> container;
+    private final String service;
 
     /** Takes the service of the version's image. */
     MavenClient(final Network network, final String service) {
+        this.service = service;
         this.container = new GenericContainer<>(DockerImageName.parse(Images.of(service))).withNetwork(network)
                 .withCommand("sleep", "infinity");
         this.container.start();
@@ -70,10 +72,9 @@ final class MavenClient implements AutoCloseable {
                         directory + "/pom.xml", "-Dmaven.repo.local=" + directory + "/repository"));
         command.addAll(List.of(options));
         command.add("validate");
-        final var result = this.container.execInContainer(
-                ExecConfig.builder().command(command.toArray(String[]::new)).envVars(environment).build());
-        return new Build(this.container, directory + "/repository/", result.getExitCode(),
-                result.getStdout() + result.getStderr());
+        return Build.run(this.service, this.container,
+                ExecConfig.builder().command(command.toArray(String[]::new)).envVars(environment).build(),
+                directory + "/repository/");
     }
 
     @Override
@@ -81,8 +82,21 @@ final class MavenClient implements AutoCloseable {
         this.container.close();
     }
 
-    /** A finished build: Maven's exit code and output, and its local repository. */
-    record Build(GenericContainer<?> container, String localRepository, int exitCode, String output) {
+    /** A finished build: Maven's exit code and output, which names the version first, and its local repository. */
+    record Build(String service, GenericContainer<?> container, ExecConfig command, String localRepository,
+            int exitCode, String output) {
+
+        private static Build run(final String service, final GenericContainer<?> container, final ExecConfig command,
+                final String localRepository) throws IOException, InterruptedException {
+            final var result = container.execInContainer(command);
+            return new Build(service, container, command, localRepository, result.getExitCode(),
+                    service + "\n" + result.getStdout() + result.getStderr());
+        }
+
+        /** Runs the same build once more, on the same local repository. */
+        Build again() throws IOException, InterruptedException {
+            return run(this.service, this.container, this.command, this.localRepository);
+        }
 
         /** Returns the SHA-256 of a file of the local repository, or nothing if it is not there. */
         Optional<String> sha256(final String path) throws IOException, InterruptedException {

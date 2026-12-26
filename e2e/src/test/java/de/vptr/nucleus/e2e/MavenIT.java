@@ -1,26 +1,36 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.testcontainers.containers.Network;
 
 /** Real Maven of each version against nucleus, with content that the tests generate. */
 class MavenIT {
 
-    private static final List<MavenClient> CLIENTS = new ArrayList<>();
+    private static final String MAVEN_3_9 = "maven-3.9";
+
+    /** The clients by the service of their image. */
+    private static final Map<String, MavenClient> CLIENTS = new LinkedHashMap<>();
 
     private static Network network;
     private static Upstream upstream;
@@ -31,30 +41,33 @@ class MavenIT {
         network = IsolatedNetwork.create();
         upstream = new Upstream(network);
         nucleus = new Nucleus(network, upstream);
-        for (final var service : List.of("maven-3.9", "maven-3.10", "maven-4")) {
-            CLIENTS.add(new MavenClient(network, service));
+        for (final var version : versions()) {
+            CLIENTS.put(version, new MavenClient(network, version));
         }
     }
 
     @AfterAll
     static void stop() {
-        CLIENTS.forEach(MavenClient::close);
+        CLIENTS.values().forEach(MavenClient::close);
         nucleus.close();
         upstream.close();
         network.close();
     }
 
+    static List<String> versions() {
+        return List.of(MAVEN_3_9, "maven-3.10", "maven-4");
+    }
+
     @Test
     void buildsWithAllVersionsAtOnce() throws IOException, InterruptedException, ExecutionException {
-        final var dependency = new Library();
-        final var library = new Library(dependency);
+        final var dependency = published(new Library());
+        final var library = published(new Library(dependency));
         final var libraries = List.of(library, dependency);
-        libraries.forEach(published -> published.files().forEach(upstream::publish));
 
         final List<Future<MavenClient.Build>> builds;
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             builds = threads
-                    .invokeAll(CLIENTS
+                    .invokeAll(CLIENTS.values()
                             .stream().<Callable<MavenClient.Build>>map(
                                     client -> () -> client.build(Behaviour.PLAIN.segment(), library, Map.of(), "-C"))
                             .toList());
@@ -67,12 +80,109 @@ class MavenIT {
                 assertEquals(Optional.of(published.jarSha256()), build.sha256(published.jarPath()), build.output());
             }
         }
-        final var requests = upstream.requests();
         for (final var published : libraries) {
             for (final var path : List.of(published.pomPath(), published.jarPath())) {
-                final var request = "upstream:8443 /" + Behaviour.PLAIN.segment() + "/" + path;
-                assertEquals(1, requests.stream().filter(request::equals).count(), request);
+                assertEquals(1, asked(Behaviour.PLAIN, path), path);
             }
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void cutsOffWrongByte(final String version) throws IOException, InterruptedException {
+        assertCutOff(version, Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void cutsOffWhatTheUpstreamCutsShort(final String version) throws IOException, InterruptedException {
+        assertCutOff(version, Behaviour.TRUNCATED, "No content:");
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void downloadsAgainAfterInterruption(final String version) throws IOException, InterruptedException {
+        final var library = published(new Library());
+
+        final var first = client(version).build(Behaviour.INTERRUPTED.segment(), library, Map.of(), "-C");
+        final var last = first.exitCode() == 0 ? first : first.again();
+
+        assertEquals(0, last.exitCode(), last.output());
+        assertEquals(Optional.of(library.jarSha256()), last.sha256(library.jarPath()), last.output());
+        // Once cut off and once whole: an upstream that cut nothing off would be asked once.
+        assertEquals(2, asked(Behaviour.INTERRUPTED, library.jarPath()), version);
+    }
+
+    @Test
+    void followsRedirectToAnotherHost() throws IOException, InterruptedException {
+        final var library = published(new Library());
+
+        final var build = client(MAVEN_3_9).build(Behaviour.MOVED.segment(), library, Map.of(), "-C");
+
+        assertEquals(0, build.exitCode(), build.output());
+        final var requests = upstream.requests();
+        for (final var request : List.of("upstream:8443 /" + Behaviour.MOVED.segment() + "/" + library.jarPath(),
+                "files:8443 /" + Behaviour.PLAIN.segment() + "/" + library.jarPath())) {
+            assertTrue(requests.contains(request), request);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void readsRestrictedRepositoryWithTokenOnly(final String version) throws IOException, InterruptedException {
+        final var library = published(new Library());
+        final var client = client(version);
+        final var token = nucleus.token();
+
+        final var allowed = client.build(Nucleus.RESTRICTED, library, Map.of("NUCLEUS_TOKEN", token), "-C");
+        // Maven 3 leaves the status out of its ordinary output.
+        final var refused = client.build(Nucleus.RESTRICTED, library, Map.of(), "-X");
+
+        assertFalse(allowed.output().contains(token), version + ": the token was found");
+        assertEquals(0, allowed.exitCode(), allowed.output());
+        assertNotEquals(0, refused.exitCode(), refused.output());
+        assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),
+                refused.output());
+        final var log = nucleus.log();
+        assertFalse(log.contains(token), version + ": the token was found");
+        assertFalse(log.contains(Nucleus.sha256(token)), version + ": the SHA-256 of the token was found");
+    }
+
+    private static MavenClient client(final String version) {
+        return Objects.requireNonNull(CLIENTS.get(version), version);
+    }
+
+    private static Library published(final Library library) {
+        library.files().forEach(upstream::publish);
+        return library;
+    }
+
+    /** Returns how often the upstream was asked for a file under a behaviour, by its name {@code upstream}. */
+    private static long asked(final Behaviour behaviour, final String path) {
+        final var request = "upstream:8443 /" + behaviour.segment() + "/" + path;
+        return upstream.requests().stream().filter(request::equals).count();
+    }
+
+    /**
+     * A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200. The
+     * event is how nucleus's line about the jar starts.
+     */
+    private static void assertCutOff(final String version, final Behaviour behaviour, final String event)
+            throws IOException, InterruptedException {
+        final var library = published(new Library());
+
+        final var build = client(version).build(behaviour.segment(), library, Map.of(), "-c");
+
+        assertNotEquals(0, build.exitCode(), build.output());
+        assertTrue(build.output().contains("Premature end of Content-Length delimited message body"), build.output());
+        assertEquals(Optional.empty(), build.sha256(library.jarPath()), build.output());
+        final var log = nucleus.log();
+        assertTrue(
+                log.lines().anyMatch(line -> line.contains(event) && line.contains("path=" + library.jarPath() + "]")),
+                version + ": " + event);
+        final var request = "\"GET /" + behaviour.segment() + "/" + library.jarPath() + " HTTP/1.1\" ";
+        final var answers = log.lines().filter(line -> line.contains(request)).toList();
+        assertFalse(answers.isEmpty(), version + ": " + request);
+        assertTrue(answers.stream().allMatch(line -> line.contains(request + "200 ")), version + ": " + answers);
     }
 }
