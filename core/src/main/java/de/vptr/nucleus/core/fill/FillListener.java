@@ -56,8 +56,8 @@ public interface FillListener {
     }
 
     /**
-     * Called once after content was published whose response named a later mirror; not for content that was refused.
-     * Unless overridden, this does nothing.
+     * Called once after content was published whose response named a later mirror, before the requests are told; not
+     * for content that was refused. Unless overridden, this does nothing.
      *
      * @param host
      *            the mirror's host, as the response named it

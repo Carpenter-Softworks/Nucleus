@@ -35,7 +35,7 @@ POM gives that repository.
 
 nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
 `ttl` is over, which is 10 minutes by default. A new version or snapshot build
-is seen that much later, also with `mvn -U`.
+is seen only once it is over, also with `mvn -U`.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
