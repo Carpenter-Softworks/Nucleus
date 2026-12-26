@@ -32,17 +32,18 @@ import javax.net.ssl.SSLContext;
  * The scripted HTTPS upstream of the proxy checks. It writes its responses itself, since the checks need exact control
  * over how a response ends. Arguments: port, certificate (PEM), private key (PEM, PKCS#8, unencrypted), request log.
  * <p>
- * It serves {@code /repo/check/<kind>-<tag>/1/<kind>-<tag>-1.jar|pom} with a correct {@code .sha1}. What the kind does
- * to the artifact: {@code good} sends 1 MiB at once; {@code wrong} the same with a last byte that differs from what the
- * {@code .sha1} says; {@code short} declares 1 MiB and closes after half; {@code slow} sends 8 MiB, 64 KiB every 0.5 s;
- * {@code nolength} 1 MiB chunked, 64 KiB every 5 s.
+ * It answers a GET of {@code /repo/check/<kind>-<tag>/1/<kind>-<tag>-1.jar|pom} and of its {@code .sha1}, which is
+ * always correct, and everything else with a 404. What the kind does to the artifact: {@code good} sends 1 MiB at
+ * once; {@code wrong} the same with a last byte that differs from what the {@code .sha1} says; {@code short} declares
+ * 1 MiB and closes after half; {@code slow} sends 8 MiB, 64 KiB every 0.5 s; {@code nolength} 1 MiB chunked, 64 KiB
+ * every 5 s.
  */
 public final class Upstream {
 
     private static final int MIB = 1024 * 1024;
     private static final int CHUNK = 64 * 1024;
     private static final Pattern PATH = Pattern.compile("/repo/check/"
-            + "(?<name>(?<kind>good|wrong|short|slow|nolength)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?)"
+            + "(?<name>(?<kind>good|wrong|short|slow|nolength)-[A-Za-z0-9]+)"
             + "/1/\\k<name>-1\\.(?<ext>jar|pom)(?<sum>\\.sha1)?");
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'").withZone(ZoneOffset.UTC);
@@ -187,9 +188,8 @@ public final class Upstream {
 
     private static void serve(final Exchange exchange, final String method, final String path)
             throws IOException, InterruptedException {
-        final var get = "GET".equals(method);
         final var match = PATH.matcher(path);
-        if (!match.matches() || !get && !"HEAD".equals(method)) {
+        if (!"GET".equals(method) || !match.matches()) {
             exchange.head(404, "Content-Length: 0");
             return;
         }
@@ -201,17 +201,12 @@ public final class Upstream {
             final var text = (HexFormat.of().formatHex(digest("SHA-1").digest(data)) + "\n")
                     .getBytes(StandardCharsets.ISO_8859_1);
             exchange.head(200, "Content-Type: text/plain", "Content-Length: " + text.length);
-            if (get) {
-                exchange.send(text, 0, text.length);
-            }
+            exchange.send(text, 0, text.length);
             return;
         }
         final var chunked = kind == Kind.NOLENGTH;
         exchange.head(200, "Content-Type: " + ("jar".equals(ext) ? "application/java-archive" : "text/xml"),
                 chunked ? "Transfer-Encoding: chunked" : "Content-Length: " + kind.size);
-        if (!get) {
-            return;
-        }
         if (kind == Kind.WRONG) {
             data[data.length - 1] ^= 1;
         }
@@ -229,8 +224,7 @@ public final class Upstream {
             exchange.write("0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
         }
         if (kind == Kind.SHORT) {
-            // Closing the socket sends a close_notify, so that only the length is wrong. Without it, curl reports 56
-            // (unexpected EOF in TLS) instead of 18 (transfer closed early).
+            // Closing the socket sends a close_notify, so that only the length is wrong.
             exchange.end = "cut-by-plan";
         }
     }

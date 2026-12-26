@@ -2,17 +2,19 @@
 # Checks what the baseline's TLS proxy does with content. Takes about 5 minutes and prints everything.
 # Usage, after up.sh with the same argument: deploy/checks/checks.sh <baseline|encode>
 # Checks: start (healthy, serves), wrong and short (a bad download never looks whole), cache (the proxy
-# keeps nothing), range (ranges while content arrives), silence (a slow upstream), busy (nucleus's 503
-# arrives). Saved bodies and headers: work/runs/<mode>/.
-# Exits 0 if all pass, 1 if any check fails, 2 if it cannot measure at all. No set -e: a FAIL never
-# ends the run.
+# keeps nothing), range (ranges while content arrives), silence (nothing arrives for long), busy
+# (nucleus's 503 arrives). Saved bodies and headers: work/runs/<mode>/.
+# Exits 0 if all pass, 1 if any check fails, 2 if the stack is not the one that up.sh made for this
+# mode. In mode encode, 1 is the good result if the FAIL lines are those of wrong and short alone: read
+# them. No set -e: a FAIL never ends the run.
 set -uo pipefail
 mode=${1:-}
 [[ $mode == baseline || $mode == encode ]] || { echo "usage: $0 <baseline|encode>" >&2; exit 2; }
+unset CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+# R: this directory. W: all that up.sh generated. D: the copy of deploy/ that compose works in.
 R=$(cd "$(dirname "$0")" && pwd)
 W=$R/work
 D=$W/root/deploy
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME
 TAG=r$(date +%s)
 OUT=$W/runs/$mode
 BASE=https://maven.check.test
@@ -24,11 +26,14 @@ failed=0
 
 dc() { (cd "$D" && docker compose -p nucleus-check "$@"); }
 
-encodes=$(grep -c '^\s*encode ' "$D/Caddyfile")
-[[ ($mode == baseline && $encodes == 0) || ($mode == encode && $encodes == 1) ]] ||
-  { echo "the Caddyfile is not the one for $mode: run up.sh $mode" >&2; exit 2; }
-dc exec -T proxy cat /etc/caddy/Caddyfile | cmp - "$D/Caddyfile" ||
-  { echo "the running proxy does not have $D/Caddyfile: run up.sh $mode" >&2; exit 2; }
+# up.sh writes the mode as its last step, and down.sh removes it.
+[[ -f $W/mode && $(<"$W/mode") == "$mode" ]] ||
+  { echo "the stack is not the one for $mode: run up.sh $mode" >&2; exit 2; }
+# The stack is of the files as up.sh found them. In mode encode its Caddyfile differs on purpose.
+for f in compose.yaml Dockerfile Caddyfile; do
+  [[ $mode == encode && $f == Caddyfile ]] || cmp -s "$R/../$f" "$D/$f" ||
+    { echo "deploy/$f changed since up.sh: run up.sh $mode" >&2; exit 2; }
+done
 # Only now: a call that cannot measure leaves the last run as it was.
 rm -rf "$OUT"
 mkdir -p "$OUT" || exit 2
@@ -38,7 +43,8 @@ start() {
   local id=$1
   shift
   rm -f "$OUT/$id".{body,hdr,w}
-  local cmd=(curl -s --cacert "$W/caddy-root.crt" --resolve maven.check.test:443:127.0.0.1
+  # -q and --noproxy: neither a .curlrc nor a proxy variable of the caller applies.
+  local cmd=(curl -q --noproxy '*' -s --cacert "$W/caddy-root.crt" --resolve maven.check.test:443:127.0.0.1
     -o "$OUT/$id.body" -D "$OUT/$id.hdr"
     -w '%{http_version}\n%{http_code}\n%{size_download}\n%{time_starttransfer}\n%{time_total}\n%{errormsg}\n' "$@")
   printf '[%s]$' "$id"
@@ -76,7 +82,7 @@ all_headers() { tr -d '\r' <"$HDRS" | sed '/^$/d; s/^/    /'; }
 nlog() { dc logs --no-log-prefix nucleus 2>&1; }
 access() { nlog | grep -F -- " $1 HTTP/"; }
 access_count() { access "$1" | wc -l; }
-# Waits up to 10 s for the access log to have at least $2 lines for path $1.
+# Looks up to 20 times, half a second apart, whether the access log has at least $2 lines for path $1.
 await_access() { for _ in {1..20}; do (($(access_count "$1") >= $2)) && return; sleep 0.5; done; }
 ulines() { grep -F -- " $1 /repo$2 " "$W/upstream.log"; }
 
@@ -96,38 +102,47 @@ verdict() {
   bad=()
 }
 
-# matrix <kind> <runs>, for the check of that name: every run must end with a curl error.
+# matrix <kind> <runs>, for the check of that name. Every run has to be a cut-off or a refusal. A
+# cut-off is a 200 that curl ends with its error 18 (closed before the declared length), 56 (the
+# connection broke) or 92 (a stream error of HTTP/2). A refusal is a 502 without content: nucleus sends
+# it when the download failed before it had sent anything. Every combination needs a cut-off, or it has
+# measured nothing.
 matrix() {
-  local kind=$1 runs=$2 ver comp ext i flags key odd=0 total=0 p
+  local kind=$1 runs=$2 ver comp ext i flags key p what total=0
   for ver in --http2 --http1.1 --http1.0; do
     for comp in plain --compressed; do
       for ext in jar pom; do
         p=$(path "$kind-$TAG" "$ext")
         flags=("$ver")
         [[ $comp == plain ]] || flags+=("$comp")
+        what=".$ext $ver $comp"
         local -A tally=()
-        local clean=0
+        local cut=0 whole=0 other=0
         for ((i = 1; i <= runs; i++)); do
           req "$kind$ver-$comp-$ext-$i" -m 60 "${flags[@]}" "$BASE$p"
           echo "    fewer than $MIB bytes: $( ((BYTES < MIB)) && echo yes || echo "no ($BYTES)")"
-          key="exit=$RC,http=$CODE,encoding=$(header content-encoding),short=$( ((BYTES < MIB)) && echo yes || echo no)"
+          key="exit=$RC,http=$CODE,encoding=$(header content-encoding)"
+          key+=",short=$( ((BYTES < MIB)) && echo yes || echo no)"
           tally[$key]=$((${tally[$key]:-0} + 1))
-          # The hazard is a 200 that the client takes for whole. A refusal before the response head
-          # (a 502 without content, when the request joined a fill that had already failed) is none.
-          [[ $RC != 0 || $CODE != 200 ]] || clean=$((clean + 1))
-          # Not a cut-off download: nothing answered, or our own -m ran out.
-          [[ $CODE != 000 && $RC != 28 ]] || odd=$((odd + 1))
+          if [[ $CODE == 200 && ($RC == 18 || $RC == 56 || $RC == 92) ]]; then
+            cut=$((cut + 1))
+          elif [[ $CODE == 200 && $RC == 0 ]]; then
+            # The hazard: a 200 that the client takes for whole.
+            whole=$((whole + 1))
+          elif [[ $CODE != 502 || $BYTES != 0 ]]; then
+            other=$((other + 1))
+          fi
           total=$((total + 1))
         done
-        echo "TALLY $kind .$ext $ver $comp:$(for key in "${!tally[@]}"; do printf ' [%s x%s]' "$key" "${tally[$key]}"; done)"
-        ((clean == 0)) || bad+=("expected a cut-off or a refusal in $runs/$runs of .$ext $ver $comp, saw a 200 with curl exit 0 in $clean")
+        echo "TALLY $kind $what:$(for key in "${!tally[@]}"; do printf ' [%s x%s]' "$key" "${tally[$key]}"; done)"
+        ((whole == 0)) ||
+          bad+=("expected a cut-off or a refusal in $runs/$runs of $what, saw a 200 with curl exit 0 in $whole")
+        ((other == 0)) || bad+=("$other of $runs of $what were neither a cut-off nor a refusal")
+        ((whole + other + cut > 0)) || bad+=("expected a cut-off in $what, saw only refusals")
       done
     done
   done
-  local note=""
-  ((odd == 0)) || note=" (NOTE: $odd of $total runs had no response or hit curl's -m)"
-  ((${#bad[@]} == 0)) || { [[ -z $note ]] || bad+=("$note"); }
-  verdict "$kind" "all $total runs ended with a curl error or without a 200$note"
+  verdict "$kind" "all $total runs were cut off or refused, with a cut-off in each of the 12 combinations"
 }
 
 echo "=== mode=$mode tag=$TAG output=$OUT ==="
@@ -157,7 +172,11 @@ for ext in jar pom; do
   echo "    sha1 of the file $got, served $p.sha1 $want"
   eq ".$ext SHA-1" "$want" "$got"
 done
-verdict start "healthy, 404, 421, both good files served whole with a matching SHA-1"
+# What the proxy does tells the mode, not a file: it compresses in mode encode alone.
+req start-encoding --http2 -m 60 --compressed "$BASE$(path "good-$TAG" pom)"
+eq "a compressed .pom:" "$([[ $mode == encode ]] && echo yes || echo no)" \
+  "$([[ -n $(header content-encoding) ]] && echo yes || echo no)"
+verdict start "healthy, 404, 421, both good files whole with a matching SHA-1, compressed in encode alone"
 
 echo "=== wrong: wrong content is cut off ==="
 matrix wrong 10
@@ -229,7 +248,9 @@ for ext in jar pom; do
   await_access "$p" 4
   echo "    nucleus access log for $p:"
   access "$p"
-  verdict $id "whole 200 and no-store while arriving, 206 afterwards"
+  eq "access log lines (the GET, (a), (b) and (c))" 4 "$(access_count "$p")"
+  eq "access log lines with 206" 1 "$(access "$p" | grep -c '" 206 ')"
+  verdict $id "whole 200 and no-store while arriving, 206 afterwards, all four requests at nucleus"
 done
 
 echo "=== silence: a long silence ==="
