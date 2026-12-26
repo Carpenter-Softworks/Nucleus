@@ -11,7 +11,6 @@ import java.util.UUID;
 
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
-import org.testcontainers.containers.output.ToStringConsumer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
@@ -43,9 +42,7 @@ final class Nucleus {
                 .withNetworkAliases("postgres")
                 .withEnv(Map.of("POSTGRES_USER", "nucleus", "POSTGRES_DB", "nucleus", "POSTGRES_PASSWORD", password))
                 .waitingFor(Wait.forSuccessfulCommand("pg_isready -h 127.0.0.1 -U nucleus -d nucleus"));
-        database.start();
-        // A failed start removes the container, so its output is collected while it runs.
-        final var startup = new ToStringConsumer();
+        Containers.start(database);
         this.application = new GenericContainer<>(DockerImageName.parse(Images.of("jre"))).withNetwork(network)
                 .withNetworkAliases("nucleus")
                 .withCopyToContainer(MountableFile.forHostPath("../app/target/quarkus-app"), "/opt/nucleus")
@@ -58,15 +55,8 @@ final class Nucleus {
                         "NUCLEUS_CONFIG_FILE", CONFIGURATION, "QUARKUS_HTTP_ACCESS_LOG_ENABLED", "true"))
                 .withCommand("java", "-jar", "/opt/nucleus/quarkus-run.jar")
                 .waitingFor(Wait.forSuccessfulCommand("bash -c ': </dev/tcp/127.0.0.1/8080'")
-                        .withStartupTimeout(Duration.ofMinutes(2)))
-                .withLogConsumer(startup);
-        try {
-            this.application.start();
-        } catch (final RuntimeException e) {
-            // Without a logging provider, what Testcontainers logs about the container is lost.
-            final var output = startup.toUtf8String();
-            throw new IllegalStateException(output.isEmpty() ? "nucleus wrote nothing" : output, e);
-        }
+                        .withStartupTimeout(Duration.ofMinutes(2)));
+        Containers.start(this.application);
     }
 
     /** Returns the token that reads {@link #RESTRICTED}. */

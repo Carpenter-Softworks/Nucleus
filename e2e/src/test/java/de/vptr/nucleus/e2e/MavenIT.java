@@ -105,7 +105,7 @@ class MavenIT {
 
         assertEquals(0, last.exitCode(), last.output());
         assertEquals(Optional.of(library.jarSha256()), last.sha256(library.jarPath()), last.output());
-        // Once cut off and once whole: an upstream that cut nothing off would be asked once.
+        // Once cut off and once whole: nucleus kept nothing of the first.
         assertEquals(2, asked(Behaviour.INTERRUPTED, library.jarPath()), version);
     }
 
