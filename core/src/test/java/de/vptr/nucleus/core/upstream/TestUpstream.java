@@ -22,6 +22,7 @@ import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -94,6 +96,27 @@ public final class TestUpstream implements Closeable {
         this.exchange = exchange;
         this.socket = KEY.context().getServerSocketFactory().createServerSocket(0, 50, ADDRESS);
         Thread.ofVirtual().start(this::accept);
+    }
+
+    /** A server that answers each path with what is given for it, and every other with a 404. */
+    public static TestUpstream serving(final Map<String, String> answers) throws IOException {
+        return byHead((head, out) -> send(out, answers.getOrDefault(requested(head), status(404))));
+    }
+
+    /** An answer of this status without a body. */
+    public static String status(final int status) {
+        return response(status, "", "Content-Length: 0");
+    }
+
+    /** A 200 with this body, its length and these headers. */
+    public static String file(final String body, final String... more) {
+        final var headers = Stream.concat(Stream.of("Content-Length: " + body.length()), Stream.of(more));
+        return response(200, body, headers.toArray(String[]::new));
+    }
+
+    /** The path that the request with this head asks for. */
+    public static String requested(final String head) {
+        return head.split(" ", -1)[1];
     }
 
     /** A server that answers every request by its head. */
