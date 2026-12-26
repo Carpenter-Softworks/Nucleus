@@ -9,16 +9,20 @@ import static de.vptr.nucleus.core.maven.MavenRepositoryTest.repository;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.requested;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.serving;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.status;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -45,10 +49,16 @@ import de.vptr.nucleus.core.upstream.TestUpstream;
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class MavenFillTest {
 
+    private static final String TIMESTAMPED = "g/a/1-SNAPSHOT/a-1-20261226.101500-3.jar";
+
     private static CacheFills fills(final Path root, final Digest... denied) throws IOException {
-        return new CacheFills(BlobStore.open(root, new InMemoryCacheIndex(),
-                new StoreLimits(Long.MAX_VALUE, Map.of(), 0), new DenyRules(Set.of(denied), Map.of())),
-                FillLimits.defaults(), (key, cause) -> {
+        return fills(root, new InMemoryCacheIndex(), denied);
+    }
+
+    private static CacheFills fills(final Path root, final InMemoryCacheIndex index, final Digest... denied)
+            throws IOException {
+        return new CacheFills(BlobStore.open(root, index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0),
+                new DenyRules(Set.of(denied), Map.of())), FillLimits.defaults(), (key, cause) -> {
                 }, Thread::startVirtualThread);
     }
 
@@ -105,6 +115,19 @@ class MavenFillTest {
         }
     }
 
+    /** Gets the file twice and checks that the server is asked for it the first time only. */
+    private static void assertAsksOnce(final CacheFills fills, final MavenRepository repository,
+            final TestUpstream server, final MavenFile file) throws IOException {
+        var asked = 0;
+        for (var i = 0; i < 2; i++) {
+            try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
+                request.open().close();
+            }
+            asked = i == 0 ? server.requests().size() : asked;
+        }
+        assertEquals(asked, server.requests().size());
+    }
+
     /** The repository's own freshness, which is zero here, is for content that can change. */
     @ParameterizedTest
     @ValueSource(strings = { "", ".sha1", ".asc" })
@@ -113,14 +136,31 @@ class MavenFillTest {
         final var fills = fills(root);
         try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(hex("SHA-1")),
                 "/" + JAR + ".asc", file("-----BEGIN PGP SIGNATURE-----"))); var repository = repository(server)) {
-            var asked = 0;
-            for (var i = 0; i < 2; i++) {
-                try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
-                    request.open().close();
-                }
-                asked = i == 0 ? server.requests().size() : asked;
+            assertAsksOnce(fills, repository, server, file);
+        }
+    }
+
+    /** As a file of a release: not asked for again, and no other bytes are believed for it later. */
+    @Test
+    void keepsTimestampedSnapshotFileToItsFirstUse(@TempDir final Path root) throws Exception {
+        final var file = new MavenFile(TIMESTAMPED);
+        final var other = "other content of a jar";
+        final var otherSha1 =
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(other.getBytes(US_ASCII)));
+        final var files = new ConcurrentHashMap<>(
+                Map.of("/" + TIMESTAMPED, file(CONTENT), "/" + TIMESTAMPED + ".sha1", file(hex("SHA-1"))));
+        final var index = new InMemoryCacheIndex();
+        final var fills = fills(root, index);
+        try (var server = serving(files); var repository = repository(server)) {
+            assertAsksOnce(fills, repository, server, file);
+
+            index.evict(repository.resource(file).key());
+            files.put("/" + TIMESTAMPED, file(other));
+            files.put("/" + TIMESTAMPED + ".sha1", file(otherSha1));
+            try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
+                final var failure = assertThrows(FillException.class, request::open);
+                assertInstanceOf(UntrustedContentException.class, failure.getCause());
             }
-            assertEquals(asked, server.requests().size());
         }
     }
 

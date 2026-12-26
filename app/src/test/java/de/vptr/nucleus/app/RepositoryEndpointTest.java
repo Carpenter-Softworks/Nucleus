@@ -44,8 +44,8 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 
 /**
- * Maven releases from the request to the upstream and back. First uses stay in the shared database, so each test has
- * artifacts of its own.
+ * Maven releases and timestamped snapshot files from the request to the upstream and back. First uses stay in the
+ * shared database, so each test has artifacts of its own.
  */
 @QuarkusTest
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
@@ -115,6 +115,16 @@ class RepositoryEndpointTest {
     }
 
     @Test
+    void servesTimestampedSnapshotFile() throws IOException {
+        final var file =
+                artifact().replace("/1.0/", "/1.0-SNAPSHOT/").replace("-1.0.jar", "-1.0-20261226.101500-3.jar");
+        this.upstream.publishArtifact("one", file, CONTENT);
+        final var client = this.connect();
+        client.request("GET", "/maven/" + file);
+        client.response().assertComplete(CONTENT);
+    }
+
+    @Test
     void answersHeadThatMisses() throws IOException {
         final var file = this.upstream.publishArtifact("one", CONTENT);
         final var client = this.connect();
@@ -164,7 +174,9 @@ class RepositoryEndpointTest {
             "/maven/com/example/denied/1.0/denied-1.0-sources.jar", "/maven/com/example/denied/1.0/denied-1.0.pom.sha1",
             "/maven/com/example/denied/1.0/denied-1.0.jar.asc", "/maven/com/example/denied/1.0/denied-1.0.jar?a=b",
             "/maven/com/example/%64enied/1%2E0/denied-1%2e0.jar", "/m%61ven/com/example/denied/1.0/denied-1.0.jar",
-            "/maven/com/example/one-file/1.0/one-file-1.0.jar", "/maven/com/example/one-file/1.0/one-file-1.0%2Ejar" })
+            "/maven/com/example/one-file/1.0/one-file-1.0.jar", "/maven/com/example/one-file/1.0/one-file-1.0%2Ejar",
+            "/maven/com/example/denied/2.0-SNAPSHOT/denied-2.0-20261226.101500-3.jar",
+            "/maven/com/example/denied/2%2E0-%53NAPSHOT/denied-2.0-20261226%2E101500-3.jar" })
     void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
         this.assertRefused("HTTP/1.1 403 Forbidden", path);
         final var client = this.connect();
