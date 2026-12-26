@@ -287,6 +287,36 @@ class UpstreamFailureTest {
     }
 
     @Test
+    void interruptWhileReadingTheBodyStays() throws Exception {
+        final var reading = new CountDownLatch(1);
+        try (var server = new TestUpstream((self, out) -> {
+            TestUpstream.send(out, TestUpstream.response(200, "con", "Content-Length: 10"));
+            self.stall();
+        }); var client = server.client(); var answer = client.get(server.url(), "*/*", 100)) {
+            final var failure = new CompletableFuture<IOException>();
+            final var interrupted = new AtomicBoolean();
+            final var thread = Thread.ofVirtual().start(() -> {
+                final var thrown = assertThrows(IOException.class, () -> {
+                    answer.body().readNBytes(3);
+                    reading.countDown();
+                    answer.body().read();
+                });
+                interrupted.set(Thread.currentThread().isInterrupted());
+                failure.complete(thrown);
+            });
+
+            assertTrue(reading.await(1, TimeUnit.MINUTES));
+            thread.interrupt();
+
+            final var thrown = failure.get(1, TimeUnit.MINUTES);
+            assertEquals(InterruptedIOException.class, thrown.getClass(), thrown.toString());
+            assertTrue(String.valueOf(thrown.getMessage()).matches("up.test:\\d+: \\w+Exception"), thrown.toString());
+            assertNull(thrown.getCause());
+            assertTrue(interrupted.get());
+        }
+    }
+
+    @Test
     void closingTheClientEndsReadOfOpenBody() throws Exception {
         // No limit can end the read within this test.
         final var hour = Duration.ofHours(1);

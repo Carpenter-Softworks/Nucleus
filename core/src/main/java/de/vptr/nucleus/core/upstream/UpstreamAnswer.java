@@ -16,8 +16,9 @@ import java.util.OptionalLong;
  *            the length of the body, empty for a chunked one
  * @param body
  *            of a 200, and empty for every other status, whatever the headers say. It fails with a
- *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, and with a plain
- *            {@link IOException} if it grows beyond the limit
+ *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, with a plain {@link IOException}
+ *            if it grows beyond the limit, and with an {@code InterruptedIOException} if an interrupt of the reading
+ *            thread ended the read
  */
 public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body)
         implements Closeable {

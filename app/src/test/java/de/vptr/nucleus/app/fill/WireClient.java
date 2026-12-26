@@ -58,7 +58,12 @@ public final class WireClient implements Closeable {
 
     /** Receives what follows the head, as much as it declares. */
     Capture rest() throws IOException {
-        this.received.write(this.socket.getInputStream().readNBytes(this.capture().contentLength()));
+        return this.receive(this.capture().contentLength());
+    }
+
+    /** Receives this many bytes more of what follows the head, fewer only if the server closes the connection. */
+    public Capture receive(final int count) throws IOException {
+        this.received.write(this.socket.getInputStream().readNBytes(count));
         return this.capture();
     }
 
@@ -69,7 +74,7 @@ public final class WireClient implements Closeable {
     }
 
     /** Receives what follows the head until the server closes the connection, and fails if it does not. */
-    Capture untilClosed() throws IOException {
+    public Capture untilClosed() throws IOException {
         this.socket.getInputStream().transferTo(this.received);
         return this.capture();
     }

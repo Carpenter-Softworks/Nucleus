@@ -22,7 +22,8 @@ import io.quarkus.runtime.Startup;
 
 /**
  * The configured repositories of the Maven format. They are set up during the start, which one that cannot be set up
- * stops, and closed when the application ends. Fills still running then fail.
+ * stops, and closed when the application ends. A stop interrupts the running fills before that, see
+ * {@code StoreThreads}, and a request of one that is left then fails as its client closes.
  */
 @Singleton
 @Startup

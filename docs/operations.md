@@ -427,11 +427,11 @@ If the store was kept, nucleus deletes the files that the dump does not know.
 Once a client has received the last byte of a download, its content and its
 index entry survive a crash of nucleus, of PostgreSQL or of the machine, power
 loss included. This needs disks that honour a flush, and PostgreSQL with `fsync`
-and `synchronous_commit` on, which is its default. A crash loses at most
-downloads that were still running; they are fetched again. The first digest seen
-for an immutable path is committed before its content is stored, and neither
-eviction nor the clean-up at start removes it. Not promised: content altered in
-place with the same length is not noticed.
+and `synchronous_commit` on, which is its default. A crash or a stop loses at
+most downloads that were still running; they are fetched again. The first digest
+seen for an immutable path is committed before its content is stored, and
+neither eviction nor the clean-up at start removes it. Not promised: content
+altered in place with the same length is not noticed.
 
 ## Starting with an empty store
 
@@ -503,8 +503,9 @@ files are still served.
   snapshot. After a mirror's 404 it asks no other. nucleus remembers a 404 for a
   minute and Maven for a day; `mvn -U` asks nucleus again.
 - **A download that breaks off** was most likely refused too: larger files are
-  sent while they are checked, and the log then says why. Without a line, the
-  proxy or the client ended it.
+  sent while they are checked, and the log then says why. A stop or a restart of
+  nucleus breaks downloads off as well, with or without a line: ask again.
+  Otherwise, without a line, the proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
   all clients without a token share its eight. If it counts eight of a token,
@@ -551,8 +552,13 @@ A refusal with "a body larger than allowed" has one of two causes:
 Run only one nucleus on a store directory and on a database. nucleus holds a
 lock on the file `lock` in the store directory while it runs, and a second one
 on that directory refuses to start. The lock goes with the process, however it
-ends. Do not delete the file while nucleus runs: a second one would then lock a
-new file. A file system without locks cannot hold a store.
+ends. When nucleus stops, it breaks off running downloads and frees the lock
+once they have ended. If one has not ended after five seconds, the log says
+`Downloads did not end within 5000 ms of the stop`, and the lock can stay until
+the process has ended. Nothing needs doing then: ending the process is safe, and
+a nucleus that starts before that refuses, as on any store in use. Do not delete
+the file while nucleus runs: a second one would then lock a new file. A file
+system without locks cannot hold a store.
 
 Stop the old instance before the new one starts, also for an upgrade; in
 Kubernetes, use a Deployment with the strategy `Recreate`. With
