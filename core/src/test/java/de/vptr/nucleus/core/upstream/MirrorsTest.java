@@ -14,13 +14,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import de.vptr.nucleus.core.config.Credentials;
+import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 class MirrorsTest {
@@ -123,6 +130,97 @@ class MirrorsTest {
             assertEquals("content", text(answer));
             assertTrue(server.requests().getFirst().startsWith("GET /base/a:b/c+d@e HTTP/1.1\r\n"));
             assertTrue(server.requests().getFirst().contains("Accept: text/plain\r\n"));
+        }
+    }
+
+    /** A mirror at {@code /base/} with a login, which also goes below {@code /files/}. */
+    private static Upstream withLogin(final TestUpstream server) {
+        return withLogin(server, "/base/", "/files/");
+    }
+
+    private static Upstream withLogin(final TestUpstream server, final String path, final String also) {
+        return new Upstream(server.url("up.test", path), Optional.of(new Credentials("user", new Secret("password"))),
+                Set.of(also), Set.of(), TestUpstream.loopback(), List.of(TestUpstream.certificate()));
+    }
+
+    /** Every link is fetched, with or without the login. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            /base/pkg/-/pkg-1.0.0.tgz                        | true  | true
+            /base/pkg/-/pkg-1.0.0.tgz                        | false | false
+            /base/@scope%2fpkg/-/pkg-1.0.0.tgz               | true  | true
+            /base/%40scope%2Fpkg/-/1.0.0/pkg-1.0.0.tgz       | true  | true
+            /base/.hidden/..pkg/pkg.tgz                      | true  | true
+            /base/pkg.tgz?next=/../                          | true  | true
+            /files/7/pkg-1.0.0.tgz                           | true  | true
+            /files/7/pkg-1.0.0.tgz                           | false | false
+            /elsewhere/pkg.tgz                               | true  | false
+            /basement/pkg.tgz                                | true  | false
+            /base                                            | true  | false
+            /BASE/pkg.tgz                                    | true  | false
+            /base/../elsewhere/pkg.tgz                       | true  | false
+            /base/%2e%2e/elsewhere/pkg.tgz                   | true  | false
+            /base/..%2felsewhere/pkg.tgz                     | true  | false
+            /base/..;/elsewhere/pkg.tgz                      | true  | false
+            /base/..%3b/elsewhere/pkg.tgz                    | true  | false
+            /base/./pkg.tgz                                  | true  | false
+            /base/pkg/..                                     | true  | false
+            /base/pkg/.                                      | true  | false
+            /base/%252e%252e/elsewhere/pkg.tgz               | true  | false
+            /base/%5c..%5celsewhere/pkg.tgz                  | true  | false
+            /base/%c0%ae%c0%ae/elsewhere/pkg.tgz             | true  | false
+            /base/%00/pkg.tgz                                | true  | false
+            /base/a%20b.tgz                                  | true  | false
+            /base/%C3%A9.tgz                                 | true  | false
+            /base%2fpkg.tgz                                  | true  | false
+            /files%2F7/pkg-1.0.0.tgz                         | true  | false
+            /base/..%3felsewhere/pkg.tgz                     | true  | false
+            /base/..%23elsewhere/pkg.tgz                     | true  | false
+            /base/a%3fb.tgz                                  | true  | false
+            """)
+    void sendsTheLoginWithLinkOnlyBelowItsPaths(final String path, final boolean byOrigin, final boolean login)
+            throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content"));
+                var mirrors = mirrors(withLogin(server));
+                var answer =
+                        mirrors.ask(mirror -> mirror.get(server.url("up.test", path), "text/plain", 100, byOrigin))) {
+            assertEquals("content", text(answer));
+            assertEquals(login, server.requests().getFirst().contains("Authorization: Basic "));
+            assertTrue(server.requests().getFirst().startsWith("GET " + path + " HTTP/1.1\r\n"));
+            assertTrue(server.requests().getFirst().contains("Accept: text/plain\r\n"));
+        }
+    }
+
+    /** A later mirror goes by its own paths, not by those of the first. */
+    @ParameterizedTest
+    @CsvSource({ "/other/pkg.tgz, true", "/own/pkg.tgz, true", "/base/pkg.tgz, false", "/files/pkg.tgz, false" })
+    void sendsTheLoginOfLaterMirrorOnlyBelowItsOwnPaths(final String path, final boolean login)
+            throws IOException, GeneralSecurityException {
+        try (var down = TestUpstream.answering(response(503, "", "Content-Length: 0"));
+                var server = TestUpstream.answering(ok("content"));
+                var mirrors = mirrors(withLogin(down), withLogin(server, "/other/", "/own/"));
+                var answer = mirrors.ask(mirror -> mirror.get((mirror.first() ? down : server).url("up.test", path),
+                        "*/*", 100, true))) {
+            assertEquals("content", text(answer));
+            assertEquals(login, server.requests().getFirst().contains("Authorization: Basic "));
+        }
+    }
+
+    @Test
+    void refusesLinkWithoutPath() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(withLogin(server))) {
+            assertThrows(FetchDeniedException.class,
+                    () -> mirrors.ask(mirror -> mirror.get(URI.create("https:opaque"), "*/*", 100, true)));
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
+    void refusesLinkAtAnotherHost() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
+            assertThrows(FetchDeniedException.class,
+                    () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100, true)));
+            assertEquals(List.of(), server.requests());
         }
     }
 

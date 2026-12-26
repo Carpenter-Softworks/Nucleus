@@ -88,19 +88,26 @@ you change the configuration.
   never as the connection shows it. For a public one, something may be
   intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
-  redirected to a URL that nucleus never fetches. A host name with an underscore
+  redirected to a URL that nucleus never fetches, or the document of an npm
+  registry names one as the link to a tarball. A host name with an underscore
   counts as none. No setting permits it.
 - **Content that does not match its digest:** fetch the file and its checksum
-  files from the publisher's own server. If one of them does not match there
-  either, the published checksum is wrong, and no setting admits the file.
-  Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
-  line always names the first mirror, also where one of the others sent the
-  file.
+  files from the publisher's own server. An npm registry has no such files: the
+  digest is in the package's document, under `dist` of the version. If one of
+  them does not match there either, the published checksum is wrong, and no
+  setting admits the file. Otherwise the copy of a mirror is damaged or
+  replaced: tell its operator. The line always names the first mirror, also
+  where one of the others sent the file.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
   mirror has no checksum file beside the artifact that nucleus can read, neither
-  `.sha512`, `.sha256`, `.sha1` nor `.md5`.
+  `.sha512`, `.sha256`, `.sha1` nor `.md5`. For npm it means that the registry's
+  document names neither an `integrity` in an algorithm that nucleus knows nor a
+  `shasum` for the version.
+- **An unreadable digest:** the document of an npm registry names an `integrity`
+  or a `shasum` for the version that is malformed. nucleus does not download the
+  tarball then, and no setting admits it: tell the registry's operator.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -126,14 +133,22 @@ Clients then get a 403.
   case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
   upstream is asked for it. A version on PyPI or in a p2 repository can take one
   entry for each of its files.
+- **In an npm repository, a path is a scope, a package or a version:**
+  `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
+  `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. The path that a
+  lockfile shows, `lib/-/lib-1.4.2.tgz`, is accepted as a rule and covers
+  nothing. The package's documents are stored as `lib/-/full` and
+  `lib/-/abbreviated`; deny the package, not one of them.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
   files above 64 KiB: if the upstream does not announce the SHA-256, as Maven
-  Central mostly does not, nucleus knows it only at the end of the download.
-  Each request then downloads the file again, and clients get all of it but the
-  last 64 KiB. That includes a stored index, and a file that nucleus had stored
-  and has evicted since.
+  Central mostly does not and an npm registry never does, nucleus knows it only
+  at the end of the download. Each request then downloads the file again, and
+  clients get all of it but the last 64 KiB. That includes a stored index, and a
+  file that nucleus had stored and has evicted since. npm unpacks a package
+  while it downloads it, so its install fails but can leave some of the files in
+  `node_modules`.
 - **For a container image, put the digest of its manifest into
   `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
   image can still be had by its digest and its other tags. Denying an index does
@@ -177,8 +192,9 @@ add `-u any` and enter one that its `access` names. Without it, every request
 gets a 401 or 403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
-  `.jar`. The answer is a 403. What nucleus never serves, such as a directory,
-  gets a 404 either way.
+  `.jar`, or the document of an npm package
+  (`curl -I https://npm.example.org/lib`). The answer is a 403. What nucleus
+  never serves, such as a directory, gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
   the download breaks off. `curl -I` alone can get a 200.
@@ -197,6 +213,10 @@ A rule does not reach
 - clients that have another source. Container clients that use nucleus as a
   mirror can go on to the registry itself once nucleus refuses: check their
   configuration;
+- what a client fetches by itself. A package can name a dependency by a URL or
+  a git repository, and the document of a registry can send npm to any link for
+  a package: the client asks there, not nucleus. Only a network that leaves the
+  clients no other way out prevents that;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one.
 
@@ -211,8 +231,9 @@ is stored, so go on if the publisher names another digest than that.
 
 ## After a mirror turned out to be compromised
 
-Its wrong files passed the check, since the checksum files came from it too. Do
-the following for each repository that named it.
+Its wrong files passed the check, since the checksum files came from it too, or
+for npm the documents that name the digests. Do the following for each
+repository that named it.
 
 Remove it from `upstreams`, or replace it if it is the only one, and restart
 nucleus. That alone is not enough: files that it sent as a fallback are still
@@ -280,6 +301,8 @@ can be anything:
 </server>
 ```
 
+For npm and pnpm, see [npm and pnpm](#npm-and-pnpm).
+
 To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
 which breaks off running downloads. The log then names each address that still
 sends it. To replace a token, add a second one under a new name to the same
@@ -300,6 +323,118 @@ repository anonymous that ever had an upstream with `credentials`,
 `privateAddresses` or a secret in its URL, stop nucleus, run the `DELETE` under
 "After a mirror turned out to be compromised" for it, and start with the new
 `access`.
+
+## npm and pnpm
+
+Name the repository's `publicUrl` as `registry` in the client's `.npmrc`.
+nucleus serves the documents of packages and their tarballs, and nothing else of
+a registry:
+
+- **No audit.** `npm audit` and `pnpm audit` fail, and `npm install` skips its
+  audit without a message. Set `audit=false` in `.npmrc`, which saves the
+  requests for it, and audit with a tool that reads the lockfile, or against
+  the registry itself. The registry's signing keys are not served either, so
+  `npm audit signatures` cannot check through nucleus.
+- **No search, login, publishing or dist-tag commands.** They get a 404 or 405.
+- **No document of a single version,** such as `lib/latest`. pnpm asks for it
+  when it adds a package without a version while `minimumReleaseAge` is 0, and
+  fails with the 404. `pnpm add lib@latest`, or a version or range, works.
+- **Lockfiles name nucleus, or need its documents.** The links in a package's
+  document are built from `publicUrl`, and npm writes them to
+  `package-lock.json`. With such a lockfile, `npm ci` asks only for the
+  tarballs, and nucleus serves a stored tarball however long the upstream is
+  down. It fails where nucleus cannot be reached, also with the public registry
+  configured there. With `omit-lockfile-registry-resolved=true` in the `.npmrc`
+  of those who write the lockfile, npm leaves the links out, keeps the checksums
+  and asks the configured registry. `npm ci` then needs each package's document
+  too. While the upstream is down, nucleus serves a document until `ttl` and
+  `maxStale` have passed since it last fetched it, which it does only when a
+  client asks: after that, `npm ci` fails with a 502 although every tarball is
+  stored. It also fails for a package whose document nucleus refuses. Whoever
+  uses the setting sets `maxStale` to the longest outage that builds have to get
+  through plus the longest time between two runs of `npm ci`: it asks for the
+  abbreviated form of a document, which an `npm install` does not renew. pnpm's
+  lockfile holds no links. A lockfile from elsewhere whose links name
+  `registry.npmjs.org` works: npm asks the configured registry for those. One
+  that names a file without its version, such as `express-3.0.0rc3.tgz`, gets a
+  404 for it.
+- **The document of a package is refused if it links a version that is no
+  semantic version.** If the upstream's document links a tarball for a version
+  other than the likes of `1.2.3`, `1.2.3-rc.1` or `1.2.3+build.5`, every
+  request for that document gets a 502, so nothing new can be installed of the
+  package. The tarballs of its other versions are still served, which a
+  lockfile with links asks for. No such version turned up in a sample of the
+  public registry.
+
+A tarball is fetched from the link that the registry's document names. If the
+upstream has `credentials`, nucleus sends them with a link only if a document
+from the upstream's own host names it and its path begins with the path of the
+upstream's `url` or with one in its `credentialPaths`. Any other link gets no
+login: nucleus fetches it without one, if it is at the upstream's host or one of
+its `allowedHosts`. A private tarball then fails as the registry answers such a
+request: with a 502 after its 401 or 403, where the line that starts with
+"No content" names the status, or with a 404 after its 404.
+
+- A registry that keeps its tarballs outside its own path needs that path in
+  `credentialPaths`. The registry of a GitLab group or instance links them below
+  `/api/v4/projects/`, each under the number of its project, such as
+  `/api/v4/projects/42/packages/npm/`, as seen on gitlab.com with public
+  packages. List one such entry for each project, as the example file does: a
+  project that is not listed gets no login. The entry `/api/v4/projects/` alone
+  covers every project, also one created later, and all that the login may read
+  of them. By its source, GitLab builds each link itself, from the project's
+  number and the package's name and version, and takes nothing from a link that
+  a publisher uploads, so there only the server could name a link into another
+  project. Also by its source, it takes a deploy token as the password of such a
+  login, and nothing in the routes read takes a personal access token that way.
+  The source was read, not tried: no private package of GitLab was fetched
+  through nucleus, and nothing was published to it.
+- The start of the path is compared as the link writes it, in its exact case, so
+  an escape there, such as `%2F`, gets no login. If the registry writes a
+  character of `url` itself as an escape, list a path that ends before it. Nor
+  does a path get the login that, decoded once, has a `.` or `..` segment, also
+  one that ends in `;`, or holds a `%`, `?`, `#`, a backslash, a space or
+  anything outside printable ASCII, whatever is listed. Nor does a link in a
+  document that a redirect to another host produced.
+- Whoever can make the registry's documents name a link gets through nucleus
+  what the login may read below `url` and the listed paths, and what a redirect
+  of the registry's host leads to from there, since the login stays with a
+  redirect within that host. So list no more than the links need, and give the
+  login no more than this repository needs to read.
+
+A repository that needs a [token](#tokens-for-clients) takes it as the password
+of a login, not as `_authToken`, which gets a 401. The user name can be
+anything, and `_password` is the token in Base64:
+
+```sh
+printf %s "$NUCLEUS_TOKEN" | base64 -w0
+```
+
+Both clients read these lines from the user's `~/.npmrc`, here with the value
+from an environment variable. In the `.npmrc` of a project, pnpm ignores a login
+that names a variable:
+
+```ini
+//npm.example.org/:username=ci
+//npm.example.org/:_password=${NUCLEUS_TOKEN_BASE64}
+```
+
+A package's document is fetched whole again once its `ttl` is over, and a new
+version shows up that much later. The largest documents have tens of MB, so a
+longer `ttl` than the default saves the most here.
+
+After a change of `publicUrl`, stored documents keep their old links until their
+`ttl` is over, and for `maxStale` after that while the upstream does not answer.
+To drop them at once, stop nucleus, run this with the repository's name in place
+of `npm`, and start it with the new `publicUrl`:
+
+```sql
+DELETE FROM cache_entry WHERE repository = 'npm'
+AND (path LIKE '%/-/full' OR path LIKE '%/-/abbreviated');
+```
+
+Tarballs stay. Lockfiles that were written through the old `publicUrl` still
+name it.
 
 ## When an upstream fails
 
@@ -346,7 +481,8 @@ Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 A 401 or 403 does not lead to the copy: clients get a 502, and a line that
 starts with "No content" names the status. If that answer takes longer than five
 seconds, clients get the copy and only the line tells. Check the login of that
-upstream.
+upstream and, for an npm tarball, whether its link gets the login: see
+[npm and pnpm](#npm-and-pnpm).
 
 ## Backup
 
@@ -476,14 +612,15 @@ are deleted without a warning.
 ## When a client gets no file
 
 nucleus logs a WARN line for a 502, for a 403 (for a deny rule at most one an
-hour) and for a 401 to a request with a login. It logs none for a 400, 404, 421
-or a 401 to a request without one; Quarkus's access log shows those
+hour) and for a 401 to a request with a login. It logs none for a 400, 404,
+405, 421 or a 401 to a request without one; Quarkus's access log shows those
 (`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
 files are still served.
 
 - **A 401 with a line "Refused a request":** the line ends with the reason.
   "unknown password" can also mean that Maven's `NUCLEUS_TOKEN` is not set, or
-  that the proxy sent a login of its own.
+  that the proxy sent a login of its own. "not one Basic login" is what an
+  `_authToken` in `.npmrc` causes: see [npm and pnpm](#npm-and-pnpm).
 - **A 401 without a line:** no login arrived. The server in `settings.xml` needs
   the id of the mirror, and the proxy has to pass `Authorization` on. By
   default, Maven asks without a login first, so the access log always shows
@@ -500,8 +637,19 @@ files are still served.
   `publicUrl`. The example configuration has the lines for nginx.
 - **A 404 for a file that exists:** for Maven, nucleus serves only files whose
   name begins with their artifact and version, no `maven-metadata.xml` and no
-  snapshot. After a mirror's 404 it asks no other. nucleus remembers a 404 for a
-  minute and Maven for a day; `mvn -U` asks nucleus again.
+  snapshot. For npm, it serves a package's document and the tarballs named
+  `<package>-<version>.tgz`, and no package whose name holds anything but
+  letters, digits, `.`, `_` and `-`, apart from the `@` and `/` of a scope, as
+  some old ones do. A private tarball whose link gets no login can end in a 404
+  as well: see [npm and pnpm](#npm-and-pnpm). After a mirror's 404 it asks no
+  other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U` asks
+  nucleus again.
+- **A 502 for the document of an npm package, each time:** it is no JSON
+  document, it links a version that nucleus does not serve (see
+  [npm and pnpm](#npm-and-pnpm)), or it is
+  [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
+  sends it or with the links of nucleus. The log line says which.
+- **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. Without a line, the
   proxy or the client ended it.
@@ -534,12 +682,15 @@ and a start does too. The error names the file.
 
 ## When a file is larger than allowed
 
-A refusal with "a body larger than allowed" has one of two causes:
+A refusal with "larger than allowed" has one of two causes:
 
 - **The file** would take more than a 17th of the smaller quota that applies to
   it, the store's or the repository's. That share keeps the downloads of one
   repository, 16 at most, from holding all the room. Raise that quota: a file of
-  660 MB needs 11 GiB.
+  660 MB needs 11 GiB. The document of an npm package is such a file, both as
+  the registry sends it and as nucleus stores it with its own links: the
+  largest found had 79 MB, which needs 2 GiB. No quota admits a document above
+  256 MiB, which is refused as "Larger than the 268435456 bytes allowed".
 - **A checksum file or signature** has more than 64 KiB, so it is not what its
   name says. No quota changes that. nucleus also reads an artifact's checksum
   files to check it, and the line then names the artifact: some servers answer

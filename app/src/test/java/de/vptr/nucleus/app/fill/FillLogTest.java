@@ -47,8 +47,8 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
 class FillLogTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
-    private static final Upstream UPSTREAM =
-            new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Upstream UPSTREAM = new Upstream(URI.create("https://upstream.example/"), Optional.empty(),
+            Set.of(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";

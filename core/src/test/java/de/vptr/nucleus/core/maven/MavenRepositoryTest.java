@@ -1,5 +1,9 @@
 package de.vptr.nucleus.core.maven;
 
+import static de.vptr.nucleus.core.upstream.TestUpstream.file;
+import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
+import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,19 +59,10 @@ class MavenRepositoryTest {
     static final MavenFile ARTIFACT = new MavenFile(JAR);
     static final String CONTENT = "the content of a jar";
     private static final String TYPE = "application/java-archive";
-    private static final String NOT_FOUND = status(404);
+    private static final String NOT_FOUND = TestUpstream.status(404);
     private static final int SIDECAR = 64 * 1024;
     /** For content that can change, which this format does not serve. */
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
-
-    static String status(final int status) {
-        return TestUpstream.response(status, "", "Content-Length: 0");
-    }
-
-    static String file(final String body, final String... more) {
-        final var headers = Stream.concat(Stream.of("Content-Length: " + body.length()), Stream.of(more));
-        return TestUpstream.response(200, body, headers.toArray(String[]::new));
-    }
 
     static String hex(final String algorithm) {
         try {
@@ -78,24 +73,14 @@ class MavenRepositoryTest {
         }
     }
 
-    static String requested(final String head) {
-        return head.split(" ", -1)[1];
-    }
-
     /** The port that the request names in its {@code Host} header. */
     private static String port(final String head) {
         return head.split("Host: localhost:", -1)[1].split("\r\n", -1)[0];
     }
 
-    /** A server that answers each path with what is given for it, and every other with a 404. */
-    static TestUpstream serving(final Map<String, String> answers) throws IOException {
-        return TestUpstream
-                .byHead((head, out) -> TestUpstream.send(out, answers.getOrDefault(requested(head), NOT_FOUND)));
-    }
-
     /** What was asked for, in order. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
     private static List<String> paths(final TestUpstream server) {
-        final var paths = new ArrayList<>(server.requests().stream().map(MavenRepositoryTest::requested).toList());
+        final var paths = new ArrayList<>(server.requests().stream().map(TestUpstream::requested).toList());
         for (var i = 1; i < paths.size(); i++) {
             if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
                 Collections.swap(paths, i - 1, i);
@@ -426,7 +411,7 @@ class MavenRepositoryTest {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
             // Without the range that would allow the loopback address.
             final var mirror =
-                    new Upstream(allowed.url(), Optional.empty(), Set.of(), List.of(), allowed.authorities());
+                    new Upstream(allowed.url(), Optional.empty(), Set.of(), Set.of(), List.of(), allowed.authorities());
             try (var repository = repository(List.of(mirror), 1000,
                     (host, cause) -> refused.add(host + " " + cause.getClass().getSimpleName()))) {
                 assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
@@ -451,8 +436,8 @@ class MavenRepositoryTest {
                             : file(path.endsWith(".sha512") ? hex("SHA-512") : CONTENT));
         })) {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
-            final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of("127.0.0.1:" + server.port()),
-                    allowed.privateAddresses(), allowed.authorities());
+            final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of(),
+                    Set.of("127.0.0.1:" + server.port()), allowed.privateAddresses(), allowed.authorities());
             try (var repository = repository(List.of(mirror), 1000, (host, cause) -> {
                 throw defect;
             })) {

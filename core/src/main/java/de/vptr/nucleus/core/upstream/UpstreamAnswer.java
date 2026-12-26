@@ -4,7 +4,9 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.regex.Pattern;
 
 /**
  * An upstream's answer. Closing it drops the unread rest of the body, along with its connection; a body that was read
@@ -18,13 +20,27 @@ import java.util.OptionalLong;
  *            of a 200, and empty for every other status, whatever the headers say. It fails with a
  *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, and with a plain
  *            {@link IOException} if it grows beyond the limit
+ * @param fromOrigin
+ *            whether the upstream's own host sent it, without a request elsewhere on the way
  */
-public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body)
-        implements Closeable {
+public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body,
+        boolean fromOrigin) implements Closeable {
+
+    private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 
     /** Copies the headers. */
     public UpstreamAnswer {
         headers = Map.copyOf(headers);
+    }
+
+    /** Whether it has a {@code Content-Encoding} other than {@code identity}. */
+    public boolean compressed() {
+        return !IDENTITY.matcher(this.headers.getOrDefault("content-encoding", "identity")).matches();
+    }
+
+    /** The {@code Content-Type} that the upstream gave, if any. */
+    public Optional<String> contentType() {
+        return Optional.ofNullable(this.headers.get("content-type"));
     }
 
     /** Closes the body. */

@@ -11,31 +11,39 @@ import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
+import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.maven.MavenFile;
+import de.vptr.nucleus.core.npm.NpmFile;
 import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven repositories, which the {@code Host} header and the path name; other formats are not
- * served yet. A GET method, which Quarkus REST calls for HEAD too.
+ * Serves the content of the Maven and npm repositories, which the {@code Host} header and the path name; other formats
+ * are not served yet. A GET method, which Quarkus REST calls for HEAD too.
  */
 @Path("")
 public class RepositoryEndpoint {
 
+    /** For a response whose representation the request's {@code Accept} chose. */
+    private static final Map<String, String> BY_ACCEPT = Map.of(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+
     private final NucleusConfig config;
     private final AccessCheck access;
     private final MavenRepositories mavenRepositories;
+    private final NpmRepositories npmRepositories;
     private final FillResponder responder;
 
     /** Serves the repositories of the configuration. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
-            final MavenRepositories mavenRepositories, final FillResponder responder) {
+            final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
+            final FillResponder responder) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
+        this.npmRepositories = npmRepositories;
         this.responder = responder;
     }
 
@@ -53,19 +61,30 @@ public class RepositoryEndpoint {
         final var address = Objects.requireNonNullElse(context.request().remoteAddress().hostAddress(), "unknown");
         this.config.find(headers.getRequestHeader(HttpHeaders.HOST), path).ifPresentOrElse(
                 repository -> this.access.check(context, headers, repository, address)
-                        .ifPresent(grant -> this.send(context, grant, repository, path)),
+                        .ifPresent(grant -> this.send(headers, context, grant, repository, path)),
                 () -> FillResponder.refuse(context, Status.NOT_FOUND));
     }
 
-    private void send(final RoutingContext context, final Grant grant, final Repository repository, final String path) {
-        // A later format is added here.
-        final var maven = this.mavenRepositories.find(repository.name());
-        final var file = MavenFile.of(path.substring(repository.publicUrl().getRawPath().length()));
-        if (maven.isPresent() && file.isPresent()) {
-            this.responder.send(context, grant, maven.get().resource(file.get()), maven.get().source(file.get()),
-                    Map.of());
-        } else {
-            FillResponder.refuse(context, Status.NOT_FOUND);
+    private void send(final HttpHeaders headers, final RoutingContext context, final Grant grant,
+            final Repository repository, final String path) {
+        final var below = path.substring(repository.publicUrl().getRawPath().length());
+        // A later format is added here. A repository of a served format is among those of its format.
+        switch (repository.format()) {
+            case MAVEN -> {
+                final var maven = this.mavenRepositories.get(repository.name());
+                MavenFile.of(below).ifPresentOrElse(
+                        file -> this.responder.send(context, grant, maven.resource(file), maven.source(file), Map.of()),
+                        () -> FillResponder.refuse(context, Status.NOT_FOUND));
+            }
+            case NPM -> {
+                final var npm = this.npmRepositories.get(repository.name());
+                final var accept = String.join(",", headers.getRequestHeader(HttpHeaders.ACCEPT));
+                NpmFile.of(below, accept).ifPresentOrElse(
+                        file -> this.responder.send(context, grant, npm.resource(file), npm.source(file),
+                                file instanceof NpmFile.Metadata ? BY_ACCEPT : Map.of()),
+                        () -> FillResponder.refuse(context, Status.NOT_FOUND));
+            }
+            default -> FillResponder.refuse(context, Status.NOT_FOUND);
         }
     }
 }

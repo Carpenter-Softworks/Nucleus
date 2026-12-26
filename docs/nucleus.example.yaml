@@ -122,10 +122,48 @@ repositories:
 
   npm:
     format: npm
+    # The links to the tarballs in a package's document are built from this. See
+    # "npm and pnpm" in operations.md before you change it, and for what clients
+    # need.
     publicUrl: https://npm.example.org/
     access: [anonymous]
     upstreams:
       - url: https://registry.npmjs.org/
+    # The document of a package counts as a file, so it may take a 17th: the
+    # largest found had 79 MB, which needs 2 GiB.
+    quota: 50 GiB
+    # A package's document is fetched whole again after this time, and a new
+    # version shows up that much later.
+    ttl: 1 hour
+    # A scope, a package or one version. The quotes are for the @.
+    deniedPaths:
+      - '@example-scope'
+      - compromised-package/1.4.2
+
+  # A registry whose documents link the tarballs outside its own path, as the
+  # registry of a GitLab group does.
+  npm-internal:
+    format: npm
+    publicUrl: https://npm-internal.example.org/
+    access: [ci]
+    upstreams:
+      - url: https://gitlab.example.org/api/v4/groups/7/-/packages/npm/
+        credentials:
+          username: example-user
+          password: {env: NPM_INTERNAL_TOKEN}
+        # Optional: further paths on this host. The login goes with a download
+        # link from a document of this upstream only below `url` or one of
+        # them; any other link gets none. Name no more than the registry's
+        # links need: whoever can make its documents name a link gets through
+        # nucleus what the login may read below these paths, and what a
+        # redirect of this host leads to from there. GitLab links the tarballs
+        # of each project under its number, so there is one entry for each
+        # project of the group that holds packages, and a project that is not
+        # listed gets no login. /api/v4/projects/ alone would cover every
+        # project of the instance, and all that the login may read of them.
+        credentialPaths:
+          - /api/v4/projects/42/packages/npm/
+          - /api/v4/projects/43/packages/npm/
 
   pypi:
     format: pypi

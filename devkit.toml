@@ -10,10 +10,8 @@ commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 [java.unused-methods]
 accepted = [
   # Waiting for code that is not built yet.
-  { method = "de.vptr.nucleus.core.digest.Digest#parseSri(java.lang.String)", reason = "the npm adapter, which reads integrity strings, is not built yet (#16)" },
   { method = "de.vptr.nucleus.core.parse.ArchiveReader#content()", reason = "the p2 adapter, which reads JARs of metadata, is not built yet (#19)" },
   { method = "de.vptr.nucleus.core.parse.ArchiveReader#next()", reason = "the p2 adapter, which reads JARs of metadata, is not built yet (#19)" },
-  { method = "de.vptr.nucleus.core.parse.Parsers#json(java.io.InputStream)", reason = "the npm adapter, which rewrites its metadata, is not built yet (#16)" },
   { method = "de.vptr.nucleus.core.parse.Parsers#xml(java.io.InputStream)", reason = "no adapter reads XML yet (#14, #19)" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },

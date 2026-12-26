@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLInputFactory;
@@ -12,14 +13,15 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 
 /**
- * Streaming readers for XML and JSON from an upstream, with limits. The limits are at least about three times the
- * largest values measured on 2026-12-25: for JSON a document of 78.7 MB, a string of 259,296 characters, nesting 7, a
- * number of 9 characters and a name of 158; for XML a document of 46 MB, depth 7, 6 attributes, a name of 18, 46
- * different names and at most 16 KB read for one item.
+ * Streaming readers for XML and JSON from an upstream, with limits, and a writer for JSON. The limits are at least
+ * about three times the largest values measured on 2026-12-25: for JSON a document of 78.7 MB, a string of 259,296
+ * characters, nesting 7, a number of 9 characters and a name of 158; for XML a document of 46 MB, depth 7, 6
+ * attributes, a name of 18, 46 different names and at most 16 KB read for one item.
  *
  * <p>
  * A document can be refused after content of it was already handed out: use nothing from it until its end was reached
@@ -114,5 +116,14 @@ public final class Parsers {
         // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. Read
         // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
         return JSON.createParser(new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES), UTF_8.newDecoder()));
+    }
+
+    /**
+     * A generator for UTF-8. It writes what it is given, two equal names in an object included. A caller that copies
+     * from {@link #json} writes a number with {@code writeNumber(parser.getText())}, since any other way can change its
+     * text. Closing the generator closes the stream.
+     */
+    public static JsonGenerator jsonWriter(final OutputStream out) throws IOException {
+        return JSON.createGenerator(out);
     }
 }

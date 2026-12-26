@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +26,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -41,12 +44,18 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, the
- * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, and the repository
- * {@code npm} of another format. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
+ * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the npm repository
+ * {@code npm} with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a
+ * format that is not served yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
  * All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
+
+    /** The {@code publicUrl} of {@code npm}. */
+    static final String NPM = "https://npm.example.org/npm/";
+    static final String FULL = "application/json";
+    static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
 
     /** A request that the server got. */
     record Seen(String path, Headers headers) {
@@ -78,6 +87,28 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     static String artifact() {
         final var name = "a" + UUID.randomUUID().toString().replace("-", "");
         return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
+    }
+
+    /** An npm package of its own. */
+    static String packageName() {
+        return "p" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** The link to the tarball of a version below the URL of an npm repository. */
+    static String link(final String repository, final String name, final String version) {
+        return "%s%s/-/%s-%s.tgz".formatted(repository, name, name.substring(name.indexOf('/') + 1), version);
+    }
+
+    /**
+     * The document of a package in the representation of this type, which it names, with the tarball of each version
+     * linked below this URL of a repository. It is as compact as nucleus writes it.
+     */
+    static byte[] document(final String name, final String type, final String repository, final String... versions) {
+        final var listed = Stream.of(versions).map(
+                version -> "\"%s\":{\"dist\":{\"tarball\":\"%s\"}}".formatted(version, link(repository, name, version)))
+                .collect(Collectors.joining(","));
+        return "{\"name\":\"%s\",\"type\":\"%s\",\"versions\":{%s}}".formatted(name, type, listed)
+                .getBytes(StandardCharsets.US_ASCII);
     }
 
     static String sha1(final byte[] content) {
@@ -130,14 +161,43 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /** Answers requests for this path with a 200 and these bytes. */
     void publish(final String path, final byte[] body, final String... contentType) {
-        this.answer(path, exchange -> {
-            for (final var type : contentType) {
-                exchange.getResponseHeaders().add("Content-Type", type);
-            }
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
+        this.answer(path, exchange -> send(exchange, body, contentType));
+    }
+
+    private static void send(final HttpExchange exchange, final byte[] body, final String... contentType)
+            throws IOException {
+        for (final var type : contentType) {
+            exchange.getResponseHeaders().add("Content-Type", type);
+        }
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+        exchange.close();
+    }
+
+    /** The URL of the mirror of {@code npm}, below which its documents must link. */
+    String npmMirror() {
+        return "https://localhost:%d/npm/".formatted(this.server.getAddress().getPort());
+    }
+
+    /**
+     * Puts the document of a package on the mirror of {@code npm}: the abbreviated one for a request that asks for it,
+     * the full one otherwise.
+     */
+    void publishPackage(final String name, final String... versions) {
+        this.answer("/npm/" + name.replace("/", "%2f"), exchange -> {
+            final var type =
+                    exchange.getRequestHeaders().getFirst("Accept").startsWith(ABBREVIATED) ? ABBREVIATED : FULL;
+            send(exchange, document(name, type, this.npmMirror(), versions), type);
         });
+    }
+
+    /** Puts a tarball and the document of its version, which names its SHA-1, on the mirror of {@code npm}. */
+    void publishTarball(final String name, final String version, final byte[] content) {
+        final var link = link(this.npmMirror(), name, version);
+        this.publish(URI.create(link).getRawPath(), content);
+        this.publish("/npm/" + name.replace("/", "%2f") + "/" + version,
+                "{\"version\":\"%s\",\"dist\":{\"tarball\":\"%s\",\"shasum\":\"%s\"}}"
+                        .formatted(version, link, sha1(content)).getBytes(StandardCharsets.US_ASCII));
     }
 
     /** Puts a new artifact with its SHA-1 on a mirror and returns its path below the repository. */
@@ -227,7 +287,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
     }
 
-    /** The quota of {@code releases} makes 1 MiB the largest artifact, a 17th of it. */
+    /** The quota of {@code releases} and of {@code npm} makes 1 MiB the largest file, a 17th of it. */
     private Path configuration() throws IOException {
         final var upstream = """
                       - url: https://localhost:%d/%%s/
@@ -259,14 +319,21 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             format: npm
                             publicUrl: https://npm.example.org/npm/
                             access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: ['@denied', denied-package, one-version/1.0.0]
+                            upstreams:
+                        %s  pypi:
+                            format: pypi
+                            publicUrl: https://npm.example.org/pypi/
+                            access: [anonymous]
                             upstreams:
                         %sstore:
                           directory: '%s'
                           quota: 1 GiB
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                        upstream.formatted("restricted"), upstream.formatted("npm"), this.directory.resolve("store"),
-                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("restricted"), upstream.formatted("npm"), upstream.formatted("pypi"),
+                        this.directory.resolve("store"), token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

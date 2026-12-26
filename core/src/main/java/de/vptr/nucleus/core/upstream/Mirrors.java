@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import de.vptr.nucleus.core.config.Upstream;
 
@@ -38,12 +40,22 @@ public final class Mirrors implements Closeable {
     /** One of the mirrors. */
     public static final class Mirror {
 
+        /**
+         * In a decoded path: a character outside printable ASCII or a space, one of {@code %?#}, a backslash or a dot
+         * segment.
+         */
+        private static final Pattern ODD_PATH = Pattern.compile("[^!-~]|[%?#\\\\]|/\\.\\.?([;/]|$)");
+
         private final URI url;
+        /** The path of the URL and the upstream's {@code credentialPaths}. */
+        private final List<String> loginPaths;
         private final UpstreamClient client;
         private final boolean first;
 
-        private Mirror(final URI url, final UpstreamClient client, final boolean first) {
-            this.url = url;
+        private Mirror(final Upstream upstream, final UpstreamClient client, final boolean first) {
+            this.url = upstream.url();
+            this.loginPaths =
+                    Stream.concat(Stream.of(this.url.getRawPath()), upstream.credentialPaths().stream()).toList();
             this.client = client;
             this.first = first;
         }
@@ -52,11 +64,43 @@ public final class Mirrors implements Closeable {
          * As {@link UpstreamClient#get}, for a path below this mirror's URL.
          *
          * @param path
-         *            a canonical path relative to the repository, without a leading slash. It is sent as it is
+         *            a path relative to the mirror's URL, without a leading slash. It is sent as it is, so the caller
+         *            has escaped what needs it
          */
         public UpstreamAnswer get(final String path, final String accept, final long maxBytes) throws IOException {
             // Not URI.resolve, which reads "a:b/c" as a URL with the scheme "a". The mirror's URL ends in a slash.
             return this.client.get(URI.create(this.url + path), accept, maxBytes);
+        }
+
+        /**
+         * As {@link UpstreamClient#get}, for a link that a document of this mirror names. The client's rules decide
+         * whether the URL may be fetched: it has to be https, at the upstream's own host or one of its
+         * {@code allowedHosts}.
+         * <p>
+         * The login goes with the request only if {@code byOrigin} holds, the link's path as written begins with the
+         * path of the mirror's URL or with one of the upstream's {@code credentialPaths}, and the path is plain once
+         * decoded. Else the link is fetched without it. Plain means printable ASCII without a space, any of
+         * {@code %?#}, a backslash or a dot segment, where a {@code ;} ends a segment too. The path is decoded once for
+         * that, since a registry may write a scope as {@code %40scope%2Fname}. Its start is compared as written, since
+         * a server may read {@code %2F} as part of a name.
+         *
+         * @param byOrigin
+         *            whether the mirror's own host sent the document that names the link, see
+         *            {@link UpstreamAnswer#fromOrigin}; without it the login never goes with the request
+         * @throws FetchDeniedException
+         *             for a URL that they refuse
+         */
+        public UpstreamAnswer get(final URI url, final String accept, final long maxBytes, final boolean byOrigin)
+                throws IOException {
+            return byOrigin && this.isBelowLoginPath(url) ? this.client.get(url, accept, maxBytes)
+                    : this.client.getWithoutLogin(url, accept, maxBytes);
+        }
+
+        /** Never for a URL without a path, such as an opaque one. */
+        private boolean isBelowLoginPath(final URI link) {
+            final var written = link.getRawPath();
+            return written != null && this.loginPaths.stream().anyMatch(written::startsWith)
+                    && !ODD_PATH.matcher(link.getPath()).find();
         }
 
         /** The host of the mirror's URL, with the port if the URL names one. For messages. */
@@ -90,7 +134,7 @@ public final class Mirrors implements Closeable {
         this.identity = UpstreamIdentity.of(upstreams.getFirst());
         try {
             for (final var upstream : upstreams) {
-                this.inOrder.add(new Mirror(upstream.url(), clients.of(upstream), this.inOrder.isEmpty()));
+                this.inOrder.add(new Mirror(upstream, clients.of(upstream), this.inOrder.isEmpty()));
             }
         } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {
             this.close();

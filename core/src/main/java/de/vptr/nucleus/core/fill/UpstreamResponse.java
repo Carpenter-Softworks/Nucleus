@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Digester;
+import de.vptr.nucleus.core.upstream.Mirrors;
+import de.vptr.nucleus.core.upstream.UpstreamAnswer;
 
 /**
  * Content on its way from an upstream.
@@ -47,6 +49,28 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
     public UpstreamResponse {
         contentType = contentType.filter(type -> USABLE_TYPE.matcher(type).matches());
         advertised = Set.copyOf(advertised);
+    }
+
+    /**
+     * What an adapter checks before it hands an answer on: a 200 without a {@code Content-Encoding}.
+     *
+     * @throws FillException
+     *             if the mirror does not have the content, that is, at a 404 or 410
+     * @throws IOException
+     *             at every other status but 200, and at a {@code Content-Encoding}
+     */
+    public static void requireContent(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
+        final var status = answer.status();
+        final var failure = mirror.host() + ": status " + status;
+        if (status == 404 || status == 410) {
+            throw mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
+        }
+        if (status != 200) {
+            throw new IOException(failure);
+        }
+        if (answer.compressed()) {
+            throw new IOException(failure + " with a Content-Encoding, although none was asked for");
+        }
     }
 
     /** Closes the body. */

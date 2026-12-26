@@ -1,0 +1,106 @@
+package de.vptr.nucleus.app;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.locks.LockSupport;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+
+import de.vptr.nucleus.app.fill.Capture;
+import de.vptr.nucleus.app.fill.LogCapture;
+import de.vptr.nucleus.app.fill.WireClient;
+import de.vptr.nucleus.app.store.IndexTables;
+import io.agroal.api.AgroalDataSource;
+import io.quarkus.test.common.http.TestHTTPResource;
+
+/** What the tests of the repositories of {@link RepositoryUpstream} share: a clean start and requests on the wire. */
+abstract class RepositoryTests {
+
+    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
+
+    @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
+    RepositoryUpstream upstream;
+
+    @Inject
+    AgroalDataSource dataSource;
+
+    @TestHTTPResource("/")
+    URL url;
+
+    LogCapture log;
+    /** Every client of a test, closed after it. */
+    private final List<WireClient> clients = new ArrayList<>();
+
+    @BeforeEach
+    void open() throws SQLException {
+        IndexTables.empty(this.dataSource);
+        this.upstream.reset();
+        this.log = new LogCapture();
+    }
+
+    @AfterEach
+    void close() throws IOException, SQLException {
+        for (final var client : this.clients) {
+            client.close();
+        }
+        this.clients.clear();
+        this.log.close();
+        IndexTables.empty(this.dataSource);
+    }
+
+    WireClient connect() throws IOException {
+        final var client = new WireClient(this.url.getPort());
+        this.clients.add(client);
+        return client;
+    }
+
+    /** Checks that a GET of this path gets an empty refusal with this status line. */
+    void assertRefused(final String status, final String path) throws IOException {
+        final var client = this.connect();
+        client.request("GET", path);
+        final var response = client.response();
+        assertEquals(status, response.status());
+        assertEquals(REFUSED, response.headers());
+    }
+
+    /** Checks that a GET and a HEAD of this path are denied, and that no upstream was asked. */
+    void assertDenied(final String path) throws IOException {
+        this.assertRefused("HTTP/1.1 403 Forbidden", path);
+        final var client = this.connect();
+        client.request("HEAD", path);
+        assertEquals("HTTP/1.1 403 Forbidden", client.head().status());
+        assertEquals(List.of(), this.upstream.paths());
+    }
+
+    static void assertHeadOf(final byte[] content, final Capture response) {
+        assertEquals("HTTP/1.1 200 OK", response.status());
+        assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
+                "bytes", "etag", Capture.tag(content))), response.headers());
+        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** The line can follow the response; the timeout of the class ends a wait for one that never comes. */
+    void awaitSecurityEvent() {
+        while (this.log.entries().stream().noneMatch(entry -> entry.contains("Security event"))) {
+            LockSupport.parkNanos(1000);
+        }
+    }
+
+    static byte[] randomBytes(final int length) {
+        final var bytes = new byte[length];
+        new Random(length).nextBytes(bytes);
+        return bytes;
+    }
+}
