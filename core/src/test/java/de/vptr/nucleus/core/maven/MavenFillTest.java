@@ -23,7 +23,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -43,11 +42,8 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.BlobRequest;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
-import de.vptr.nucleus.core.fill.FillLimits;
-import de.vptr.nucleus.core.store.BlobStore;
-import de.vptr.nucleus.core.store.DenyRules;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
-import de.vptr.nucleus.core.store.StoreLimits;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 
 /** What becomes of the files of a Maven repository in the store. */
@@ -56,21 +52,8 @@ class MavenFillTest {
 
     private static final String TIMESTAMPED = "g/a/1-SNAPSHOT/a-1-20261226.101500-3.jar";
 
-    private static CacheFills fills(final Path root, final Digest... denied) throws IOException {
-        return fills(root, new InMemoryCacheIndex(), denied);
-    }
-
-    private static CacheFills fills(final Path root, final InMemoryCacheIndex index, final Digest... denied)
-            throws IOException {
-        return new CacheFills(BlobStore.open(root, index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0),
-                new DenyRules(Set.of(denied), Map.of())), FillLimits.defaults(), (key, cause) -> {
-                }, Thread::startVirtualThread);
-    }
-
     private static FillException refusal(final CacheFills fills, final MavenRepository repository) {
-        try (var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {
-            return assertThrows(FillException.class, request::open);
-        }
+        return TestFills.refusal(fills, repository.resource(ARTIFACT), repository.source(ARTIFACT));
     }
 
     /**
@@ -79,7 +62,7 @@ class MavenFillTest {
      */
     @Test
     void storeRefusesDeniedArtifactBeforeTheDownload(@TempDir final Path root) throws Exception {
-        final var fills = fills(root, new Digest(DigestAlgorithm.SHA256, hex("SHA-256")));
+        final var fills = TestFills.open(root, new Digest(DigestAlgorithm.SHA256, hex("SHA-256")));
         try (var server = TestUpstream.byHead((head, out) -> {
             switch (requested(head)) {
                 case "/" + JAR + ".sha512" -> TestUpstream.send(out, file(hex("SHA-512")));
@@ -99,7 +82,7 @@ class MavenFillTest {
         final var files = new HashMap<>(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha512", file(hex("SHA-512")),
                 "/" + JAR + ".sha256", file(hex("SHA-256"))));
         files.computeIfPresent("/" + JAR + wrong, (_, right) -> right.replaceAll("[0-9a-f]{64}", "0".repeat(64)));
-        final var fills = fills(root);
+        final var fills = TestFills.open(root);
         try (var server = serving(files); var repository = repository(server)) {
             assertInstanceOf(UntrustedContentException.class, refusal(fills, repository).getCause());
         }
@@ -110,7 +93,7 @@ class MavenFillTest {
     @CsvSource({ "404, 1", "503, 4" })
     void remembersOnlyWhatTheFirstMirrorDoesNotHave(final int first, final int requests, @TempDir final Path root)
             throws Exception {
-        final var fills = fills(root);
+        final var fills = TestFills.open(root);
         try (var server = serving(Map.of("/one/" + JAR, status(first)));
                 var repository = repository(server, 1000, "/one/", "/two/")) {
             for (var i = 0; i < 2; i++) {
@@ -138,7 +121,7 @@ class MavenFillTest {
     @ValueSource(strings = { "", ".sha1", ".asc" })
     void asksForStoredFilesOnlyOnce(final String suffix, @TempDir final Path root) throws Exception {
         final var file = new MavenFile(JAR + suffix);
-        final var fills = fills(root);
+        final var fills = TestFills.open(root);
         try (var server = serving(Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(hex("SHA-1")),
                 "/" + JAR + ".asc", file("-----BEGIN PGP SIGNATURE-----"))); var repository = repository(server)) {
             assertAsksOnce(fills, repository, server, file);
@@ -153,7 +136,7 @@ class MavenFillTest {
         final var files = new ConcurrentHashMap<>(
                 Map.of("/" + TIMESTAMPED, file(CONTENT), "/" + TIMESTAMPED + ".sha1", file(hex("SHA-1"))));
         final var index = new InMemoryCacheIndex();
-        final var fills = fills(root, index);
+        final var fills = TestFills.open(root, index);
         try (var server = serving(files); var repository = repository(server)) {
             assertAsksOnce(fills, repository, server, file);
 
@@ -171,7 +154,7 @@ class MavenFillTest {
     void asksForMetadataAgainOnceItsTtlIsOver(@TempDir final Path root) throws Exception {
         final var file = new MavenFile(METADATA);
         final var index = new InMemoryCacheIndex();
-        final var fills = fills(root, index);
+        final var fills = TestFills.open(root, index);
         try (var server =
                 serving(Map.of("/" + METADATA, file(DOCUMENT), "/" + METADATA + ".sha1", file(hex("SHA-1", DOCUMENT))));
                 var repository = repository(server, new Freshness(Duration.ofHours(1), Duration.ofDays(1), false))) {
@@ -210,7 +193,7 @@ class MavenFillTest {
         final var changed = DOCUMENT.replace(">g<", ">h<");
         final var failing = new AtomicBoolean();
         final var index = new InMemoryCacheIndex();
-        final var fills = fills(root, index);
+        final var fills = TestFills.open(root, index);
         try (var server = TestUpstream.byHead((head, out) -> {
             final var checksum = requested(head).endsWith(".sha1");
             if (!failing.get()) {
@@ -242,7 +225,7 @@ class MavenFillTest {
         final var file = new MavenFile(METADATA);
         final var files = checksum.isEmpty() ? Map.of("/" + METADATA, file(DOCUMENT))
                 : Map.of("/" + METADATA, file(DOCUMENT), "/" + METADATA + ".sha1", file(checksum));
-        final var fills = fills(root);
+        final var fills = TestFills.open(root);
         try (var server = serving(files);
                 var repository = repository(server);
                 var request = fills.request(repository.resource(file), "client", repository.source(file))) {
@@ -262,7 +245,7 @@ class MavenFillTest {
     void storeRefusesArtifactWithoutRightChecksum(final String checksum, @TempDir final Path root) throws Exception {
         final var files = checksum.isEmpty() ? Map.of("/" + JAR, file(CONTENT))
                 : Map.of("/" + JAR, file(CONTENT), "/" + JAR + ".sha1", file(checksum));
-        final var fills = fills(root);
+        final var fills = TestFills.open(root);
         try (var server = serving(files);
                 var repository = repository(server);
                 var request = fills.request(repository.resource(ARTIFACT), "client", repository.source(ARTIFACT))) {

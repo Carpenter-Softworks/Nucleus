@@ -185,6 +185,43 @@ public final class FillResponder {
     }
 
     /**
+     * Reads a small resource whole through the cache, as {@link #send} would get it, and leaves the response untouched.
+     * An adapter uses this for a cached document that names another resource, which it then sends. A fill may run for
+     * it. The content is read for a HEAD request too.
+     *
+     * <p>
+     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives,
+     * and the caller does nothing more with it. A client that leaves ends the wait, as with {@link #send}. This blocks
+     * for as long as the upstream takes, so it belongs on a virtual thread.
+     *
+     * @param grant
+     *            as for {@link #send}
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done; or if the
+     *             content is longer than 64 KiB, before any of it is read. Only content that its source limits to that
+     *             is read this way
+     */
+    public Optional<byte[]> read(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source) {
+        try (var blobRequest = this.request(context, grant, resource, source); var reader = blobRequest.open()) {
+            final var length = reader.description().length();
+            if (length > CHUNK) {
+                throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
+            }
+            final var bytes = ByteBuffer.allocate((int) length);
+            var read = reader.read(bytes);
+            while (read >= 0) {
+                read = reader.read(bytes);
+            }
+            return Optional.of(bytes.array());
+        } catch (final IOException e) {
+            this.report(resource, e);
+            refuseFailed(context, e);
+            return Optional.empty();
+        }
+    }
+
+    /**
      * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
      * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
      * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.

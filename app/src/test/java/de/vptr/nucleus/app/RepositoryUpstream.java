@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -19,6 +20,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.zip.GZIPOutputStream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -44,10 +47,11 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
- * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the npm repository
- * {@code npm} with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a
- * format that is not served yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
- * All files are in a temporary directory.
+ * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
+ * {@code nvd} with the mirror {@code /nvd/} and a denied feed, the npm repository {@code npm} with the mirror
+ * {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that is not served
+ * yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are in a
+ * temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -205,6 +209,30 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         .formatted(version, link, sha1(content)).getBytes(StandardCharsets.US_ASCII));
     }
 
+    /** The content packed as NVD packs a feed. */
+    static byte[] gzip(final byte[] content) {
+        final var packed = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(packed)) {
+            gzip.write(content);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return packed.toByteArray();
+    }
+
+    /** The {@code .meta} of a feed with this packed length and these unpacked bytes, as NVD writes it. */
+    static byte[] meta(final long gzSize, final byte[] unpacked) {
+        final var hash = Digest.sha256Of(unpacked).hex().toUpperCase(Locale.ROOT);
+        return ("lastModifiedDate:2026-12-25T18:00:09-05:00\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:"
+                + gzSize + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /** Puts a packed feed and this {@code .meta} on the NVD mirror, under the feed's name such as {@code 2024}. */
+    void publishFeed(final String feed, final byte[] meta, final byte[] packed) {
+        this.publish("/nvd/nvdcve-2.0-" + feed + ".meta", meta, "text/plain");
+        this.publish("/nvd/nvdcve-2.0-" + feed + ".json.gz", packed, "application/x-gzip");
+    }
+
     /** Puts a new artifact with its SHA-1 on a mirror and returns its path below the repository. */
     String publishArtifact(final String mirror, final byte[] content) {
         final var file = artifact();
@@ -324,6 +352,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             access: [valid, second, expired]
                             deniedPaths: [com/example/denied/1.0]
                             upstreams:
+                        %s  nvd:
+                            format: nvd
+                            publicUrl: https://npm.example.org/nvd/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [nvdcve-2.0-2003.json.gz]
+                            upstreams:
                         %s  npm:
                             format: npm
                             publicUrl: https://npm.example.org/npm/
@@ -341,8 +376,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           quota: 1 GiB
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                        upstream.formatted("restricted"), upstream.formatted("npm"), upstream.formatted("pypi"),
-                        this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
+                        upstream.formatted("pypi"), this.store(),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

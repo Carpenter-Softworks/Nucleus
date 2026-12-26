@@ -98,6 +98,11 @@ all. The client's `Accept` never goes upstream. Such a resource is sent with
 `Vary: Accept` through the `headers` of `FillResponder.send`; tests check it on
 a 200, a 206 and a 304 of each representation (ADR-30).
 
+An adapter that needs a cached document to name another resource reads it with
+`FillResponder.read` before `send`, never inside a `ContentSource`. An NVD feed
+is cached under its name and the date in its `.meta`, and is never older than
+that date (ADR-31).
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
@@ -152,7 +157,8 @@ An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
-status. It names a later mirror that sent content which can change in
+status. `UpstreamResponse.requireContent` does this for every adapter. It names
+a later mirror that sent content which can change in
 `UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
 `fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
 bytes: the fill cannot give such a read up, and a body of that size gets a
@@ -164,18 +170,18 @@ its `credentialPaths` (ADR-30).
 
 ## Parsing
 
-XML, JSON and ZIP from an upstream are read only with the readers of `core`'s
-`parse` package, which have limits (ADR-28). `ParserFenceTest` catches the usual
-ways around them, not every one. A further format or compression gets its reader
-there, with a limit on the unpacked bytes and tests at each limit; a writer is
-made there too, since the fence bans Jackson's factories everywhere else. Parse
-only what has to be read or rewritten; everything else is passed on byte for
-byte. Maven's metadata is read only to see that it is whole. Use nothing from a
-document or an archive until its end was reached without an exception.
-`Parsers.xml` returns only after the end of the document and refuses one only
-with a `RefusedDocumentException`, which names the reason and is logged as a
-security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
-quote the document: never log their messages or pass them on.
+XML, JSON, ZIP and GZIP from an upstream are read only with the readers of
+`core`'s `parse` package, which have limits (ADR-28). `ParserFenceTest` catches
+the usual ways around them, not every one. A further format or compression gets
+its reader there, with a limit on the unpacked bytes and tests at each limit; a
+writer is made there too, since the fence bans Jackson's factories everywhere
+else. Parse only what has to be read or rewritten; everything else is passed on
+byte for byte. Maven's metadata is read only to see that it is whole. Use
+nothing from a document or an archive until its end was reached without an
+exception. `Parsers.xml` returns only after the end of the document and refuses
+one only with a `RefusedDocumentException`, which names the reason and is logged
+as a security event. The exceptions of `Parsers.json` and of the JDK's ZIP
+reader can quote the document: never log their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter` while the fill reads
 it, without a declared length and without the upstream's digests, and it fails

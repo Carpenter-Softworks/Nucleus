@@ -34,7 +34,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -101,9 +100,7 @@ class MavenRepositoryTest {
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
     static MavenRepository repository(final TestUpstream server, final long largestFile, final String... roots)
             throws GeneralSecurityException, IOException {
-        final var mirrors = Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
-                .map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
-        return repository(mirrors, largestFile, FRESHNESS, (host, cause) -> {
+        return repository(server.mirrors(roots), largestFile, FRESHNESS, (host, cause) -> {
         });
     }
 

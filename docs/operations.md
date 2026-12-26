@@ -145,7 +145,10 @@ Clients then get a 403.
   covers itself and everything below it, by whole segments and in its exact
   case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
   upstream is asked for it. A version on PyPI or in a p2 repository can take one
-  entry for each of its files.
+  entry for each of its files. A data feed of NVD is denied by its file name,
+  such as `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its
+  `.meta` is an entry of its own, and nucleus still asks the upstream for it
+  while only the feed is denied.
 - **In an npm repository, a path is a scope, a package or a version:**
   `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
   `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. The path that a
@@ -487,14 +490,14 @@ reason. One that is only slow logs nothing, and neither do the requests in those
 30 seconds. Clients are not told. This lists the copies that were used more than
 an hour after they were fetched and have not been replaced since. It leaves out
 checksum files and signatures, which stay as they are, like the files they
-belong to:
+belong to, and NVD's feeds, which are stored once for each of their dates:
 
 ```sql
 SELECT repository, upstream, path, fetched_at FROM cache_entry c
 WHERE accessed_at > fetched_at + interval '1 hour'
     AND NOT EXISTS (SELECT FROM first_use f
         WHERE f.repository = c.repository AND f.path = c.path)
-    AND path !~ '\.(asc|md5|sha1|sha256|sha512)$'
+    AND path !~ '(\.(asc|md5|sha1|sha256|sha512)$|\.json\.gz/)'
 ORDER BY fetched_at LIMIT 20;
 ```
 
@@ -518,6 +521,58 @@ content" or "Security event" says why. If that answer takes longer than five
 seconds, clients get the copy and only the line tells. After a 401 or 403, check
 the login of that upstream and, for an npm tarball, whether its link gets the
 login: see [npm and pnpm](#npm-and-pnpm).
+
+## NVD data feeds
+
+nucleus serves NVD's yearly feeds and the modified feed, each as
+`nvdcve-2.0-<name>.json.gz` with its `.meta`, and answers every other path with
+a 404. It asks NVD without an API key. A client needs the pattern of the file
+names, as the [README](../README.md#status) shows: with the directory alone,
+dependency-check asks for names that NVD does not have.
+
+A `.meta` is asked for again once its `ttl` is over. A feed is downloaded only
+when the date in its `.meta` has changed, and is stored once for each date: the
+log and the database name it by its file name and that date, such as
+`nvdcve-2.0-2024.json.gz/2026-12-25T08:02:30Z`. Feeds of earlier dates stay
+until the room is needed.
+
+Each feed is checked against the `.meta` that the same mirror sends just before
+it, by its length and by the SHA-256 of its unpacked content. A feed that does
+not fit is not stored, and the client's download fails or breaks off. The WARN
+line says why:
+
+- **"a feed and a .meta that do not belong together":** the feed's length was
+  not the one in the `.meta`, twice in a row. Most likely the upstream was
+  replacing its files, and a later request succeeds.
+- **"a feed older than the .meta that is stored":** this mirror is behind the
+  one that the stored `.meta` came from. It passes when the `.meta` is asked for
+  again, after its `ttl` at the latest.
+- **"not the .meta that was asked for":** the answer does not name a date, a
+  size and a SHA-256 as NVD's files do. Some servers answer with a web page.
+- **"Security event" with "a damaged GZIP", or with "The content has" and two
+  digests:** the feed cannot be unpacked, or unpacks to other content than its
+  `.meta` names. If it stays that way, check the upstream by hand.
+- **"A GZIP header with optional fields", or "Larger than the 2147483648 bytes
+  allowed":** NVD's files are no longer what this version reads. It needs a
+  newer nucleus.
+
+To check a feed by hand, compare the SHA-256 of its unpacked content with the
+`sha256` line of its `.meta`, case aside:
+
+```sh
+curl -fsSO https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-2003.json.gz
+gzip -dc nvdcve-2.0-2003.json.gz | sha256sum
+curl -fsS https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-2003.meta
+```
+
+While a new `.meta` is stored and its feed cannot be fetched, clients get a 502
+for the feed and not the one of the earlier date, which they would record under
+the new date. To deny a feed, see
+[Denying a package or a file](#denying-a-package-or-a-file).
+
+A feed has to fit into a 17th of the repository's quota, like any file. On
+2026-12-26 the largest one, that of 2026, had 59 MB, which needs a quota of
+1 GiB, and all yearly feeds together had 261 MB.
 
 ## Backup
 
@@ -679,9 +734,10 @@ files are still served.
   named `<package>-<version>.tgz`, and no package whose name holds anything but
   letters, digits, `.`, `_` and `-`, apart from the `@` and `/` of a scope, as
   some old ones do. A private tarball whose link gets no login can end in a 404
-  as well: see [npm and pnpm](#npm-and-pnpm). After a mirror's 404 it asks no
-  other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U` asks
-  nucleus again.
+  as well: see [npm and pnpm](#npm-and-pnpm). For NVD, it serves only the yearly
+  feeds, the modified feed and their `.meta` files. After a mirror's 404 it asks
+  no other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U`
+  asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -739,8 +795,9 @@ A refusal with "larger than allowed" has one of three causes:
   the registry sends it and as nucleus stores it with its own links: the
   largest found had 79 MB, which needs 2 GiB. No quota admits a document above
   256 MiB, which is refused as "Larger than the 268435456 bytes allowed".
-- **A checksum file or signature** has more than 64 KiB, so it is not what its
-  name says. No quota changes that. nucleus also reads an artifact's checksum
+- **A checksum file, a signature or the `.meta` of an NVD feed** has more than
+  64 KiB, so it is not what its name says. No quota changes that. nucleus also
+  reads an artifact's checksum
   files to check it, and the line then names the artifact: some servers answer
   with a long web page where a file is missing. Ask the mirror for the path with
   `.sha512`, `.sha256`, `.sha1` and `.md5` added.

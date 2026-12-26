@@ -221,6 +221,12 @@ public final class TestUpstream implements Closeable {
                 Set.of(), List.of(), List.of());
     }
 
+    /** The mirrors that are these paths of this server, {@code /} if none is named. */
+    public List<Upstream> mirrors(final String... roots) {
+        return Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
+                .map(root -> upstream(this.url("localhost", root))).toList();
+    }
+
     /** A client of this upstream whose names all lead to the loopback address. */
     static UpstreamClient clientOf(final Upstream upstream) throws GeneralSecurityException, IOException {
         return new UpstreamClient(upstream, IGNORE, LOOPBACK, LONG);
