@@ -127,6 +127,27 @@ class MirrorsTest {
     }
 
     @Test
+    void fetchesLinkAtTheMirror() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content"));
+                var mirrors = mirrors(mirrorAt(server, "/base/"));
+                var answer =
+                        mirrors.ask(mirror -> mirror.get(server.url("up.test", "/elsewhere"), "text/plain", 100))) {
+            assertEquals("content", text(answer));
+            assertTrue(server.requests().getFirst().startsWith("GET /elsewhere HTTP/1.1\r\n"));
+            assertTrue(server.requests().getFirst().contains("Accept: text/plain\r\n"));
+        }
+    }
+
+    @Test
+    void refusesLinkAtAnotherHost() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
+            assertThrows(FetchDeniedException.class,
+                    () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100)));
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
     void namesTheHost() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
             assertEquals("up.test:" + server.port(), mirrors.ask(Mirrors.Mirror::host));

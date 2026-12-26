@@ -59,6 +59,18 @@ public final class Mirrors implements Closeable {
             return this.client.get(URI.create(this.url + path), accept, maxBytes);
         }
 
+        /**
+         * As {@link UpstreamClient#get}, for a link that a document of this mirror names. The client's rules decide
+         * whether the URL may be fetched: it has to be https, at the upstream's own host or one of its
+         * {@code allowedHosts}.
+         *
+         * @throws FetchDeniedException
+         *             for a URL that they refuse
+         */
+        public UpstreamAnswer get(final URI url, final String accept, final long maxBytes) throws IOException {
+            return this.client.get(url, accept, maxBytes);
+        }
+
         /** The host of the mirror's URL, with the port if the URL names one. For messages. */
         public String host() {
             return this.url.getRawAuthority();
