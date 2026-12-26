@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -26,12 +25,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Nested;
@@ -55,6 +51,7 @@ import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
+import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
@@ -339,32 +336,20 @@ class NpmRepositoryTest {
             sent.countDown();
         }); var repository = repository(server)) {
             final var fetched = new CountDownLatch(1);
-            final var failure = new CompletableFuture<Exception>();
-            final var interrupted = new AtomicBoolean();
-            final var thread = Thread.ofVirtual().start(() -> {
-                final var thrown = assertThrows(Exception.class, () -> {
-                    try (var response = repository.source(tarball ? TARBALL : FULL).fetch()) {
-                        fetched.countDown();
-                        response.body().readAllBytes();
-                    }
-                });
-                interrupted.set(Thread.currentThread().isInterrupted());
-                failure.complete(thrown);
+            final var read = new InterruptedRead(() -> {
+                try (var response = repository.source(tarball ? TARBALL : FULL).fetch()) {
+                    fetched.countDown();
+                    response.body().readAllBytes();
+                }
             });
 
             assertTrue((tarball ? sent : fetched).await(10, TimeUnit.SECONDS));
-            // The reader of the tarball's document has to be at it: until then the interrupt could end the wait for the
-            // head, which is the client's own to end. The timeout of the class ends a wait for a reader that never is.
-            while (tarball && thread.isAlive() && Stream.of(thread.getStackTrace())
-                    .noneMatch(frame -> Dist.class.getName().equals(frame.getClassName()))) {
-                LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
+            if (tarball) {
+                // The document of the tarball's version, which the adapter reads inside the fetch.
+                read.awaitFrame(frame -> Dist.class.getName().equals(frame.getClassName()));
             }
-            thread.interrupt();
+            read.interrupt();
 
-            // The client's own limits for a read are 30 s and more, so none of them is what ends it.
-            final var thrown = failure.get(5, TimeUnit.SECONDS);
-            assertEquals(InterruptedIOException.class, thrown.getClass(), thrown.toString());
-            assertTrue(interrupted.get());
             // The fetch of a tarball never got past the document.
             assertEquals(tarball ? 1 : 0, fetched.getCount());
             assertTimeoutPreemptively(Duration.ofSeconds(5), server::awaitClosed);

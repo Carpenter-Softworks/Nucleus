@@ -10,6 +10,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -49,6 +50,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 
@@ -412,6 +414,44 @@ class NvdRepositoryTest {
             try (var response = source.fetch()) {
                 assertArrayEquals(feed.getBytes(ISO_8859_1), body(response));
             }
+        }
+    }
+
+    /**
+     * The adapter reads a {@code .meta} whole inside the fetch of its feed, and the feed is read through a body that
+     * unpacks it. An interrupt has to end either as itself, since a broken body would let a stale copy stand in.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void interruptWhileReadingEndsTheRequest(final boolean meta) throws Exception {
+        final var feed = packed(JSON);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var asksForMeta = META_PATH.equals(requested(head));
+            final var content = asksForMeta ? meta(DATE, feed.length(), JSON) : feed;
+            // Half of the file whose reading is interrupted, and no more. The server goes on to read from the
+            // connection, and so sees the client close it.
+            TestUpstream.send(out, meta == asksForMeta ? TestUpstream.response(200,
+                    content.substring(0, content.length() / 2), "Content-Length: " + content.length()) : file(content));
+        }); var repository = repository(server)) {
+            final var fetched = new CountDownLatch(1);
+            final var read = new InterruptedRead(() -> {
+                try (var response = repository.feedSource(FEED, asked(DATE)).fetch()) {
+                    fetched.countDown();
+                    body(response);
+                }
+            });
+
+            if (meta) {
+                read.awaitFrame(frame -> "readAllBytes".equals(frame.getMethodName()));
+            } else {
+                assertTrue(fetched.await(10, TimeUnit.SECONDS));
+            }
+            read.interrupt();
+
+            // The fetch never got past the .meta.
+            assertEquals(meta ? 1 : 0, fetched.getCount());
+            assertTimeoutPreemptively(Duration.ofSeconds(5), server::awaitClosed);
+            assertEquals(meta ? List.of(META_PATH) : List.of(META_PATH, FEED_PATH), paths(server));
         }
     }
 
