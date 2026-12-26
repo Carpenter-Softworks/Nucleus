@@ -54,7 +54,7 @@ final class Upstream {
                         "-Djavax.net.ssl.keyStorePassword=" + password, "-cp", "/opt/upstream",
                         UpstreamServer.class.getName(), FILES, RECORD)
                 .waitingFor(Wait.forSuccessfulCommand("bash -c ': </dev/tcp/127.0.0.1/" + UpstreamServer.PORT + "'"));
-        this.container.start();
+        Containers.start(this.container);
     }
 
     /** Puts a file at this path below every behaviour. */

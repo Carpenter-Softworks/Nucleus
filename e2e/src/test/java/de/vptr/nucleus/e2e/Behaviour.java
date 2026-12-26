@@ -3,8 +3,9 @@ package de.vptr.nucleus.e2e;
 import java.util.Locale;
 
 /**
- * How the upstream answers, chosen by the first segment of a request's path. It runs in the upstream's container, which
- * has nothing but the JDK.
+ * How the upstream answers, chosen by the first segment of a request's path. A file of up to 64 KiB is sent as it is,
+ * except under {@link #MOVED}: nucleus verifies it before it answers, and the tests are about answers that had begun.
+ * It runs in the upstream's container, which has nothing but the JDK.
  */
 enum Behaviour {
 
