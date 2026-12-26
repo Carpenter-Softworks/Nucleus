@@ -20,7 +20,7 @@ import de.vptr.nucleus.core.parse.Parsers;
  * <p>
  * The document is one JSON object. That it was, and that nothing followed it, is known only at the end of this stream:
  * use nothing from it before. Exceptions of the upstream's stream and of the parser leave as they are; the latter can
- * quote the document.
+ * quote the document. No byte beyond the given limit leaves this stream, which fails instead.
  */
 final class RewrittenMetadata extends InputStream {
 
@@ -35,14 +35,18 @@ final class RewrittenMetadata extends InputStream {
     private final JsonParser parser;
     private final ByteArrayOutputStream written = new ByteArrayOutputStream();
     private final JsonGenerator generator;
+    private final long maxBytes;
     private final Links links;
+    /** How much was written so far. */
+    private long size;
     /** What was written and not yet read. */
     private InputStream ready = InputStream.nullInputStream();
     private boolean ended;
 
-    RewrittenMetadata(final InputStream document, final Links links) throws IOException {
+    RewrittenMetadata(final InputStream document, final long maxBytes, final Links links) throws IOException {
         this.parser = Parsers.json(document);
         this.generator = Parsers.jsonWriter(this.written);
+        this.maxBytes = maxBytes;
         this.links = links;
     }
 
@@ -67,6 +71,10 @@ final class RewrittenMetadata extends InputStream {
             this.copy();
             // The generator passes its output on in blocks, so most tokens add nothing here.
             if (this.written.size() > 0) {
+                this.size += this.written.size();
+                if (this.size > this.maxBytes) {
+                    throw new IOException("The rewritten document is larger than allowed");
+                }
                 this.ready = new ByteArrayInputStream(this.written.toByteArray());
                 this.written.reset();
                 read = this.ready.read(buffer, offset, length);

@@ -110,7 +110,7 @@ class RewrittenMetadataTest {
             }
         };
         final var document = new SequenceInputStream(stream("{\"a\":\"b\","), broken);
-        try (var rewritten = new RewrittenMetadata(document, version -> LINK)) {
+        try (var rewritten = new RewrittenMetadata(document, Long.MAX_VALUE, version -> LINK)) {
             assertSame(failure, assertThrows(IOException.class, rewritten::readAllBytes));
         }
     }
@@ -118,8 +118,8 @@ class RewrittenMetadataTest {
     @Test
     void passesOnRefusedVersion() throws IOException {
         final var refusal = new IOException("refused");
-        try (var rewritten =
-                new RewrittenMetadata(stream("{\"versions\":{\"x\":{\"dist\":{\"tarball\":0}}}}"), version -> {
+        try (var rewritten = new RewrittenMetadata(stream("{\"versions\":{\"x\":{\"dist\":{\"tarball\":0}}}}"),
+                Long.MAX_VALUE, version -> {
                     assertEquals("x", version);
                     throw refusal;
                 })) {
@@ -130,7 +130,7 @@ class RewrittenMetadataTest {
     @Test
     void closingEarlyClosesTheDocumentAndReadsNoMore() throws IOException {
         final var document = new Counting(stream("{\"a\":[" + "0,".repeat(100_000) + "0]}"));
-        final var rewritten = new RewrittenMetadata(document, version -> LINK);
+        final var rewritten = new RewrittenMetadata(document, Long.MAX_VALUE, version -> LINK);
         assertEquals('{', rewritten.read());
         final var read = document.read;
         rewritten.close();
@@ -189,8 +189,35 @@ class RewrittenMetadataTest {
         assertEquals(tokens(document.replace("old", LINK + "1")), tokens(rewritten(document)));
     }
 
+    @Test
+    void givesOutAsManyBytesAsAllowedAndNoMore() throws IOException {
+        // Long enough for several of the generator's blocks, so that only the last one passes the lower limit.
+        final var document = "{\"a\":[" + "\"é\",".repeat(5000) + "0]}";
+        final var size = document.getBytes(UTF_8).length;
+        try (var rewritten = new RewrittenMetadata(stream(document), size, version -> LINK)) {
+            assertEquals(document, new String(rewritten.readAllBytes(), UTF_8));
+        }
+        try (var rewritten = new RewrittenMetadata(stream(document), size - 1, version -> LINK)) {
+            assertTooLarge(rewritten);
+        }
+    }
+
+    @Test
+    void failsIfOnlyTheRewrittenDocumentIsLargerThanAllowed() throws IOException {
+        final var document = "{\"versions\":{\"" + "1".repeat(100) + "\":{\"dist\":{\"tarball\":0,\"tarball\":0}}}}";
+        final var limit = 2 * document.length();
+        try (var rewritten = new RewrittenMetadata(stream(document), limit, version -> LINK + version)) {
+            assertTooLarge(rewritten);
+        }
+    }
+
+    private static void assertTooLarge(final InputStream rewritten) {
+        final var failure = assertThrows(IOException.class, rewritten::readAllBytes);
+        assertEquals("The rewritten document is larger than allowed", failure.getMessage());
+    }
+
     private static RewrittenMetadata rewriting(final String document) throws IOException {
-        return new RewrittenMetadata(stream(document), version -> LINK + version);
+        return new RewrittenMetadata(stream(document), Long.MAX_VALUE, version -> LINK + version);
     }
 
     private static String rewritten(final String document) throws IOException {
