@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
@@ -112,6 +113,16 @@ class FillLogTest {
                 assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
             }
         }
+    }
+
+    @Test
+    void marksRefusedDocumentAsSecurityEvent() {
+        final var refused = assertThrows(RefusedDocumentException.class,
+                () -> Parsers.xml("<!DOCTYPE secret><secret/>".getBytes(UTF_8), _ -> ""));
+        assertEquals(
+                "WARN Security event, no content: IOException: The metadata, caused by "
+                        + "RefusedDocumentException: A DOCTYPE, which is not read" + END,
+                log(KEY, new IOException("The metadata", refused)));
     }
 
     /** A refusal as the fills and requests report it. */
@@ -268,8 +279,8 @@ class FillLogTest {
         });
         assertTrue(String.valueOf(json.getMessage()).contains("secret"), "the case this test is for");
         assertEquals("JsonParseException: message withheld", log(json));
-        final var xml = assertThrows(XMLStreamException.class,
-                () -> Parsers.xml(new ByteArrayInputStream("<secret".getBytes(UTF_8))).nextTag());
+        // Parsers lets none of the JDK's out, but a reading sees them.
+        final var xml = new XMLStreamException("The element secret is not closed");
         assertEquals("IOException: The metadata, caused by XMLStreamException: message withheld",
                 log(new IOException("The metadata", xml)));
         assertEquals("IOException: message withheld, caused by XMLStreamException: message withheld",

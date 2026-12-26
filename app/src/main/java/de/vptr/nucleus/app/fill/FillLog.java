@@ -24,6 +24,7 @@ import com.fasterxml.jackson.core.JacksonException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
@@ -38,14 +39,16 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * Messages are shortened, and some are left out. Of an {@link SQLException} only the SQL state is logged, because a
  * database driver's message can name the user. A {@link RuntimeException} is a defect, and nobody keeps its message
- * free of secrets, so its place in the code is logged instead. A parser's message can quote the document. The causes of
- * all of them are held back as well, since they tend to say the same. {@link ContentSource#fetch} has to keep
+ * free of secrets, so its place in the code is logged instead. A parsing library's message can quote the document. The
+ * causes of all of them are held back as well, since they tend to say the same. {@link ContentSource#fetch} has to keep
  * credentials out of all other messages.
  *
  * <p>
  * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
  * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
- * and the one for a refused address or certificate, which ends with the host instead of a resource.
+ * and the one for a refused address or certificate, which ends with the host instead of a resource. A document or an
+ * archive that the parse package refused is a security event too. Its {@link RefusedDocumentException} is quoted, since
+ * its text is fixed and holds nothing from the document.
  *
  * <p>
  * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the
@@ -82,8 +85,9 @@ public final class FillLog implements FillListener, RefusalListener {
         if (denial.isPresent() && !this.isDue(key.repository(), denial.get().rule())) {
             return;
         }
-        final var refused = denial.isPresent() || chain(cause).anyMatch(
-                reason -> reason instanceof UntrustedContentException || reason instanceof FetchDeniedException);
+        final var refused =
+                denial.isPresent() || chain(cause).anyMatch(reason -> reason instanceof UntrustedContentException
+                        || reason instanceof FetchDeniedException || reason instanceof RefusedDocumentException);
         warn(refused ? "Security event, no content" : "No content", cause, key);
     }
 
