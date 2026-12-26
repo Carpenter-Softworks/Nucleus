@@ -8,10 +8,12 @@ import java.util.stream.Collectors;
 final class CredentialPaths {
 
     /**
-     * No leading slash, a character outside printable ASCII or a space, one of {@code %*;?#\}, an empty segment or a
-     * dot segment. A {@code *} would stand for itself alone, and a rule that matches nothing gives no sign.
+     * No leading slash, an empty or a dot segment, or a character other than letters, digits and
+     * {@code !$&'()+,-.:=@_~}. A link's path is compared as written, and of all others it can hold only {@code %},
+     * {@code *} and {@code ;} as they are, which are left out: an escape could be written in several ways, and a
+     * {@code *} would stand for itself alone. An entry that matches nothing gives no sign.
      */
-    private static final Pattern BAD = Pattern.compile("^(?!/)|[^!-~]|[%*;?#\\\\]|//|/\\.\\.?(/|$)");
+    private static final Pattern BAD = Pattern.compile("^(?!/)|[^/A-Za-z0-9!$&'()+,.:=@_~-]|//|/\\.\\.?(/|$)");
 
     private CredentialPaths() {
     }
@@ -29,8 +31,8 @@ final class CredentialPaths {
     private static String path(final YamlNode node) {
         final var path = node.text();
         if (BAD.matcher(path).find()) {
-            throw node.error("must be a path on the upstream's host, such as /api/v4/projects/, in printable ASCII, "
-                    + "with a leading slash and without an empty or a dot segment, a space or any of %*;?#\\");
+            throw node.error("must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash, "
+                    + "without an empty or a dot segment, and of ASCII letters, digits and !$&'()+,-.:=@_~ only");
         }
         return path.endsWith("/") ? path : path + "/";
     }

@@ -1545,10 +1545,11 @@ Decision:
   the document, without a request elsewhere on the way, and the link's path
   begins, as written, with the path of the mirror's URL or with one that the
   upstream's `credentialPaths` lists. Decoded once, the path must also be
-  printable ASCII without a space, `%`, `?`, `#`, a backslash or a dot segment.
-  Any other link that the client's rules allow is fetched without the login. A
-  digest that cannot be read refuses the tarball before the download, also
-  beside one that can. The tarball must reach `CORRUPTION_CHECKED`.
+  printable ASCII without a space, `%`, `?`, `#`, a backslash or a dot segment,
+  where a `;` ends a segment too. Any other link that the client's rules allow
+  is fetched without the login. A digest that cannot be read refuses the tarball
+  before the download, also beside one that can. The tarball must reach
+  `CORRUPTION_CHECKED`.
 - **A version with neither digest is not served:** the store refuses its
   tarball, with a 502 and a security event.
 - **The encoded slash** directly after a path segment that starts with `@`
@@ -1606,7 +1607,7 @@ of `npm` had 26 MB, and the largest found had 79 MB, which needs a quota of
 served ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
 
 After a change of `publicUrl`, stored documents keep the old links until their
-`ttl` is over, or `maxStale` while the upstream is down;
+`ttl` is over, and for `maxStale` after that while the upstream is down;
 [operations](operations.md) says how to drop them. When a package is removed
 upstream, only the representation that was asked for is forgotten; the other
 follows with its next request, and tarballs stay as release files do. A lockfile
@@ -1660,17 +1661,19 @@ the login within the origin
 so the limit is as good as that host's redirects. A link outside those paths is
 still fetched, without the login, and so gives what the host shows nucleus
 without one. The price is a registry that links its tarballs outside its own
-path: it serves no private one until the operator lists the path. On 2026-12-26
-the registries of gitlab.com for a group and for the instance linked the
-tarballs of one public package each below `/api/v4/projects/`, and its registry
-for a project below its own path. No private package was fetched from GitLab:
-its source takes a deploy token as the password of a Basic login on these
-routes, which was read, not tried. Gitea's source builds the link from the
-registry's URL and can escape a scoped name as `%40scope%2Fname`, which is why
-the path is decoded once before its characters are checked. Its start is
-compared as written, since a server can read `%2F` as part of a name, as GitLab
-does in the place of a project. `credentialPaths` is no part of the upstream's
-identity
+path: it serves no private one until the operator lists the path. One that
+writes a character of its own path as an escape needs a listed path that ends
+before it. On 2026-12-26 the registries of gitlab.com for a group and for the
+instance linked the tarballs of one public package each below
+`/api/v4/projects/`, and its registry for a project below its own path. No
+private package was fetched from GitLab: its source takes a deploy token as the
+password of a Basic login on these routes, and nothing in the routes read takes
+a personal access token that way, which was read, not tried. Gitea's source
+builds the link from the registry's URL and can escape a scoped name as
+`%40scope%2Fname`, which is why the path is decoded once before its characters
+are checked. Its start is compared as written, since a server can read `%2F` as
+part of a name, as GitLab does in the place of a project. `credentialPaths` is
+no part of the upstream's identity
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)),
 so listing a path does not empty the cache. A registry that redirects its
 documents to another host and wants the login for the tarballs at its own gets

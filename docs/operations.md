@@ -352,8 +352,9 @@ a registry:
   client asks: after that, `npm ci` fails with a 502 although every tarball is
   stored. It also fails for a package whose document nucleus refuses. Whoever
   uses the setting sets `maxStale` to the longest outage that builds have to get
-  through plus the longest time between two builds that ask for the package.
-  pnpm's lockfile holds no links. A lockfile from elsewhere whose links name
+  through plus the longest time between two runs of `npm ci`: it asks for the
+  abbreviated form of a document, which an `npm install` does not renew. pnpm's
+  lockfile holds no links. A lockfile from elsewhere whose links name
   `registry.npmjs.org` works: npm asks the configured registry for those. One
   that names a file without its version, such as `express-3.0.0rc3.tgz`, gets a
   404 for it.
@@ -376,16 +377,20 @@ request: with a 502 after its 401 or 403, where the line that starts with
 
 - A registry that keeps its tarballs outside its own path needs that path in
   `credentialPaths`. The registry of a GitLab group or instance links them below
-  `/api/v4/projects/<id>/packages/npm/`, as seen on gitlab.com with public
+  `/api/v4/projects/`, each under the number of its project, such as
+  `/api/v4/projects/42/packages/npm/`, as seen on gitlab.com with public
   packages. The entry `/api/v4/projects/` covers every project, also one created
   later, and all that the login may read of them; an entry for each project is
   narrower. By its source, GitLab takes a deploy token as the password of such a
-  login; no private package of GitLab was fetched through nucleus.
-- The start of the path is compared as the link writes it, so an escape there,
-  such as `%2F`, gets no login. Nor does a path that, decoded once, has a `.` or
-  `..` segment or holds a `%`, `?`, `#`, a backslash, a space or anything else
-  outside printable ASCII, whatever is listed. Nor does a link in a document
-  that a redirect to another host produced.
+  login, and nothing in the routes read takes a personal access token that way;
+  no private package of GitLab was fetched through nucleus.
+- The start of the path is compared as the link writes it, in its exact case, so
+  an escape there, such as `%2F`, gets no login. If the registry writes a
+  character of `url` itself as an escape, list a path that ends before it. Nor
+  does a path get the login that, decoded once, has a `.` or `..` segment, also
+  one that ends in `;`, or holds a `%`, `?`, `#`, a backslash, a space or
+  anything outside printable ASCII, whatever is listed. Nor does a link in a
+  document that a redirect to another host produced.
 - Whoever can make the registry's documents name a link gets through nucleus
   what the login may read below `url` and the listed paths, and what a redirect
   of the registry's host leads to from there, since the login stays with a
@@ -413,10 +418,10 @@ A package's document is fetched whole again once its `ttl` is over, and a new
 version shows up that much later. The largest documents have tens of MB, so a
 longer `ttl` than the default saves the most here.
 
-After a change of `publicUrl`, stored documents keep their old links until
-their `ttl` is over, or for `maxStale` while the upstream does not answer. To
-drop them at once, stop nucleus, run this with the repository's name in place of
-`npm`, and start it with the new `publicUrl`:
+After a change of `publicUrl`, stored documents keep their old links until their
+`ttl` is over, and for `maxStale` after that while the upstream does not answer.
+To drop them at once, stop nucleus, run this with the repository's name in place
+of `npm`, and start it with the new `publicUrl`:
 
 ```sql
 DELETE FROM cache_entry WHERE repository = 'npm'

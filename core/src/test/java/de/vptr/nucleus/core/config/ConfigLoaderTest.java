@@ -98,8 +98,8 @@ class ConfigLoaderTest {
             + "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
     private static final String PATHS_KEY = ":7: repositories.npm.upstreams[0].credentialPaths: ";
     private static final String BAD_CREDENTIAL_PATH = ":7: repositories.npm.upstreams[0].credentialPaths[0]: "
-            + "must be a path on the upstream's host, such as /api/v4/projects/, in printable ASCII, with a leading "
-            + "slash and without an empty or a dot segment, a space or any of %*;?#\\";
+            + "must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash, without an "
+            + "empty or a dot segment, and of ASCII letters, digits and !$&'()+,-.:=@_~ only";
     /** One character more than a label of a host may have. */
     private static final String LONG_LABEL = "a".repeat(64);
     private static final String BAD_RANGE = ":7: repositories.npm.upstreams[0].privateAddresses[0]: ";
@@ -257,6 +257,13 @@ class ConfigLoaderTest {
                 arguments(withCredentialPath("/ü"), BAD_CREDENTIAL_PATH),
                 arguments(withCredentialPath("/a%2F"), BAD_CREDENTIAL_PATH),
                 arguments(withCredentialPath("/api/v4/projects/*/packages/npm/"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/api/v4/projects/<id>/packages/npm/"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/api/v4/projects/{id}/"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/projects/[0-9]+/"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a|b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a^b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a`b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a\"b"), BAD_CREDENTIAL_PATH),
                 arguments(withCredentialPath("/a;b"), BAD_CREDENTIAL_PATH),
                 arguments(withCredentialPath("/a?b"), BAD_CREDENTIAL_PATH),
                 arguments(withCredentialPath("/a#b"), BAD_CREDENTIAL_PATH),
@@ -718,6 +725,7 @@ class ConfigLoaderTest {
             "[/files, /files/]",           /files/
             "[/]",                         /
             "['/.a/..b/c..']",             /.a/..b/c../
+            "['/~u/@s/a-b_c.d/!$&()+,:=']", "/~u/@s/a-b_c.d/!$&()+,:=/"
             """)
     void storesCredentialPathsWithTrailingSlash(final String written, final String stored) throws IOException {
         assertEquals(Set.of(stored.split(" ")),
