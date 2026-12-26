@@ -5,7 +5,8 @@
 # is not known. The checksum is unchanged since 2026-11-20, when Adoptium's container Dockerfiles
 # first named it.
 # Nothing reports a newer build: with each security release of 25, check the signature of the new
-# file, then change the URL and the checksum here, and the image in deploy/Dockerfile.
+# file, then change the URL and the checksum here, and the images that AGENTS.md names under
+# "Deployment".
 set -euo pipefail
 
 curl -fsSL --retry 3 --retry-all-errors --max-time 150 -o "$RUNNER_TEMP/jdk.tar.gz" \
