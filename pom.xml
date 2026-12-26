@@ -49,6 +49,7 @@
   <modules>
     <module>core</module>
     <module>app</module>
+    <module>e2e</module>
   </modules>
 
   <dependencyManagement>

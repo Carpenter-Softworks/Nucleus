@@ -1,0 +1,16 @@
+# Every image the end-to-end tests use, pinned by digest (ADR-32). No service in this file is ever
+# started: `make e2e-images` pulls these images, `make lint` checks the pins, and the tests take
+# their references from here through Images.
+services:
+  ryuk:
+    image: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
+  postgres:
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
+  jre:
+    image: eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+  maven-3.9:
+    image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+  maven-3.10:
+    image: maven:3.10.3-eclipse-temurin-25@sha256:76d19431f9ac48f100fc7b0ba10590c643816dfbe302edc8edeca954c4772cbd
+  maven-4:
+    image: maven:4.0.0-rc-7-eclipse-temurin-25@sha256:0bce4d278a22644df376912f42b2a2977b4aaa1f9b58199247ba1cf94e54d1ff
