@@ -2,9 +2,11 @@ package de.vptr.nucleus.core.parse;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.regex.Pattern;
 
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLInputFactory;
@@ -23,10 +25,11 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
  *
  * <p>
  * A document can be refused after content of it was already handed out: use nothing from it until its end was reached
- * without an exception.
+ * without an exception. {@link #xml(byte[], Reading)} sees to that itself.
  *
  * <p>
- * The parsers' exception messages can quote the document: do not log them or pass them on.
+ * The text of a {@link RefusedDocumentException} is fixed and may be logged. The messages of the libraries' exceptions
+ * can quote the document: do not log them or pass them on.
  */
 public final class Parsers {
 
@@ -50,11 +53,32 @@ public final class Parsers {
                             .maxNameLength(MAX_JSON_NAME).build())
                     .build();
 
+    /** The code of one of the JDK's limits, read at its own place only: a name in the document can look like one. */
+    private static final Pattern JDK_CODE =
+            Pattern.compile("\\AParseError at \\[row,col\\]:\\[-?\\d+,-?\\d+\\]\nMessage: (JAXP\\d{8}):");
+
     private Parsers() {
     }
 
     /**
-     * A reader that refuses any DOCTYPE, and XML 1.1. It holds the document to {@link #MAX_XML_BYTES} bytes,
+     * What a caller of {@link #xml(byte[], Reading)} does with a document.
+     *
+     * <p>
+     * It reports that a document is not what it expects through its result, not through an exception of its own. It
+     * lets the reader's {@link XMLStreamException} through: its message can quote the document.
+     */
+    @FunctionalInterface
+    public interface Reading<T> {
+
+        /** Reads as much of the document as it needs. The result counts only once the whole document was read. */
+        T read(XMLStreamReader reader) throws XMLStreamException;
+    }
+
+    /**
+     * Runs the reading on the document, then reads on to its end and only then returns the reading's result.
+     *
+     * <p>
+     * The reader refuses any DOCTYPE, and XML 1.1. It holds the document to {@link #MAX_XML_BYTES} bytes,
      * {@link #MAX_XML_DEPTH} nested elements, {@link #MAX_XML_ATTRIBUTES} attributes per element, {@link #MAX_XML_NAME}
      * characters per name (an attribute's prefix and local name each), {@link #MAX_XML_NAMES} different names and about
      * {@link #MAX_XML_ITEM} bytes per item: one tag with its attributes, one comment, CDATA section, processing
@@ -67,13 +91,35 @@ public final class Parsers {
      * name ignores the prefix, so <code>x:location</code> can answer for <code>location</code>: a caller that acts on
      * one checks {@link XMLStreamReader#getAttributePrefix}.
      *
-     * <p>
-     * Closing the reader does not close the stream, so the caller does.
+     * @throws RefusedDocumentException
+     *             for a document that exceeds a limit or cannot be read
+     */
+    public static <T> T xml(final byte[] document, final Reading<T> reading) throws RefusedDocumentException {
+        return xml(new ByteArrayInputStream(document), reading);
+    }
+
+    /** As {@link #xml(byte[], Reading)}, from a stream, with which the tests reach the large limits. */
+    static <T> T xml(final InputStream content, final Reading<T> reading) throws RefusedDocumentException {
+        try {
+            final var reader = xml(content);
+            final var result = reading.read(reader);
+            while (reader.hasNext()) {
+                reader.next();
+            }
+            return result;
+        } catch (final XMLStreamException e) {
+            throw refusal(e);
+        }
+    }
+
+    /**
+     * The reader behind {@link #xml(byte[], Reading)}, with its limits. Its caller has to read to the end of the
+     * document. Closing the reader does not close the stream, so the caller does.
      *
      * @throws XMLStreamException
      *             from here or from the reader, for a document that exceeds a limit or cannot be read
      */
-    public static XMLStreamReader xml(final InputStream content) throws XMLStreamException {
+    static XMLStreamReader xml(final InputStream content) throws XMLStreamException {
         // The JDK's own, and one per call: factories are not specified as thread-safe.
         final var factory = XMLInputFactory.newDefaultFactory();
         // "deny" refuses every DOCTYPE. SUPPORT_DTD=false alone would only skip it.
@@ -90,13 +136,34 @@ public final class Parsers {
         // an Eclipse release is refused. Without a DOCTYPE no other entity can exist, and the document limit holds.
         factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", 0);
         factory.setProperty("jdk.xml.totalEntitySizeLimit", 0);
-        final var item = new BoundedStream(new BoundedStream(content, MAX_XML_BYTES), MAX_XML_ITEM);
+        final var item = new BoundedStream(new BoundedStream(content, MAX_XML_BYTES, "A document"), MAX_XML_ITEM,
+                "One item of a document");
         final var reader = factory.createXMLStreamReader(item);
         // The JDK reads 1.1 with other code, which ignores the limit on depth and handles namespaces regardless.
         if ("1.1".equals(reader.getVersion())) {
-            throw new XMLStreamException("XML 1.1 is not read");
+            throw LimitedReader.refused("XML 1.1, which is not read");
         }
         return new LimitedReader(reader, item);
+    }
+
+    /** The refusal that a failure of the reader stands for. Nothing of its message is taken over. */
+    static RefusedDocumentException refusal(final XMLStreamException failure) {
+        if (failure.getNestedException() instanceof final RefusedDocumentException refused) {
+            return refused;
+        }
+        // The words of the JDK's messages are in the JVM's language, so only the code is read.
+        final var code = JDK_CODE.matcher(String.valueOf(failure.getMessage()));
+        return new RefusedDocumentException(code.find() ? limit(code.group(1)) : "XML that is not well-formed");
+    }
+
+    private static String limit(final String code) {
+        return switch (code) {
+            case "JAXP00010008" -> "A DOCTYPE, which is not read";
+            case "JAXP00010006" -> "Elements nested deeper than the " + MAX_XML_DEPTH + " allowed";
+            case "JAXP00010002" -> "More than the " + MAX_XML_ATTRIBUTES + " attributes allowed on one element";
+            case "JAXP00010005" -> "A name longer than the " + MAX_XML_NAME + " characters allowed";
+            default -> "XML beyond a limit of the reader";
+        };
     }
 
     /**
@@ -113,6 +180,7 @@ public final class Parsers {
     public static JsonParser json(final InputStream content) throws IOException {
         // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. Read
         // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
-        return JSON.createParser(new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES), UTF_8.newDecoder()));
+        return JSON.createParser(
+                new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES, "A document"), UTF_8.newDecoder()));
     }
 }

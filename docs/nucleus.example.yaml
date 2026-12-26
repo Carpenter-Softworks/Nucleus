@@ -98,20 +98,24 @@ repositories:
     # with another repository counts in full in both. One file may take a 17th.
     quota: 20 GiB
     # Optional, with the defaults shown: how long content that can change, such
-    # as an index or a tag, is served without asking the upstream again. Release
-    # files never change and are not asked for again while they are stored. All
-    # durations are whole seconds, minutes, hours or days, of up to four digits.
+    # as an index or a tag, is served without asking the upstream again. For
+    # Maven that is maven-metadata.xml: a new version or snapshot build is seen
+    # once it is over. Release files and snapshot files with a timestamp never
+    # change and are not asked for again while they are stored. All durations
+    # are whole seconds, minutes, hours or days, of up to four digits.
     ttl: 10 minutes
     # How much longer it may be served while a refresh fails, takes more than five
-    # seconds or finds no place in nucleus. Someone who can block the upstream, or
-    # use up its rate limit through nucleus, can hold back updates for that long.
-    # If a later mirror answers instead and lags behind, clients get its older
-    # content for as long as that lasts.
+    # seconds or finds no place in nucleus. Someone who can block the upstream,
+    # use up its rate limit through nucleus or take the places for downloads can
+    # hold back updates for that long. If a later mirror answers instead and lags
+    # behind, clients get its older content for as long as that lasts.
     maxStale: 7 days
     # When the upstream says that such content is gone: stop serving it, or keep
     # the copy, however old it gets. A private registry that answers 404 to an
-    # expired login looks the same, so keep can be the better choice there. It
-    # then also serves the old content after a login was withdrawn on purpose.
+    # expired login looks the same, so keep can be the better choice there: with
+    # stop, Maven also deletes its own copy of a maven-metadata.xml, since it gets
+    # a 404. keep then also serves the old content after a login was withdrawn on
+    # purpose.
     whenRemoved: stop
     # Optional: what this repository does not serve. This is the way to block a
     # package. Each path covers itself and everything below it: here, all files of

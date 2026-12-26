@@ -57,7 +57,8 @@ class MavenRepositoryTest {
     private static final String TYPE = "application/java-archive";
     private static final String NOT_FOUND = status(404);
     private static final int SIDECAR = 64 * 1024;
-    /** For content that can change, which this format does not serve. */
+    static final String METADATA = "g/a/maven-metadata.xml";
+    /** Zero, so that a file that wrongly got it would be asked for again. */
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
 
     static String status(final int status) {
@@ -70,9 +71,13 @@ class MavenRepositoryTest {
     }
 
     static String hex(final String algorithm) {
+        return hex(algorithm, CONTENT);
+    }
+
+    static String hex(final String algorithm, final String content) {
         try {
             return HexFormat.of().formatHex(
-                    MessageDigest.getInstance(algorithm).digest(CONTENT.getBytes(StandardCharsets.US_ASCII)));
+                    MessageDigest.getInstance(algorithm).digest(content.getBytes(StandardCharsets.US_ASCII)));
         } catch (final GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
@@ -94,7 +99,7 @@ class MavenRepositoryTest {
     }
 
     /** What was asked for, in order. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
-    private static List<String> paths(final TestUpstream server) {
+    static List<String> paths(final TestUpstream server) {
         final var paths = new ArrayList<>(server.requests().stream().map(MavenRepositoryTest::requested).toList());
         for (var i = 1; i < paths.size(); i++) {
             if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
@@ -109,15 +114,22 @@ class MavenRepositoryTest {
             throws GeneralSecurityException, IOException {
         final var mirrors = Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
                 .map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
-        return repository(mirrors, largestFile, (host, cause) -> {
+        return repository(mirrors, largestFile, FRESHNESS, (host, cause) -> {
         });
     }
 
+    static MavenRepository repository(final TestUpstream server, final Freshness freshness)
+            throws GeneralSecurityException, IOException {
+        return repository(List.of(TestUpstream.upstream(server.url("localhost", "/"))), 1000, freshness,
+                (host, cause) -> {
+                });
+    }
+
     private static MavenRepository repository(final List<Upstream> mirrors, final long largestFile,
-            final RefusalListener listener) throws GeneralSecurityException, IOException {
+            final Freshness freshness, final RefusalListener listener) throws GeneralSecurityException, IOException {
         return new MavenRepository(
                 new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"),
-                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), FRESHNESS, Set.of()),
+                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), freshness, Set.of()),
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
@@ -125,12 +137,12 @@ class MavenRepositoryTest {
         return repository(server, 1000);
     }
 
-    private static String text(final UpstreamResponse response) throws IOException {
+    static String text(final UpstreamResponse response) throws IOException {
         return new String(response.body().readAllBytes(), StandardCharsets.ISO_8859_1);
     }
 
-    private static <T extends IOException> T assertFails(final Class<T> type, final String message,
-            final TestUpstream server, final MavenRepository repository, final MavenFile file) {
+    static <T extends IOException> T assertFails(final Class<T> type, final String message, final TestUpstream server,
+            final MavenRepository repository, final MavenFile file) {
         final var failure = assertThrows(type, () -> repository.source(file).fetch());
         assertEquals("localhost:" + server.port() + message, failure.getMessage());
         return failure;
@@ -262,7 +274,7 @@ class MavenRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { JAR, JAR + ".sha1", JAR + ".asc" })
+    @ValueSource(strings = { JAR, JAR + ".sha1", JAR + ".asc", METADATA })
     void failsAtCompressedFile(final String path) throws Exception {
         try (var server = serving(Map.of("/" + path, file(CONTENT, "Content-Encoding: gzip")));
                 var repository = repository(server)) {
@@ -427,7 +439,7 @@ class MavenRepositoryTest {
             // Without the range that would allow the loopback address.
             final var mirror =
                     new Upstream(allowed.url(), Optional.empty(), Set.of(), List.of(), allowed.authorities());
-            try (var repository = repository(List.of(mirror), 1000,
+            try (var repository = repository(List.of(mirror), 1000, FRESHNESS,
                     (host, cause) -> refused.add(host + " " + cause.getClass().getSimpleName()))) {
                 assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
             }
@@ -453,7 +465,7 @@ class MavenRepositoryTest {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
             final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of("127.0.0.1:" + server.port()),
                     allowed.privateAddresses(), allowed.authorities());
-            try (var repository = repository(List.of(mirror), 1000, (host, cause) -> {
+            try (var repository = repository(List.of(mirror), 1000, FRESHNESS, (host, cause) -> {
                 throw defect;
             })) {
                 final var failure = assertThrows(CompletionException.class, () -> repository.source(ARTIFACT).fetch());

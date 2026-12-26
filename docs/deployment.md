@@ -6,8 +6,8 @@ nucleus works behind any TLS proxy that does what the top of
 [nucleus.example.yaml](nucleus.example.yaml) lists. If you already run one, see
 [A proxy of your own](#a-proxy-of-your-own).
 
-nucleus is pre-alpha and so far serves the release files of Maven repositories
-only ([Status](../README.md#status)). No image is published: you build it
+nucleus is pre-alpha and so far serves Maven repositories only
+([Status](../README.md#status)). No image is published: you build it
 yourself.
 
 ## Requirements

@@ -40,6 +40,7 @@ final class TestCache implements Executor {
     private final List<IOException> failures = new CopyOnWriteArrayList<>();
     private final List<Stale> stale = new CopyOnWriteArrayList<>();
     private final List<Removal> removals = new CopyOnWriteArrayList<>();
+    private final List<LaterMirror> laterMirrors = new CopyOnWriteArrayList<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
     private final List<Thread> threads = new CopyOnWriteArrayList<>();
     private final Path root;
@@ -58,6 +59,10 @@ final class TestCache implements Executor {
 
     /** What the listener heard of content that was removed upstream. */
     record Removal(ResourceKey key, boolean kept, IOException cause) {
+    }
+
+    /** What the listener heard of content that a later mirror sent. */
+    record LaterMirror(ResourceKey key, String host) {
     }
 
     /** Uses limits that no test reaches by accident. */
@@ -116,6 +121,11 @@ final class TestCache implements Executor {
             @Override
             public void gone(final ResourceKey key, final boolean kept, final IOException cause) {
                 TestCache.this.removals.add(new Removal(key, kept, cause));
+            }
+
+            @Override
+            public void fromLaterMirror(final ResourceKey key, final String host) {
+                TestCache.this.laterMirrors.add(new LaterMirror(key, host));
             }
         };
     }
@@ -183,6 +193,10 @@ final class TestCache implements Executor {
 
     List<Removal> removals() {
         return this.removals;
+    }
+
+    List<LaterMirror> laterMirrors() {
+        return this.laterMirrors;
     }
 
     /** What ended the threads of fills. */

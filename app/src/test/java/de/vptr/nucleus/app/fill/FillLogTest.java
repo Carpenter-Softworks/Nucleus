@@ -26,6 +26,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import java.util.zip.ZipException;
 
 import javax.xml.stream.XMLStreamException;
 
@@ -38,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
@@ -50,6 +52,7 @@ class FillLogTest {
     private static final Upstream UPSTREAM =
             new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
+    private static final String LATER = "WARN Later mirror answered, its content can be older: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
 
@@ -112,6 +115,16 @@ class FillLogTest {
                 assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
             }
         }
+    }
+
+    @Test
+    void marksRefusedDocumentAsSecurityEvent() {
+        final var refused = assertThrows(RefusedDocumentException.class,
+                () -> Parsers.xml("<!DOCTYPE secret><secret/>".getBytes(UTF_8), _ -> ""));
+        assertEquals(
+                "WARN Security event, no content: IOException: The metadata, caused by "
+                        + "RefusedDocumentException: A DOCTYPE, which is not read" + END,
+                log(KEY, new IOException("The metadata", refused)));
     }
 
     /** A refusal as the fills and requests report it. */
@@ -185,6 +198,55 @@ class FillLogTest {
                 call.get();
             }
             assertEquals(1, log.entries().size());
+        }
+    }
+
+    @Test
+    void namesTheLaterMirrorThatAnswered() {
+        try (var log = new LogCapture()) {
+            new FillLog().fromLaterMirror(KEY, "mirror.example");
+            assertEquals(List.of(LATER + "mirror.example" + END), log.entries());
+        }
+    }
+
+    @Test
+    void logsOneLineOfLaterMirrorEachHour() {
+        final var nanos = new AtomicLong(Long.MAX_VALUE - 1);
+        final var fillLog = new FillLog(nanos::get);
+        try (var log = new LogCapture()) {
+            fillLog.fromLaterMirror(key("releases", "a/1"), "mirror.example");
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            assertEquals(1, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void eachHostOfEachRepositoryHasLinesOfItsOwn() {
+        final var fillLog = new FillLog(() -> 0);
+        try (var log = new LogCapture()) {
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            fillLog.fromLaterMirror(KEY, "other.example");
+            fillLog.fromLaterMirror(key("snapshots", "a"), "mirror.example");
+            assertEquals(3, log.entries().size());
+        }
+    }
+
+    /** The rule is spelled like the host. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void denialAndLaterMirrorDoNotUseUpEachOthersTurn(final boolean denialFirst) {
+        final var fillLog = new FillLog(() -> 0);
+        final Runnable denying = () -> fillLog.failed(KEY, denial("mirror.example"));
+        final Runnable answering = () -> fillLog.fromLaterMirror(KEY, "mirror.example");
+        try (var log = new LogCapture()) {
+            (denialFirst ? denying : answering).run();
+            (denialFirst ? answering : denying).run();
+            assertEquals(2, log.entries().size());
         }
     }
 
@@ -268,12 +330,15 @@ class FillLogTest {
         });
         assertTrue(String.valueOf(json.getMessage()).contains("secret"), "the case this test is for");
         assertEquals("JsonParseException: message withheld", log(json));
-        final var xml = assertThrows(XMLStreamException.class,
-                () -> Parsers.xml(new ByteArrayInputStream("<secret".getBytes(UTF_8))).nextTag());
+        // Parsers lets none of the JDK's out, but a reading sees them.
+        final var xml = new XMLStreamException("The element secret is not closed");
         assertEquals("IOException: The metadata, caused by XMLStreamException: message withheld",
                 log(new IOException("The metadata", xml)));
         assertEquals("IOException: message withheld, caused by XMLStreamException: message withheld",
                 log(new IOException(xml)));
+        // The JDK's ZIP reader names sizes and checksums that the archive states.
+        assertEquals("ZipException: message withheld",
+                log(new ZipException("invalid entry CRC (expected 0x1 but got 0x2)")));
     }
 
     /** The JDK's own frames come first here, and its cause repeats the address. */

@@ -223,6 +223,25 @@ class BlobStoreTest {
         assertEquals(Optional.of(Currency.CURRENT), store.find(JAR).map(StoredBlob::currency));
     }
 
+    /** No format has such a path. One that gets it has to change this first (ADR-29). */
+    @Test
+    void pathThatBecomesImmutableKeepsItsCopyAndHasNoFirstUseUntilTheNextFetch() throws IOException {
+        final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
+        try (var staged = store.stage(new Resource(KEY, CHANGING, Verification.UNVERIFIED), Set.of())) {
+            staged.write(CONTENT, 0, CONTENT.length);
+            staged.publish(Optional.empty());
+        }
+        this.index.age(KEY, Duration.ofDays(100_000));
+        assertEquals(Optional.of(Currency.CURRENT), store.find(JAR).map(StoredBlob::currency));
+        // Other bytes are accepted, and only they are on record afterwards.
+        final byte[] later = { 4, 5, 6 };
+        try (var staged = store.stage(JAR, Set.of())) {
+            staged.write(later, 0, later.length);
+            final var fetched = staged.publish(Optional.empty()).entry().sha256();
+            assertEquals(fetched, this.index.claimFirstUse(KEY, Digest.sha256Of(CONTENT)));
+        }
+    }
+
     @Test
     void forgettingRemovesTheEntryAndKeepsTheFileAndTheHistory() throws IOException {
         final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);

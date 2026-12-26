@@ -56,7 +56,7 @@ import de.vptr.nucleus.core.config.Upstream;
 public final class UpstreamClient implements Closeable {
 
     /** A body for which no more bytes than this are allowed gets 60 s, whatever the client's {@code bodyTime}. */
-    public static final int SMALL_BODY = 64 * 1024;
+    public static final int SMALL_BODY = 1 << 20;
 
     private static final int MAX_REASONS = 10;
     private static final int MAX_REDIRECTS = 5;

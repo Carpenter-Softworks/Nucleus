@@ -46,7 +46,8 @@ index entry alone and leaves its file to `Space`. Entries go before their files.
 `BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
 Any other way to look content up runs the same checks. `find` returns a denied
 copy of content that can change, marked `DENIED`: never serve it. Denied content
-never claims a first use.
+never claims a first use. Whether content can change follows from its path
+alone (ADR-29).
 No production statement may delete from `first_use`. A migration must be able to
 run twice, since a crash can lose Flyway's record of it. A test that records
 content in the shared test database, or opens a `BlobStore` on it, empties
@@ -75,7 +76,10 @@ segments of the path, so that one entry in `deniedPaths` covers them, and
 the SHA-256 that the format names for exactly these bytes, so that denied
 content is refused before it is downloaded, and from one source only: `Digester`
 takes several values of one algorithm as alternatives. Metadata may still list a
-denied version.
+denied version. Checksum files of content that can change are never cached:
+`FillResponder.sendChecksum` computes them from the stored content (ADR-29).
+Maven's metadata passes on no SHA-256, and none of it is sent before it is
+stored.
 
 ## Configuration
 
@@ -129,7 +133,11 @@ An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
-status.
+status. It names a later mirror that sent content which can change in
+`UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
+`fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
+bytes: the fill cannot give such a read up, and a body of that size gets a
+minute.
 
 ## Parsing
 
@@ -139,9 +147,12 @@ ways around them, not every one. A further format or compression gets its reader
 there, with a limit on the unpacked bytes and tests at each limit; a writer is
 made there too, since the fence bans Jackson's factories everywhere else. Parse
 only what has to be read or rewritten; everything else is passed on byte for
-byte. Use nothing from a document or an archive until its end was reached
-without an exception. The message of a parser's exception can quote the
-document: never log it or pass it on.
+byte. Maven's metadata is read only to see that it is whole. Use nothing from a
+document or an archive until its end was reached without an exception.
+`Parsers.xml` returns only after the end of the document and refuses one only
+with a `RefusedDocumentException`, which names the reason and is logged as a
+security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
+quote the document: never log their messages or pass them on.
 
 ## Deployment
 

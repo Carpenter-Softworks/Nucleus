@@ -21,6 +21,10 @@ upstream:
 - It is the digest on record: the upstream offers a wrong file. Change nothing.
 - It is neither, or there is no answer: stop.
 
+A snapshot file with a timestamp in its name is immutable too. If its publisher
+deployed other bytes under the same name, they are refused like this until you
+accept them.
+
 A path can come from anyone, so never paste one into an SQL statement or
 straight into psql. Save this as `accept.sql` and run it with
 `psql -X -f accept.sql`: it asks for each value and quotes it. Digests are 64
@@ -95,21 +99,29 @@ you change the configuration.
   either, the published checksum is wrong, and no setting admits the file.
   Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
   line always names the first mirror, also where one of the others sent the
-  file.
+  file. For a `maven-metadata.xml` it can also mean that the upstream was just
+  replacing the file and its checksum: a later request then works.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
   mirror has no checksum file beside the artifact that nucleus can read, neither
-  `.sha512`, `.sha256`, `.sha1` nor `.md5`.
+  `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
+  `.sha1` and `.md5` count.
+- **A document that was refused:** the line names a `RefusedDocumentException`
+  and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
+  off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
+  something on the way to it, sent with a 200. The line names that mirror's
+  host. Clients get a 502 and keep their own copy. Fetch the file from the
+  mirror yourself to see it. No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
-  and a copy that is kept logs this line up to once a minute. Release files that
-  are stored are not asked for again, so they are still served until you
-  [deny them](#denying-a-package-or-a-file).
+  and a copy that is kept logs this line up to once a minute. Release files and
+  timestamped snapshot files that are stored are not asked for again, so they
+  are still served until you [deny them](#denying-a-package-or-a-file).
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -142,7 +154,8 @@ Clients then get a 403.
 
 The paths are those in the log, which are not always those of the URLs. This
 finds the path and the digest of what nucleus has stored, and of release files
-that it once had, but not a digest that was replaced as under
+and timestamped snapshot files that it once had, but not a digest that was
+replaced as under
 [Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
 that one is in the column `note` of `first_use`. Save it as `find.sql` and run
 it with `psql -X -f find.sql`:
@@ -200,6 +213,17 @@ A rule does not reach
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one.
 
+For Maven, `org/example/lib` is an artifact with all of its versions,
+`org/example/lib/1.4.2` one version, and `org/example/lib/1.5-SNAPSHOT` every
+build of that snapshot. A single build has no directory of its own: its
+timestamped version, such as `1.5-20261226.101500-3`, stands only in the names
+of its files. `org/example/lib/1.5-20261226.101500-3` therefore covers nothing
+that is served, although a request made up below it gets a 403. Deny the whole
+`1.5-SNAPSHOT`, or each file of the build below it, its checksum files and
+signatures included. A rule for a `maven-metadata.xml` covers its checksum files
+too, which nucleus computes from it. One that names only such a checksum file
+has no effect.
+
 A rule removes nothing. What is still stored once the rule is gone is served
 again, but until then it can be evicted like anything else. If the first file
 under a path was the bad one, a digest rule keeps that path blocked, even when
@@ -248,7 +272,10 @@ ORDER BY first_seen_at;
 Compare each digest with the publisher's. The list holds the one on record, so
 for a wrong artifact it is the wrong one. Accept the publisher's as above,
 delete the wrong file from the clients' local repositories and caches, and
-rebuild what was built with it.
+rebuild what was built with it. A path that the publisher does not have at all
+can be the mirror's invention: its `maven-metadata.xml` could list versions
+and snapshot builds that were never published, and version ranges and
+snapshots pick those. Accept nothing for such a path.
 
 ## Tokens for clients
 
@@ -303,9 +330,10 @@ repository anonymous that ever had an upstream with `credentials`,
 
 ## When an upstream fails
 
-Stored release files need no upstream. Content that can change, such as an index
-or a tag, is asked for again once its `ttl` is over. For as long as `maxStale`
-allows, clients get the copy that nucleus has if
+Stored release files and snapshot files with a timestamp need no upstream.
+Content that can change, such as a `maven-metadata.xml`, an index or a tag, is
+asked for again once its `ttl` is over. For as long as `maxStale` allows,
+clients get the copy that nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
@@ -340,13 +368,19 @@ it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
 database's clock and that of nucleus have to agree.
 
+A `maven-metadata.xml` that a later mirror sends replaces the copy, even if it
+is older. nucleus then logs a WARN line that starts with "Later mirror answered"
+and names the mirror's host: the first time for a repository and host, and
+after that at most once an hour, so not for every document.
+
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
 
-A 401 or 403 does not lead to the copy: clients get a 502, and a line that
-starts with "No content" names the status. If that answer takes longer than five
-seconds, clients get the copy and only the line tells. Check the login of that
-upstream.
+A 401 or 403, a document that was refused, or one without a checksum that fits
+does not lead to the copy: clients get a 502, and a line that starts with "No
+content" or "Security event" says why. If that answer takes longer than five
+seconds, clients get the copy and only the line tells. After a 401 or 403,
+check the login of that upstream.
 
 ## Backup
 
@@ -498,10 +532,22 @@ files are still served.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
   `publicUrl`. The example configuration has the lines for nginx.
-- **A 404 for a file that exists:** for Maven, nucleus serves only files whose
-  name begins with their artifact and version, no `maven-metadata.xml` and no
-  snapshot. After a mirror's 404 it asks no other. nucleus remembers a 404 for a
-  minute and Maven for a day; `mvn -U` asks nucleus again.
+- **A 404 for a file that exists:** for Maven, nucleus serves
+  `maven-metadata.xml` with its checksum files, and files whose name begins with
+  their artifact and version. In a directory that ends in `-SNAPSHOT`, the name
+  has date, time and build number in place of `SNAPSHOT`: a file named
+  `-SNAPSHOT` itself gets a 404, and so does a signature of a
+  `maven-metadata.xml`. After a mirror's 404 nucleus asks no other. It remembers
+  a 404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
+- **A build that does not see a new version or snapshot:** nucleus asks for a
+  `maven-metadata.xml` again only once the repository's `ttl` is over, also with
+  `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
+- **A 502 for a `maven-metadata.xml` or one of its checksum files:** the log
+  says why. See [Security events](#security-events-from-fetching) for a document
+  that was refused or has no checksum, and
+  [larger than allowed](#when-a-file-is-larger-than-allowed). A line that says
+  "not the metadata that was asked for" and names no `RefusedDocumentException`
+  means XML whose root is not `metadata`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. Without a line, the
   proxy or the client ended it.
@@ -534,7 +580,7 @@ and a start does too. The error names the file.
 
 ## When a file is larger than allowed
 
-A refusal with "a body larger than allowed" has one of two causes:
+A refusal with "a body larger than allowed" has one of three causes:
 
 - **The file** would take more than a 17th of the smaller quota that applies to
   it, the store's or the repository's. That share keeps the downloads of one
@@ -545,6 +591,8 @@ A refusal with "a body larger than allowed" has one of two causes:
   files to check it, and the line then names the artifact: some servers answer
   with a long web page where a file is missing. Ask the mirror for the path with
   `.sha512`, `.sha256`, `.sha1` and `.md5` added.
+- **A `maven-metadata.xml`** has more than 1 MiB. No quota changes that either.
+  The largest one measured on Maven Central had 66 KB, for 1956 versions.
 
 ## One nucleus per store
 

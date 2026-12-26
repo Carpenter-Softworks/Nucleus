@@ -36,9 +36,12 @@ import de.vptr.nucleus.core.digest.Digester;
  *            rather than refused
  * @param advertised
  *            the digests the content must match, as {@link Digester} checks them
+ * @param laterMirror
+ *            the host of the mirror that sent the content, given by a source only for content that can change and only
+ *            if that mirror is not the repository's first; the log then says that a later mirror answered
  */
 public record UpstreamResponse(InputStream body, OptionalLong length, Optional<String> contentType,
-        Set<Digest> advertised) implements Closeable {
+        Set<Digest> advertised, Optional<String> laterMirror) implements Closeable {
 
     /** Printable ASCII only, so that no line break reaches a response header. */
     private static final Pattern USABLE_TYPE = Pattern.compile("[!-~][ -~]{0,254}");
@@ -47,6 +50,12 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
     public UpstreamResponse {
         contentType = contentType.filter(type -> USABLE_TYPE.matcher(type).matches());
         advertised = Set.copyOf(advertised);
+    }
+
+    /** A response that names no later mirror. */
+    public UpstreamResponse(final InputStream body, final OptionalLong length, final Optional<String> contentType,
+            final Set<Digest> advertised) {
+        this(body, length, contentType, advertised, Optional.empty());
     }
 
     /** Closes the body. */
