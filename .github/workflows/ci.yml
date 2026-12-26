@@ -1,4 +1,4 @@
-# GitHub Actions workflow for CI: repository gates, Java lint gates and tests.
+# GitHub Actions workflow for CI: repository gates, Java lint gates, tests and end-to-end tests.
 
 name: CI
 
@@ -59,3 +59,8 @@ jobs:
       - name: Run tests
         if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
         run: make test
+      # make test built the application that these tests start, hence -o install. Pulling the
+      # images is the only part that needs the internet. Without an if, it runs after green
+      # steps only.
+      - name: End-to-end tests
+        run: make -o install e2e

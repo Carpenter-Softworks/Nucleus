@@ -1474,3 +1474,72 @@ compressed with GZIP or XZ has no reader yet
 ([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
 [#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
 not see every way around it: `Properties.loadFromXML`, for example, passes.
+
+## ADR-32: End-to-end tests with real clients, in a network without a way out
+
+**Status:** Proposed
+**Date:** 2026-12-26
+
+Context: whether a client treats a cut-off response as a failed download
+([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response))
+was only ever checked by hand. A test that can reach the internet can pass
+because a client went around nucleus.
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
+clients of every format. This entry settles the harness and Maven.
+
+Decision:
+
+- The module `e2e` holds tests only and depends on neither `core` nor `app`. It
+  runs the packaged application. The boundary of
+  [ADR-9](#adr-9-two-modules-core-without-a-framework) stays as it is.
+- `make e2e` builds the application and runs them, and so does CI on every pull
+  request. `make test` compiles and checks them, and runs only `ImagesTest`.
+- nucleus, PostgreSQL, the upstream and the clients are containers in one
+  internal network in which the host has no address. Testcontainers starts them.
+  The tests reach them through Docker only.
+- `e2e/compose.images.yaml` lists every image by digest, where `make lint`
+  checks it. `make e2e-images` pulls them. The tests never pull.
+- The upstream is one small server on the JDK. The first segment of a path says
+  how it behaves: well, with a wrong byte, cut off, cut off once, or with a
+  redirect.
+- The tests generate all content. Maven fetches it as a build extension, which
+  needs no plugin, so nothing of Maven Central has to be stored.
+- One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
+  candidate.
+
+Rejected:
+
+- **Tests in `app`, in every `make test`.** Each push would take longer and need
+  the images of all clients.
+- **A compose file instead of Testcontainers.** It needs no dependency, but a
+  killed run leaves its containers behind, and each step is a command whose
+  output has to be read.
+- **A recorded part of Maven Central.** It would run real plugins, but its bytes
+  have to be fetched, checked and renewed, and each CI run would depend on
+  Central. A client that cannot do without, such as Tycho, reopens this.
+- **nginx for the good files.** One more image, and nothing about it is tested.
+- **The upstream in the test's own JVM.** The network would need a way to the
+  host.
+- **An internal network without the isolated mode.** Its containers reach what
+  listens on the host.
+
+Consequences: all three Maven versions treat a response that nucleus cut off as
+a failed download, which ADR-11 demands of every client, and a test fails when
+one of them stops. No real Maven plugin is run. Neither are the TLS proxy
+([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
+`deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
+tested below the client only: a Maven build cannot prove that two requests
+overlapped or trigger an eviction reliably, and one that is killed is only a
+closed connection. Stale responses do not apply to releases
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+Token challenges of an upstream wait for
+[#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
+does not run these tests, so only CI stops a regression that they alone find.
+Nothing proposes newer Maven images, the gap that
+[#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
+the images pinned before. The tests need Docker Engine 28.
+
+**Premise:** in an internal network in Docker's isolated mode, a container has
+no route out and the host has no address.
+**Guard:** watcher: `IsolationIT`, which also shows that its checks find both in
+an ordinary network.

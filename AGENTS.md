@@ -16,6 +16,8 @@ the section layout.
 - `core` (`nucleus-core`): plain Java. No Quarkus, no Vert.x. The Maven module
   graph is the boundary: `core` does not depend on them, so it cannot use them.
 - `app` (`nucleus-app`): the Quarkus application. It depends on `core`.
+- `e2e` (`nucleus-e2e`): end-to-end tests with real clients, and no production
+  code. It depends on neither module and runs `app/target/quarkus-app` (ADR-32).
 - Coordinates: groupId `de.vptr`; Java packages under `de.vptr.nucleus`.
 - Parents: a Quarkus module (`app`) inherits devkit's `devkit-quarkus-parent`
   and restates the root's settings, since it inherits nothing from the root.
@@ -155,8 +157,25 @@ the checks there and report their output. Only the proxy publishes a port, and
 only it and nucleus join `front`.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
-digest is also in `application.properties`: change both. A security release of
-JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.
+digest is also in `application.properties` and `e2e/compose.images.yaml`, and
+the JRE's in the latter: change them together, which `ImagesTest` checks. A
+security release of JDK 25 moves `deploy/Dockerfile`, `e2e/compose.images.yaml`
+and `.github/download_jdk.sh`.
+
+## End-to-end tests
+
+`make e2e` runs real clients against nucleus in containers (ADR-32). It builds
+the application first; CI runs `make -o install e2e` right after `make test`,
+which built it. nucleus, PostgreSQL, the upstream and the clients share one
+network without a way out. `IsolatedNetwork` makes it, and `IsolationIT` proves
+that such a network has none: do not weaken it, and do not publish ports or
+expose host ports. The tests reach a container through exec, logs and file
+copies only. Copy files in, never mount them.
+
+Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
+Only `make e2e-images` pulls. The first segment of a path tells the upstream how
+to behave: a new failure is a new `Behaviour`. A test of a refused download
+shows that the client got a 200 that was cut off, not a 502.
 
 ## Gates
 
@@ -169,9 +188,13 @@ JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.
 - `make test`: tests, with JaCoCo requiring 100% line and 100% branch coverage,
   plus the Java gates of `make lint`, so `make lint-repo test` covers all of
   `make lint`. It also runs `app`'s integration tests (`*IT`), which start the
-  packaged application, the only place where `%prod` settings apply. It needs a
-  running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
-  Services.
+  packaged application, the only place in `make test` where `%prod` settings
+  apply. It needs a running Docker daemon: `app`'s tests start PostgreSQL
+  through Quarkus Dev Services.
+- `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
+  out and CI runs. Run it after a change to how content is fetched or sent. It
+  builds the application and pulls missing images first, and needs Docker
+  Engine 28 with Compose. `make coverage` does not run these tests.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 
@@ -193,9 +216,11 @@ tests alone do not count.
   also checks that `junit.version` and `httpclient5.version` in the root pom
   match the versions the Quarkus BOM manages, that `jackson-core.version` there
   is the version `app` gets (`jackson.version` in devkit's Quarkus parent, which
-  can be ahead of the BOM), and that the tag in
+  can be ahead of the BOM), that the tag in
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
-  asks for. Renovate (`renovate.json`) proposes each bump as one pull request
+  asks for (`ImagesTest` holds `e2e` to the same image), and that
+  `testcontainers.version` in `e2e/pom.xml` is the version the Quarkus BOM
+  manages. Renovate (`renovate.json`) proposes each bump as one pull request
   moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
   upgrade steps in `.devkit/README.md`, these checks and those of the deployment
   (see "Deployment") stay by hand on that pull request.
