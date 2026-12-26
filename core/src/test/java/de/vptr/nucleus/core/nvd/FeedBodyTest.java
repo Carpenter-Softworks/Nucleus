@@ -1,11 +1,14 @@
 package de.vptr.nucleus.core.nvd;
 
+import static de.vptr.nucleus.core.parse.Gzips.gzip;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,13 +17,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipException;
 
 import org.junit.jupiter.api.Test;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.parse.Gzips;
 
 class FeedBodyTest {
 
@@ -51,28 +54,13 @@ class FeedBodyTest {
     }
 
     @Test
-    void readsOneByteFromStreamThatGivesNothingAtFirst() throws IOException {
-        final var packed = gzip(JSON);
-        final var stalling = new FilterInputStream(new ByteArrayInputStream(packed)) {
-            private boolean stalled;
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                this.stalled = !this.stalled;
-                return this.stalled ? 0 : super.read(buffer, offset, length);
-            }
-        };
-        try (var body = new FeedBody(stalling, meta(packed.length, JSON), HOST)) {
-            assertEquals(Byte.toUnsignedInt(packed[0]), body.read());
-            assertEquals(Byte.toUnsignedInt(packed[1]), body.read());
-        }
-    }
-
-    @Test
     void refusesAnotherHash() throws IOException {
         final var packed = gzip(JSON);
         final var refusal = assertRefused(packed, meta(packed.length, new byte[0]));
         assertInstanceOf(UntrustedContentException.class, refusal);
+        assertEquals(HOST + ": The content has [" + Digest.sha256Of(JSON) + "], but expected one of ["
+                + Digest.sha256Of(new byte[0]) + "]", refusal.getMessage());
+        assertNull(refusal.getCause());
     }
 
     @Test
@@ -98,12 +86,51 @@ class FeedBodyTest {
     }
 
     @Test
+    void refusesLongerBodyAtTheReadThatExceedsTheLength() throws IOException {
+        final var packed = gzip(JSON);
+        // The unpacker would refuse this flag, which comes with the bytes that are too many.
+        packed[3] = 8;
+        final var twoReads = new FilterInputStream(new ByteArrayInputStream(packed)) {
+            private int reads;
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+                assertTrue(++this.reads <= 2, "read past the refusal");
+                return super.read(buffer, offset, 2);
+            }
+        };
+        try (var body = new FeedBody(twoReads, meta(2, JSON), HOST)) {
+            final var buffer = new byte[8];
+            assertEquals(2, body.read(buffer));
+            final var refusal = assertThrows(IOException.class, () -> body.read(buffer));
+            assertEquals(IOException.class, refusal.getClass());
+            assertEquals(HOST + ": a feed of another length than its .meta names", refusal.getMessage());
+            assertSame(refusal, assertThrows(IOException.class, () -> body.read(buffer)));
+        }
+    }
+
+    @Test
+    void refusesFeedThatUnpacksToMoreThanAllowed() throws IOException {
+        final var bytes = new ByteArrayOutputStream();
+        // The header, and one piece of 64 KiB more than the 2 GiB allowed.
+        bytes.write(gzip(new byte[0]), 0, 10);
+        final var piece = Gzips.zeroPiece();
+        for (var i = 0; i <= 1 << 15; i++) {
+            bytes.write(piece);
+        }
+        final var packed = bytes.toByteArray();
+        final var refusal = assertRefused(packed, meta(packed.length, JSON));
+        assertEquals(IOException.class, refusal.getClass());
+        assertEquals(HOST + ": Larger than the 2147483648 bytes allowed", refusal.getMessage());
+    }
+
+    @Test
     void passesOnRefusalOfHeaderWithFlag() throws IOException {
         final var packed = gzip(JSON);
         packed[3] = 8;
         final var refusal = assertRefused(packed, meta(packed.length, JSON));
         assertEquals(IOException.class, refusal.getClass());
-        assertEquals("A GZIP header with optional fields, which are not read", refusal.getMessage());
+        assertEquals(HOST + ": A GZIP header with optional fields, which are not read", refusal.getMessage());
     }
 
     @Test
@@ -175,13 +202,5 @@ class FeedBodyTest {
 
     private static FeedMeta meta(final long gzSize, final byte[] unpacked) {
         return new FeedMeta(Instant.EPOCH, gzSize, Digest.sha256Of(unpacked));
-    }
-
-    static byte[] gzip(final byte[] content) throws IOException {
-        final var bytes = new ByteArrayOutputStream();
-        try (var gzip = new GZIPOutputStream(bytes)) {
-            gzip.write(content);
-        }
-        return bytes.toByteArray();
     }
 }

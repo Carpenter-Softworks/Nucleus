@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.Base64;
@@ -18,10 +17,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import jakarta.inject.Inject;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,50 +24,21 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
-import de.vptr.nucleus.app.fill.LogCapture;
-import de.vptr.nucleus.app.fill.WireClient;
-import de.vptr.nucleus.app.store.IndexTables;
-import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
-import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 
 /** Who may read a repository, on the wire: {@code restricted} needs a token, {@code releases} does not. */
 @QuarkusTest
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-class AccessTest {
+class AccessTest extends RepositoryRequests {
 
     private static final byte[] CONTENT = "nucleus ".repeat(128).getBytes(StandardCharsets.US_ASCII);
     private static final String RANGE = "Range: bytes=10-19";
     private static final String UNCHANGED = "If-None-Match: " + Capture.tag(CONTENT);
     /** So that the log line names an address that does not depend on the machine. */
     private static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
-
-    @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
-    RepositoryUpstream upstream;
-
-    @Inject
-    AgroalDataSource dataSource;
-
-    @TestHTTPResource("/")
-    URL url;
-
-    private LogCapture log;
-
-    @BeforeEach
-    void open() throws SQLException {
-        IndexTables.empty(this.dataSource);
-        this.upstream.reset();
-        this.log = new LogCapture();
-    }
-
-    @AfterEach
-    void close() throws SQLException {
-        this.log.close();
-        IndexTables.empty(this.dataSource);
-    }
 
     @Test
     void servesWithToken() throws IOException {
@@ -164,7 +130,7 @@ class AccessTest {
             client.request("GET", "/maven/" + file, UNCHANGED);
             final var response = client.response();
             assertEquals("HTTP/1.1 404 Not Found", response.status());
-            assertEquals(RepositoryEndpointTest.REFUSED, response.headers());
+            assertEquals(REFUSED, response.headers());
         }
         assertEquals(List.of("/one/" + file), this.upstream.paths());
     }
@@ -210,7 +176,7 @@ class AccessTest {
     }
 
     private static Map<String, String> refusal(final String status) {
-        final var headers = new HashMap<>(RepositoryEndpointTest.REFUSED);
+        final var headers = new HashMap<>(REFUSED);
         if (status.startsWith("401")) {
             headers.put("www-authenticate", "Basic realm=\"nucleus\"");
         }
@@ -223,10 +189,6 @@ class AccessTest {
                 var result = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
             return result.next() ? result.getLong(1) : -1;
         }
-    }
-
-    private WireClient connect() throws IOException {
-        return new WireClient(this.url.getPort());
     }
 
     static String basic(final String password) {

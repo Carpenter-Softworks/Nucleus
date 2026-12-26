@@ -26,11 +26,12 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.ParserFixture;
 import de.vptr.nucleus.core.parse.ArchiveReader;
+import de.vptr.nucleus.core.parse.GzipUnpacker;
 import de.vptr.nucleus.core.parse.Parsers;
 
 /**
- * XML, JSON and archives are read only through {@code core}'s {@code parse} package, whose readers have limits. This
- * catches the usual ways around it, not every one: {@code Properties.loadFromXML} or a file system over a ZIP, for
+ * XML, JSON, archives and GZIP are read only through {@code core}'s {@code parse} package, whose readers have limits.
+ * This catches the usual ways around it, not every one: {@code Properties.loadFromXML} or a file system over a ZIP, for
  * example, passes.
  */
 class ParserFenceTest {
@@ -67,7 +68,7 @@ class ParserFenceTest {
         final var everywhere = noClasses().should().dependOnClassesThat(READERS_WITHOUT_LIMITS);
         final var violation =
                 assertThrows(AssertionError.class, () -> everywhere.check(Fence.production())).getMessage();
-        for (final var reader : List.of(ArchiveReader.class, Parsers.class)) {
+        for (final var reader : List.of(ArchiveReader.class, GzipUnpacker.class, Parsers.class)) {
             assertTrue(String.valueOf(violation).contains(reader.getName()), violation);
         }
     }

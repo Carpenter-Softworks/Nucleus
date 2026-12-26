@@ -5,6 +5,7 @@ import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
@@ -53,6 +54,7 @@ public final class GzipUnpacker implements Closeable {
 
     /** Takes the next packed bytes, and gives the sink what they unpack to. */
     public void write(final byte[] packed, final int offset, final int length) throws IOException {
+        Objects.checkFromIndexSize(offset, length, packed.length);
         this.begin();
         this.packedCount += length;
         checkSize(this.packedCount);
@@ -105,6 +107,7 @@ public final class GzipUnpacker implements Closeable {
     }
 
     /** Returns how many of the bytes are left over after the end of the deflate data. */
+    @SuppressWarnings("PMD.PreserveStackTrace") // zlib's text can quote the input
     private int inflate(final byte[] packed, final int offset, final int length) throws IOException {
         this.inflater.setInput(packed, offset, length);
         try {
@@ -117,9 +120,7 @@ public final class GzipUnpacker implements Closeable {
                 this.unpacked.take(this.output, 0, count);
             }
         } catch (final DataFormatException e) {
-            final var damage = new ZipException("Damaged deflate data in a GZIP");
-            damage.initCause(e);
-            throw damage;
+            throw new ZipException("Damaged deflate data in a GZIP");
         }
         return this.inflater.getRemaining();
     }

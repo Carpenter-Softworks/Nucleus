@@ -8,6 +8,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import jakarta.inject.Inject;
 
@@ -24,22 +26,22 @@ import io.quarkus.test.common.http.TestHTTPResource;
  * What a test of the repository endpoint needs: the upstream, the log, clients, and an index that is empty before and
  * after each test. The test names {@link RepositoryUpstream} as its test resource.
  */
-public abstract class RepositoryRequests {
+abstract class RepositoryRequests {
 
     /** The header fields of a refusal. */
-    protected static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
+    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
 
     @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
-    protected RepositoryUpstream upstream;
+    RepositoryUpstream upstream;
 
     @Inject
     AgroalDataSource dataSource;
 
     @TestHTTPResource("/")
-    protected URL url;
+    URL url;
 
     /** What is logged during the test. */
-    protected LogCapture log;
+    LogCapture log;
     /** Every client of a test, closed after it. */
     private final List<WireClient> clients = new ArrayList<>();
 
@@ -61,7 +63,7 @@ public abstract class RepositoryRequests {
     }
 
     /** Checks that a GET of this path gets an empty refusal with this status line. */
-    protected void assertRefused(final String status, final String path) throws IOException {
+    void assertRefused(final String status, final String path) throws IOException {
         final var client = this.connect();
         client.request("GET", path);
         final var response = client.response();
@@ -69,8 +71,16 @@ public abstract class RepositoryRequests {
         assertEquals(REFUSED, response.headers());
     }
 
+    /** Waits until an entry that starts with this text is logged. */
+    void awaitLogged(final String start) {
+        // The line can follow the response; the timeout of the class ends a wait for one that never comes.
+        while (this.log.entries().stream().noneMatch(entry -> entry.startsWith(start))) {
+            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
+        }
+    }
+
     /** A new client, closed after the test. */
-    protected WireClient connect() throws IOException {
+    WireClient connect() throws IOException {
         final var client = new WireClient(this.url.getPort());
         this.clients.add(client);
         return client;

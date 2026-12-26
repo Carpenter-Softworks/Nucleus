@@ -60,7 +60,7 @@ class UpstreamDeadlineTest {
     void endsHeadThatTakesTooLong(final TestUpstream.Handler slow) throws Exception {
         try (var server = new TestUpstream((self, out) -> {
             if (self.requests().getLast().startsWith("GET /ok ")) {
-                TestUpstream.send(out, TestUpstream.ok("content"));
+                TestUpstream.send(out, TestUpstream.file("content"));
             } else {
                 slow.answer(self, out);
             }

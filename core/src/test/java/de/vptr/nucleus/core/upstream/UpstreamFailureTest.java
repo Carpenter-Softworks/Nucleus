@@ -65,7 +65,7 @@ class UpstreamFailureTest {
     /** The server holds its port on 127.0.0.1, so nothing else can take it for every address. */
     @Test
     void refusedConnectionMeansUnavailable() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+        try (var server = TestUpstream.answering(TestUpstream.file(""));
                 var client = this.client(TestUpstream.upstream(server.url()),
                         host -> new InetAddress[] { InetAddress.ofLiteral("127.0.0.2") }, LONG)) {
             assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": HttpHostConnectException",
@@ -77,7 +77,7 @@ class UpstreamFailureTest {
     /** One such address refuses the name, although the server listens at the other. The next mirror may be asked. */
     @Test
     void reportsRefusedAddress() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = this.client(TestUpstream.upstream(server.url()),
                         host -> new InetAddress[] { TestUpstream.ADDRESS, InetAddress.ofLiteral("10.0.0.1") }, LONG)) {
             assertFails(UpstreamUnavailableException.class, "up.test:" + server.port() + ": RefusedAddressException",
@@ -92,7 +92,7 @@ class UpstreamFailureTest {
 
     @Test
     void reportsCertificateForAnotherName() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+        try (var server = TestUpstream.answering(TestUpstream.file(""));
                 var client = this.client(otherAllowed(server), LOOPBACK, LONG)) {
             final var url = server.url("other.test", "/");
 
@@ -108,7 +108,7 @@ class UpstreamFailureTest {
     @ParameterizedTest
     @ValueSource(strings = { "up.test", "xn--bcher-kva.test" })
     void reportsCertificateOfUnknownCa(final String host) throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+        try (var server = TestUpstream.answering(TestUpstream.file(""));
                 var client = this.client(new Upstream(server.url(host, "/"), Optional.empty(), Set.of(),
                         TestUpstream.loopback(), List.of()), LOOPBACK, LONG)) {
             assertFails(UpstreamUnavailableException.class, host + ":" + server.port() + ": SSLHandshakeException",
@@ -122,7 +122,7 @@ class UpstreamFailureTest {
     /** The second address could as well have worked, and nobody would have heard of the first. */
     @Test
     void reportsCertificateOfEachAddress() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+        try (var server = TestUpstream.answering(TestUpstream.file(""));
                 var client = this.client(otherAllowed(server),
                         host -> new InetAddress[] { TestUpstream.ADDRESS, TestUpstream.ADDRESS }, LONG)) {
             assertThrows(UpstreamUnavailableException.class, () -> client.get(server.url("other.test", "/"), "*/*", 7));
@@ -209,7 +209,7 @@ class UpstreamFailureTest {
 
     @Test
     void refusesTooLargeContentThatIsDeclared() throws Exception {
-        try (var server = TestUpstream.answering(TestUpstream.ok("contents")); var client = server.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.file("contents")); var client = server.client()) {
             assertFails(IOException.class, "up.test:" + server.port() + ": a body larger than allowed", client,
                     server.url());
             server.awaitClosed();
@@ -254,7 +254,7 @@ class UpstreamFailureTest {
 
     @Test
     void closedClientIsNoConnectionError() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""))) {
+        try (var server = TestUpstream.answering(TestUpstream.file(""))) {
             final var client = server.client();
             client.close();
 

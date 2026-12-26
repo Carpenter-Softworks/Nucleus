@@ -17,7 +17,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.IntFunction;
 
 import org.eclipse.microprofile.config.ConfigProvider;
@@ -161,10 +160,7 @@ class RepositoryEndpointTest extends RepositoryRequests {
             this.upstream.publish("/one/" + file + ".sha1", sha1(randomBytes(1)).getBytes(StandardCharsets.US_ASCII));
         }
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/maven/" + file);
-        // The line can follow the response; the timeout of the class ends a wait for one that never comes.
-        while (this.log.entries().stream().noneMatch(entry -> entry.contains("Security event"))) {
-            LockSupport.parkNanos(1000);
-        }
+        this.awaitLogged("WARN Security event");
     }
 
     @Test

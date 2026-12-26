@@ -1,4 +1,4 @@
-package de.vptr.nucleus.app.nvd;
+package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.gzip;
 import static de.vptr.nucleus.app.RepositoryUpstream.meta;
@@ -6,20 +6,20 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
+import java.util.Random;
+import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import de.vptr.nucleus.app.RepositoryRequests;
-import de.vptr.nucleus.app.RepositoryUpstream;
 import de.vptr.nucleus.app.fill.Capture;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
@@ -36,6 +36,8 @@ class NvdEndpointTest extends RepositoryRequests {
     private static final byte[] META = meta(PACKED.length, JSON);
     private static final String META_PATH = "/nvd/nvdcve-2.0-2024.meta";
     private static final String FEED_PATH = "/nvd/nvdcve-2.0-2024.json.gz";
+    /** A date after that of {@link #META}. */
+    private static final String LATER = "2026-12-26T18:00:09-05:00";
 
     @Test
     void passesMetaOnAsItIs() throws IOException {
@@ -104,10 +106,7 @@ class NvdEndpointTest extends RepositoryRequests {
         this.upstream.publishFeed("2024", meta(packed.length, otherHash ? META : JSON), packed);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", FEED_PATH);
         assertEquals(List.of(META_PATH, META_PATH, FEED_PATH), this.upstream.paths());
-        // The line can follow the response; the timeout of the class ends a wait for one that never comes.
-        while (this.log.entries().stream().noneMatch(entry -> entry.startsWith("WARN Security event"))) {
-            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
-        }
+        this.awaitLogged("WARN Security event");
         this.upstream.forgetRequests();
 
         this.assertRefused("HTTP/1.1 502 Bad Gateway", FEED_PATH);
@@ -119,6 +118,98 @@ class NvdEndpointTest extends RepositoryRequests {
         this.upstream.publishFeed("2024", meta(PACKED.length + 1, JSON), PACKED);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", FEED_PATH);
         assertEquals(List.of(META_PATH, META_PATH, FEED_PATH, META_PATH, FEED_PATH), this.upstream.paths());
+    }
+
+    @Test
+    void followsTheDateOfTheStoredMeta() throws IOException, SQLException {
+        final var client = this.connect();
+        this.upstream.publishFeed("2010", META, PACKED);
+        client.request("GET", "/nvd/nvdcve-2.0-2010.json.gz");
+        assertContent(PACKED, "application/x-gzip", client.response());
+
+        final var json = "{\"vulnerabilities\":[1]}".getBytes(US_ASCII);
+        final var packed = gzip(json);
+        this.upstream.publishFeed("2010", meta(packed.length, json, LATER), packed);
+        this.expire("nvdcve-2.0-2010.meta");
+        this.upstream.forgetRequests();
+
+        client.request("GET", "/nvd/nvdcve-2.0-2010.json.gz");
+        assertContent(packed, "application/x-gzip", client.response());
+        assertEquals(List.of("/nvd/nvdcve-2.0-2010.meta", "/nvd/nvdcve-2.0-2010.meta", "/nvd/nvdcve-2.0-2010.json.gz"),
+                this.upstream.paths());
+    }
+
+    @Test
+    void refusesRatherThanServesTheFeedOfAnEarlierDate() throws IOException, SQLException {
+        final var client = this.connect();
+        this.upstream.publishFeed("2011", META, PACKED);
+        client.request("GET", "/nvd/nvdcve-2.0-2011.json.gz");
+        assertContent(PACKED, "application/x-gzip", client.response());
+
+        this.upstream.publishFeed("2011", meta(PACKED.length + 1, JSON, LATER), PACKED);
+        this.expire("nvdcve-2.0-2011.meta");
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/nvd/nvdcve-2.0-2011.json.gz");
+    }
+
+    /**
+     * The upstream holds back the last byte until the client has the head, so that the response has begun before the
+     * feed can be refused.
+     */
+    @Test
+    void breaksOffLargeFeedThatItsMetaDoesNotVouchFor() throws IOException {
+        final var json = new byte[200 * 1024];
+        new Random(1).nextBytes(json);
+        final var packed = gzip(json);
+        final var path = "/nvd/nvdcve-2.0-2012.json.gz";
+        final var release = new CountDownLatch(1);
+        this.upstream.publishFeed("2012", meta(packed.length, JSON), packed);
+        this.upstream.answer(path, exchange -> {
+            exchange.sendResponseHeaders(200, packed.length);
+            final var body = exchange.getResponseBody();
+            body.write(packed, 0, packed.length - 1);
+            body.flush();
+            try {
+                release.await();
+            } catch (final InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            body.write(packed, packed.length - 1, 1);
+            exchange.close();
+        });
+        final var client = this.connect();
+        try {
+            client.request("GET", path);
+            final var head = client.head();
+            assertEquals("HTTP/1.1 200 OK", head.status());
+            assertEquals(Integer.toString(packed.length), head.headers().get("content-length"));
+        } finally {
+            release.countDown();
+        }
+        final var received = client.untilClosed().body().length();
+        assertTrue(received <= packed.length - 64 * 1024, () -> received + " bytes of " + packed.length);
+        this.awaitLogged("WARN Security event");
+
+        this.upstream.refuse(path, 503);
+        this.upstream.forgetRequests();
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", path);
+        assertEquals(List.of("/nvd/nvdcve-2.0-2012.meta", path), this.upstream.paths());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/nvd/nvdcve-2.0-2005.meta", "/nvd/nvdcve-2.0-2005.json.gz" })
+    void refusesFeedWhoseMetaIsDenied(final String path) throws IOException {
+        this.upstream.publishFeed("2005", META, PACKED);
+        this.assertRefused("HTTP/1.1 403 Forbidden", path);
+        assertEquals(List.of(), this.upstream.paths());
+    }
+
+    /** Forgets the stored .meta of this name, so that it is asked for again. */
+    private void expire(final String meta) throws SQLException {
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.prepareStatement("DELETE FROM cache_entry WHERE path = ?")) {
+            statement.setString(1, meta);
+            assertEquals(1, statement.executeUpdate());
+        }
     }
 
     private static Map<String, String> headers(final byte[] content, final String type) {

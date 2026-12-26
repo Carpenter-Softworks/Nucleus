@@ -12,8 +12,9 @@ import de.vptr.nucleus.core.parse.GzipUnpacker;
 
 /**
  * A packed feed on its way from an upstream, checked against its {@code .meta} as it is read. The bytes are passed on
- * as they come. The read that finds the end of the stream throws if the GZIP is damaged or cut off, the feed has
- * another length or its unpacked bytes have another hash.
+ * as they come. A read throws as soon as the GZIP proves damaged or the feed longer than its {@code .meta} names. The
+ * read that finds the end of the stream throws if the GZIP is cut off, the feed has another length or its unpacked
+ * bytes have another hash.
  */
 final class FeedBody extends InputStream {
 
@@ -37,17 +38,6 @@ final class FeedBody extends InputStream {
     }
 
     @Override
-    public int read() throws IOException {
-        final var one = new byte[1];
-        // A stream may give nothing without being at its end.
-        var read = this.read(one, 0, 1);
-        while (read == 0) {
-            read = this.read(one, 0, 1);
-        }
-        return read < 0 ? -1 : Byte.toUnsignedInt(one[0]);
-    }
-
-    @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         if (this.refusal.isPresent()) {
             throw this.refusal.get();
@@ -56,21 +46,22 @@ final class FeedBody extends InputStream {
             return -1;
         }
         final var read = this.packed.read(buffer, offset, length);
-        try {
-            if (read < 0) {
-                this.check();
-            } else {
-                this.count += read;
-                this.unpacker.write(buffer, offset, read);
+        if (read < 0) {
+            this.check();
+        } else {
+            this.count += read;
+            if (this.count > this.expected.gzSize()) {
+                throw this.otherLength();
             }
-        } catch (final ZipException e) {
-            final var damage = new UntrustedContentException(this.host + ": a damaged GZIP");
-            damage.initCause(e);
-            throw this.refuse(damage);
-        } catch (final IOException e) {
-            throw this.refuse(e);
+            this.verified(() -> this.unpacker.write(buffer, offset, read));
         }
         return read;
+    }
+
+    @Override
+    public int read() throws IOException {
+        final var one = new byte[1];
+        return this.read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
     }
 
     /** Never reads, so that a body nobody wants costs nothing more. */
@@ -87,11 +78,36 @@ final class FeedBody extends InputStream {
     }
 
     private void check() throws IOException {
-        this.unpacker.finish();
+        this.verified(this.unpacker::finish);
         if (this.count != this.expected.gzSize()) {
-            throw new IOException(this.host + ": a feed of another length than its .meta names");
+            throw this.otherLength();
         }
-        this.digester.verify();
+        this.verified(this.digester::verify);
         this.passed = true;
+    }
+
+    private IOException otherLength() {
+        return this.refuse(new IOException(this.host + ": a feed of another length than its .meta names"));
+    }
+
+    /** Runs a step of the unpacker or the digester, and names the mirror in what it refuses. */
+    @SuppressWarnings("PMD.PreserveStackTrace") // its text is in the message, and the log would print it twice
+    private void verified(final Step step) throws IOException {
+        try {
+            step.run();
+        } catch (final ZipException e) {
+            final var damage = new UntrustedContentException(this.host + ": a damaged GZIP");
+            damage.initCause(e);
+            throw this.refuse(damage);
+        } catch (final UntrustedContentException e) {
+            throw this.refuse(new UntrustedContentException(this.host + ": " + e.getMessage()));
+        } catch (final IOException e) {
+            throw this.refuse(new IOException(this.host + ": " + e.getMessage()));
+        }
+    }
+
+    @FunctionalInterface
+    private interface Step {
+        void run() throws IOException;
     }
 }

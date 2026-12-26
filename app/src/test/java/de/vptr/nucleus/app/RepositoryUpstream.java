@@ -45,9 +45,9 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
- * {@code nvd} with the mirror {@code /nvd/} and a denied feed, and the repository {@code npm} of a format that is not
- * served. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are in a
- * temporary directory.
+ * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, and the repository {@code npm}
+ * of a format that is not served. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
+ * All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -133,7 +133,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** Answers requests for this path with a 200 and these bytes. */
-    public void publish(final String path, final byte[] body, final String... contentType) {
+    void publish(final String path, final byte[] body, final String... contentType) {
         this.answer(path, exchange -> {
             for (final var type : contentType) {
                 exchange.getResponseHeaders().add("Content-Type", type);
@@ -145,7 +145,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** The content packed as NVD packs a feed. */
-    public static byte[] gzip(final byte[] content) {
+    static byte[] gzip(final byte[] content) {
         final var packed = new ByteArrayOutputStream();
         try (var gzip = new GZIPOutputStream(packed)) {
             gzip.write(content);
@@ -156,14 +156,19 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** The {@code .meta} of a feed with this packed length and these unpacked bytes, as NVD writes it. */
-    public static byte[] meta(final long gzSize, final byte[] unpacked) {
+    static byte[] meta(final long gzSize, final byte[] unpacked) {
+        return meta(gzSize, unpacked, "2026-12-25T18:00:09-05:00");
+    }
+
+    /** The same with this {@code lastModifiedDate}. */
+    static byte[] meta(final long gzSize, final byte[] unpacked, final String date) {
         final var hash = Digest.sha256Of(unpacked).hex().toUpperCase(Locale.ROOT);
-        return ("lastModifiedDate:2026-12-25T18:00:09-05:00\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:"
-                + gzSize + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
+        return ("lastModifiedDate:" + date + "\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:" + gzSize
+                + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
     }
 
     /** Puts a packed feed and this {@code .meta} on the NVD mirror, under the feed's name such as {@code 2024}. */
-    public void publishFeed(final String feed, final byte[] meta, final byte[] packed) {
+    void publishFeed(final String feed, final byte[] meta, final byte[] packed) {
         this.publish("/nvd/nvdcve-2.0-" + feed + ".meta", meta, "text/plain");
         this.publish("/nvd/nvdcve-2.0-" + feed + ".json.gz", packed, "application/x-gzip");
     }
@@ -195,7 +200,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** The paths of {@link #requests}. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
-    public List<String> paths() {
+    List<String> paths() {
         final var paths = new ArrayList<>(this.requests.stream().map(Seen::path).toList());
         for (var i = 1; i < paths.size(); i++) {
             if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
@@ -205,12 +210,12 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return paths;
     }
 
-    public void forgetRequests() {
+    void forgetRequests() {
         this.requests.clear();
     }
 
     /** Forgets all answers and requests. */
-    public void reset() {
+    void reset() {
         this.answers.clear();
         this.forgetRequests();
     }
@@ -288,7 +293,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             publicUrl: https://npm.example.org/nvd/
                             access: [anonymous]
                             quota: 17 MiB
-                            deniedPaths: [nvdcve-2.0-2003.json.gz]
+                            deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
                             upstreams:
                         %s  npm:
                             format: npm

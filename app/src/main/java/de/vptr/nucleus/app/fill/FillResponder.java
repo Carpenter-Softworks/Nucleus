@@ -172,7 +172,7 @@ public final class FillResponder {
             final ContentSource source) {
         try (var blobRequest = this.blobRequest(context, grant, resource, source); var reader = blobRequest.open()) {
             final var length = reader.description().length();
-            if (length > CHUNK) {
+            if (length > UpstreamClient.SMALL_BODY) {
                 throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
             }
             final var bytes = ByteBuffer.allocate((int) length);

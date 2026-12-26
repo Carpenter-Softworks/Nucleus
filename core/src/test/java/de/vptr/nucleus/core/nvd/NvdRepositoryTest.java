@@ -1,6 +1,6 @@
 package de.vptr.nucleus.core.nvd;
 
-import static de.vptr.nucleus.core.nvd.FeedBodyTest.gzip;
+import static de.vptr.nucleus.core.parse.Gzips.gzip;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
@@ -14,15 +14,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,12 +42,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class NvdRepositoryTest {
@@ -78,11 +87,21 @@ class NvdRepositoryTest {
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
     static NvdRepository repository(final TestUpstream server, final String... roots)
             throws GeneralSecurityException, IOException {
+        return repository(server, 100_000, roots);
+    }
+
+    private static NvdRepository repository(final TestUpstream server, final long largestFile, final String... roots)
+            throws GeneralSecurityException, IOException {
+        return repository(server.mirrors(roots), largestFile, (host, cause) -> {
+        });
+    }
+
+    private static NvdRepository repository(final List<Upstream> mirrors, final long largestFile,
+            final RefusalListener listener) throws GeneralSecurityException, IOException {
         return new NvdRepository(
                 new Repository("nvd", Format.NVD, URI.create("https://nucleus.example/nvd/"),
-                        Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of()),
-                100_000, (host, cause) -> {
-                }, Duration.ofMinutes(1));
+                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), FRESHNESS, Set.of()),
+                largestFile, listener, Duration.ofMinutes(1));
     }
 
     /** What a stored {@code .meta} of this date says; the rest of it plays no part in a fetch. */
@@ -162,16 +181,31 @@ class NvdRepositoryTest {
         }
     }
 
+    /** A first mirror that is unavailable makes the second one, a later one, answer. */
     @ParameterizedTest
-    @CsvSource({ "404, 200", "410, 200", "404, 503", "410, 503" })
-    void findsNothingWhereMirrorHasNoMeta(final int status, final int first) throws Exception {
-        // A first mirror that is unavailable makes the second one, a later one, answer.
-        final var root = first == 200 ? "/two/" : "/one/";
-        try (var server = serving(Map.of("/one" + META_PATH, status(first), "/two" + META_PATH, status(status)));
-                var repository = repository(server, root, "/two/")) {
-            for (final var source : List.of(repository.metaSource(META), repository.feedSource(FEED, asked(DATE)))) {
-                final var failure = assertFails(FillException.class, ": status " + status, server, source::fetch);
+    @CsvSource({ "404, false", "410, false", "404, true", "410, true" })
+    void findsNothingWhereMirrorHasNoMeta(final int status, final boolean later, @TempDir final Path root)
+            throws Exception {
+        final var answers = later ? Map.of("/one" + META_PATH, status(503), "/two" + META_PATH, status(status))
+                : Map.of("/one" + META_PATH, status(status));
+        final var once = later ? List.of("/one" + META_PATH, "/two" + META_PATH) : List.of("/one" + META_PATH);
+        final var fills = TestFills.open(root);
+        try (var server = serving(answers); var repository = repository(server, "/one/", "/two/")) {
+            for (final var file : List.of(Map.entry(repository.meta(META), repository.metaSource(META)),
+                    Map.entry(repository.feed(FEED, asked(DATE)), repository.feedSource(FEED, asked(DATE))))) {
+                server.requests().clear();
+                final var failure =
+                        assertFails(FillException.class, ": status " + status, server, file.getValue()::fetch);
                 assertEquals(FillException.Reason.NOT_FOUND, failure.reason());
+                assertEquals(once, paths(server));
+
+                // Only what the first mirror does not have is remembered, so that nobody is asked again.
+                server.requests().clear();
+                for (var i = 0; i < 2; i++) {
+                    TestFills.refusal(fills, file.getKey(), file.getValue());
+                }
+                assertEquals(later ? Collections.nCopies(2, once).stream().flatMap(List::stream).toList() : once,
+                        paths(server));
             }
         }
     }
@@ -308,6 +342,84 @@ class NvdRepositoryTest {
             }
             assertEquals(List.of("/one" + META_PATH, "/two" + META_PATH, "/two" + FEED_PATH, "/one" + META_PATH,
                     "/two" + META_PATH), paths(server));
+        }
+    }
+
+    @Test
+    void takesBothFromTheNextMirrorIfTheFirstFailsAtTheFeed() throws Exception {
+        final var feed = packed(JSON);
+        final var meta = file(meta(DATE, feed.length(), JSON));
+        try (var server = serving(Map.of("/one" + META_PATH, meta, "/one" + FEED_PATH, status(503), "/two" + META_PATH,
+                meta, "/two" + FEED_PATH, file(feed)));
+                var repository = repository(server, "/one/", "/two/");
+                var response = repository.feedSource(FEED, asked(DATE)).fetch()) {
+            assertArrayEquals(feed.getBytes(ISO_8859_1), body(response));
+            assertEquals(List.of("/one" + META_PATH, "/one" + FEED_PATH, "/two" + META_PATH, "/two" + FEED_PATH),
+                    paths(server));
+        }
+    }
+
+    /** The limit on feeds, which is larger here, is none for a {@code .meta}. */
+    @Test
+    void limitsMeta() throws Exception {
+        final var start = meta(DATE, 7, JSON) + "other:";
+        final var largest = start + "x".repeat(UpstreamClient.SMALL_BODY - start.length());
+        try (var server = serving(Map.of("/one" + META_PATH, file(largest), "/two" + META_PATH, file(largest + "x")));
+                var allowed = repository(server, "/one/");
+                var refusing = repository(server, "/two/")) {
+            try (var response = allowed.metaSource(META).fetch()) {
+                assertEquals(OptionalLong.of(UpstreamClient.SMALL_BODY), response.length());
+            }
+            for (final var source : List.of(refusing.metaSource(META), refusing.feedSource(FEED, asked(DATE)))) {
+                assertFails(IOException.class, ": a body larger than allowed", server, source::fetch);
+            }
+        }
+    }
+
+    /** Random bytes do not pack, so that the feed is larger than what a {@code .meta} may be. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void limitsFeedByTheLargestFile(final boolean tooLarge) throws Exception {
+        final var unpacked = new byte[2 * UpstreamClient.SMALL_BODY];
+        new Random(1).nextBytes(unpacked);
+        final var feed = packed(unpacked);
+        try (var server = serving(Map.of(META_PATH, file(meta(DATE, feed.length(), unpacked)), FEED_PATH, file(feed)));
+                var repository = repository(server, tooLarge ? feed.length() - 1 : feed.length())) {
+            final var source = repository.feedSource(FEED, asked(DATE));
+            if (tooLarge) {
+                assertFails(IOException.class, ": a body larger than allowed", server, source::fetch);
+                return;
+            }
+            try (var response = source.fetch()) {
+                assertArrayEquals(feed.getBytes(ISO_8859_1), body(response));
+            }
+        }
+    }
+
+    @Test
+    void asksNothingOnceClosed() throws Exception {
+        try (var server = serving(Map.of(META_PATH, file(meta(DATE, 7, JSON))))) {
+            final var repository = repository(server);
+            repository.close();
+
+            assertThrows(IOException.class, () -> repository.metaSource(META).fetch());
+
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
+    void reportsRefusedAddressToTheListener() throws Exception {
+        final var refused = new CopyOnWriteArrayList<String>();
+        try (var server = serving(Map.of())) {
+            // An upstream that allows no private address, so none on the loopback address either.
+            final var mirror = TestUpstream.loggingIn(server.url("localhost", "/").toString(), "user", "made-up");
+            try (var repository = repository(List.of(mirror), 1000,
+                    (host, cause) -> refused.add(host + " " + cause.getClass().getSimpleName()))) {
+                assertThrows(IOException.class, () -> repository.feedSource(FEED, asked(DATE)).fetch());
+            }
+
+            assertEquals(List.of("localhost:" + server.port() + " " + "RefusedAddressException"), refused);
         }
     }
 }
