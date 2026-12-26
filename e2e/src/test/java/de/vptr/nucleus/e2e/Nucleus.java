@@ -111,7 +111,8 @@ final class Nucleus implements AutoCloseable {
                 + allowedHosts;
     }
 
-    private static String sha256(final String text) {
+    /** Returns the SHA-256 of an ASCII text, in hex. */
+    static String sha256(final String text) {
         try {
             return HexFormat.of()
                     .formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.US_ASCII)));
