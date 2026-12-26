@@ -1,45 +1,50 @@
 #!/usr/bin/env bash
 # Starts the baseline stack and Upstream.java as compose project nucleus-check, for checks.sh.
 # Usage, after "make install": deploy/checks/up.sh <baseline|encode>
-# baseline: the tracked Caddyfile. encode: the same plus "encode gzip zstd", which the checks must fail.
-# Everything generated goes under work/. down.sh removes the stack.
+# baseline: the tracked Caddyfile. encode: the same plus "encode gzip zstd", with which the checks wrong
+# and short have to fail.
+# Every file it makes goes under work/, and compose builds two images. down.sh removes the stack and
+# those images.
 # Upstream.java runs in a container, since a host firewall can drop what a container sends to a port
 # of the host itself.
 set -euo pipefail
 mode=${1:-}
 [[ $mode == baseline || $mode == encode ]] || { echo "usage: $0 <baseline|encode>" >&2; exit 2; }
+# The shell's variables would override deploy/.env, or change what cd prints.
+unset PROXY_HOSTS PROXY_TLS PROXY_ADDRESS QUARKUS_DATASOURCE_PASSWORD CDPATH \
+  COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+# R: this directory. W: all that is generated. C: the certificates. D: the copy of deploy/ that compose
+# works in.
 R=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$R/../.." && pwd)
 W=$R/work
 C=$W/certs
 D=$W/root/deploy
-# The shell's variables would override deploy/.env.
-unset PROXY_HOSTS PROXY_TLS PROXY_ADDRESS QUARKUS_DATASOURCE_PASSWORD COMPOSE_FILE COMPOSE_PROJECT_NAME
 
 run() { printf '+' >&2; printf ' %q' "$@" >&2; echo >&2; "$@"; }
 dc() { run docker compose -p nucleus-check "$@"; }
 
 app=$repo/app/target/quarkus-app
 [[ -f $app/quarkus-run.jar ]] || { echo "no $app/quarkus-run.jar: run make install first" >&2; exit 1; }
+# Always from nothing: no container, volume or file of an earlier run decides what is measured.
+run "$R/down.sh"
 
-# A throwaway CA and a server certificate for upstream.test, valid for 30 days.
-if [[ ! -s $C/ca.crt || ! -s $C/upstream.crt || ! -s $C/upstream.key ]]; then
-  run rm -rf "$C"
-  run mkdir -p "$C"
-  (
-    umask 077
-    run openssl req -x509 -newkey rsa:2048 -noenc -days 30 -subj '/CN=nucleus-check throwaway CA' \
-      -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-      -keyout "$C/ca.key" -out "$C/ca.crt"
-    run openssl req -x509 -newkey rsa:2048 -noenc -days 30 -subj '/CN=upstream.test' \
-      -CA "$C/ca.crt" -CAkey "$C/ca.key" -addext 'subjectAltName=DNS:upstream.test' \
-      -addext 'basicConstraints=critical,CA:FALSE' \
-      -addext 'keyUsage=critical,digitalSignature,keyEncipherment' \
-      -addext 'extendedKeyUsage=serverAuth' -keyout "$C/upstream.key" -out "$C/upstream.crt"
-  )
-  run chmod 644 "$C/ca.crt" "$C/upstream.crt"
-fi
-# Fails for an expired certificate too: then remove work/certs.
+# A throwaway CA and a server certificate for upstream.test, new at every run. The CA's key is not kept.
+run rm -rf "$C"
+run mkdir -p "$C"
+(
+  umask 077
+  run openssl req -x509 -newkey rsa:2048 -noenc -days 30 -subj '/CN=nucleus-check throwaway CA' \
+    -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+    -keyout "$C/ca.key" -out "$C/ca.crt"
+  run openssl req -x509 -newkey rsa:2048 -noenc -days 30 -subj '/CN=upstream.test' \
+    -CA "$C/ca.crt" -CAkey "$C/ca.key" -addext 'subjectAltName=DNS:upstream.test' \
+    -addext 'basicConstraints=critical,CA:FALSE' \
+    -addext 'keyUsage=critical,digitalSignature,keyEncipherment' \
+    -addext 'extendedKeyUsage=serverAuth' -keyout "$C/upstream.key" -out "$C/upstream.crt"
+)
+run rm "$C/ca.key"
+run chmod 644 "$C/ca.crt" "$C/upstream.crt"
 run openssl verify -CAfile "$C/ca.crt" -verify_hostname upstream.test "$C/upstream.crt"
 
 run rm -rf "$W/classes"
@@ -50,17 +55,12 @@ run mkdir -p "$D/certs"
 for f in compose.yaml Caddyfile Dockerfile; do
   run cp "$repo/deploy/$f" "$D/$f"
 done
-run cmp "$repo/deploy/compose.yaml" "$D/compose.yaml"
-run cmp "$repo/deploy/Dockerfile" "$D/Dockerfile"
-if [[ $mode == baseline ]]; then
-  run cmp "$repo/deploy/Caddyfile" "$D/Caddyfile"
-else
+if [[ $mode == encode ]]; then
   awk '/^\treverse_proxy / { print "\tencode gzip zstd"; n++ } { print } END { exit n != 1 }' \
-    "$repo/deploy/Caddyfile" >"$D/Caddyfile"
+    "$repo/deploy/Caddyfile" >"$D/Caddyfile" ||
+    { echo "deploy/Caddyfile has not exactly one line that is a tab and reverse_proxy" >&2; exit 1; }
   echo "+ diff $repo/deploy/Caddyfile $D/Caddyfile"
   diff "$repo/deploy/Caddyfile" "$D/Caddyfile" || [[ $? == 1 ]]
-  changed=$(diff "$repo/deploy/Caddyfile" "$D/Caddyfile" | grep -c '^[<>]') || true
-  [[ $changed == 1 ]]
 fi
 run chmod 644 "$D/Caddyfile"
 caddy=$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' "$D/compose.yaml")
@@ -73,12 +73,10 @@ run rm -rf "$W/root/app/target/quarkus-app"
 run mkdir -p "$W/root/app/target"
 run cp -a "$app" "$W/root/app/target/quarkus-app"
 
-if [[ ! -e $D/.env ]]; then
-  echo "+ write $D/.env (mode 600, the password is not printed)"
-  password=$(openssl rand -hex 32)
-  (umask 077 && printf 'QUARKUS_DATASOURCE_PASSWORD=%s\nPROXY_HOSTS=maven.check.test\nPROXY_ADDRESS=127.0.0.1\n' \
-    "$password" >"$D/.env")
-fi
+echo "+ write $D/.env (mode 600, the password is not printed)"
+password=$(openssl rand -hex 32)
+(umask 077 && printf 'QUARKUS_DATASOURCE_PASSWORD=%s\nPROXY_HOSTS=maven.check.test\nPROXY_ADDRESS=127.0.0.1\n' \
+  "$password" >"$D/.env")
 echo "+ write $D/compose.override.yaml"
 cat >"$D/compose.override.yaml" <<EOF
 services:
@@ -98,25 +96,34 @@ services:
     # The host's user, so that upstream.log belongs to it.
     user: "$(id -u):$(id -g)"
     entrypoint: [java, -cp, /checks/classes, Upstream, "8443",
-      /checks/certs/upstream.crt, /checks/certs/upstream.key, /checks/upstream.log]
-    # work/: the classes, the certificate and the request log.
+      /checks/upstream.crt, /checks/upstream.key, /checks/upstream.log]
+    # Of work/ only what it needs, and it can write only its request log.
     volumes:
-      - ../..:/checks
+      - ../../classes:/checks/classes:ro
+      - ../../certs/upstream.crt:/checks/upstream.crt:ro
+      - ../../certs/upstream.key:/checks/upstream.key:ro
+      - ../../upstream.log:/checks/upstream.log
     networks:
       upstreamnet:
         aliases: [upstream.test]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+# Like the internal networks of the baseline: the host has no address in it.
 networks:
   upstreamnet:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 EOF
+# The request log exists before the first start, or Docker makes a directory of that name.
+: >>"$W/upstream.log"
 run cp "$C/ca.crt" "$D/upstream-ca.crt"
 run chmod 644 "$D/upstream-ca.crt"
 
 cd "$D"
-running=$(docker compose -p nucleus-check ps --status running --services | sort | tr '\n' ' ')
 # First, since nucleus.yaml names the subnet that Docker gives the network of the upstream.
 dc up -d --build upstream
 subnet=$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' nucleus-check_upstreamnet)
@@ -138,10 +145,7 @@ repositories:
         caFile: /etc/nucleus/upstream-ca.crt
 EOF
 run chmod 644 "$D/nucleus.yaml"
-# Also when the stack runs already: a new build of the application gets a new container.
-dc up -d --build --wait
-# Compose does not restart a container for a file that changed: the classes and the Caddyfile.
-[[ $running != "nucleus postgres proxy upstream " ]] || dc restart upstream proxy
+dc up -d --build --wait --wait-timeout 300
 
 for _ in {1..50}; do
   docker compose -p nucleus-check logs upstream >"$W/upstream.out" 2>&1
@@ -159,14 +163,14 @@ done
 # The proxy has no health check: wait until it answers over TLS.
 code=000
 for _ in {1..60}; do
-  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' --cacert "$W/caddy-root.crt" \
+  code=$(curl -q --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' --cacert "$W/caddy-root.crt" \
     --resolve maven.check.test:443:127.0.0.1 https://maven.check.test/) && break
   sleep 1
 done
 echo "GET https://maven.check.test/ answers $code"
 [[ $code != 000 ]]
-echo "+ the running proxy's Caddyfile is the one in $D"
-docker compose -p nucleus-check exec -T proxy cat /etc/caddy/Caddyfile | cmp - "$D/Caddyfile"
 dc ps
 echo "upstream.test inside the nucleus container:"
 dc exec -T nucleus getent hosts upstream.test
+# Last: checks.sh asks for it, and so never measures a stack that this script did not finish.
+echo "$mode" >"$W/mode"
