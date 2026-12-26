@@ -243,7 +243,7 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    ```sh
    docker run --rm --network nucleus_inbound --add-host "$name:$proxy" "$image" sh -c \
      "hostname -i; wget -qO /dev/null --no-check-certificate --header 'Host: $name' \
-     --header 'X-Forwarded-For: 203.0.113.7' https://$name:8443/check-proxy"
+     --header 'X-Forwarded-For: 203.0.113.7' https://$name:8443/-/check-proxy"
    docker compose logs --since 10s nucleus | grep check-proxy
    ```
 
@@ -255,7 +255,7 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    ```sh
    docker run --rm --network nucleus_front "$image" sh -c \
      "hostname -i; wget -qO /dev/null --header 'Host: $name' \
-     --header 'X-Forwarded-For: 203.0.113.8' http://nucleus-front:8080/check-trust"
+     --header 'X-Forwarded-For: 203.0.113.8' http://nucleus-front:8080/-/check-trust"
    docker compose logs --since 10s nucleus | grep check-trust
    ```
 

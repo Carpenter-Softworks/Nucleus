@@ -130,7 +130,7 @@ repositories:
     upstreams:
       - url: https://registry.npmjs.org/
     # The document of a package counts as a file, so it may take a 17th: the
-    # largest found had 79 MB, which needs 1.3 GiB.
+    # largest found had 79 MB, which needs 2 GiB.
     quota: 50 GiB
     # A package's document is fetched whole again after this time, and a new
     # version shows up that much later.

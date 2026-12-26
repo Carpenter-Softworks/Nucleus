@@ -683,7 +683,7 @@ unavailable while the upstream is down, stale serving
 no strong enough digest. Maven's checksum files and signatures are exempt from
 the minimum, and Maven's minimum is fixed until a repository needs another
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-So are npm's
+npm's package documents are exempt too, and its minimum for tarballs is fixed
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
@@ -1171,8 +1171,8 @@ Decision:
   more than 1000 characters; an encoded slash is refused too, except the one
   after a scope
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
-  The result is the key and the upstream path. `PathFilter` does this before any
-  resource is matched.
+  An adapter makes the key and the upstream path from the result. `PathFilter`
+  does this before any resource is matched.
 - **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy,
   as an attachment, and for no other site to load.
 - **The largest file** is the smaller quota that applies, divided by one more
@@ -1528,18 +1528,22 @@ Decision:
   document's end was reached, so each response has a length and a strong `ETag`
   ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
   It follows the repository's `ttl` and `maxStale`. A document that is no single
-  JSON object, or has a version outside the grammar, is refused with a 502.
+  JSON object, or links a tarball for a version outside the grammar, is refused
+  with a 502.
 - **A tarball** is cached under `<name>/<version>`, which the file name gives.
   It is immutable and its first use is recorded. A fill asks the mirror for the
   document of that one version, and for the abbreviated package document where
-  the mirror answers that with another status than 200 or with another version.
-  A mirror that is unavailable is asked nothing more, as with every request:
-  the next one is. From the document it takes the strongest algorithm of
-  `integrity`, or `shasum` if `integrity` has none it knows, and the link, which
-  it fetches from the same mirror under the rules of
+  that answer is no 200, is compressed, names another version or has no `dist`.
+  A 200 that is no JSON object fails the fill. A mirror that is unavailable is
+  asked nothing more, as with every request: the next one is. From the document
+  it takes the strongest algorithm of `integrity`, or `shasum` if `integrity`
+  has none it knows, and the link, which it fetches from the same mirror under
+  the rules of
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
-  The tarball must reach `CORRUPTION_CHECKED`.
-- **A version with neither digest is not served:** a 502 and a security event.
+  A digest that cannot be read refuses the tarball before the download, also
+  beside one that can. The tarball must reach `CORRUPTION_CHECKED`.
+- **A version with neither digest is not served:** the store refuses its
+  tarball, with a 502 and a security event.
 - **The encoded slash** directly after a path segment that starts with `@`
   counts as a slash, in every repository. Every other one stays refused
   ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
@@ -1576,37 +1580,56 @@ as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
 tarball only at its end
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)):
 pnpm then failed after three tries and kept nothing, and npm failed but left
-some files of the package in `node_modules`. A
-new tarball costs two upstream requests, or three where the mirror has no
-document for a single version. A document is fetched whole again after each
-`ttl` ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)); the
-full one of `npm` had 26 MB, and the largest found had 79 MB, which needs a
-quota of 1.3 GiB.
+some files of the package in `node_modules`. A new tarball costs two upstream
+requests, or three where the mirror has no document for a single version. Those
+documents are read before the fill's own time limit starts, each within the
+limit of one body, so a mirror that sends them slowly holds one of the
+upstream's places for that long. A mirror that answers the request for a single
+version with a 200 that is no JSON object serves no tarball. A document is
+fetched whole again after each `ttl`
+([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)); the full one
+of `npm` had 26 MB, and the largest found had 79 MB, which needs a quota of
+2 GiB. While a refresh ends in a refused document, the stored copy is not
+served ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
 
 After a change of `publicUrl`, stored documents keep the old links until their
 `ttl` is over, or `maxStale` while the upstream is down;
 [operations](operations.md) says how to drop them. When a package is removed
 upstream, only the representation that was asked for is forgotten; the other
 follows with its next request, and tarballs stay as release files do. A lockfile
-from elsewhere that names a file without its version gets a 404. `npm install`
+from elsewhere that names a file without its version gets a 404. npm writes the
+links of a document into its lockfile, so `npm ci` with it failed where nucleus
+could not be reached, also with the public registry configured; with
+`omit-lockfile-registry-resolved` npm wrote no links and the lockfile worked
+with either, and pnpm's lockfile held none. `npm install`
 skips its audit without a message, `npm audit` and `pnpm audit` fail, and the
 registry's signing keys, its search and its dist-tags are not served. Nor is
 the document of a single version: with `minimumReleaseAge` at 0, `pnpm add` of
 a package without a version asks for `<name>/latest` and fails. With a version,
 a range or a tag, and with its default setting, it does not ask.
 
-A package with one version outside the grammar is not served at all. None of
-34,895 versions in 66 documents was, and none of the 472 packages that the run
-by hand installed was refused. A name in a document that holds half of a
-surrogate pair fails the document too, since the JSON library refuses it
-(jackson-core 2.21.10). A refused document is not marked as a security event
-yet ([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+The document of a package that links one version outside the grammar is
+refused, so nothing new can be installed of it; the tarballs of its other
+versions are still served. None of 34,895 versions in 66 documents was outside
+it, and none of the 472 packages whose documents the run by hand fetched was
+refused. A name in a document that holds half of a surrogate pair fails the
+document too, since the JSON library refuses it (jackson-core 2.21.10). A
+refused document is not marked as a security event yet
+([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+
+The rewrite keeps a client at nucleus only while the upstream means well. A
+package can name a dependency by a URL or a git repository, which npm fetches
+by itself. Run against documents made for it, npm 10.9.9 also downloaded from a
+foreign link in a `versions` that is an array, in the `_resolved` of a version
+without `dist`, and in `policyRestrictions`, none of which is rewritten;
+pnpm 12.30.1 followed none of the three. They stay open, since closing them
+would leave what a dependency by URL gives: only a network that leaves the
+clients no other way out prevents such a download.
 
 A repository that needs a token takes it as the password of a Basic login
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
-which both clients send for
-`_auth`, or for `username` with `_password`. The `_authToken` of npm's own
-documentation is sent as `Bearer` and gets a 401.
+which both clients send for `_auth`, or for `username` with `_password`. The
+`_authToken` of npm's own documentation is sent as `Bearer` and gets a 401.
 
 **Premise:** npm and pnpm ask for a tarball under the link in the document, or
 under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
