@@ -108,12 +108,11 @@ you change the configuration.
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
   `.sha1` and `.md5` count.
 - **A document that was refused:** the line names a `RefusedDocumentException`
-  and what the document exceeded, or says "XML that is not well-formed". For
-  Maven it is a `maven-metadata.xml` that is no XML, is cut off, has a DOCTYPE
-  or exceeds a limit: mostly a web page that a mirror, or something on the way
-  to it, sent with a 200. The line names that mirror's host. Clients get a 502
-  and keep their own copy. Fetch the file from the mirror yourself to see it.
-  No setting raises a limit.
+  and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
+  off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
+  something on the way to it, sent with a 200. The line names that mirror's
+  host. Clients get a 502 and keep their own copy. Fetch the file from the
+  mirror yourself to see it. No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -274,9 +273,9 @@ Compare each digest with the publisher's. The list holds the one on record, so
 for a wrong artifact it is the wrong one. Accept the publisher's as above,
 delete the wrong file from the clients' local repositories and caches, and
 rebuild what was built with it. A path that the publisher does not have at all
-is the mirror's invention: its `maven-metadata.xml` could list versions and
-snapshot builds that were never published, and version ranges and snapshots
-pick those. Accept nothing for such a path.
+can be the mirror's invention: its `maven-metadata.xml` could list versions
+and snapshot builds that were never published, and version ranges and
+snapshots pick those. Accept nothing for such a path.
 
 ## Tokens for clients
 
@@ -377,11 +376,11 @@ after that at most once an hour, so not for every document.
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
 
-No other failure leads to the copy, such as a 401 or 403, a document that was
-refused, or one without a checksum that fits: clients get a 502, and a line that
-starts with "No content" or "Security event" says why. If that answer takes
-longer than five seconds, clients get the copy and only the line tells. After a
-401 or 403, check the login of that upstream.
+A 401 or 403, a document that was refused, or one without a checksum that fits
+does not lead to the copy: clients get a 502, and a line that starts with "No
+content" or "Security event" says why. If that answer takes longer than five
+seconds, clients get the copy and only the line tells. After a 401 or 403,
+check the login of that upstream.
 
 ## Backup
 

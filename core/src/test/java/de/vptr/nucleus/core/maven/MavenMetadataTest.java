@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -43,8 +44,8 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 class MavenMetadataTest {
 
     static final String DOCUMENT = "<?xml version=\"1.0\"?>\n<metadata><groupId>g</groupId></metadata>\n";
-    /** No more than a small body: a mirror then gets a minute for it, not the time of a fill. */
-    private static final int LARGEST = UpstreamClient.SMALL_BODY;
+    /** The most that metadata may hold. Written out here because the number is part of the contract. */
+    private static final int LARGEST = 1 << 20;
 
     @ParameterizedTest
     @ValueSource(strings = { "", ".md5", ".sha1", ".sha256", ".sha384", ".sha512" })
@@ -136,9 +137,13 @@ class MavenMetadataTest {
         }
     }
 
-    /** The limit on artifacts, 1 byte here, is none for metadata. */
+    /**
+     * The limit on artifacts, 1 byte here, is none for metadata. Its own is no more than a small body, for which a
+     * mirror gets a minute and not the time of a fill.
+     */
     @Test
     void limitsMetadata() throws Exception {
+        assertTrue(LARGEST <= UpstreamClient.SMALL_BODY);
         final var largest = "<metadata/>" + " ".repeat(LARGEST - "<metadata/>".length());
         try (var server = serving(Map.of("/" + METADATA, file(largest), "/g/maven-metadata.xml", file(largest + " ")));
                 var repository = repository(server, 1)) {

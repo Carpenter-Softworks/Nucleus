@@ -1483,8 +1483,8 @@ Its text names the reason, a limit where one was passed, and never quotes the
 document. For limits that the JDK's XML reader checks, only the code in its
 message is read, since the text around it quotes the document and is in the
 language of the machine. `FillLog` still withholds the messages of the
-libraries, those of the JDK's ZIP reader included. Jackson's own limits get
-their names with the first adapter that reads JSON
+libraries, a `ZipException` of the JDK's ZIP reader included. Jackson's own
+limits get their names with the first adapter that reads JSON
 ([#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16)). For bytes
 that are invalid in a document's encoding the JDK also writes a line to stderr,
 which an `XMLReporter` does not stop; it names the byte and quotes no text. An
@@ -1525,8 +1525,7 @@ Decision:
   names is thus downloaded before it is refused; a denied path is refused before
   any request.
 - **Its checksum files** are not fetched for clients. nucleus computes them from
-  the metadata it has stored, so a checksum fits the copy that is stored when it
-  is asked for.
+  the metadata it has stored.
 - **Timestamped snapshot files** are treated as release artifacts: checked the
   same way, never asked for again while stored, and with their first use
   recorded. Which build is the current one stands in the metadata.
@@ -1576,12 +1575,13 @@ names are not supported. A deny rule that names only a checksum file of metadata
 has no effect: the rule for the metadata covers both. Maven 4 and Gradle were
 not measured.
 
-If the copy is replaced between a client's request for the document and the one
-for its checksum, the two do not fit, and Maven asks for both once more.
-Metadata that is damaged on disk at the same size gets checksums that fit the
-damaged bytes, so the client's own check does not notice it either. Every
-request for a checksum file reads the stored metadata whole, a HEAD too, and a
-fill that such a HEAD started goes on after the client has left
+If the copy is replaced after a client got the document and before it gets the
+checksum, the two do not fit, and Maven asks for both once more. Metadata that
+is damaged on disk at the same size gets checksums that fit the damaged bytes,
+so the client's own check does not notice it either. Every request for a
+checksum file reads the stored metadata whole, a HEAD too, and a fill that such
+a HEAD started goes on after the client has left, unlike other fills that only
+a HEAD asked for
 ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). Metadata is
 the first content of an adapter that can be stale, so what
 [ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)
