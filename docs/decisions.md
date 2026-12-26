@@ -1491,8 +1491,9 @@ refused content
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 No stale copy stands in for a download that the interrupt ended. Fills run on
 `StoreThreads`, and the lock is freed only if none of these threads is left.
-Otherwise it goes with the process. So no order in which Quarkus ends things can
-free it too early.
+Otherwise it goes with the process, and nucleus keeps a reference to its file
+until then, since a garbage collection frees a lock that nothing refers to. So
+no order in which Quarkus ends things can free it too early.
 
 Rejected:
 
@@ -1518,8 +1519,10 @@ go out one after another, and one that meets an fsync returns only after it. A
 fill that gets its interrupt late for that reason, or that does not notice it,
 such as one waiting for DNS, delays the stop by up to five seconds. One whose
 interrupt has not come by then goes on, and if a request of it fails as the
-connections close, the log blames the upstream. An interrupted publication can
-leave a file without an entry, which the next start deletes. PostgreSQL can
+connections close, the log blames the upstream. A lock that was left to the
+process fails a second start in the same JVM, which only dev mode and tests
+make, and that failure frees it for other processes. An interrupted publication
+can leave a file without an entry, which the next start deletes. PostgreSQL can
 still carry out a statement that the interrupt ended for nucleus, also after the
 lock is free: an entry without its file counts as a miss
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).

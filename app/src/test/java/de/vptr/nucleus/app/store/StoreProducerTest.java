@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.ref.WeakReference;
 import java.net.URI;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
@@ -150,22 +151,26 @@ class StoreProducerTest {
         assertDoesNotThrow(() -> this.open(MIB));
     }
 
-    /** As at a stop: the fills are interrupted, and one that does not end by the limit keeps the lock. */
+    /**
+     * As at a stop: the fills are interrupted, and one that does not end by the limit keeps the lock, also once the
+     * producer is gone and collected. The lock then stays until this JVM ends.
+     */
     @Test
+    @Timeout(40)
+    @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly") // a collection is what must not free the lock
     void lockStaysWithFillThatDoesNotEnd() throws Exception {
-        final var threads = new StoreThreads(Duration.ofMillis(100));
-        this.producer = new StoreProducer(threads);
-        this.producer.store(this.config(this.root, MIB), this.index);
         final var end = new CompletableFuture<Void>();
-        // Ignores the interrupt.
-        threads.execute(end::join);
         try {
-            threads.end();
-            this.producer.release();
-            this.assertLocked();
+            final var producer = this.stopWithFill(end);
+            while (!producer.refersTo(null)) {
+                System.gc();
+            }
+            final var other = this.holder();
+            other.getOutputStream().close();
+            final var said = new String(other.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(said.contains(LockHolder.REFUSED), said);
         } finally {
             end.complete(null);
-            threads.end();
         }
     }
 
@@ -175,9 +180,7 @@ class StoreProducerTest {
         final var leftover = this.root.resolve("staging").resolve(UUID.randomUUID().toString());
         Files.createDirectory(leftover.getParent());
         Files.createFile(leftover);
-        final var holder = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(),
-                "-Dorg.jboss.logging.provider=jdk", "-cp", System.getProperty("java.class.path"),
-                LockHolder.class.getName(), this.root.resolve("lock").toString()).redirectErrorStream(true).start();
+        final var holder = this.holder();
         try {
             final var held = CompletableFuture
                     .supplyAsync(() -> holder.inputReader().lines().anyMatch(line -> line.endsWith(LockHolder.LOCKED)));
@@ -229,6 +232,24 @@ class StoreProducerTest {
         IndexTables.empty(this.dataSource);
         assertDoesNotThrow(() -> this.open(MIB));
         refused.release();
+    }
+
+    /** Stops a store with a fill that ignores the interrupt until the given end, and keeps nothing of its producer. */
+    private WeakReference<StoreProducer> stopWithFill(final CompletableFuture<Void> end) throws Exception {
+        final var threads = new StoreThreads(Duration.ofMillis(100));
+        final var stopped = new StoreProducer(threads);
+        stopped.store(this.config(this.root, MIB), this.index);
+        threads.execute(end::join);
+        threads.end();
+        stopped.release();
+        return new WeakReference<>(stopped);
+    }
+
+    /** Another process that tries to lock the store's directory. */
+    private Process holder() throws IOException {
+        return new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(),
+                "-Dorg.jboss.logging.provider=jdk", "-cp", System.getProperty("java.class.path"),
+                LockHolder.class.getName(), this.root.resolve("lock").toString()).redirectErrorStream(true).start();
     }
 
     /** The failed attempt frees the lock for other processes, so a test that needs them kept out calls this last. */
