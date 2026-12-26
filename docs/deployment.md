@@ -286,26 +286,23 @@ What the proxy does with content, such as cut-off downloads and ranges, has
 ## Check content through the proxy
 
 These checks are for the files in `deploy/`: run them after a change to the
-Caddyfile, to `compose.yaml` or to the `Dockerfile`. They say nothing about a
-proxy of your own. They start a stack of their own, the compose project
-`nucleus-check`, from those files and the application as `make install` left
-it. Its upstream is a program that misbehaves on purpose. They leave your
-installation alone, but they need port 443 on 127.0.0.1. A proxy that listens on
-every address of this machine holds that port, as an installation without
-`PROXY_ADDRESS` does: stop it for the time.
+Caddyfile, to `compose.yaml` or to the `Dockerfile`, and after a devkit bump.
+They say nothing about a proxy of your own. They start a stack of their own, the
+compose project `nucleus-check`, from those files and the application as
+`make install` left it. Its upstream is a program that misbehaves on purpose.
+They leave your installation alone, but they need port 443 on 127.0.0.1. A proxy
+that listens on every address of this machine holds that port, as an
+installation without `PROXY_ADDRESS` does: stop it for the time.
 
 They also need `javac` of JDK 25, OpenSSL 3, a `curl` with HTTP/2, and half a
 gigabyte under `deploy/checks/work/`. In the top directory of the checkout:
 
 ```sh
-for mode in baseline encode; do
-  deploy/checks/up.sh $mode &&
-    deploy/checks/checks.sh $mode
-done
-deploy/checks/down.sh
+deploy/checks/up.sh baseline &&
+  deploy/checks/checks.sh baseline
 ```
 
-Each mode takes about five minutes, and `checks.sh` ends with one line for each
+This takes about five minutes, and `checks.sh` ends with one line for each
 check. With `baseline`, the Caddyfile as it is, every line has to say `PASS`:
 
 - `start`: the stack is healthy, an unknown host gets a 421, a `.jar` and a
@@ -323,6 +320,14 @@ check. With `baseline`, the Caddyfile as it is, every line has to say `PASS`:
   does not try.
 - `busy`: nucleus's 503 with `Retry-After` reaches the client.
 
+Then run the control, which takes as long, and remove the stack:
+
+```sh
+deploy/checks/up.sh encode &&
+  deploy/checks/checks.sh encode
+deploy/checks/down.sh
+```
+
 `encode` is a control and not a setting to use: it adds `encode gzip zstd` to
 the Caddyfile of that stack alone. `wrong` and `short` then have to say `FAIL`,
 for a `.pom` over HTTP/1.0 with `--compressed`: the proxy compresses it and
@@ -331,11 +336,12 @@ lines still say `PASS`. This shows that these two checks notice, and it is why
 the Caddyfile does not compress.
 
 For a line that says something else, the headers and bodies of every request are
-in `deploy/checks/work/runs/`, and what the services printed is beside it, in
-`services-baseline.log` and `services-encode.log`. `down.sh` removes the stack
-with its volumes and images. `deploy/checks/work/` stays, with a throwaway key
-and the password of a database that is gone: delete it once you have read what
-you need.
+in `deploy/checks/work/runs/`, and what the services printed is beside it: in
+`services-baseline.log` and `services-encode.log`, or in
+`services-unfinished.log` after a start that failed. `down.sh` removes the stack
+with its volumes and the two images that it built. `deploy/checks/work/` stays,
+with a throwaway key and the password of a database that is gone: delete it once
+you have read what you need.
 
 Tried on 2026-12-26 with Caddy 2.11.9 and curl 8.14.1: `baseline` passed, and
 `encode` failed in just that way.
@@ -370,7 +376,8 @@ git pull &&
 ```
 
 Then run the [checks](#check-the-installation), and after a change to a file in
-`deploy/` those of [content](#check-content-through-the-proxy) too.
+`deploy/` or a devkit bump those of
+[content](#check-content-through-the-proxy) too.
 
 Compose stops the old nucleus, which breaks off running downloads, before it
 starts the new one. Migrations of the database only go forward. So to return to

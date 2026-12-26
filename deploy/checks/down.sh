@@ -3,7 +3,7 @@
 # images that compose built for it. What is under work/ stays.
 # Usage: deploy/checks/down.sh
 set -euo pipefail
-unset CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+unset CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
 W=$(cd "$(dirname "$0")" && pwd)/work
 run() { printf '+' >&2; printf ' %q' "$@" >&2; echo >&2; "$@"; }
 dc() { run docker compose -p nucleus-check "$@"; }

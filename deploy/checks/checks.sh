@@ -5,12 +5,13 @@
 # keeps nothing), range (ranges while content arrives), silence (nothing arrives for long), busy
 # (nucleus's 503 arrives). Saved bodies and headers: work/runs/<mode>/.
 # Exits 0 if all pass, 1 if any check fails, 2 if the stack is not the one that up.sh made for this
-# mode. In mode encode, 1 is the good result if the FAIL lines are those of wrong and short alone: read
-# them. No set -e: a FAIL never ends the run.
+# mode, or if a file that it was made from changed since. In mode encode, 1 is the good result if the
+# FAIL lines are those of wrong and short alone and name only ".pom --http1.0 --compressed": read them.
+# No set -e: a FAIL never ends the run.
 set -uo pipefail
 mode=${1:-}
 [[ $mode == baseline || $mode == encode ]] || { echo "usage: $0 <baseline|encode>" >&2; exit 2; }
-unset CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+unset CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
 # R: this directory. W: all that up.sh generated. D: the copy of deploy/ that compose works in.
 R=$(cd "$(dirname "$0")" && pwd)
 W=$R/work
@@ -29,10 +30,10 @@ dc() { (cd "$D" && docker compose -p nucleus-check "$@"); }
 # up.sh writes the mode as its last step, and down.sh removes it.
 [[ -f $W/mode && $(<"$W/mode") == "$mode" ]] ||
   { echo "the stack is not the one for $mode: run up.sh $mode" >&2; exit 2; }
-# The stack is of the files as up.sh found them. In mode encode its Caddyfile differs on purpose.
-for f in compose.yaml Dockerfile Caddyfile; do
-  [[ $mode == encode && $f == Caddyfile ]] || cmp -s "$R/../$f" "$D/$f" ||
-    { echo "deploy/$f changed since up.sh: run up.sh $mode" >&2; exit 2; }
+# The stack is of the files as up.sh found them: none of them is newer than its start.
+for f in deploy/compose.yaml deploy/Dockerfile deploy/Caddyfile deploy/checks/Upstream.java \
+  app/target/quarkus-app/quarkus-run.jar; do
+  [[ ! $R/../../$f -nt $W/started ]] || { echo "$f changed since up.sh: run up.sh $mode" >&2; exit 2; }
 done
 # Only now: a call that cannot measure leaves the last run as it was.
 rm -rf "$OUT"
@@ -105,8 +106,8 @@ verdict() {
 # matrix <kind> <runs>, for the check of that name. Every run has to be a cut-off or a refusal. A
 # cut-off is a 200 that curl ends with its error 18 (closed before the declared length), 56 (the
 # connection broke) or 92 (a stream error of HTTP/2). A refusal is a 502 without content: nucleus sends
-# it when the download failed before it had sent anything. Every combination needs a cut-off, or it has
-# measured nothing.
+# it when the download failed before it had sent anything, and the proxy when nucleus gives no answer.
+# Every combination needs a cut-off, or it has measured nothing.
 matrix() {
   local kind=$1 runs=$2 ver comp ext i flags key p what total=0
   for ver in --http2 --http1.1 --http1.0; do
@@ -174,6 +175,8 @@ for ext in jar pom; do
 done
 # What the proxy does tells the mode, not a file: it compresses in mode encode alone.
 req start-encoding --http2 -m 60 --compressed "$BASE$(path "good-$TAG" pom)"
+eq "a compressed .pom curl exit" 0 "$RC"
+eq "a compressed .pom status" 200 "$CODE"
 eq "a compressed .pom:" "$([[ $mode == encode ]] && echo yes || echo no)" \
   "$([[ -n $(header content-encoding) ]] && echo yes || echo no)"
 verdict start "healthy, 404, 421, both good files whole with a matching SHA-1, compressed in encode alone"
@@ -225,6 +228,7 @@ for ext in jar pom; do
   eq "the GET to be running during (a) and (b)" yes "$still"
   echo "  (b) HEAD while arriving:"
   headers "${RANGE_HEADERS[@]}"
+  eq "(b) status" 200 "$CODE"
   has "(b) cache-control" no-store "$(header cache-control)"
   finish $id-a
   echo "  (a) range while arriving:"

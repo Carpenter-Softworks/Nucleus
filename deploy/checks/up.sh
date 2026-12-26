@@ -5,6 +5,7 @@
 # and short have to fail.
 # Every file it makes goes under work/, and compose builds two images. down.sh removes the stack and
 # those images.
+# One checkout at a time: the project's name is fixed, so a start removes the stack of any other.
 # Upstream.java runs in a container, since a host firewall can drop what a container sends to a port
 # of the host itself.
 set -euo pipefail
@@ -12,7 +13,7 @@ mode=${1:-}
 [[ $mode == baseline || $mode == encode ]] || { echo "usage: $0 <baseline|encode>" >&2; exit 2; }
 # The shell's variables would override deploy/.env, or change what cd prints.
 unset PROXY_HOSTS PROXY_TLS PROXY_ADDRESS QUARKUS_DATASOURCE_PASSWORD CDPATH \
-  COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+  COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
 # R: this directory. W: all that is generated. C: the certificates. D: the copy of deploy/ that compose
 # works in.
 R=$(cd "$(dirname "$0")" && pwd)
@@ -28,6 +29,9 @@ app=$repo/app/target/quarkus-app
 [[ -f $app/quarkus-run.jar ]] || { echo "no $app/quarkus-run.jar: run make install first" >&2; exit 1; }
 # Always from nothing: no container, volume or file of an earlier run decides what is measured.
 run "$R/down.sh"
+# Before the first file is read: checks.sh takes a file that is newer than this one for changed since.
+run mkdir -p "$W"
+: >"$W/started"
 
 # A throwaway CA and a server certificate for upstream.test, new at every run. The CA's key is not kept.
 run rm -rf "$C"
