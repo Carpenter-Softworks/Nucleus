@@ -1485,13 +1485,14 @@ Context: a lock keeps a second nucleus out of the store directory
 nucleus freed it while downloads could still run. Another one that started at
 that moment took their files for leftovers of a crash and deleted them.
 
-Decision: a stop breaks off every download at once and waits up to five seconds
+Decision: a stop interrupts the running downloads and waits up to five seconds
 for their threads. Clients see a connection that closes too early, as with
 refused content
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
-No stale copy stands in. Fills run on `StoreThreads`, and the lock is freed only
-if none of these threads is left. Otherwise it goes with the process. So no
-order in which Quarkus ends things can free it too early.
+No stale copy stands in for a download that the interrupt ended. Fills run on
+`StoreThreads`, and the lock is freed only if none of these threads is left.
+Otherwise it goes with the process. So no order in which Quarkus ends things can
+free it too early.
 
 Rejected:
 
@@ -1505,18 +1506,27 @@ Rejected:
   database and the connections close under them, and the log would blame those.
   A restart within one JVM, as in tests, would find the store locked.
 - **A lock that `BlobStore` frees with the last content being written.** It
-  covers writers of every kind, but there is only one.
+  covers writers of every kind, but once the store is open there is only one.
 - **An order among beans.** Quarkus promises none.
 - **A setting for the five seconds.** Nothing is lost when they are over.
 
 Consequences: a restart fails builds that are downloading, and what had arrived
-is fetched again. Each such download is logged, with the index as the reason if
-a statement was interrupted. A fill that does not notice the interrupt, such as
-one waiting for DNS, delays the stop by five seconds. An interrupted publication
-can leave a file without an entry, which the next start deletes. A recorded
-first use stays. Quarkus sets no limit on the stop as a whole; if it hangs,
-Docker kills the process, which is safe like a crash.
+is fetched again. A fill that the interrupt ended is logged with it, or with the
+index as the reason if a statement was interrupted. A download from a stored
+file leaves no line, nor does a fill that was given up while it waited for a
+place. The interrupts go out one after another, and one that meets an fsync
+returns only after it. A fill that gets its interrupt late for that reason, or
+that does not notice it, such as one waiting for DNS, delays the stop by up to
+five seconds; if it goes on, it fails when the connections close under it, and
+the log then blames the upstream. An interrupted publication can leave a file
+without an entry, which the next start deletes. PostgreSQL can still carry out a
+statement that the interrupt ended for nucleus, also after the lock is free: an
+entry without its file counts as a miss
+([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
+A recorded first use stays. Quarkus sets no limit on the stop as a whole; if it
+hangs, Docker kills the process, which is safe like a crash.
 
-**Premise:** only fills write into the store or remove index entries.
+**Premise:** once the store is open, only fills write into it or remove index
+entries.
 **Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
 the lock into `BlobStore`.

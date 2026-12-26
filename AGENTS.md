@@ -54,10 +54,12 @@ content in the shared test database, or opens a `BlobStore` on it, empties
 run can be refused. If it stores into the configured directory, it deletes those
 files too, or every start with a new database is refused.
 
-Fills run on `StoreThreads`, and nothing else may write into the store: its lock
-is freed only once none of these threads is left (ADR-33). A stop interrupts
-them. So what an adapter does in `ContentSource.fetch` ends soon after an
-interrupt, with every thread it started. A format's bean closes its clients in
+Fills run on `StoreThreads`, and once the store is open nothing else may write
+into it: its lock is freed only once none of these threads is left (ADR-33). A
+stop interrupts them. So what an adapter does in `ContentSource.fetch`, and the
+body it returns, end soon after an interrupt, with every thread they started,
+and not as an `UpstreamUnavailableException` or a `BrokenBodyException`, which
+would let a stale copy stand in. A format's bean closes its clients in
 `@PreDestroy` and does nothing else about the stop.
 
 ## Responses
