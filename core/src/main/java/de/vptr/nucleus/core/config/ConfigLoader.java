@@ -135,9 +135,10 @@ public final class ConfigLoader {
     }
 
     private static Upstream upstream(final YamlNode node, final Map<String, String> environment) {
-        node.only("url", "credentials", "allowedHosts", "privateAddresses", "caFile");
+        node.only("url", "credentials", "credentialPaths", "allowedHosts", "privateAddresses", "caFile");
         final var url = url(node.get("url"));
         return new Upstream(url, node.find("credentials").map(found -> credentials(found, environment)),
+                CredentialPaths.of(node),
                 node.find("allowedHosts")
                         .map(hosts -> hosts.list().stream().map(ConfigLoader::allowedHost).collect(Collectors.toSet()))
                         .orElseGet(() -> DownloadHosts.of(url.getHost())),

@@ -109,7 +109,7 @@ class StaleFillTest {
         /** Only the client can make this exception, so it is asked for a URL that it refuses before connecting. */
         private static IOException denied() throws GeneralSecurityException, IOException {
             final var upstream = new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(),
-                    List.of(), List.of());
+                    Set.of(), List.of(), List.of());
             try (var client = new UpstreamClient(upstream, (host, cause) -> {
             }, Duration.ofMinutes(1))) {
                 return assertThrows(FetchDeniedException.class,

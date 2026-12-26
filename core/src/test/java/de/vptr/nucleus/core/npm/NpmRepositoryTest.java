@@ -422,7 +422,7 @@ class NpmRepositoryTest {
             final var elsewhere = new ConcurrentHashMap<String, String>();
             try (var other = serving(elsewhere);
                     var origin = serving(files);
-                    var repository = loggingIn(origin, other)) {
+                    var repository = loggingIn(origin, "/", Set.of(), Set.of("localhost:" + other.port()))) {
                 final var path = "version".equals(kind) ? SINGLE : LISTING;
                 final var document = file("version".equals(kind) ? single(right(origin)) : listing(right(origin)));
                 if (redirected) {
@@ -446,11 +446,32 @@ class NpmRepositoryTest {
             }
         }
 
-        private static NpmRepository loggingIn(final TestUpstream origin, final TestUpstream other)
+        /** The upstream is at {@code /registry/}, the tarball that its document names at {@link #FILE}. */
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void goesWithLinkOutsideTheUrlsPathOnlyIfItsPathIsListed(final boolean listed) throws Exception {
+            final var files = new ConcurrentHashMap<String, String>();
+            try (var origin = serving(files);
+                    var repository = loggingIn(origin, "/registry/", listed ? Set.of("/files/") : Set.of(), Set.of())) {
+                files.put("/registry" + SINGLE, file(single(right(origin))));
+                files.put(FILE, file(CONTENT));
+
+                try (var response = repository.source(TARBALL).fetch()) {
+                    assertEquals(CONTENT, text(response));
+                }
+
+                assertEquals(FILE, requested(origin.requests().getLast()));
+                assertEquals(listed, origin.requests().getLast().contains("Authorization:"));
+                assertTrue(origin.requests().getFirst().contains("Authorization:"));
+            }
+        }
+
+        private static NpmRepository loggingIn(final TestUpstream origin, final String path,
+                final Set<String> credentialPaths, final Set<String> allowedHosts)
                 throws GeneralSecurityException, IOException {
-            final var plain = TestUpstream.upstream(origin.url("localhost", "/"));
+            final var plain = TestUpstream.upstream(origin.url("localhost", path));
             final var upstream = new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"))),
-                    Set.of("localhost:" + other.port()), plain.privateAddresses(), plain.authorities());
+                    credentialPaths, allowedHosts, plain.privateAddresses(), plain.authorities());
             return new NpmRepository(new Repository("npm", Format.NPM, URI.create(PUBLIC_URL),
                     Set.of(Repository.ANONYMOUS), List.of(upstream), Optional.empty(), FRESHNESS, Set.of()), 10_000,
                     (host, cause) -> {

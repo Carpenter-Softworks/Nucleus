@@ -205,20 +205,20 @@ public final class TestUpstream implements Closeable {
 
     /** An upstream that may be reached on the loopback address and trusts this server's certificate. */
     public static Upstream upstream(final URI url) {
-        return new Upstream(url, Optional.empty(), Set.of(), loopback(), List.of(certificate()));
+        return new Upstream(url, Optional.empty(), Set.of(), Set.of(), loopback(), List.of(certificate()));
     }
 
     /** An upstream at {@code up.test} on the first server, with the second server as {@code cdn.test}. */
     static Upstream upstream(final TestUpstream origin, final TestUpstream cdn,
             final Optional<Credentials> credentials) {
-        return new Upstream(origin.url("up.test", "/"), credentials, Set.of("cdn.test:" + cdn.port()), loopback(),
-                List.of(certificate()));
+        return new Upstream(origin.url("up.test", "/"), credentials, Set.of(), Set.of("cdn.test:" + cdn.port()),
+                loopback(), List.of(certificate()));
     }
 
     /** An upstream with a login, for tests that send nothing to it. */
     public static Upstream loggingIn(final String url, final String user, final String password) {
         return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
-                List.of(), List.of());
+                Set.of(), List.of(), List.of());
     }
 
     /** A client of this upstream whose names all lead to the loopback address. */

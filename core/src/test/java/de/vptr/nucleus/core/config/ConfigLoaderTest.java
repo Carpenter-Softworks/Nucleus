@@ -96,6 +96,10 @@ class ConfigLoaderTest {
             "must be an https URL with a valid host, without a final dot, and a valid port";
     private static final String BAD_HOST = ":7: repositories.npm.upstreams[0].allowedHosts[0]: "
             + "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    private static final String PATHS_KEY = ":7: repositories.npm.upstreams[0].credentialPaths: ";
+    private static final String BAD_CREDENTIAL_PATH = ":7: repositories.npm.upstreams[0].credentialPaths[0]: "
+            + "must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash and without an "
+            + "empty or a dot segment, a space, an invisible character or any of %;?#\\";
     /** One character more than a label of a host may have. */
     private static final String LONG_LABEL = "a".repeat(64);
     private static final String BAD_RANGE = ":7: repositories.npm.upstreams[0].privateAddresses[0]: ";
@@ -239,6 +243,32 @@ class ConfigLoaderTest {
                 arguments(withHost("files example.org"), BAD_HOST), arguments(withHost("files.example.org "), BAD_HOST),
                 arguments(withHost("files.example.org?a=b"), BAD_HOST),
                 arguments(withHost("files_1.example.org"), BAD_HOST), arguments(withHost("[fe80::1%25eth0]"), BAD_HOST),
+
+                // Paths for the login
+                arguments(withKey("credentialPaths: /files/"), PATHS_KEY + "must be a list"),
+                arguments(withKey("credentialPaths: []"), PATHS_KEY + "must not be empty"),
+                arguments(with("credentials:\n          username: bob\n          password: {env: TOKEN}",
+                        "credentialPaths: [/files/]"), PATHS_KEY + "is of use only with credentials"),
+                arguments(withCredentialPath(""),
+                        ":7: repositories.npm.upstreams[0].credentialPaths[0]: must not be empty"),
+                arguments(withCredentialPath("api/v4/"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a "), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/ü"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a%2F"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a;b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a?b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a#b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a\\b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("//"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a//b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a//"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/./a"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a/./b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a/."), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/../a"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a/../b"), BAD_CREDENTIAL_PATH),
+                arguments(withCredentialPath("/a/.."), BAD_CREDENTIAL_PATH),
 
                 // Private address ranges
                 arguments(withRange("192.168.1.0"), BAD_RANGE + NOT_A_RANGE),
@@ -584,6 +614,8 @@ class ConfigLoaderTest {
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
         final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
                 "[hunter2:x]", "[[hunter2]]").map(value -> withKey("allowedHosts: " + value));
+        final var paths = Stream.of("hunter2", "[hunter2]", "['/hunter2 x']", "[/hunter2?]", "[/a/../hunter2]",
+                "[[/hunter2]]", "{hunter2: x}").map(value -> withKey("credentialPaths: " + value));
         final var ranges = Stream.of("hunter2", "[hunter2]", "[hunter2/8]", "[10.0.0.0/hunter2]", "[[hunter2]]")
                 .map(value -> withKey("privateAddresses: " + value));
         final var authorities = Stream.of("hunter2", "/hunter2", "\"/hunter2\\0\"", "[hunter2]")
@@ -602,8 +634,8 @@ class ConfigLoaderTest {
                 Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
                         .map(value -> withRepositoryKey("deniedPaths: " + value)));
         return Stream
-                .of(tokens, denied, hosts, ranges, authorities, passwords.map(password -> with(PASSWORD, password)),
-                        credentials, store, freshness,
+                .of(tokens, denied, hosts, paths, ranges, authorities,
+                        passwords.map(password -> with(PASSWORD, password)), credentials, store, freshness,
                         urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
@@ -675,6 +707,23 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void namesNoCredentialPathsByDefault() throws IOException {
+        assertEquals(Set.of(), upstreamOf(this.load(VALID)).credentialPaths());
+    }
+
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '"', textBlock = """
+            "[/api/v4/projects/, /files]", /api/v4/projects/ /files/
+            "[/files, /files/]",           /files/
+            "[/]",                         /
+            "['/.a/..b/c..']",             /.a/..b/c../
+            """)
+    void storesCredentialPathsWithTrailingSlash(final String written, final String stored) throws IOException {
+        assertEquals(Set.of(stored.split(" ")),
+                upstreamOf(this.load(withKey("credentialPaths: " + written))).credentialPaths());
+    }
+
+    @Test
     void permitsNothingPrivateByDefault() throws IOException {
         final var upstream = upstreamOf(this.load(VALID));
         assertEquals(List.of(), upstream.privateAddresses());
@@ -702,25 +751,28 @@ class ConfigLoaderTest {
 
     @Test
     void loadsExample() {
-        final var config =
-                ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"), Map.of("DOCKERHUB_TOKEN", "hunter2"));
-        assertEquals(List.of("maven", "npm", "pypi", "dockerhub", "ghcr", "quay", "k8s", "internal"),
+        final var config = ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"),
+                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter2"));
+        assertEquals(List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "internal"),
                 config.repositories().stream().map(Repository::name).toList());
         final var maven = config.repositories().getFirst();
         assertEquals(Format.MAVEN, maven.format());
         assertEquals(List.of("https://repo.maven.apache.org/maven2/", "https://maven-mirror.example.net/maven2/"),
                 maven.upstreams().stream().map(upstream -> upstream.url().toString()).toList());
         assertTrue(maven.upstreams().getFirst().credentials().isEmpty());
-        final var login = config.repositories().get(3).upstreams().getFirst().credentials().orElseThrow();
+        final var login = config.repositories().get(4).upstreams().getFirst().credentials().orElseThrow();
         assertEquals("example-user", login.username());
         assertEquals("hunter2", login.password().reveal());
+        assertEquals(Set.of("/api/v4/projects/"),
+                config.repositories().get(2).upstreams().getFirst().credentialPaths());
         final var internal = config.repositories().getLast().upstreams().getFirst();
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
-        assertEquals(List.of("anonymous", "anonymous", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "ci"),
+        assertEquals(
+                List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
         assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());
@@ -749,6 +801,10 @@ class ConfigLoaderTest {
 
     private static String withHost(final String host) {
         return withKey("allowedHosts: ['" + host + "']");
+    }
+
+    private static String withCredentialPath(final String path) {
+        return withKey("credentialPaths: ['" + path + "']");
     }
 
     private static String withRange(final String range) {

@@ -112,8 +112,8 @@ class UpstreamRedirectTest {
     @ParameterizedTest
     @ValueSource(strings = { "https://cdn.test/", "HTTPS://CDN.Test:443/", "https://up.test/" })
     void admitsHostInAnyCase(final String url) throws IOException, GeneralSecurityException {
-        final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of("cdn.test"),
-                List.of(), List.of());
+        final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of(),
+                Set.of("cdn.test"), List.of(), List.of());
         try (var client = new UpstreamClient(upstream, IGNORE, host -> {
             throw new UnknownHostException(host);
         }, LONG)) {
@@ -179,8 +179,8 @@ class UpstreamRedirectTest {
         try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
                 var origin = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"),
                         TestUpstream.redirect(302, cdn.url(target, "/").toString()));
-                var client = TestUpstream
-                        .clientOf(new Upstream(origin.url("up.test", "/"), LOGIN, Set.of(target + ":" + cdn.port()),
+                var client = TestUpstream.clientOf(
+                        new Upstream(origin.url("up.test", "/"), LOGIN, Set.of(), Set.of(target + ":" + cdn.port()),
                                 TestUpstream.loopback(), List.of(TestUpstream.certificate())));
                 var answer = client.get(origin.url("up.test", "/file"), "*/*", 100)) {
             assertEquals("content", text(answer));

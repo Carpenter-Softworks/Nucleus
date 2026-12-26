@@ -159,7 +159,8 @@ bytes: the fill cannot give such a read up, and a body of that size gets a
 minute. A fill takes everything of one resource from one mirror; a link in that
 mirror's document is fetched with `Mirror.get`, under the client's rules for the
 address, and with the login only if the mirror's own host sent that document
-(`UpstreamAnswer.fromOrigin`, ADR-30).
+(`UpstreamAnswer.fromOrigin`) and the link lies below the mirror's URL or one of
+its `credentialPaths` (ADR-30).
 
 ## Parsing
 

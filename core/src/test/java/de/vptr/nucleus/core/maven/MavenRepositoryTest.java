@@ -461,7 +461,7 @@ class MavenRepositoryTest {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
             // Without the range that would allow the loopback address.
             final var mirror =
-                    new Upstream(allowed.url(), Optional.empty(), Set.of(), List.of(), allowed.authorities());
+                    new Upstream(allowed.url(), Optional.empty(), Set.of(), Set.of(), List.of(), allowed.authorities());
             try (var repository = repository(List.of(mirror), 1000, FRESHNESS,
                     (host, cause) -> refused.add(host + " " + cause.getClass().getSimpleName()))) {
                 assertThrows(IOException.class, () -> repository.source(ARTIFACT).fetch());
@@ -486,8 +486,8 @@ class MavenRepositoryTest {
                             : file(path.endsWith(".sha512") ? hex("SHA-512") : CONTENT));
         })) {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
-            final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of("127.0.0.1:" + server.port()),
-                    allowed.privateAddresses(), allowed.authorities());
+            final var mirror = new Upstream(allowed.url(), Optional.empty(), Set.of(),
+                    Set.of("127.0.0.1:" + server.port()), allowed.privateAddresses(), allowed.authorities());
             try (var repository = repository(List.of(mirror), 1000, FRESHNESS, (host, cause) -> {
                 throw defect;
             })) {

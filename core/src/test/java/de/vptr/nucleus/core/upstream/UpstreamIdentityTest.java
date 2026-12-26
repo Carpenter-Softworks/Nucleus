@@ -17,7 +17,7 @@ import de.vptr.nucleus.core.config.Upstream;
 class UpstreamIdentityTest {
 
     private static Upstream mirror(final String url) {
-        return new Upstream(URI.create(url), Optional.empty(), Set.of(), List.of(), List.of());
+        return new Upstream(URI.create(url), Optional.empty(), Set.of(), Set.of(), List.of(), List.of());
     }
 
     /**
