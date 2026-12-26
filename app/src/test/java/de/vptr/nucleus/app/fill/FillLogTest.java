@@ -26,6 +26,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import java.util.zip.ZipException;
 
 import javax.xml.stream.XMLStreamException;
 
@@ -335,6 +336,9 @@ class FillLogTest {
                 log(new IOException("The metadata", xml)));
         assertEquals("IOException: message withheld, caused by XMLStreamException: message withheld",
                 log(new IOException(xml)));
+        // The JDK's ZIP reader names sizes and checksums that the archive states.
+        assertEquals("ZipException: message withheld",
+                log(new ZipException("invalid entry CRC (expected 0x1 but got 0x2)")));
     }
 
     /** The JDK's own frames come first here, and its cause repeats the address. */

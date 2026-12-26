@@ -222,7 +222,7 @@ public final class FillResponder {
     /** The hex of the content's digest. Reading to the end means that the content is verified. */
     private static byte[] checksum(final BlobReader reader, final DigestAlgorithm algorithm) throws IOException {
         final var digest = algorithm.newMessageDigest();
-        final var buffer = ByteBuffer.allocate(CHUNK);
+        final var buffer = ByteBuffer.allocate((int) Math.min(CHUNK, reader.description().length()));
         while (reader.read(buffer.clear()) >= 0) {
             digest.update(buffer.flip());
         }
