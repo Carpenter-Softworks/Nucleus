@@ -21,9 +21,11 @@ import java.util.regex.Pattern;
  *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, with a plain {@link IOException}
  *            if it grows beyond the limit, and with an {@code InterruptedIOException} if an interrupt of the reading
  *            thread ended the read
+ * @param fromOrigin
+ *            whether the upstream's own host sent it, without a request elsewhere on the way
  */
-public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body)
-        implements Closeable {
+public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body,
+        boolean fromOrigin) implements Closeable {
 
     private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 

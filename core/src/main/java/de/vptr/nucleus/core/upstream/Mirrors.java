@@ -65,11 +65,16 @@ public final class Mirrors implements Closeable {
          * whether the URL may be fetched: it has to be https, at the upstream's own host or one of its
          * {@code allowedHosts}.
          *
+         * @param byOrigin
+         *            whether the mirror's own host sent the document that names the link, see
+         *            {@link UpstreamAnswer#fromOrigin}; only then does the login go with the request
          * @throws FetchDeniedException
          *             for a URL that they refuse
          */
-        public UpstreamAnswer get(final URI url, final String accept, final long maxBytes) throws IOException {
-            return this.client.get(url, accept, maxBytes);
+        public UpstreamAnswer get(final URI url, final String accept, final long maxBytes, final boolean byOrigin)
+                throws IOException {
+            return byOrigin ? this.client.get(url, accept, maxBytes)
+                    : this.client.getWithoutLogin(url, accept, maxBytes);
         }
 
         /** The host of the mirror's URL, with the port if the URL names one. For messages. */

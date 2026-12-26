@@ -100,10 +100,10 @@ public final class NpmRepository implements Closeable {
     }
 
     private UpstreamResponse tarball(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball) throws IOException {
-        final var dist = this.dist(mirror, tarball);
+        final var found = this.dist(mirror, tarball);
         // Both before the download, so that one that cannot be read costs none.
-        final var digests = digests(mirror, dist);
-        final var answer = mirror.get(url(mirror, dist), "*/*", this.largestFile);
+        final var digests = digests(mirror, found.dist());
+        final var answer = mirror.get(url(mirror, found.dist()), "*/*", this.largestFile, found.fromOrigin());
         try {
             UpstreamResponse.requireContent(mirror, answer);
             return new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), digests);
@@ -113,8 +113,12 @@ public final class NpmRepository implements Closeable {
         }
     }
 
+    /** What a document says of a tarball, and whether the mirror's own host sent that document. */
+    private record Found(Dist dist, boolean fromOrigin) {
+    }
+
     /** From the document of the one version, which is small; from that of the package if it cannot tell. */
-    private Dist dist(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball) throws IOException {
+    private Found dist(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball) throws IOException {
         final var single = this.distOfVersion(mirror, tarball);
         if (single.isPresent()) {
             return single.get();
@@ -122,7 +126,8 @@ public final class NpmRepository implements Closeable {
         final var listing = tarball.listing();
         try (var answer = mirror.get(listing.upstreamPath(), listing.accept(), this.largestFile)) {
             UpstreamResponse.requireContent(mirror, answer);
-            return Dist.ofPackage(answer.body(), tarball.version()).orElseThrow(() -> {
+            final var dist = Dist.ofPackage(answer.body(), tarball.version());
+            return dist.map(said -> new Found(said, answer.fromOrigin())).orElseThrow(() -> {
                 final var failure = mirror.host() + ": no such version";
                 return mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
             });
@@ -134,10 +139,11 @@ public final class NpmRepository implements Closeable {
      * or without a {@code dist} object. A mirror that is unavailable, a 5xx or a 429 included, is asked nothing more,
      * as with every request.
      */
-    private Optional<Dist> distOfVersion(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball)
+    private Optional<Found> distOfVersion(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball)
             throws IOException {
         try (var answer = mirror.get(tarball.upstreamPath(), "application/json", this.largestFile)) {
-            return answer.status() == 200 && !answer.compressed() ? Dist.ofVersion(answer.body(), tarball.version())
+            return answer.status() == 200 && !answer.compressed()
+                    ? Dist.ofVersion(answer.body(), tarball.version()).map(said -> new Found(said, answer.fromOrigin()))
                     : Optional.empty();
         }
     }
