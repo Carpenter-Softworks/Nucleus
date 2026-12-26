@@ -7,9 +7,11 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -24,9 +26,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Nested;
@@ -315,6 +320,55 @@ class NpmRepositoryTest {
             assertThrows(BrokenBodyException.class, () -> repository.source(TARBALL).fetch());
 
             assertEquals(1, server.requests().size());
+        }
+    }
+
+    /**
+     * A document is read through a parser: that of a version inside the fetch of its tarball, that of a package while
+     * its rewritten body is read. An interrupt has to end either as itself, since a broken body would let a stale copy
+     * stand in.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void interruptWhileReadingDocumentEndsTheRequest(final boolean tarball) throws Exception {
+        final var sent = new CountDownLatch(1);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            // The start of a document and no more. The server goes on to read from the connection, and so sees the
+            // client close it.
+            TestUpstream.send(out, TestUpstream.response(200, "{\"name\":\"pkg\",", "Content-Length: 40"));
+            sent.countDown();
+        }); var repository = repository(server)) {
+            final var fetched = new CountDownLatch(1);
+            final var failure = new CompletableFuture<Exception>();
+            final var interrupted = new AtomicBoolean();
+            final var thread = Thread.ofVirtual().start(() -> {
+                final var thrown = assertThrows(Exception.class, () -> {
+                    try (var response = repository.source(tarball ? TARBALL : FULL).fetch()) {
+                        fetched.countDown();
+                        response.body().readAllBytes();
+                    }
+                });
+                interrupted.set(Thread.currentThread().isInterrupted());
+                failure.complete(thrown);
+            });
+
+            assertTrue((tarball ? sent : fetched).await(10, TimeUnit.SECONDS));
+            // The reader of the tarball's document has to be at it: until then the interrupt could end the wait for the
+            // head, which is the client's own to end. The timeout of the class ends a wait for a reader that never is.
+            while (tarball && thread.isAlive() && Stream.of(thread.getStackTrace())
+                    .noneMatch(frame -> Dist.class.getName().equals(frame.getClassName()))) {
+                LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
+            }
+            thread.interrupt();
+
+            // The client's own limits for a read are 30 s and more, so none of them is what ends it.
+            final var thrown = failure.get(5, TimeUnit.SECONDS);
+            assertEquals(InterruptedIOException.class, thrown.getClass(), thrown.toString());
+            assertTrue(interrupted.get());
+            // The fetch of a tarball never got past the document.
+            assertEquals(tarball ? 1 : 0, fetched.getCount());
+            assertTimeoutPreemptively(Duration.ofSeconds(5), server::awaitClosed);
+            assertEquals(List.of(tarball ? SINGLE : LISTING), paths(server));
         }
     }
 
