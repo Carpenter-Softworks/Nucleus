@@ -19,7 +19,8 @@ class LoopbackHostIT extends LinkRequests {
 
     @Test
     void acceptsConfiguredHost() throws IOException {
-        final var response = this.get(ACCEPTED_HOST);
+        // Not a package's name, so that no upstream is asked.
+        final var response = this.getTarget("/-/ping", ACCEPTED_HOST);
         assertTrue(response.startsWith("HTTP/1.1 404 "), response);
     }
 
