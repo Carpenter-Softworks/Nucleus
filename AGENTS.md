@@ -167,8 +167,8 @@ only it and nucleus join `front`.
 report its output: `baseline` has to pass, and in `encode` the checks `wrong`
 and `short` have to fail, or those two notice nothing. Its upstream is
 `Upstream.java`, which the host compiles and the nucleus image runs, so that it
-adds no image to keep current. No gate reads these files: `up.sh` compiles with
-`-Werror`, and `shellcheck` on the scripts is run by hand.
+adds no image to keep current. No gate compiles or lints these files: `up.sh`
+compiles with `-Werror`, and `shellcheck` on the scripts is run by hand.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties`: change both. A security release of
