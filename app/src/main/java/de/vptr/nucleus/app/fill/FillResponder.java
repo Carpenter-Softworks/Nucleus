@@ -12,6 +12,7 @@ import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.fill.BlobReader;
+import de.vptr.nucleus.core.fill.BlobRequest;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.Description;
@@ -20,6 +21,7 @@ import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.fill.FillListener;
 import de.vptr.nucleus.core.http.Answer;
 import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 import io.netty.buffer.Unpooled;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -119,19 +121,9 @@ public final class FillResponder {
      */
     public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
-        final var client = client(grant, resource);
+        final var blobRequest = this.blobRequest(context, grant, resource, source);
         final var request = context.request();
         final var response = context.response();
-        final var blobRequest = this.fills.request(resource, client, source);
-        // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
-        // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
-        // which belongs to Quarkus's connection limit. A virtual thread, because closing takes locks, which the event
-        // loop must not wait for.
-        context.addEndHandler(result -> Thread.startVirtualThread(blobRequest::close));
-        // Only after that: the response is marked closed before it runs its handlers, so one of the two sees it.
-        if (response.closed()) {
-            blobRequest.close();
-        }
         final var head = HttpMethod.HEAD.equals(request.method());
         // A HEAD has no reader, and nothing to copy.
         final BlobReader reader;
@@ -160,6 +152,43 @@ public final class FillResponder {
     }
 
     /**
+     * Reads a small resource whole through the cache, as {@link #send} would get it, and leaves the response untouched.
+     * An adapter uses this for a cached document that names another resource, which it then sends. A fill may run for
+     * it. The content is read for a HEAD request too.
+     *
+     * <p>
+     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives,
+     * and the caller does nothing more with it. A client that leaves ends the wait, as with {@link #send}. This blocks
+     * for as long as the upstream takes, so it belongs on a virtual thread.
+     *
+     * @param grant
+     *            as for {@link #send}
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done; or if the
+     *             content is longer than 64 KiB, before any of it is read. Only content that its source limits to
+     *             {@link UpstreamClient#SMALL_BODY} is read this way
+     */
+    public Optional<byte[]> read(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source) {
+        try (var blobRequest = this.blobRequest(context, grant, resource, source); var reader = blobRequest.open()) {
+            final var length = reader.description().length();
+            if (length > CHUNK) {
+                throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
+            }
+            final var bytes = ByteBuffer.allocate((int) length);
+            var read = reader.read(bytes);
+            while (read >= 0) {
+                read = reader.read(bytes);
+            }
+            return Optional.of(bytes.array());
+        } catch (final IOException e) {
+            this.report(resource, e);
+            refuseFailed(context, e);
+            return Optional.empty();
+        }
+    }
+
+    /**
      * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
      * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
      * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
@@ -175,6 +204,22 @@ public final class FillResponder {
             throw new IllegalArgumentException("The grant does not cover this resource");
         }
         return grant.client();
+    }
+
+    /** A request for the resource, for the grant's client, that is called off when the client leaves. */
+    private BlobRequest blobRequest(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source) {
+        final var blobRequest = this.fills.request(resource, client(grant, resource), source);
+        // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
+        // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
+        // which belongs to Quarkus's connection limit. A virtual thread, because closing takes locks, which the event
+        // loop must not wait for.
+        context.addEndHandler(result -> Thread.startVirtualThread(blobRequest::close));
+        // Only after that: the response is marked closed before it runs its handlers, so one of the two sees it.
+        if (context.response().closed()) {
+            blobRequest.close();
+        }
+        return blobRequest;
     }
 
     /**

@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -18,6 +19,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -41,9 +44,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 /**
  * An HTTPS server on {@code localhost} that stands for the upstreams, and the configuration that names it: the Maven
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, a denied version and a denied file, the
- * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, and the repository
- * {@code npm} of another format. All are below paths of {@code npm.example.org}. A path without an answer gets a 404.
- * All files are in a temporary directory.
+ * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
+ * {@code nvd} with the mirror {@code /nvd/} and a denied feed, and the repository {@code npm} of a format that is not
+ * served. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are in a
+ * temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -129,7 +133,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** Answers requests for this path with a 200 and these bytes. */
-    void publish(final String path, final byte[] body, final String... contentType) {
+    public void publish(final String path, final byte[] body, final String... contentType) {
         this.answer(path, exchange -> {
             for (final var type : contentType) {
                 exchange.getResponseHeaders().add("Content-Type", type);
@@ -138,6 +142,30 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
             exchange.getResponseBody().write(body);
             exchange.close();
         });
+    }
+
+    /** The content packed as NVD packs a feed. */
+    public static byte[] gzip(final byte[] content) {
+        final var packed = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(packed)) {
+            gzip.write(content);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return packed.toByteArray();
+    }
+
+    /** The {@code .meta} of a feed with this packed length and these unpacked bytes, as NVD writes it. */
+    public static byte[] meta(final long gzSize, final byte[] unpacked) {
+        final var hash = Digest.sha256Of(unpacked).hex().toUpperCase(Locale.ROOT);
+        return ("lastModifiedDate:2026-12-25T18:00:09-05:00\r\nsize:" + unpacked.length + "\r\nzipSize:1\r\ngzSize:"
+                + gzSize + "\r\nsha256:" + hash + "\r\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /** Puts a packed feed and this {@code .meta} on the NVD mirror, under the feed's name such as {@code 2024}. */
+    public void publishFeed(final String feed, final byte[] meta, final byte[] packed) {
+        this.publish("/nvd/nvdcve-2.0-" + feed + ".meta", meta, "text/plain");
+        this.publish("/nvd/nvdcve-2.0-" + feed + ".json.gz", packed, "application/x-gzip");
     }
 
     /** Puts a new artifact with its SHA-1 on a mirror and returns its path below the repository. */
@@ -167,7 +195,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     }
 
     /** The paths of {@link #requests}. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
-    List<String> paths() {
+    public List<String> paths() {
         final var paths = new ArrayList<>(this.requests.stream().map(Seen::path).toList());
         for (var i = 1; i < paths.size(); i++) {
             if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
@@ -177,12 +205,12 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return paths;
     }
 
-    void forgetRequests() {
+    public void forgetRequests() {
         this.requests.clear();
     }
 
     /** Forgets all answers and requests. */
-    void reset() {
+    public void reset() {
         this.answers.clear();
         this.forgetRequests();
     }
@@ -255,6 +283,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             access: [valid, second, expired]
                             deniedPaths: [com/example/denied/1.0]
                             upstreams:
+                        %s  nvd:
+                            format: nvd
+                            publicUrl: https://npm.example.org/nvd/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [nvdcve-2.0-2003.json.gz]
+                            upstreams:
                         %s  npm:
                             format: npm
                             publicUrl: https://npm.example.org/npm/
@@ -265,8 +300,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           quota: 1 GiB
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                        upstream.formatted("restricted"), upstream.formatted("npm"), this.directory.resolve("store"),
-                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
+                        this.directory.resolve("store"), token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

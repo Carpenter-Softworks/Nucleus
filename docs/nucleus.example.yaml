@@ -171,6 +171,19 @@ repositories:
           - europe-west3-docker.pkg.dev
           - cdn.registry.k8s.io
 
+  # NVD's data feeds, for dependency-check and other clients that read them. No
+  # API key is used. A client needs the pattern of the file names, not the
+  # directory alone: https://nvd.example.org/nvdcve-2.0-{0}.json.gz
+  nvd:
+    format: nvd
+    publicUrl: https://nvd.example.org/
+    access: [anonymous]
+    upstreams:
+      - url: https://nvd.nist.gov/feeds/json/cve/2.0/
+    # A feed is kept under each date it had until the room is needed, and the
+    # largest one, 59 MB at the end of 2026, has to fit into a 17th of this.
+    quota: 5 GiB
+
   # A registry of your own on a private network, alone in its repository.
   internal:
     format: maven

@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -888,17 +889,152 @@ class FillResponderTest {
     void grantForAnotherRepositoryIsRefusedBeforeAnythingIsDone() throws Exception {
         final var responder = new FillResponder(this.fills, new FillLog());
         final var upstream = new PausedUpstream(SMALL).resume();
-        final var thrown = new CompletableFuture<String>();
+        final var thrown = new LinkedBlockingQueue<String>();
         try (var client = this.connect()) {
             client.get(this.handle(context -> {
                 final var other = grant(resource());
-                thrown.complete(assertThrows(IllegalArgumentException.class,
+                thrown.add(assertThrows(IllegalArgumentException.class,
                         () -> responder.send(context, other, resource(), upstream, Map.of())).getMessage());
+                thrown.add(assertThrows(IllegalArgumentException.class,
+                        () -> responder.read(context, other, resource(), upstream)).getMessage());
                 FillResponder.refuse(context, Status.NOT_FOUND);
             }));
             assertEquals(NOT_FOUND, client.response().raw());
         }
-        assertEquals("The grant does not cover this resource", thrown.join());
+        assertEquals(Collections.nCopies(2, "The grant does not cover this resource"), List.copyOf(thrown));
+        assertEquals(0, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    /** The request then sends another resource, for which there is only room if the reader was closed. */
+    @Test
+    void readGivesTheContentAndLeavesTheResponseUntouched() throws Exception {
+        final var content = randomBytes(64 << 10);
+        final var upstream = new PausedUpstream(content).resume();
+        final var resource = resource();
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var results = new LinkedBlockingQueue<byte[]>();
+        final var echo = this.handle(context -> {
+            results.add(responder.read(context, grant(resource), resource, upstream).orElseThrow());
+            context.response().end("untouched");
+        });
+        final var next = resource();
+        final var thenSends = this.handle(context -> {
+            results.add(responder.read(context, grant(resource), resource, upstream).orElseThrow());
+            responder.send(context, grant(next), next, new PausedUpstream(SMALL).resume(), Map.of());
+        });
+        try (var client = this.connect()) {
+            client.get(echo);
+            final var response = client.response();
+            assertEquals(Map.of("content-length", "9"), response.headers());
+            assertEquals("untouched", response.body());
+            assertArrayEquals(content, results.take());
+            this.awaitHandled();
+            client.request("HEAD", echo);
+            assertEquals("HTTP/1.1 200 OK", client.head().status());
+            assertArrayEquals(content, results.take());
+            this.awaitHandled();
+            client.get(thenSends);
+            client.response().assertVerified(SMALL);
+            assertArrayEquals(content, results.take());
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    @Test
+    void readRefusesAsSendDoes() throws Exception {
+        final var limited = this.fills(this.index, 9, 1);
+        final var denied = resource();
+        final var denying =
+                this.denying(new DenyRules(Set.of(), Map.of(denied.key().repository(), Set.of(denied.key().path()))));
+        final var results = new LinkedBlockingQueue<Optional<byte[]>>();
+        final var missing = this.read(this.fills, resource(), () -> {
+            throw FillException.notFound("gone");
+        }, results);
+        final var forbidden = this.read(denying, denied, new PausedUpstream(SMALL).resume(), results);
+        final var corrupt = this.read(this.fills, resource(), Fault.CORRUPT.upstream(SMALL).resume(), results);
+        final var busy = this.read(limited, resource(), new PausedUpstream(SMALL).resume(), results);
+        final var upstream = new PausedUpstream(LARGE);
+        try (var first = this.connect(); var client = this.connect()) {
+            for (final var refusal : List.of(Map.entry(missing, NOT_FOUND), Map.entry(forbidden, FORBIDDEN),
+                    Map.entry(corrupt, BAD_GATEWAY))) {
+                client.get(refusal.getKey());
+                assertEquals(refusal.getValue(), client.response().raw());
+                assertEquals(Optional.empty(), results.take());
+            }
+            first.get(this.serve(limited, upstream));
+            first.head();
+            client.get(busy);
+            assertEquals(UNAVAILABLE, client.response().raw());
+            assertEquals(Optional.empty(), results.take());
+            upstream.resume();
+            first.rest().assertComplete(LARGE);
+        }
+        // The denial and the corrupt content.
+        this.assertLogged(2);
+    }
+
+    /** The reader is closed although the content is not read, or the next request would find no room. */
+    @Test
+    void readRefusesContentOverTheLimit() throws Exception {
+        final var resource = resource();
+        final var upstream = new PausedUpstream(randomBytes((64 << 10) + 1)).resume();
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var thrown = new LinkedBlockingQueue<String>();
+        final var path = this.handle(context -> {
+            thrown.add(assertThrows(IllegalArgumentException.class,
+                    () -> responder.read(context, grant(resource), resource, upstream)).getMessage());
+            FillResponder.refuse(context, Status.NOT_FOUND);
+        });
+        try (var client = this.connect()) {
+            for (var i = 0; i < 2; i++) {
+                client.get(path);
+                assertEquals(NOT_FOUND, client.response().raw());
+                assertEquals("Content of 65537 bytes is not read whole", thrown.take());
+                this.awaitHandled();
+            }
+        }
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** As {@link #clientThatLeavesBeforeTheFirstByteEndsTheWait}. */
+    @Test
+    void readEndsWhenItsClientLeaves() throws Exception {
+        final var cache = this.fills(this.index, 9, 1, 1, 0);
+        final var upstream = new PausedUpstream(SMALL).silent().withoutLength();
+        final var results = new LinkedBlockingQueue<Optional<byte[]>>();
+        final var path = this.read(cache, resource(), upstream, results);
+        try (var leaving = this.connect()) {
+            leaving.get(path);
+            await(() -> upstream.fetches() == 1);
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.awaitHandled();
+        upstream.resume();
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("Given up"), () -> this.log.entries().toString());
+    }
+
+    @Test
+    void readOnClosedConnectionFetchesNothing() throws Exception {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var entered = new CountDownLatch(1);
+        final var result = new CompletableFuture<Optional<byte[]>>();
+        try (var client = this.connect()) {
+            client.get(this.handle(context -> {
+                entered.countDown();
+                await(() -> context.response().closed());
+                final var resource = resource();
+                result.complete(responder.read(context, grant(resource), resource, upstream));
+            }));
+            entered.await();
+        }
+        this.awaitHandled();
+        assertEquals(Optional.empty(), result.join());
         assertEquals(0, upstream.fetches());
         this.assertLogged(0);
     }
@@ -1163,6 +1299,19 @@ class FillResponderTest {
             handler.accept(context);
         });
         return this.url.getPath() + name;
+    }
+
+    /** Reads a resource for requests whose results go to the queue; a request with content gets an empty response. */
+    private String read(final CacheFills cache, final Resource resource, final ContentSource upstream,
+            final Queue<Optional<byte[]>> results) {
+        final var responder = new FillResponder(cache, new FillLog());
+        return this.handle(context -> {
+            final var result = responder.read(context, grant(resource), resource, upstream);
+            results.add(result);
+            if (result.isPresent()) {
+                context.response().end();
+            }
+        });
     }
 
     /** Serves a new resource on a response that already has every field that only {@code Answer} decides. */

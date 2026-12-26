@@ -11,6 +11,7 @@ import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
+import de.vptr.nucleus.app.nvd.NvdRepositories;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
@@ -19,8 +20,8 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven repositories, which the {@code Host} header and the path name; other formats are not
- * served yet. A GET method, which Quarkus REST calls for HEAD too.
+ * Serves the content of the Maven and NVD repositories, which the {@code Host} header and the path name; other formats
+ * are not served yet. A GET method, which Quarkus REST calls for HEAD too.
  */
 @Path("")
 public class RepositoryEndpoint {
@@ -28,14 +29,17 @@ public class RepositoryEndpoint {
     private final NucleusConfig config;
     private final AccessCheck access;
     private final MavenRepositories mavenRepositories;
+    private final NvdRepositories nvdRepositories;
     private final FillResponder responder;
 
     /** Serves the repositories of the configuration. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
-            final MavenRepositories mavenRepositories, final FillResponder responder) {
+            final MavenRepositories mavenRepositories, final NvdRepositories nvdRepositories,
+            final FillResponder responder) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
+        this.nvdRepositories = nvdRepositories;
         this.responder = responder;
     }
 
@@ -58,12 +62,22 @@ public class RepositoryEndpoint {
     }
 
     private void send(final RoutingContext context, final Grant grant, final Repository repository, final String path) {
+        final var below = path.substring(repository.publicUrl().getRawPath().length());
         // A later format is added here.
-        final var maven = this.mavenRepositories.find(repository.name());
-        final var file = MavenFile.of(path.substring(repository.publicUrl().getRawPath().length()));
-        if (maven.isPresent() && file.isPresent()) {
-            this.responder.send(context, grant, maven.get().resource(file.get()), maven.get().source(file.get()),
-                    Map.of());
+        switch (repository.format()) {
+            case MAVEN -> this.sendMaven(context, grant, repository, below);
+            case NVD -> this.nvdRepositories.send(context, grant, repository.name(), below);
+            default -> FillResponder.refuse(context, Status.NOT_FOUND);
+        }
+    }
+
+    private void sendMaven(final RoutingContext context, final Grant grant, final Repository repository,
+            final String below) {
+        // Every repository of the Maven format is among them.
+        final var maven = this.mavenRepositories.find(repository.name()).orElseThrow();
+        final var file = MavenFile.of(below);
+        if (file.isPresent()) {
+            this.responder.send(context, grant, maven.resource(file.get()), maven.source(file.get()), Map.of());
         } else {
             FillResponder.refuse(context, Status.NOT_FOUND);
         }
