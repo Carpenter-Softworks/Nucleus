@@ -77,6 +77,11 @@ content is refused before it is downloaded, and from one source only: `Digester`
 takes several values of one algorithm as alternatives. Metadata may still list a
 denied version.
 
+An adapter that needs a cached document to name another resource reads it with
+`FillResponder.read` before `send`, never inside a `ContentSource`. An NVD feed
+is cached under its name and the date in its `.meta`, and is never older than
+that date (ADR-31).
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
@@ -129,18 +134,18 @@ An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
 mirror with `notFoundAtFallback`. Its message for any other status names the
-status.
+status. `MirrorContent.get` reports the statuses this way for every adapter.
 
 ## Parsing
 
-XML, JSON and ZIP from an upstream are read only with the readers of `core`'s
-`parse` package, which have limits (ADR-28). `ParserFenceTest` catches the usual
-ways around them, not every one. A further format or compression gets its reader
-there, with a limit on the unpacked bytes and tests at each limit; a writer is
-made there too, since the fence bans Jackson's factories everywhere else. Parse
-only what has to be read or rewritten; everything else is passed on byte for
-byte. Use nothing from a document or an archive until its end was reached
-without an exception. The message of a parser's exception can quote the
+XML, JSON, ZIP and GZIP from an upstream are read only with the readers of
+`core`'s `parse` package, which have limits (ADR-28). `ParserFenceTest` catches
+the usual ways around them, not every one. A further format or compression gets
+its reader there, with a limit on the unpacked bytes and tests at each limit; a
+writer is made there too, since the fence bans Jackson's factories everywhere
+else. Parse only what has to be read or rewritten; everything else is passed on
+byte for byte. Use nothing from a document or an archive until its end was
+reached without an exception. The message of a parser's exception can quote the
 document: never log it or pass it on.
 
 ## Deployment

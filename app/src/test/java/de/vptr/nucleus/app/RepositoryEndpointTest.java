@@ -8,9 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,14 +17,9 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.IntFunction;
 
-import jakarta.inject.Inject;
-
 import org.eclipse.microprofile.config.ConfigProvider;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,13 +27,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
-import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.app.fill.WireClient;
-import de.vptr.nucleus.app.store.IndexTables;
-import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
-import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 
 /**
@@ -50,42 +39,11 @@ import io.quarkus.test.junit.QuarkusTest;
 @QuarkusTest
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-class RepositoryEndpointTest {
+class RepositoryEndpointTest extends RepositoryRequests {
 
     private static final int LARGEST = 1 << 20;
     private static final int FILLS_PER_CLIENT = 8;
     private static final byte[] CONTENT = randomBytes(1024);
-    static final Map<String, String> REFUSED = Map.of("cache-control", "no-store", "content-length", "0");
-
-    @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
-    RepositoryUpstream upstream;
-
-    @Inject
-    AgroalDataSource dataSource;
-
-    @TestHTTPResource("/")
-    URL url;
-
-    private LogCapture log;
-    /** Every client of a test, closed after it. */
-    private final List<WireClient> clients = new ArrayList<>();
-
-    @BeforeEach
-    void open() throws SQLException {
-        IndexTables.empty(this.dataSource);
-        this.upstream.reset();
-        this.log = new LogCapture();
-    }
-
-    @AfterEach
-    void close() throws IOException, SQLException {
-        for (final var client : this.clients) {
-            client.close();
-        }
-        this.clients.clear();
-        this.log.close();
-        IndexTables.empty(this.dataSource);
-    }
 
     /** A test that needs an untrusted peer replaces the setting. Quarkus believes every peer if it is empty. */
     @Test
@@ -202,10 +160,7 @@ class RepositoryEndpointTest {
             this.upstream.publish("/one/" + file + ".sha1", sha1(randomBytes(1)).getBytes(StandardCharsets.US_ASCII));
         }
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/maven/" + file);
-        // The line can follow the response; the timeout of the class ends a wait for one that never comes.
-        while (this.log.entries().stream().noneMatch(entry -> entry.contains("Security event"))) {
-            LockSupport.parkNanos(1000);
-        }
+        this.awaitLogged("WARN Security event");
     }
 
     @Test
@@ -299,25 +254,11 @@ class RepositoryEndpointTest {
         return client;
     }
 
-    private void assertRefused(final String status, final String path) throws IOException {
-        final var client = this.connect();
-        client.request("GET", path);
-        final var response = client.response();
-        assertEquals(status, response.status());
-        assertEquals(REFUSED, response.headers());
-    }
-
     static void assertHeadOf(final byte[] content, final Capture response) {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
                 "bytes", "etag", Capture.tag(content))), response.headers());
         assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
-    }
-
-    private WireClient connect() throws IOException {
-        final var client = new WireClient(this.url.getPort());
-        this.clients.add(client);
-        return client;
     }
 
     private static byte[] randomBytes(final int length) {

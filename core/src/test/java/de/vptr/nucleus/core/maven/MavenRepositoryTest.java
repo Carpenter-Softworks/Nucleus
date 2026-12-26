@@ -1,5 +1,9 @@
 package de.vptr.nucleus.core.maven;
 
+import static de.vptr.nucleus.core.upstream.TestUpstream.file;
+import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
+import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,7 +30,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -60,15 +63,6 @@ class MavenRepositoryTest {
     /** For content that can change, which this format does not serve. */
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
 
-    static String status(final int status) {
-        return TestUpstream.response(status, "", "Content-Length: 0");
-    }
-
-    static String file(final String body, final String... more) {
-        final var headers = Stream.concat(Stream.of("Content-Length: " + body.length()), Stream.of(more));
-        return TestUpstream.response(200, body, headers.toArray(String[]::new));
-    }
-
     static String hex(final String algorithm) {
         try {
             return HexFormat.of().formatHex(
@@ -78,24 +72,14 @@ class MavenRepositoryTest {
         }
     }
 
-    static String requested(final String head) {
-        return head.split(" ", -1)[1];
-    }
-
     /** The port that the request names in its {@code Host} header. */
     private static String port(final String head) {
         return head.split("Host: localhost:", -1)[1].split("\r\n", -1)[0];
     }
 
-    /** A server that answers each path with what is given for it, and every other with a 404. */
-    static TestUpstream serving(final Map<String, String> answers) throws IOException {
-        return TestUpstream
-                .byHead((head, out) -> TestUpstream.send(out, answers.getOrDefault(requested(head), NOT_FOUND)));
-    }
-
     /** What was asked for, in order. SHA-512 and SHA-256 are asked for at once, and always listed in that order. */
     private static List<String> paths(final TestUpstream server) {
-        final var paths = new ArrayList<>(server.requests().stream().map(MavenRepositoryTest::requested).toList());
+        final var paths = new ArrayList<>(server.requests().stream().map(TestUpstream::requested).toList());
         for (var i = 1; i < paths.size(); i++) {
             if (paths.get(i - 1).endsWith(".sha256") && paths.get(i).endsWith(".sha512")) {
                 Collections.swap(paths, i - 1, i);
@@ -107,9 +91,7 @@ class MavenRepositoryTest {
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
     static MavenRepository repository(final TestUpstream server, final long largestFile, final String... roots)
             throws GeneralSecurityException, IOException {
-        final var mirrors = Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
-                .map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
-        return repository(mirrors, largestFile, (host, cause) -> {
+        return repository(server.mirrors(roots), largestFile, (host, cause) -> {
         });
     }
 

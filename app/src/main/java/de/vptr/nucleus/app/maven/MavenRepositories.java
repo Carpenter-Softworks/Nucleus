@@ -1,24 +1,25 @@
 package de.vptr.nucleus.app.maven;
 
-import java.io.Closeable;
 import java.io.IOException;
-import java.security.GeneralSecurityException;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
+import jakarta.ws.rs.core.Response.Status;
 
+import de.vptr.nucleus.app.OpenRepositories;
 import de.vptr.nucleus.app.fill.FillLog;
+import de.vptr.nucleus.app.fill.FillResponder;
+import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
-import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.fill.FillLimits;
+import de.vptr.nucleus.core.maven.MavenFile;
 import de.vptr.nucleus.core.maven.MavenRepository;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import io.quarkus.runtime.Startup;
+import io.vertx.ext.web.RoutingContext;
 
 /**
  * The configured repositories of the Maven format. They are set up during the start, which one that cannot be set up
@@ -28,51 +29,31 @@ import io.quarkus.runtime.Startup;
 @Startup
 public final class MavenRepositories {
 
-    /** Makes what stands for one repository. */
-    @FunctionalInterface
-    interface Opener<T> {
-        T open(Repository repository) throws GeneralSecurityException, IOException;
-    }
-
     private final Map<String, MavenRepository> byName;
+    private final FillResponder responder;
 
-    MavenRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log) {
-        this.byName = openAll(
-                config.repositories().stream().filter(repository -> repository.format() == Format.MAVEN).toList(),
-                repository -> new MavenRepository(repository, config.largestFile(repository, limits.fillsPerUpstream()),
-                        log, limits.fillDuration()));
-    }
-
-    /** The repository of this name, empty if there is none of the Maven format. */
-    public Optional<MavenRepository> find(final String name) {
-        return Optional.ofNullable(this.byName.get(name));
+    MavenRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
+            final FillResponder responder) {
+        this.byName = OpenRepositories.openAll(config, Format.MAVEN, repository -> new MavenRepository(repository,
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
+        this.responder = responder;
     }
 
     /**
-     * Opens each repository, by name. If one fails, those already open are closed.
+     * Sends the file that the path names, or an empty 404 if it names none. This blocks until the response is over.
      *
-     * @throws IllegalStateException
-     *             which names the repository that failed. It has no cause, since that could quote the configuration
+     * @param grant
+     *            that the request may read the repository
+     * @param repository
+     *            the name of a configured repository of the Maven format
+     * @param path
+     *            the part of the request path below the repository's {@code publicUrl}
      */
-    // The cause is left out on purpose, see above.
-    @SuppressWarnings("PMD.PreserveStackTrace")
-    static <T extends Closeable> Map<String, T> openAll(final List<Repository> repositories, final Opener<T> opener) {
-        final var opened = new LinkedHashMap<String, T>();
-        for (final var repository : repositories) {
-            try {
-                opened.put(repository.name(), opener.open(repository));
-            } catch (final GeneralSecurityException | IOException | RuntimeException e) {
-                final var failure = new IllegalStateException("Repository \"" + repository.name()
-                        + "\" cannot be set up (" + e.getClass().getSimpleName() + ")");
-                try {
-                    Mirrors.closeAll(opened.values().iterator());
-                } catch (final IOException closing) {
-                    failure.addSuppressed(closing);
-                }
-                throw failure;
-            }
-        }
-        return opened;
+    public void send(final RoutingContext context, final Grant grant, final String repository, final String path) {
+        final var maven = Objects.requireNonNull(this.byName.get(repository));
+        MavenFile.of(path).ifPresentOrElse(
+                file -> this.responder.send(context, grant, maven.resource(file), maven.source(file), Map.of()),
+                () -> FillResponder.refuse(context, Status.NOT_FOUND));
     }
 
     @PreDestroy

@@ -69,7 +69,7 @@ public final class WireClient implements Closeable {
     }
 
     /** Receives what follows the head until the server closes the connection, and fails if it does not. */
-    Capture untilClosed() throws IOException {
+    public Capture untilClosed() throws IOException {
         this.socket.getInputStream().transferTo(this.received);
         return this.capture();
     }

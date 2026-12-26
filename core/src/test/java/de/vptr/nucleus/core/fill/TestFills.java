@@ -1,0 +1,37 @@
+package de.vptr.nucleus.core.fill;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.DenyRules;
+import de.vptr.nucleus.core.store.InMemoryCacheIndex;
+import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.store.StoreLimits;
+
+/** The fills that the tests of a format's repository run through. */
+public final class TestFills {
+
+    private TestFills() {
+    }
+
+    /** Fills into a store of its own in this directory, which refuses what has one of these digests. */
+    public static CacheFills open(final Path root, final Digest... denied) throws IOException {
+        return new CacheFills(BlobStore.open(root, new InMemoryCacheIndex(),
+                new StoreLimits(Long.MAX_VALUE, Map.of(), 0), new DenyRules(Set.of(denied), Map.of())),
+                FillLimits.defaults(), (key, cause) -> {
+                }, Thread::startVirtualThread);
+    }
+
+    /** Why a request for the resource got no content. */
+    public static FillException refusal(final CacheFills fills, final Resource resource, final ContentSource source) {
+        try (var request = fills.request(resource, "client", source)) {
+            return assertThrows(FillException.class, request::open);
+        }
+    }
+}

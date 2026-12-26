@@ -978,7 +978,9 @@ but it can also hide a lost login, a removal, or someone who blocks updates.
 
 Decision: an immutable resource is not fetched again while it is stored, and
 neither are Maven's checksum files and signatures
-([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror))
+nor an NVD feed under its date
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
 Any other is current for its repository's `ttl` after its download was complete,
 and for `maxStale` after that it may stand in for a refresh that failed.
 
@@ -1038,9 +1040,11 @@ finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
 its timeout. Stored release files are not asked for again, so a takedown does
 not reach them; stopping those takes a deny rule
-([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
-Every refresh downloads all of the content. Clients are not told that content is
-stale.
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
+stored NVD feed is not asked for again under its date either, and is served for
+as long as its `.meta` is
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). Every refresh
+downloads all of the content. Clients are not told that content is stale.
 
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
@@ -1048,7 +1052,8 @@ instead, what it has replaces the copy, even if it is older, for as long as the
 first one is blocked. A stale path on which the upstream keeps failing can win
 the one try after each pause and start the next one, which keeps the others
 stale. A clock that is set back makes copies seem younger, and those from after
-the new time count as expired, Maven's checksum files and signatures included.
+the new time count as expired, Maven's checksum files and signatures and NVD's
+feeds included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1404,16 +1409,18 @@ the JDK's XML reader opens the files and URLs that a document names. Its default
 limits do not fit either: they refuse the metadata of every Eclipse release
 measured, because they count each `&lt;` and `&amp;` and stop at 100,000.
 
-Decision: only `core`'s `parse` package makes readers for XML, JSON and ZIP, and
-`ParserFenceTest` fails when other production code makes its own in one of the
-usual ways. All of them read a stream and count its bytes, for an archive both
-as it arrives and unpacked, over all entries. The other limits are nesting, the
-length of names, numbers and strings, attributes per element, different names
-per XML document, the size of a single XML item such as an attribute or a
-comment, and entries per archive. The values stand in `Parsers` and
-`ArchiveReader`. Those for the size of a document are about three times the
-largest one found on 2026-12-25 among 40 npm documents, six of Maven and three
-Eclipse releases; the others leave more room.
+Decision: only `core`'s `parse` package makes readers for XML, JSON, ZIP and
+GZIP, and `ParserFenceTest` fails when other production code makes its own in
+one of the usual ways. All of them count the bytes, for an archive and for GZIP
+both as they arrive and unpacked, over all entries. They read a stream, except
+`GzipUnpacker`, which is handed the bytes
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
+The other limits are nesting, the length of names, numbers and strings,
+attributes per element, different names per XML document, the size of a single
+XML item such as an attribute or a comment, and entries per archive. The values
+stand in `Parsers`, `ArchiveReader` and `GzipUnpacker`. Those for the size of a
+document are about three times the largest one found on 2026-12-25 among 40 npm
+documents, six of Maven and three Eclipse releases; the others leave more room.
 
 XML is read with the JDK's StAX reader. A document with a DOCTYPE is refused,
 even one that declares nothing. Two of the JDK's limits on the size of entities
@@ -1470,7 +1477,108 @@ XML that hides which limit was exceeded, too. It does not mark such a refusal as
 a security event yet. Both are for the first adapter to improve. For bytes that
 are invalid in a document's encoding the JDK also writes a line to stderr, which
 an `XMLReporter` does not stop; it names the byte and quotes no text. Metadata
-compressed with GZIP or XZ has no reader yet
-([#18](https://github.com/Carpenter-Softworks/Nucleus/issues/18),
-[#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). The fence does
-not see every way around it: `Properties.loadFromXML`, for example, passes.
+compressed with XZ has no reader yet
+([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
+one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
+single member without optional header fields. The fence does not see every way
+around it: `Properties.loadFromXML`, for example, passes.
+
+## ADR-31: NVD feeds, cached by the date in their `.meta`
+
+**Status:** Proposed
+**Date:** 2026-12-26
+
+Context: NVD publishes each feed as a `.json.gz` beside a small `.meta`, which
+gives the feed's date, its packed size and the SHA-256 of the unpacked JSON.
+dependency-check is understood to compare that date with the one it imported
+last, so that with a new date and an old feed it would take the old content for
+current. That was not measured: it is what the design guards against.
+
+Decision:
+
+- **Served** are the yearly feeds, the modified feed and their `.meta` files,
+  under NVD's names. Everything else gets a 404 without asking the upstream.
+  dependency-check 13.1.0, given the pattern of the names and not the
+  directory, asked for exactly these and, before them, for `cache.properties`,
+  whose 404 it accepted.
+- **A `.meta`** is content that can change, with the repository's `ttl`,
+  `maxStale` and `whenRemoved`
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+- **A feed** is cached under its name and the date in the stored `.meta`, and is
+  not asked for again under that date. So it is downloaded when it is first
+  asked for under a date, not when it ages. What is stored is of that date or
+  newer, never older.
+- **The check** is against the `.meta` of the mirror that sends the feed, asked
+  for just before it. A mirror whose `.meta` is older than the stored one is
+  refused, and so, as a security event, is one whose `.meta` has the stored date
+  and names another hash. If the feed declares another length than its `.meta`
+  names, both are asked for once more, and then the download fails. A feed that
+  declares none is refused once it is longer than that, or at its end. The
+  unpacked bytes are hashed as the feed arrives. Damage and a wrong hash are
+  security events.
+- **A feed is passed on while it arrives**, held back and cut off as
+  [ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)
+  says: dependency-check 13.1.0, sent a feed that ended 64 KiB early, failed
+  its update and imported nothing of that feed.
+- **Both files** are `UNVERIFIED` in the index
+  ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), and their
+  first use is not recorded
+  ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
+  a `.meta` changes, and the feed stored under a date can be a newer one, so
+  that a first use on record would later refuse the genuine feed of that date.
+- **GZIP** is unpacked by `GzipUnpacker` in the `parse` package
+  ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+  It is handed the bytes, because the fill stores them packed. It takes one
+  member without optional header fields and with nothing after it, and at most
+  2 GiB, packed or unpacked: about three times the largest feed found on
+  2026-12-26, which unpacks to 705 MB.
+
+Rejected:
+
+- **A feed that ages by itself.** Every `ttl` would download it again, and a
+  refresh of more than five seconds would give clients the old feed after the
+  new `.meta`.
+- **An "unchanged" answer in the fills**, which
+  [#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79) holds for
+  every format. It would spare the download and leave the same gap.
+- **Refreshing on a schedule.** It fetches what nobody asked for
+  ([ADR-5](#adr-5-pull-through-only)).
+- **The older feed when the new one cannot be fetched.** A client that goes by
+  the date would record it under the new one.
+- **`GZIPInputStream`.** It pulls its input, so the packed bytes would have to
+  be recorded beside it, without a bound of its own.
+- **Reading optional header fields.** None of the 26 feeds has one: the first
+  ten bytes of each were read on 2026-12-26. A header with one is refused as not
+  read, not as damage.
+
+Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
+get a 502 although the previous feed is stored. The same happens while a mirror
+is behind the stored `.meta`, and while an upstream has replaced only one of the
+two files and no feed is stored under the date. A stored feed is served only
+through a `.meta`: while none can be fetched and no stored copy may stand in,
+the feed gets that refusal. Feeds of old dates stay until they are evicted.
+
+The date alone names a feed. If the upstream moves on before a feed is stored,
+the newer one is stored under the older date and downloaded once more later, so
+a client can get a feed that is newer than the `.meta` it read. A later mirror
+that lags can replace a `.meta` with an older one, and the feed of that older
+date is served then. A feed that is stored is not compared with the hash in the
+stored `.meta`: if a `.meta` of the same date and another hash replaces that
+one, as a later mirror's can, the stored feed is served beside it. If an
+upstream replaced a feed without a new date, that feed would get a 502 while it
+is not stored, until its `.meta` is asked for again. The hash finds damage and a
+mirror that differs at the stored date, not a mirror that lies, which can name a
+newer date.
+
+A feed that outgrows the limit, or whose GZIP header gains a field, needs a
+release. A request for a denied feed still reads its `.meta` first: a rule on
+the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
+gets that failure and not the 403. A stored feed that only its digest denies is
+downloaded again for every request, like a stored index
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
+Unpacking and hashing are CPU work on a virtual thread: a file at the limit,
+2 MB that unpack to 2 GiB, took 0.85 s of one core where it was measured.
+
+Not measured: whether NVD replaces a feed and its `.meta` together, whether
+dependency-check compares a feed with the hash in its `.meta`, and what it asks
+for once its four hours are over.

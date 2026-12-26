@@ -44,7 +44,7 @@ class UpstreamRedirectTest {
     @ValueSource(ints = { 301, 302, 303, 307, 308 })
     void followsRedirectToAllowedHost(final int status) throws IOException, GeneralSecurityException {
         final var path = "/blob/a%2Fb%20c?sig=a%2Bb%3d&x=+%20&y=%7E";
-        try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var cdn = TestUpstream.answering(TestUpstream.file("content"));
                 var origin = TestUpstream.answering(TestUpstream.redirect(status, cdn.url("cdn.test", path) + "#part"));
                 var client = TestUpstream.clientOf(TestUpstream.upstream(origin, cdn, Optional.empty()))) {
             assertContent(client, origin.url("up.test", "/file"));
@@ -56,7 +56,7 @@ class UpstreamRedirectTest {
     @Test
     void followsRelativeRedirect() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, "other?x=1"),
-                TestUpstream.redirect(302, "?y=%2F"), TestUpstream.redirect(302, "/top"), TestUpstream.ok("content"));
+                TestUpstream.redirect(302, "?y=%2F"), TestUpstream.redirect(302, "/top"), TestUpstream.file("content"));
                 var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, Optional.empty()))) {
             assertContent(client, server.url("up.test", "/a/b?q=1"));
 
@@ -85,8 +85,8 @@ class UpstreamRedirectTest {
     void refusesForeignTarget(final String template, final String message)
             throws IOException, GeneralSecurityException {
         final var lookups = new ArrayList<String>();
-        try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
-                var other = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var cdn = TestUpstream.answering(TestUpstream.file("content"));
+                var other = TestUpstream.answering(TestUpstream.file("content"));
                 var origin = new TestUpstream((self, out) -> TestUpstream.send(out,
                         TestUpstream.redirect(302, template.formatted(cdn.port(), other.port()))));
                 var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, LOGIN), IGNORE, host -> {
@@ -126,7 +126,7 @@ class UpstreamRedirectTest {
 
     @Test
     void refusesAllowedHostWithPrivateAddress() throws IOException, GeneralSecurityException {
-        try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var cdn = TestUpstream.answering(TestUpstream.file("content"));
                 var origin = TestUpstream.answering(TestUpstream.redirect(302, cdn.url("cdn.test", "/").toString()));
                 var client = new UpstreamClient(TestUpstream.upstream(origin, cdn, Optional.empty()), IGNORE,
                         host -> new InetAddress[] {
@@ -142,7 +142,7 @@ class UpstreamRedirectTest {
     @Test
     void followsFiveRedirects() throws IOException, GeneralSecurityException {
         final var responses = new ArrayList<>(Collections.nCopies(5, TestUpstream.redirect(302, "/again")));
-        responses.add(TestUpstream.ok("content"));
+        responses.add(TestUpstream.file("content"));
         try (var server = TestUpstream.inTurn(responses.toArray(String[]::new));
                 var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, Optional.empty()))) {
             assertContent(client, server.url("up.test", "/file"));
@@ -175,7 +175,7 @@ class UpstreamRedirectTest {
     @ParameterizedTest
     @ValueSource(strings = { "up.test", "cdn.test" })
     void sendsLoginToOriginOnly(final String target) throws IOException, GeneralSecurityException {
-        try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var cdn = TestUpstream.answering(TestUpstream.file("content"));
                 var origin = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"),
                         TestUpstream.redirect(302, cdn.url(target, "/").toString()));
                 var client = TestUpstream
@@ -196,7 +196,7 @@ class UpstreamRedirectTest {
         try (var cdn = new TestUpstream(
                 (self, out) -> TestUpstream.send(out, TestUpstream.redirect(302, back.getFirst().toString())));
                 var origin = TestUpstream.inTurn(TestUpstream.redirect(302, cdn.url("cdn.test", "/").toString()),
-                        TestUpstream.ok("content"));
+                        TestUpstream.file("content"));
                 var client = TestUpstream.clientOf(TestUpstream.upstream(origin, cdn, LOGIN))) {
             back.add(origin.url("up.test", "/private"));
 
@@ -238,7 +238,7 @@ class UpstreamRedirectTest {
     @ParameterizedTest
     @ValueSource(strings = { "/ü", "/日" })
     void refusesUrlOutsideAscii(final String path) throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
             assertFails(IOException.class, "up.test:" + server.port() + ": a URL with a character outside ASCII",
                     client, server.url("up.test", path));
             assertEquals(0, server.connections());
@@ -249,7 +249,7 @@ class UpstreamRedirectTest {
     @ParameterizedTest
     @ValueSource(strings = { "/ü", "/Î©" })
     void refusesLocationOutsideAscii(final String path) throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, path), TestUpstream.ok("content"));
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, path), TestUpstream.file("content"));
                 var client = server.client()) {
             assertFails(IOException.class, "up.test:" + server.port() + ": a URL with a character outside ASCII",
                     client, server.url());

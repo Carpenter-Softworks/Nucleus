@@ -99,8 +99,9 @@ repositories:
     quota: 20 GiB
     # Optional, with the defaults shown: how long content that can change, such
     # as an index or a tag, is served without asking the upstream again. Release
-    # files never change and are not asked for again while they are stored. All
-    # durations are whole seconds, minutes, hours or days, of up to four digits.
+    # files never change and are not asked for again while they are stored, and
+    # neither is an NVD feed under the date in its .meta. All durations are
+    # whole seconds, minutes, hours or days, of up to four digits.
     ttl: 10 minutes
     # How much longer it may be served while a refresh fails, takes more than five
     # seconds or finds no place in nucleus. Someone who can block the upstream, or
@@ -170,6 +171,20 @@ repositories:
         allowedHosts:
           - europe-west3-docker.pkg.dev
           - cdn.registry.k8s.io
+
+  # NVD's data feeds, for dependency-check and other clients that read them. No
+  # API key is used. dependency-check needs the pattern of the file names, not
+  # the directory alone: https://nvd.example.org/nvdcve-2.0-{0}.json.gz
+  nvd:
+    format: nvd
+    publicUrl: https://nvd.example.org/
+    access: [anonymous]
+    upstreams:
+      - url: https://nvd.nist.gov/feeds/json/cve/2.0/
+    # A feed is kept under each date it had until the room is needed, and the
+    # largest one, 59 MB at the end of 2026, has to fit into a 17th of this and
+    # of the store's quota.
+    quota: 5 GiB
 
   # A registry of your own on a private network, alone in its repository.
   internal:

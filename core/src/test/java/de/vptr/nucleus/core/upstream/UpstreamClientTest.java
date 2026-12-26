@@ -46,7 +46,7 @@ class UpstreamClientTest {
 
     @Test
     void refusesNameThatResolvesToLoopback() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = realClient(server.url("localhost", "/"), List.of())) {
             assertFails(UpstreamUnavailableException.class, "localhost:" + server.port() + ": RefusedAddressException",
                     client, server.url("localhost", "/"));
@@ -58,7 +58,7 @@ class UpstreamClientTest {
     @ParameterizedTest
     @ValueSource(strings = { "127.0.0.1", "[::1]" })
     void refusesAddressInTheUrl(final String address) throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = realClient(server.url(address, "/"), List.of())) {
             assertFails(UpstreamUnavailableException.class, address + ":" + server.port() + ": RefusedAddressException",
                     client, server.url(address, "/"));
@@ -69,7 +69,7 @@ class UpstreamClientTest {
 
     @Test
     void reachesLoopbackThatIsPermitted() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = realClient(server.url("localhost", "/"), TestUpstream.loopback());
                 var answer = client.get(server.url("localhost", "/"), "*/*", 100)) {
             assertEquals("content", text(answer));
@@ -79,7 +79,7 @@ class UpstreamClientTest {
     @Test
     void connectsOnlyToTheCheckedAddresses() throws IOException, GeneralSecurityException {
         final var lookups = new AtomicInteger();
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = new UpstreamClient(TestUpstream.upstream(server.url()), IGNORE,
                         host -> new InetAddress[] { lookups.incrementAndGet() == 1 ? TestUpstream.ADDRESS
                                 : InetAddress.ofLiteral("10.0.0.1") },
@@ -93,7 +93,7 @@ class UpstreamClientTest {
     @Test
     void reachesHostWithUmlaut() throws IOException, GeneralSecurityException {
         final var lookups = new ArrayList<String>();
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = new UpstreamClient(TestUpstream.upstream(server.url("xn--bcher-kva.test", "/")), IGNORE,
                         host -> {
                             lookups.add(host);
@@ -108,7 +108,7 @@ class UpstreamClientTest {
 
     @Test
     void triesTheNextAddress() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(TestUpstream.file("content"));
                 var client = new UpstreamClient(TestUpstream.upstream(server.url()), IGNORE,
                         host -> new InetAddress[] { InetAddress.ofLiteral("127.0.0.2"), TestUpstream.ADDRESS }, LONG);
                 var answer = client.get(server.url(), "*/*", 100)) {
@@ -118,7 +118,7 @@ class UpstreamClientTest {
 
     @Test
     void sendsExactlyTheseHeaders() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok(""));
+        try (var server = TestUpstream.answering(TestUpstream.file(""));
                 var client = server.client();
                 var answer = client.get(server.url("up.test", "/a/b?c=d"), "text/html", 100)) {
             assertEquals(200, answer.status());
@@ -203,7 +203,7 @@ class UpstreamClientTest {
     @Test
     void skipsInterimAnswer() throws IOException, GeneralSecurityException {
         final var interim = TestUpstream.response(103, "", "Link: </style>");
-        try (var server = TestUpstream.answering(interim + TestUpstream.ok("content"));
+        try (var server = TestUpstream.answering(interim + TestUpstream.file("content"));
                 var client = server.client();
                 var answer = client.get(server.url(), "*/*", 100)) {
             assertEquals(200, answer.status());
@@ -225,7 +225,7 @@ class UpstreamClientTest {
 
     @Test
     void reusesConnectionThatWasReadToTheEnd() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
             for (var i = 0; i < 2; i++) {
                 try (var answer = client.get(server.url(), "*/*", 100)) {
                     assertEquals('c', answer.body().read());
@@ -240,7 +240,7 @@ class UpstreamClientTest {
 
     @Test
     void hasNoConnectionLimitOfItsOwn() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
             final var open = new ArrayList<UpstreamAnswer>();
             for (var i = 0; i < 26; i++) {
                 open.add(client.get(server.url(), "*/*", 100));

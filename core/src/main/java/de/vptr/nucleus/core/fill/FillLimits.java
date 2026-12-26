@@ -10,8 +10,8 @@ import java.util.stream.IntStream;
  *
  * @param fills
  *            fills running at once: each holds a 64 KiB buffer, an open file and at least a thread and a connection to
- *            the upstream, a Maven fill up to three of each of these two while it asks for checksum files. The upstream
- *            link is the bottleneck
+ *            the upstream, a Maven fill up to three of each of these two while it asks for checksum files, the fill of
+ *            an NVD feed a second such buffer and an inflater to unpack it. The upstream link is the bottleneck
  * @param fillsPerClient
  *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
  *            take every place there

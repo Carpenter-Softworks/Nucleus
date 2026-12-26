@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
-import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
@@ -22,7 +21,7 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.ContentSource;
-import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.MirrorContent;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
@@ -50,12 +49,6 @@ public final class MavenRepository implements Closeable {
     private static final List<List<DigestAlgorithm>> CHECKSUMS =
             List.of(List.of(DigestAlgorithm.SHA512, DigestAlgorithm.SHA256), List.of(DigestAlgorithm.SHA1),
                     List.of(DigestAlgorithm.MD5));
-
-    /** A hundred years: as long as a file of a release is stored, it is not asked for again. */
-    private static final Optional<Freshness> UNTIL_EVICTED =
-            Optional.of(new Freshness(Duration.ofDays(36_500), Duration.ZERO, false));
-
-    private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 
     /** What came of asking for a checksum file: the checksum, empty if none is offered, or the failure. */
     @FunctionalInterface
@@ -90,7 +83,7 @@ public final class MavenRepository implements Closeable {
     public Resource resource(final MavenFile file) {
         final var key = new ResourceKey(this.name, this.mirrors.identity(), file.path());
         return artifact(file) ? new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED)
-                : new Resource(key, UNTIL_EVICTED, Verification.UNVERIFIED);
+                : new Resource(key, Freshness.UNTIL_EVICTED, Verification.UNVERIFIED);
     }
 
     /**
@@ -107,37 +100,14 @@ public final class MavenRepository implements Closeable {
 
     private UpstreamResponse fetch(final Mirrors.Mirror mirror, final MavenFile file) throws IOException {
         final var artifact = artifact(file);
-        final var answer = mirror.get(file.path(), "*/*", artifact ? this.largestFile : MAX_SIDECAR);
+        final var answer = MirrorContent.get(mirror, file.path(), "*/*", artifact ? this.largestFile : MAX_SIDECAR);
         try {
-            requireContent(mirror, answer);
-            return artifact ? new UpstreamResponse(answer.body(), answer.length(), contentType(answer),
+            return artifact ? new UpstreamResponse(answer.body(), answer.length(), MirrorContent.contentType(answer),
                     checksumOf(mirror, file.path())) : sidecar(mirror, file, answer);
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();
             throw e;
         }
-    }
-
-    private static void requireContent(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
-        final var status = answer.status();
-        final var failure = mirror.host() + ": status " + status;
-        if (status == 404 || status == 410) {
-            throw mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
-        }
-        if (status != 200) {
-            throw new IOException(failure);
-        }
-        if (compressed(answer)) {
-            throw new IOException(failure + " with a Content-Encoding, although none was asked for");
-        }
-    }
-
-    private static boolean compressed(final UpstreamAnswer answer) {
-        return !IDENTITY.matcher(answer.headers().getOrDefault("content-encoding", "identity")).matches();
-    }
-
-    private static Optional<String> contentType(final UpstreamAnswer answer) {
-        return Optional.ofNullable(answer.headers().get("content-type"));
     }
 
     /**
@@ -197,7 +167,7 @@ public final class MavenRepository implements Closeable {
             final DigestAlgorithm algorithm) throws IOException {
         // The body of a status other than 200 is empty, which is no checksum.
         try (var answer = mirror.get(path + "." + algorithm.label(), "*/*", MAX_SIDECAR)) {
-            return compressed(answer) ? Optional.empty()
+            return MirrorContent.isCompressed(answer) ? Optional.empty()
                     : Digest.parseChecksumFile(algorithm, text(answer.body().readAllBytes()));
         }
     }
@@ -222,8 +192,8 @@ public final class MavenRepository implements Closeable {
             throw new IOException(mirror.host() + ": not the " + (file.signature() ? "signature" : "checksum file")
                     + " that was asked for");
         }
-        return new UpstreamResponse(new ByteArrayInputStream(bytes), OptionalLong.of(bytes.length), contentType(answer),
-                Set.of());
+        return new UpstreamResponse(new ByteArrayInputStream(bytes), OptionalLong.of(bytes.length),
+                MirrorContent.contentType(answer), Set.of());
     }
 
     @Override
