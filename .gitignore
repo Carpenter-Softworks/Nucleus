@@ -56,3 +56,4 @@ bin/
 /deploy/nucleus.yaml
 /deploy/certs/
 /deploy/compose.override.yaml
+/deploy/checks/work/

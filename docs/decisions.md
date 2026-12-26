@@ -1385,8 +1385,8 @@ so it does not belong on the internet, and certificates through a public port
 Caddy's volume holds a CA key that can impersonate any host to clients that
 trust it. nucleus closes a connection on which nothing moved for 30 minutes,
 also while it still works on the answer. The isolated networks need Docker
-Engine 28. Tests of content through the proxy are still open
-([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+Engine 28. What the proxy does with content is checked by hand too, with
+`deploy/checks/`.
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.
