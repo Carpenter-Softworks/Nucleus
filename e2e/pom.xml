@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>de.vptr</groupId>
+    <artifactId>nucleus-parent</artifactId>
+    <version>${revision}</version>
+  </parent>
+
+  <artifactId>nucleus-e2e</artifactId>
+  <name>nucleus end-to-end tests</name>
+  <description>End-to-end tests with real clients, in containers. Tests only, and no dependency on core or app.</description>
+
+  <properties>
+    <!-- Keep it at the version the Quarkus BOM manages, and re-check it on every devkit bump. -->
+    <testcontainers.version>2.0.5</testcontainers.version>
+    <!-- A property of its own: make coverage passes -DskipITs=false, and these tests need the images and the built
+         application. make e2e sets it to false. -->
+    <e2e.skipITs>true</e2e.skipITs>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <version>${testcontainers.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <skipITs>${e2e.skipITs}</skipITs>
+          <forkedProcessTimeoutInSeconds>900</forkedProcessTimeoutInSeconds>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

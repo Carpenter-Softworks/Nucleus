@@ -1,0 +1,56 @@
+package de.vptr.nucleus.e2e;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+
+/** The list of images, and that each reference the repository repeats is the same everywhere. */
+class ImagesTest {
+
+    private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
+
+    @Test
+    void listsImagesPinnedByTagAndDigest() {
+        final var images = Images.all();
+
+        assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4"), images.keySet());
+        images.forEach((service, reference) -> assertTrue(PINNED.matcher(reference).matches(), service));
+    }
+
+    @Test
+    void repeatsRyuk() throws IOException {
+        final var expected = List.of(Images.of("ryuk"));
+
+        assertEquals(expected, values("src/test/resources/testcontainers.properties", "ryuk.container.image="));
+        assertEquals(expected, values("../app/src/test/resources/testcontainers.properties", "ryuk.container.image="));
+    }
+
+    @Test
+    void repeatsPostgres() throws IOException {
+        final var expected = List.of(Images.of("postgres"));
+
+        assertEquals(expected, values("../app/src/main/resources/application.properties",
+                "quarkus.datasource.devservices.image-name="));
+        assertEquals(List.of(Images.of("postgres").substring("postgres:".length())),
+                values("../deploy/compose.yaml", "image: postgres:"));
+    }
+
+    @Test
+    void repeatsTheJre() throws IOException {
+        assertEquals(List.of(Images.of("jre")), values("../deploy/Dockerfile", "FROM "));
+    }
+
+    /** Returns what follows the prefix on each line of the file that starts with it, indentation aside. */
+    private static List<String> values(final String file, final String prefix) throws IOException {
+        return Files.readAllLines(Path.of(file)).stream().map(String::strip).filter(line -> line.startsWith(prefix))
+                .map(line -> line.substring(prefix.length())).toList();
+    }
+}
