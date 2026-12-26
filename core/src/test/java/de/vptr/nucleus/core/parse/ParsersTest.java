@@ -22,9 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.SequenceInputStream;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -99,6 +102,58 @@ class ParsersTest {
         final var content = new CloseRecorder("0".getBytes(UTF_8));
         Parsers.json(content).close();
         assertEquals(1, content.closed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "1E400", "-0", "1.0", "0.10", "12345678901234567890123", "1e-7", "1.50E+3", "-0.0" })
+    void numbersKeepTheirTextThroughTheWriter(final String number) throws IOException {
+        final var out = new ByteArrayOutputStream();
+        try (var parser = Parsers.json(stream(number)); var generator = Parsers.jsonWriter(out)) {
+            parser.nextToken();
+            generator.writeNumber(parser.getText());
+        }
+        assertEquals(number, out.toString(UTF_8));
+    }
+
+    @Test
+    void theJsonWriterWritesEqualNamesTwice() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        try (var generator = Parsers.jsonWriter(out)) {
+            generator.writeStartObject();
+            generator.writeNumberField("a", 1);
+            generator.writeNumberField("a", 2);
+            generator.writeEndObject();
+        }
+        assertEquals("{\"a\":1,\"a\":2}", out.toString(UTF_8));
+    }
+
+    @Test
+    void anUnpairedSurrogateReadsBackAsWritten() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        try (var generator = Parsers.jsonWriter(out)) {
+            generator.writeString("a\ud800b");
+        }
+        try (var parser = Parsers.json(new ByteArrayInputStream(out.toByteArray()))) {
+            parser.nextToken();
+            assertEquals("a\ud800b", parser.getText());
+        }
+    }
+
+    @Test
+    void closingTheJsonWriterClosesTheStream() throws IOException {
+        final var closed = new AtomicInteger();
+        Parsers.jsonWriter(new OutputStream() {
+            @Override
+            public void write(final int b) {
+                // Nothing is written.
+            }
+
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        }).close();
+        assertEquals(1, closed.get());
     }
 
     @ParameterizedTest
