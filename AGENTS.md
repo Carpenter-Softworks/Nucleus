@@ -162,6 +162,14 @@ change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
 the checks there and report their output. Only the proxy publishes a port, and
 only it and nucleus join `front`.
 
+`deploy/checks/` checks what the proxy does with content, in a stack of its own
+("Check content through the proxy" in `docs/deployment.md`). Run it then too and
+report its output: `baseline` has to pass, and in `encode` the checks `wrong`
+and `short` have to fail, or those two notice nothing. Its upstream is
+`Upstream.java`, which the host compiles and the nucleus image runs, so that it
+adds no image to keep current. No gate compiles or lints these files: `up.sh`
+compiles with `-Werror`, and `shellcheck` on the scripts is run by hand.
+
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties`: change both. A security release of
 JDK 25 moves `deploy/Dockerfile` and `.github/download_jdk.sh`.

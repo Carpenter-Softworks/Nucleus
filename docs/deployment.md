@@ -280,9 +280,71 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 The checks do not cover every setting. Read a change to the Caddyfile or to
 `compose.yaml` closely.
 
-Content through the proxy, such as cut-off downloads and ranges, is not tested
-yet. That is part of
-[#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22).
+What the proxy does with content, such as cut-off downloads and ranges, has
+[checks of its own](#check-content-through-the-proxy).
+
+## Check content through the proxy
+
+These checks are for the files in `deploy/`: run them after a change to the
+Caddyfile, to `compose.yaml` or to the `Dockerfile`, and after a devkit bump.
+They say nothing about a proxy of your own. They start a stack of their own, the
+compose project `nucleus-check`, from those files and the application as
+`make install` left it. Its upstream is a program that misbehaves on purpose.
+They leave your installation alone, but they need port 443 on 127.0.0.1. A proxy
+that listens on every address of this machine holds that port, as an
+installation without `PROXY_ADDRESS` does: stop it for the time.
+
+They also need `javac` of JDK 25, OpenSSL 3, a `curl` with HTTP/2, and half a
+gigabyte under `deploy/checks/work/`. In the top directory of the checkout:
+
+```sh
+deploy/checks/up.sh baseline &&
+  deploy/checks/checks.sh baseline
+```
+
+This takes about five minutes, and `checks.sh` ends with one line for each
+check. With `baseline`, the Caddyfile as it is, every line has to say `PASS`:
+
+- `start`: the stack is healthy, an unknown host gets a 421, a `.jar` and a
+  `.pom` arrive whole, and the proxy compresses in `encode` alone.
+- `wrong`: content that does not match its checksum never looks like a whole
+  file. Over HTTP/2, 1.1 and 1.0, with and without `--compressed`, every
+  download is cut off with an error of curl, or refused with a 502.
+- `short`: the same for an upstream that closes after half of a file.
+- `cache`: every request reaches nucleus, so the proxy keeps nothing.
+- `range-jar` and `range-pom`: a range of content that is still arriving gets
+  all of it with a 200 and `no-store`, and afterwards a 206, and nucleus answers
+  each of these requests itself.
+- `silence`: an answer whose first byte comes after 80 seconds arrives whole.
+  nucleus can be silent for far longer ([Long waits](#long-waits)), which this
+  does not try.
+- `busy`: nucleus's 503 with `Retry-After` reaches the client.
+
+Then run the control, which takes as long, and remove the stack:
+
+```sh
+deploy/checks/up.sh encode &&
+  deploy/checks/checks.sh encode
+deploy/checks/down.sh
+```
+
+`encode` is a control and not a setting to use: it adds `encode gzip zstd` to
+the Caddyfile of that stack alone. `wrong` and `short` then have to say `FAIL`,
+for a `.pom` over HTTP/1.0 with `--compressed`: the proxy compresses it and
+drops its length, so curl takes the cut-off file for a whole one. The other
+lines still say `PASS`. This shows that these two checks notice, and it is why
+the Caddyfile does not compress.
+
+For a line that says something else, the headers and bodies of every request are
+in `deploy/checks/work/runs/`, and what the services printed is beside it: in
+`services-baseline.log` and `services-encode.log`, or in
+`services-unfinished.log` after a start that failed. `down.sh` removes the stack
+with its volumes and the two images that it built. `deploy/checks/work/` stays,
+with a throwaway key and the password of a database that is gone: delete it once
+you have read what you need.
+
+Tried on 2026-12-26 with Caddy 2.11.9 and curl 8.14.1: `baseline` passed, and
+`encode` failed in just that way.
 
 ## Health
 
@@ -313,7 +375,9 @@ git pull &&
   docker compose restart proxy
 ```
 
-Then run the [checks](#check-the-installation).
+Then run the [checks](#check-the-installation), and after a change to a file in
+`deploy/` or a devkit bump those of
+[content](#check-content-through-the-proxy) too.
 
 Compose stops the old nucleus, which breaks off running downloads, before it
 starts the new one. Migrations of the database only go forward. So to return to

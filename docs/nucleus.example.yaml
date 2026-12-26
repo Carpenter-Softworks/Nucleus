@@ -28,6 +28,10 @@
 #     proxy_set_header X-Forwarded-Port "";
 #     proxy_set_header X-Forwarded-Proto "";
 #     proxy_set_header X-Forwarded-Ssl "";
+# - The proxy waits for an answer as long as nucleus takes. A client whose
+#   downloads are all in use waits 10 seconds for its 503, and content without a
+#   declared length sends nothing until all of it is verified, for up to 30
+#   minutes. nginx gives up after 60 seconds unless proxy_read_timeout is set.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:

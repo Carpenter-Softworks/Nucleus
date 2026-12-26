@@ -1329,10 +1329,11 @@ not notice when either is misconfigured.
 
 Decision: nucleus works behind any TLS proxy that alone reaches its port,
 overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
-passes `Host` and `Authorization` on, and neither caches, compresses nor cuts
-ranges. With one of those three, Quarkus replaces the port in `Host`: a wrong
-port was accepted, and a `publicUrl` with a port of its own refused. Those that
-Traefik sets do no harm, since they name the port in `Host`.
+passes `Host` and `Authorization` on, waits for an answer as long as nucleus
+takes, and neither caches, compresses nor cuts ranges. With one of those three
+headers, Quarkus replaces the port in `Host`: a wrong port was accepted, and a
+`publicUrl` with a port of its own refused. Those that Traefik sets do no harm,
+since they name the port in `Host`.
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
@@ -1385,8 +1386,8 @@ so it does not belong on the internet, and certificates through a public port
 Caddy's volume holds a CA key that can impersonate any host to clients that
 trust it. nucleus closes a connection on which nothing moved for 30 minutes,
 also while it still works on the answer. The isolated networks need Docker
-Engine 28. Tests of content through the proxy are still open
-([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)).
+Engine 28. What the proxy does with content is checked by hand, with
+`deploy/checks/`.
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.
