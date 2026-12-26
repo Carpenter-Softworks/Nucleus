@@ -42,6 +42,7 @@ make help    # every target
 make check   # verify the toolchain
 make lint    # repository gates, then the Java quality gates
 make test    # tests, 100% line and branch coverage, the Java quality gates
+make e2e     # end-to-end tests with real clients, in containers
 ```
 
 On a fresh clone, run any `make` target (for example `make check`) once before
@@ -54,8 +55,9 @@ or later, GNU make, `ssh-keygen` (OpenSSH 8.1 or later), bash, python3 3.11 or
 later, and node 22.22.2 or later with npm (the Markdown gate). `make test` needs
 a running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
 Services. The first run also needs curl, tar and `sha256sum` or `shasum`, to
-fetch and verify the pinned tools. See `.devkit/README.md` (after the first
-`make` run) for the full list.
+fetch and verify the pinned tools. `make e2e` needs Docker Engine 28 or later
+with Compose, and the internet for the first pull of its images. See
+`.devkit/README.md` (after the first `make` run) for the full list.
 
 ## Documentation
 
