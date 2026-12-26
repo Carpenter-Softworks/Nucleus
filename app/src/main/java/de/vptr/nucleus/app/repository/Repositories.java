@@ -1,0 +1,78 @@
+package de.vptr.nucleus.app.repository;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import jakarta.annotation.PreDestroy;
+
+import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.NucleusConfig;
+import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.upstream.Mirrors;
+
+/**
+ * The configured repositories of one format. They are set up during the start, which one that cannot be set up stops,
+ * and closed when the application ends. Fills still running then fail.
+ *
+ * @param <T>
+ *            what stands for one repository
+ */
+public abstract class Repositories<T extends Closeable> {
+
+    /** Makes what stands for one repository. */
+    @FunctionalInterface
+    protected interface Opener<T> {
+        T open(Repository repository) throws GeneralSecurityException, IOException;
+    }
+
+    private final Map<String, T> byName;
+
+    protected Repositories(final NucleusConfig config, final Format format, final Opener<T> opener) {
+        // Before super(): a failure here leaves no half-built object behind for a finalizer.
+        this.byName = openAll(
+                config.repositories().stream().filter(repository -> repository.format() == format).toList(), opener);
+        super();
+    }
+
+    /** The repository of this name, empty if there is none of this format. */
+    public Optional<T> find(final String name) {
+        return Optional.ofNullable(this.byName.get(name));
+    }
+
+    /**
+     * Opens each repository, by name. If one fails, those already open are closed.
+     *
+     * @throws IllegalStateException
+     *             which names the repository that failed. It has no cause, since that could quote the configuration
+     */
+    // The cause is left out on purpose, see above.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    static <T extends Closeable> Map<String, T> openAll(final List<Repository> repositories, final Opener<T> opener) {
+        final var opened = new LinkedHashMap<String, T>();
+        for (final var repository : repositories) {
+            try {
+                opened.put(repository.name(), opener.open(repository));
+            } catch (final GeneralSecurityException | IOException | RuntimeException e) {
+                final var failure = new IllegalStateException("Repository \"" + repository.name()
+                        + "\" cannot be set up (" + e.getClass().getSimpleName() + ")");
+                try {
+                    Mirrors.closeAll(opened.values().iterator());
+                } catch (final IOException closing) {
+                    failure.addSuppressed(closing);
+                }
+                throw failure;
+            }
+        }
+        return opened;
+    }
+
+    @PreDestroy
+    void close() throws IOException {
+        Mirrors.closeAll(this.byName.values().iterator());
+    }
+}

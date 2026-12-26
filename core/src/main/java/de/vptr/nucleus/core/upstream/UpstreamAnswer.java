@@ -4,7 +4,9 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.regex.Pattern;
 
 /**
  * An upstream's answer. Closing it drops the unread rest of the body, along with its connection; a body that was read
@@ -22,9 +24,21 @@ import java.util.OptionalLong;
 public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body)
         implements Closeable {
 
+    private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
+
     /** Copies the headers. */
     public UpstreamAnswer {
         headers = Map.copyOf(headers);
+    }
+
+    /** Whether it has a {@code Content-Encoding} other than {@code identity}. */
+    public boolean compressed() {
+        return !IDENTITY.matcher(this.headers.getOrDefault("content-encoding", "identity")).matches();
+    }
+
+    /** The {@code Content-Type} that the upstream gave, if any. */
+    public Optional<String> contentType() {
+        return Optional.ofNullable(this.headers.get("content-type"));
     }
 
     /** Closes the body. */
