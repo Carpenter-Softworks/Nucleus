@@ -20,9 +20,11 @@ import java.util.regex.Pattern;
  *            of a 200, and empty for every other status, whatever the headers say. It fails with a
  *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, and with a plain
  *            {@link IOException} if it grows beyond the limit
+ * @param fromOrigin
+ *            whether the upstream's own host sent it, without a request elsewhere on the way
  */
-public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body)
-        implements Closeable {
+public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body,
+        boolean fromOrigin) implements Closeable {
 
     private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 

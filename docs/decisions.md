@@ -1541,13 +1541,17 @@ Decision:
   has none it knows, and the link, which it fetches from the same mirror under
   the rules of
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
+  The upstream's login goes with that request only if the mirror's own host
+  sent the document, without a request elsewhere on the way: a host that wrote
+  the document chose the link.
   A digest that cannot be read refuses the tarball before the download, also
   beside one that can. The tarball must reach `CORRUPTION_CHECKED`.
 - **A version with neither digest is not served:** the store refuses its
   tarball, with a 502 and a security event.
 - **The encoded slash** directly after a path segment that starts with `@`
   counts as a slash, in every repository. Every other one stays refused
-  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)),
+  also the one after a scope that holds another escape than that of its `@`.
 - **`npm audit` is not supported.** Its POST gets a 405
   ([ADR-5](#adr-5-pull-through-only)).
 
@@ -1626,6 +1630,19 @@ without `dist`, and in `policyRestrictions`, none of which is rewritten;
 pnpm 12.30.1 followed none of the three. They stay open, since closing them
 would leave what a dependency by URL gives: only a network that leaves the
 clients no other way out prevents such a download.
+
+A link at the upstream's own host gets the upstream's login whatever its path,
+since
+[ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)
+sends the login to the whole origin. Whoever can make that host's document name
+such a link, and may read the repository, gets what the login may read
+elsewhere on the host; of a file whose digest they do not know, at most all but
+the last 64 KiB, as of all content that is not verified yet
+([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
+Whether a publisher can choose the link depends on the registry's software,
+which was not checked. A login only for links below the mirror's URL would end
+this, and would refuse the private tarballs of a registry that keeps them
+elsewhere on its host.
 
 A repository that needs a token takes it as the password of a Basic login
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),

@@ -36,9 +36,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.config.Secret;
+import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -404,6 +407,54 @@ class NpmRepositoryTest {
             files.put(FILE, file("x".repeat(1001)));
 
             assertFails(IOException.class, ": a body larger than allowed", server, repository, TARBALL);
+        }
+    }
+
+    /** Where the upstream's login goes with the link that a document names. */
+    @Nested
+    class Login {
+
+        /** The other host is allowed, and the link that it or the origin names is at the origin. */
+        @ParameterizedTest
+        @CsvSource({ "version, true", "listing, true", "version, false", "listing, false" })
+        void goesWithTheLinkOnlyIfTheOriginNamedIt(final String kind, final boolean redirected) throws Exception {
+            final var files = new ConcurrentHashMap<String, String>();
+            final var elsewhere = new ConcurrentHashMap<String, String>();
+            try (var other = serving(elsewhere);
+                    var origin = serving(files);
+                    var repository = loggingIn(origin, other)) {
+                final var path = "version".equals(kind) ? SINGLE : LISTING;
+                final var document = file("version".equals(kind) ? single(right(origin)) : listing(right(origin)));
+                if (redirected) {
+                    files.put(path, TestUpstream.response(302, "", "Location: " + other.url("localhost", path),
+                            "Content-Length: 0"));
+                    elsewhere.put(path, document);
+                } else {
+                    files.put(path, document);
+                }
+                files.put(FILE, file(CONTENT));
+
+                try (var response = repository.source(TARBALL).fetch()) {
+                    assertEquals(CONTENT, text(response));
+                }
+
+                assertEquals(FILE, requested(origin.requests().getLast()));
+                assertEquals(!redirected, origin.requests().getLast().contains("Authorization:"));
+                assertTrue(origin.requests().getFirst().contains("Authorization:"));
+                assertEquals(redirected ? 1 : 0, other.requests().size());
+                assertTrue(other.requests().stream().noneMatch(head -> head.contains("Authorization:")));
+            }
+        }
+
+        private static NpmRepository loggingIn(final TestUpstream origin, final TestUpstream other)
+                throws GeneralSecurityException, IOException {
+            final var plain = TestUpstream.upstream(origin.url("localhost", "/"));
+            final var upstream = new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"))),
+                    Set.of("localhost:" + other.port()), plain.privateAddresses(), plain.authorities());
+            return new NpmRepository(new Repository("npm", Format.NPM, URI.create(PUBLIC_URL),
+                    Set.of(Repository.ANONYMOUS), List.of(upstream), Optional.empty(), FRESHNESS, Set.of()), 10_000,
+                    (host, cause) -> {
+                    }, Duration.ofMinutes(1));
         }
     }
 

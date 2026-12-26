@@ -198,6 +198,16 @@ public final class UpstreamClient implements Closeable {
      *             if the answer cannot be used
      */
     public UpstreamAnswer get(final URI url, final String accept, final long maxBytes) throws IOException {
+        return this.fetch(url, accept, maxBytes, true);
+    }
+
+    /** As {@link #get}, but the login stays out, for a URL that another host chose. */
+    public UpstreamAnswer getWithoutLogin(final URI url, final String accept, final long maxBytes) throws IOException {
+        return this.fetch(url, accept, maxBytes, false);
+    }
+
+    private UpstreamAnswer fetch(final URI url, final String accept, final long maxBytes, final boolean login)
+            throws IOException {
         final var start = System.nanoTime();
         var target = url;
         var atOrigin = true;
@@ -205,12 +215,7 @@ public final class UpstreamClient implements Closeable {
             final var host = this.targets.check(target);
             // Never true again after one request elsewhere, which could choose what the login is sent for.
             atOrigin &= this.targets.isOrigin(host);
-            final var request = new HttpGet(target);
-            request.setHeader(HttpHeaders.ACCEPT, accept);
-            request.setHeader(HttpHeaders.ACCEPT_ENCODING, "identity");
-            if (atOrigin) {
-                this.credentials.ifPresent(login -> request.setHeader(HttpHeaders.AUTHORIZATION, basic(login)));
-            }
+            final var request = this.request(target, accept, atOrigin && login);
             final var timer =
                     Timeouts.cancelAfter(this.timeouts.answer().minusNanos(System.nanoTime() - start), request);
             try {
@@ -220,7 +225,7 @@ public final class UpstreamClient implements Closeable {
                 }
                 final var next = TargetRules.redirect(target, response, host);
                 if (next.isEmpty()) {
-                    return this.answer(request, response, host, maxBytes);
+                    return this.answer(request, response, host, maxBytes, atOrigin);
                 }
                 if (redirects == MAX_REDIRECTS) {
                     throw new IOException(host + ": more than five redirects");
@@ -233,6 +238,16 @@ public final class UpstreamClient implements Closeable {
                 timer.cancel(false);
             }
         }
+    }
+
+    private HttpGet request(final URI target, final String accept, final boolean withLogin) {
+        final var request = new HttpGet(target);
+        request.setHeader(HttpHeaders.ACCEPT, accept);
+        request.setHeader(HttpHeaders.ACCEPT_ENCODING, "identity");
+        if (withLogin) {
+            this.credentials.ifPresent(login -> request.setHeader(HttpHeaders.AUTHORIZATION, basic(login)));
+        }
+        return request;
     }
 
     private static String basic(final Credentials login) {
@@ -291,7 +306,7 @@ public final class UpstreamClient implements Closeable {
     }
 
     private UpstreamAnswer answer(final HttpGet request, final ClassicHttpResponse response, final String host,
-            final long maxBytes) throws IOException {
+            final long maxBytes, final boolean fromOrigin) throws IOException {
         final var status = response.getCode();
         if (status / 100 == 5 || status == 429) {
             throw new UpstreamUnavailableException(host + ": status " + status);
@@ -301,12 +316,12 @@ public final class UpstreamClient implements Closeable {
                         (a, b) -> a + ", " + b, HashMap::new));
         headers.remove("set-cookie");
         if (status != HttpStatus.SC_OK) {
-            return new UpstreamAnswer(status, headers, OptionalLong.of(0), InputStream.nullInputStream());
+            return new UpstreamAnswer(status, headers, OptionalLong.of(0), InputStream.nullInputStream(), fromOrigin);
         }
         final var entity = response.getEntity();
         final var length = checkedLength(entity, host, maxBytes);
         return new UpstreamAnswer(status, headers, length, new LimitedBody(entity.getContent(), maxBytes, request, host,
-                maxBytes <= SMALL_BODY ? this.timeouts.answer() : this.timeouts.body()));
+                maxBytes <= SMALL_BODY ? this.timeouts.answer() : this.timeouts.body()), fromOrigin);
     }
 
     /** The length of a body that can be read, empty for a chunked one. */

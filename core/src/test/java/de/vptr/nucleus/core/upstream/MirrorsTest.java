@@ -18,9 +18,14 @@ import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Credentials;
+import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 class MirrorsTest {
@@ -126,13 +131,16 @@ class MirrorsTest {
         }
     }
 
-    @Test
-    void fetchesLinkAtTheMirror() throws IOException, GeneralSecurityException {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void fetchesLinkAtTheMirror(final boolean byOrigin) throws IOException, GeneralSecurityException {
+        final var login = Optional.of(new Credentials("user", new Secret("password")));
         try (var server = TestUpstream.answering(ok("content"));
-                var mirrors = mirrors(mirrorAt(server, "/base/"));
-                var answer =
-                        mirrors.ask(mirror -> mirror.get(server.url("up.test", "/elsewhere"), "text/plain", 100))) {
+                var mirrors = mirrors(TestUpstream.upstream(server, server, login));
+                var answer = mirrors
+                        .ask(mirror -> mirror.get(server.url("up.test", "/elsewhere"), "text/plain", 100, byOrigin))) {
             assertEquals("content", text(answer));
+            assertEquals(byOrigin, server.requests().getFirst().contains("Authorization: Basic "));
             assertTrue(server.requests().getFirst().startsWith("GET /elsewhere HTTP/1.1\r\n"));
             assertTrue(server.requests().getFirst().contains("Accept: text/plain\r\n"));
         }
@@ -142,7 +150,7 @@ class MirrorsTest {
     void refusesLinkAtAnotherHost() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
             assertThrows(FetchDeniedException.class,
-                    () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100)));
+                    () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100, true)));
             assertEquals(List.of(), server.requests());
         }
     }

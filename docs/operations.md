@@ -356,6 +356,11 @@ a registry:
   lockfile with links asks for. No such version turned up in a sample of the
   public registry.
 
+A tarball is fetched from the link that the registry's document names. If the
+upstream has `credentials`, nucleus sends them with every such link on the
+upstream's own host, wherever there it points. So give that login no more than
+this repository needs to read.
+
 A repository that needs a [token](#tokens-for-clients) takes it as the password
 of a login, not as `_authToken`, which gets a 401. The user name can be
 anything, and `_password` is the token in Base64:
