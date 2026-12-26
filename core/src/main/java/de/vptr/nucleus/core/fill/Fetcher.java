@@ -12,6 +12,7 @@ import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.Resource;
+import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StagedBlob;
 import de.vptr.nucleus.core.store.StoreFullException;
 import de.vptr.nucleus.core.store.StoredBlob;
@@ -213,7 +214,7 @@ final class Fetcher {
                         + " bytes, which is below zero");
             }
             // A method of its own: JaCoCo does not see through a try with resources that has two returns.
-            return this.receive(response, staged, fill, start, stale.isEmpty());
+            return this.receive(resource.key(), response, staged, fill, start, stale.isEmpty());
         }
     }
 
@@ -236,8 +237,8 @@ final class Fetcher {
         }
     }
 
-    private Content receive(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start,
-            final boolean passOnArriving) throws IOException {
+    private Content receive(final ResourceKey key, final UpstreamResponse response, final StagedBlob staged,
+            final Fill fill, final long start, final boolean passOnArriving) throws IOException {
         // Before anything is described, so that content which is refused is described to nobody.
         staged.expect(response.length().orElse(0));
         // Shorter content releases nothing before its publication, and a description of it can wait for the digest.
@@ -251,7 +252,10 @@ final class Fetcher {
         this.copy(response, staged, fill, start);
         // Before the publication, so that a body which fails here is still refused.
         response.body().close();
-        return new Published(staged.publish(response.contentType()));
+        final var published = new Published(staged.publish(response.contentType()));
+        // Only now, since the publication can still refuse the content.
+        response.laterMirror().ifPresent(host -> this.listener.fromLaterMirror(key, host));
+        return published;
     }
 
     private void copy(final UpstreamResponse response, final StagedBlob staged, final Fill fill, final long start)
