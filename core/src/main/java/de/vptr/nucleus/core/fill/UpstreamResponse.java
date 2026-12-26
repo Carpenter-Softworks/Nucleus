@@ -17,12 +17,13 @@ import de.vptr.nucleus.core.digest.Digester;
  * @param body
  *            the content. Each read must time out, see {@link ContentSource#fetch}. A read or the first {@code close}
  *            that throws refuses the content, so a body may do checks of its own. A {@code BrokenBodyException} lets a
- *            stale copy stand in for it. It can be closed before its end, and even unread, when nobody wants it: that
- *            must neither throw nor read the rest, which could be gigabytes. It is closed more than once: later closes
- *            come after the publication and must have no effect, as {@link Closeable} demands. Without a declared
- *            length, the body itself must throw when its connection is cut off: nothing here can tell, and without a
- *            digest the shortened content would be published. Whatever it throws, unchecked exceptions included, can
- *            reach the log and must not contain a credential
+ *            stale copy stand in for it, so a read that an interrupt of the thread ended throws something else. It can
+ *            be closed before its end, and even unread, when nobody wants it: that must neither throw nor read the
+ *            rest, which could be gigabytes. It is closed more than once: later closes come after the publication and
+ *            must have no effect, as {@link Closeable} demands. Without a declared length, the body itself must throw
+ *            when its connection is cut off: nothing here can tell, and without a digest the shortened content would be
+ *            published. Whatever it throws, unchecked exceptions included, can reach the log and must not contain a
+ *            credential
  * @param length
  *            the length the upstream declared, which the body must have exactly; one below zero is refused. Content
  *            that the source rewrote needs the length and the digests of the result instead. With a length, readers get
