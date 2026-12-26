@@ -72,8 +72,8 @@ class InterruptedFillTest {
         final var second = cache.request(TestCache.resource("other"), queued);
         cache.awaitParked(2);
         cache.awaitQueued();
-        // The waiting one first and alone: the other one's end would wake it, and it could take the place before it
-        // sees an interrupt that came just before.
+        // The waiting one first and alone: the end of the other frees its place, which the waiting one can take before
+        // its own interrupt comes.
         cache.interruptLastFill();
         second.fillFailure(InterruptedIOException.class);
         cache.interruptFills();
@@ -94,7 +94,10 @@ class InterruptedFillTest {
         this.assertNothingStored(cache);
     }
 
-    /** The publication meets the interrupt when it makes the file durable, after it recorded the first use. */
+    /**
+     * The publication meets the interrupt when it makes the file durable, after it recorded the first use: the index of
+     * this test ignores an interrupt, while a statement in PostgreSQL can meet it before.
+     */
     @Test
     void interruptAtTheEndOfTheBodyStoresNothing() throws Exception {
         final var cache = new TestCache(this.root);

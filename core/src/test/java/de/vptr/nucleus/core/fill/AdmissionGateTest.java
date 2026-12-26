@@ -144,6 +144,16 @@ class AdmissionGateTest {
         assertThrows(IllegalStateException.class, () -> gate.leave("other", "upstream"));
     }
 
+    /** No wait would tell it of the interrupt, and a wait that is woken and interrupted together need not. */
+    @Test
+    void interruptedFillTakesNoPlaceThatIsFree() {
+        final var gate = gate(1, 1, 1, LONG);
+        Thread.currentThread().interrupt();
+        assertThrows(InterruptedIOException.class, () -> gate.enter("client", "upstream", AdmissionGateTest::givenUp));
+        assertTrue(Thread.interrupted());
+        assertThrows(IllegalStateException.class, () -> gate.leave("client", "upstream"));
+    }
+
     /** A client and an upstream that each hold a place do not make up a fill that does. */
     @Test
     void leaveNeedsMatchingEnter() throws IOException {
