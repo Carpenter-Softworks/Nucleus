@@ -53,6 +53,10 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the
  * first failure of a repository and rule, and after that at most once an hour.
+ *
+ * <p>
+ * Content that a later mirror sent can be older than what it replaces. It is no security event. The line is written the
+ * first time for a repository and host, and after that at most once an hour.
  */
 public final class FillLog implements FillListener, RefusalListener {
 
@@ -66,8 +70,11 @@ public final class FillLog implements FillListener, RefusalListener {
     private static final long HOUR = Duration.ofHours(1).toNanos();
 
     private final LongSupplier nanoClock;
-    /** When a denial was last logged, by repository and rule. Only configured rules get in, which bounds it. */
-    private final ConcurrentMap<List<String>, Long> denials = new ConcurrentHashMap<>();
+    /**
+     * When a line that is limited to one an hour was last logged: a denial by repository and rule, a later mirror by
+     * repository, a marker and host. Only configured rules and configured mirrors' hosts get in, which bounds it.
+     */
+    private final ConcurrentMap<List<String>, Long> lastLogged = new ConcurrentHashMap<>();
 
     /** Logs to the class's logger. */
     public FillLog() {
@@ -82,7 +89,7 @@ public final class FillLog implements FillListener, RefusalListener {
     public void failed(final ResourceKey key, final IOException cause) {
         final var denial =
                 chain(cause).filter(DeniedException.class::isInstance).map(DeniedException.class::cast).findFirst();
-        if (denial.isPresent() && !this.isDue(key.repository(), denial.get().rule())) {
+        if (denial.isPresent() && !this.isDue(List.of(key.repository(), denial.get().rule()))) {
             return;
         }
         final var refused =
@@ -102,6 +109,14 @@ public final class FillLog implements FillListener, RefusalListener {
     }
 
     @Override
+    public void fromLaterMirror(final ResourceKey key, final String host) {
+        // Three parts, so that it never equals a denial's two.
+        if (this.isDue(List.of(key.repository(), "mirror", host))) {
+            warn("Later mirror answered, its content can be older: " + host + "; for " + key);
+        }
+    }
+
+    @Override
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
@@ -112,11 +127,11 @@ public final class FillLog implements FillListener, RefusalListener {
         warn("Refused a request for %s from %s: %s".formatted(repository, address, reason));
     }
 
-    /** Whether a denial is to be logged now, which counts as logging it. */
-    private boolean isDue(final String repository, final String rule) {
+    /** Whether a line of this kind is to be logged now, which counts as logging it. */
+    private boolean isDue(final List<String> kind) {
         final var now = this.nanoClock.getAsLong();
         final var due = new AtomicBoolean();
-        this.denials.compute(List.of(repository, rule), (_, last) -> {
+        this.lastLogged.compute(kind, (_, last) -> {
             // Not one ternary, which would unbox the last time and box it again.
             if (last == null || now - last >= HOUR) {
                 due.set(true);

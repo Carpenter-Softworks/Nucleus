@@ -51,6 +51,7 @@ class FillLogTest {
     private static final Upstream UPSTREAM =
             new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
+    private static final String LATER = "WARN Later mirror answered, its content can be older: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
 
@@ -196,6 +197,55 @@ class FillLogTest {
                 call.get();
             }
             assertEquals(1, log.entries().size());
+        }
+    }
+
+    @Test
+    void namesTheLaterMirrorThatAnswered() {
+        try (var log = new LogCapture()) {
+            new FillLog().fromLaterMirror(KEY, "mirror.example");
+            assertEquals(List.of(LATER + "mirror.example" + END), log.entries());
+        }
+    }
+
+    @Test
+    void logsOneLineOfLaterMirrorEachHour() {
+        final var nanos = new AtomicLong(Long.MAX_VALUE - 1);
+        final var fillLog = new FillLog(nanos::get);
+        try (var log = new LogCapture()) {
+            fillLog.fromLaterMirror(key("releases", "a/1"), "mirror.example");
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            assertEquals(1, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void eachHostOfEachRepositoryHasLinesOfItsOwn() {
+        final var fillLog = new FillLog(() -> 0);
+        try (var log = new LogCapture()) {
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            fillLog.fromLaterMirror(KEY, "other.example");
+            fillLog.fromLaterMirror(key("snapshots", "a"), "mirror.example");
+            assertEquals(3, log.entries().size());
+        }
+    }
+
+    /** The rule is spelled like the host. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void denialAndLaterMirrorDoNotUseUpEachOthersTurn(final boolean denialFirst) {
+        final var fillLog = new FillLog(() -> 0);
+        final Runnable denying = () -> fillLog.failed(KEY, denial("mirror.example"));
+        final Runnable answering = () -> fillLog.fromLaterMirror(KEY, "mirror.example");
+        try (var log = new LogCapture()) {
+            (denialFirst ? denying : answering).run();
+            (denialFirst ? answering : denying).run();
+            assertEquals(2, log.entries().size());
         }
     }
 

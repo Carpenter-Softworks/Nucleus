@@ -118,6 +118,15 @@ class StaleFillTest {
         }
     }
 
+    /** The same content and declarations, as a later mirror sends them. */
+    private static ContentSource fromLaterMirror(final ContentSource source) {
+        return () -> {
+            final var response = source.fetch();
+            return new UpstreamResponse(response.body(), response.length(), response.contentType(),
+                    response.advertised(), Optional.of("mirror.example"));
+        };
+    }
+
     private static Stream<Boolean> methods() {
         return Stream.of(false, true);
     }
@@ -353,7 +362,65 @@ class StaleFillTest {
         assertEquals(1, cache.stale().size());
     }
 
-    /** A listener that does not tell these apart from failures hears of them there. */
+    @ParameterizedTest
+    @MethodSource("methods")
+    void listenerHearsOfLaterMirrorThatRefreshedTheCopy(final boolean head) throws Exception {
+        final var cache = this.cache();
+        assertServed(cache, INDEX, fromLaterMirror(Contents.sending(NEW, NEW)), head, NEW);
+        cache.assertNothingLeft();
+        assertEquals(List.of(new TestCache.LaterMirror(INDEX.key(), "mirror.example")), cache.laterMirrors());
+    }
+
+    /** New content above 64 KiB, which is passed on as it arrives. */
+    @Test
+    void listenerHearsOfLaterMirrorWhenNothingWasStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        assertServed(cache, INDEX, fromLaterMirror(Contents.sending(NEW, NEW)), false, NEW);
+        cache.assertNothingLeft();
+        assertEquals(List.of(new TestCache.LaterMirror(INDEX.key(), "mirror.example")), cache.laterMirrors());
+    }
+
+    @ParameterizedTest
+    @MethodSource("methods")
+    void listenerHearsNothingOfContentThatNamesNoLaterMirror(final boolean head) throws Exception {
+        final var cache = this.cache();
+        assertServed(cache, INDEX, Contents.sending(NEW, NEW), head, NEW);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.laterMirrors());
+    }
+
+    @ParameterizedTest
+    @MethodSource("methods")
+    void listenerHearsNothingOfLaterMirrorWhoseBodyBrokeOff(final boolean head) throws Exception {
+        final var cache = this.cache();
+        assertServed(cache, INDEX, fromLaterMirror(Stored.cutOff()), head, OLD);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.laterMirrors());
+    }
+
+    /** The publication is what refuses a wrong digest. */
+    @ParameterizedTest
+    @MethodSource("methods")
+    void listenerHearsNothingOfLaterMirrorWithWrongDigest(final boolean head) throws Exception {
+        final var cache = this.cache();
+        assertRefused(cache, INDEX, fromLaterMirror(Contents.sending(Contents.corrupted(NEW), NEW)), head,
+                Reason.FAILED);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.laterMirrors());
+    }
+
+    /** Readers get the content while it arrives, and the publication still refuses it. */
+    @Test
+    void listenerHearsNothingOfRefusedLaterMirrorWhenNothingWasStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        cache.request(INDEX, fromLaterMirror(Contents.sending(Contents.corrupted(NEW), NEW)))
+                .failure(FillException.class);
+        cache.assertNothingLeft();
+        assertEquals(1, cache.failures().size());
+        assertEquals(List.of(), cache.laterMirrors());
+    }
+
+    /** A listener that does not tell these apart from failures hears of them there, but not of a later mirror. */
     @Test
     void listenerHearsOfRefreshesAsFailuresUnlessItAsks() throws Exception {
         final var index = new InMemoryCacheIndex();
@@ -362,7 +429,7 @@ class StaleFillTest {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var fills =
                     new CacheFills(store, FillLimits.defaults(), (key, cause) -> failures.add(cause), executor);
-            new Request(fills.request(INDEX, "client", Contents.sending(OLD, OLD))::open).body();
+            new Request(fills.request(INDEX, "client", fromLaterMirror(Contents.sending(OLD, OLD)))::open).body();
             index.age(INDEX.key(), STALE);
             assertArrayEquals(OLD,
                     new Request(
