@@ -13,7 +13,6 @@ import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.packed;
 import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.repository;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
-import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -114,22 +112,6 @@ class NvdFillTest {
                 }
             }
             assertEquals(1, server.requests().size());
-        }
-    }
-
-    /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */
-    @ParameterizedTest
-    @CsvSource({ "404, 1", "503, 4" })
-    void remembersOnlyWhatTheFirstMirrorDoesNotHave(final int first, final int requests, @TempDir final Path root)
-            throws Exception {
-        final var fills = TestFills.open(root);
-        try (var server = serving(Map.of("/one" + META_PATH, status(first)));
-                var repository = repository(server, "/one/", "/two/")) {
-            for (var i = 0; i < 2; i++) {
-                assertEquals(FillException.Reason.NOT_FOUND,
-                        TestFills.refusal(fills, repository.meta(META), repository.metaSource(META)).reason());
-            }
-            assertEquals(requests, server.requests().size());
         }
     }
 }

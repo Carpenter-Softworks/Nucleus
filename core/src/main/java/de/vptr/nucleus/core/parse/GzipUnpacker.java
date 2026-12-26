@@ -107,7 +107,7 @@ public final class GzipUnpacker implements Closeable {
     }
 
     /** Returns how many of the bytes are left over after the end of the deflate data. */
-    @SuppressWarnings("PMD.PreserveStackTrace") // zlib's text can quote the input
+    @SuppressWarnings("PMD.PreserveStackTrace") // a parser's text is never passed on
     private int inflate(final byte[] packed, final int offset, final int length) throws IOException {
         this.inflater.setInput(packed, offset, length);
         try {

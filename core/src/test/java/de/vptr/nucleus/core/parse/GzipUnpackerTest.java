@@ -142,7 +142,7 @@ class GzipUnpackerTest {
         // The last block, of the type that is reserved.
         final var packed = member(new byte[] { 7, 0 }, new byte[0]);
         final var damage = assertDamage("Damaged deflate data in a GZIP", packed);
-        // zlib's text can quote the input.
+        // A parser's text is never passed on.
         assertNull(damage.getCause());
     }
 

@@ -12,9 +12,9 @@ import de.vptr.nucleus.core.parse.GzipUnpacker;
 
 /**
  * A packed feed on its way from an upstream, checked against its {@code .meta} as it is read. The bytes are passed on
- * as they come. A read throws as soon as the GZIP proves damaged or the feed longer than its {@code .meta} names. The
- * read that finds the end of the stream throws if the GZIP is cut off, the feed has another length or its unpacked
- * bytes have another hash.
+ * as they come. A read throws as soon as the unpacker refuses the GZIP or the feed is longer than its {@code .meta}
+ * names. The read that finds the end of the stream throws if the GZIP is cut off, the feed has another length or its
+ * unpacked bytes have another hash.
  */
 final class FeedBody extends InputStream {
 
