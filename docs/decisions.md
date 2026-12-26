@@ -1541,14 +1541,14 @@ Decision:
   has none it knows, and the link, which it fetches from the same mirror under
   the rules of
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
-  The upstream's login goes with that request only if the mirror's own host
-  sent the document, without a request elsewhere on the way, and the link lies
-  below the mirror's URL or a path that the upstream's `credentialPaths` lists.
-  The path is compared after one decoding, and one with a dot segment, an escape
-  left after that, a backslash, a space or a character outside ASCII gets no
-  login. Any other link is fetched without it. A digest that cannot be read
-  refuses the tarball before the download, also beside one that can. The tarball
-  must reach `CORRUPTION_CHECKED`.
+  The upstream's login goes with that request only if the mirror's own host sent
+  the document, without a request elsewhere on the way, and the link's path
+  begins, as written, with the path of the mirror's URL or with one that the
+  upstream's `credentialPaths` lists. Decoded once, the path must also be
+  printable ASCII without a space, `%`, `?`, `#`, a backslash or a dot segment.
+  Any other link that the client's rules allow is fetched without the login. A
+  digest that cannot be read refuses the tarball before the download, also
+  beside one that can. The tarball must reach `CORRUPTION_CHECKED`.
 - **A version with neither digest is not served:** the store refuses its
   tarball, with a 502 and a security event.
 - **The encoded slash** directly after a path segment that starts with `@`
@@ -1590,17 +1590,16 @@ Rejected:
 Consequences: a mirror that lies supplies the digest and the tarball together,
 as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
 tarball only at its end
-([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)):
-pnpm then failed after three tries and kept nothing, and npm failed but left
-some files of the package in `node_modules`. A new tarball costs two upstream
+([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)): pnpm
+then failed after three tries and kept nothing, and npm failed but left some
+files of the package in `node_modules`. A new tarball costs two upstream
 requests, or three where the mirror has no document for a single version.
 Nothing checks the fill's time limit while those documents are read, each within
 the limit of one body, so a mirror that sends them slowly holds one of the
 upstream's places for that long
-([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)).
-A mirror that answers the request for a single version with a 200 that is no
-JSON object serves no tarball. A document is fetched whole again after each
-`ttl`
+([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). A mirror
+that answers the request for a single version with a 200 that is no JSON object
+serves no tarball. A document is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)); the full one
 of `npm` had 26 MB, and the largest found had 79 MB, which needs a quota of
 2 GiB. While a refresh ends in a refused document, the stored copy is not
@@ -1616,16 +1615,16 @@ links of a document into its lockfile, so `npm ci` with it failed where nucleus
 could not be reached, also with the public registry configured; with
 `omit-lockfile-registry-resolved` npm wrote no links and the lockfile worked
 with either, at the price that `npm ci` then asked for each package's document
-too. With the upstream cut off, that `npm ci` failed with a 502 once `maxStale`
-was over, where the lockfile with links still installed from the stored
-tarballs. pnpm's lockfile held no links. `npm install` skips its audit without a
-message, `npm audit` and `pnpm audit` fail, and the registry's signing keys, its
-search and its dist-tags are not served
-([#100](https://github.com/Carpenter-Softworks/Nucleus/issues/100)).
-Nor is the document of a single version
-([#98](https://github.com/Carpenter-Softworks/Nucleus/issues/98)):
-with `minimumReleaseAge` at 0, `pnpm add` of a package without a version asks
-for `<name>/latest` and fails. With a version, a range or a tag, and with its
+too. With the upstream cut off, that `npm ci` failed with a 502 once the
+documents were older than `ttl` and `maxStale` together, where the lockfile with
+links still installed from the stored tarballs. pnpm's lockfile held no links.
+`npm install` skips its audit without a message, `npm audit` and `pnpm audit`
+fail, and the registry's signing keys are not served
+([#100](https://github.com/Carpenter-Softworks/Nucleus/issues/100)), nor are its
+search and its dist-tags. Nor is the document of a single version
+([#98](https://github.com/Carpenter-Softworks/Nucleus/issues/98)): with
+`minimumReleaseAge` at 0, `pnpm add` of a package without a version asks for
+`<name>/latest` and fails. With a version, a range or a tag, and with its
 default setting, it does not ask.
 
 The document of a package that links one version outside the grammar is
@@ -1651,23 +1650,31 @@ other way out prevents such a download.
 
 Whoever can make the upstream's document name a link, and may read the
 repository, gets what the login may read below the mirror's URL and the paths in
-`credentialPaths`, and nothing elsewhere on the host; of a file whose digest
-they do not know, at most all but the last 64 KiB, as of all content that is not
-verified yet
+`credentialPaths`; of a file whose digest they do not know, at most all but the
+last 64 KiB, as of all content that is not verified yet
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 Whether a publisher can choose the link depends on the registry's software,
 which was not checked. A redirect with which the host answers such a link keeps
 the login within the origin
 ([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)),
-so the limit is as good as that host's redirects. The price is a registry that
-links its tarballs outside its own path: it serves no private one until the
-operator lists the path. On 2026-12-26 the registries of gitlab.com for a group
-and for the instance linked the tarballs of one public package each below
-`/api/v4/projects/`, and its registry for a project below its own path. Gitea's
-source builds the link from the registry's URL and, for a package that an older
-version stored, escapes a scoped name as `%40scope%2Fname`, which is why the
-path is decoded before it is compared. A registry that redirects its documents
-to another host and wants the login for the tarballs at its own gets none there.
+so the limit is as good as that host's redirects. A link outside those paths is
+still fetched, without the login, and so gives what the host shows nucleus
+without one. The price is a registry that links its tarballs outside its own
+path: it serves no private one until the operator lists the path. On 2026-12-26
+the registries of gitlab.com for a group and for the instance linked the
+tarballs of one public package each below `/api/v4/projects/`, and its registry
+for a project below its own path. No private package was fetched from GitLab:
+its source takes a deploy token as the password of a Basic login on these
+routes, which was read, not tried. Gitea's source builds the link from the
+registry's URL and can escape a scoped name as `%40scope%2Fname`, which is why
+the path is decoded once before its characters are checked. Its start is
+compared as written, since a server can read `%2F` as part of a name, as GitLab
+does in the place of a project. `credentialPaths` is no part of the upstream's
+identity
+([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)),
+so listing a path does not empty the cache. A registry that redirects its
+documents to another host and wants the login for the tarballs at its own gets
+none there.
 
 A repository that needs a token takes it as the password of a Basic login
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),

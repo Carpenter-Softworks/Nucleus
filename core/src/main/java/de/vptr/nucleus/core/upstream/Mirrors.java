@@ -40,8 +40,11 @@ public final class Mirrors implements Closeable {
     /** One of the mirrors. */
     public static final class Mirror {
 
-        /** A character outside printable ASCII or a space, {@code %}, a backslash or a dot segment. */
-        private static final Pattern NOT_PLAIN = Pattern.compile("[^!-~]|[%\\\\]|(^|/)\\.\\.?([;/]|$)");
+        /**
+         * In a decoded path: a character outside printable ASCII or a space, one of {@code %?#}, a backslash or a dot
+         * segment.
+         */
+        private static final Pattern ODD_PATH = Pattern.compile("[^!-~]|[%?#\\\\]|/\\.\\.?([;/]|$)");
 
         private final URI url;
         /** The path of the URL and the upstream's {@code credentialPaths}. */
@@ -52,7 +55,7 @@ public final class Mirrors implements Closeable {
         private Mirror(final Upstream upstream, final UpstreamClient client, final boolean first) {
             this.url = upstream.url();
             this.loginPaths =
-                    Stream.concat(Stream.of(this.url.getPath()), upstream.credentialPaths().stream()).toList();
+                    Stream.concat(Stream.of(this.url.getRawPath()), upstream.credentialPaths().stream()).toList();
             this.client = client;
             this.first = first;
         }
@@ -74,11 +77,12 @@ public final class Mirrors implements Closeable {
          * whether the URL may be fetched: it has to be https, at the upstream's own host or one of its
          * {@code allowedHosts}.
          * <p>
-         * The login goes with the request only if {@code byOrigin} holds, the link's path is plain and it begins with
-         * the path of the mirror's URL or with one of the upstream's {@code credentialPaths}. Else the link is fetched
-         * without it. Plain means printable ASCII without a space, {@code %}, a backslash or a dot segment, where a
-         * {@code ;} ends a segment too. The path is decoded once before this, since a registry may write a scope as
-         * {@code %40scope%2Fname}.
+         * The login goes with the request only if {@code byOrigin} holds, the link's path as written begins with the
+         * path of the mirror's URL or with one of the upstream's {@code credentialPaths}, and the path is plain once
+         * decoded. Else the link is fetched without it. Plain means printable ASCII without a space, any of
+         * {@code %?#}, a backslash or a dot segment, where a {@code ;} ends a segment too. The path is decoded once for
+         * that, since a registry may write a scope as {@code %40scope%2Fname}. Its start is compared as written, since
+         * a server may read {@code %2F} as part of a name.
          *
          * @param byOrigin
          *            whether the mirror's own host sent the document that names the link, see
@@ -88,14 +92,15 @@ public final class Mirrors implements Closeable {
          */
         public UpstreamAnswer get(final URI url, final String accept, final long maxBytes, final boolean byOrigin)
                 throws IOException {
-            return byOrigin && this.isBelowLoginPath(url.getPath()) ? this.client.get(url, accept, maxBytes)
+            return byOrigin && this.isBelowLoginPath(url) ? this.client.get(url, accept, maxBytes)
                     : this.client.getWithoutLogin(url, accept, maxBytes);
         }
 
         /** Never for a URL without a path, such as an opaque one. */
-        private boolean isBelowLoginPath(final String path) {
-            return path != null && !NOT_PLAIN.matcher(path).find()
-                    && this.loginPaths.stream().anyMatch(path::startsWith);
+        private boolean isBelowLoginPath(final URI link) {
+            final var written = link.getRawPath();
+            return written != null && this.loginPaths.stream().anyMatch(written::startsWith)
+                    && !ODD_PATH.matcher(link.getPath()).find();
         }
 
         /** The host of the mirror's URL, with the port if the URL names one. For messages. */

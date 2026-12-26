@@ -241,6 +241,18 @@ class UpstreamRedirectTest {
         }
     }
 
+    /** A redirect within the origin does not bring the login back. */
+    @Test
+    void leavesTheLoginOutAfterRedirectToo() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"), TestUpstream.ok("content"));
+                var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, LOGIN));
+                var answer = client.getWithoutLogin(server.url("up.test", "/file"), "*/*", 100)) {
+            assertEquals("content", text(answer));
+            assertEquals(2, server.requests().size());
+            assertTrue(server.requests().stream().noneMatch(head -> head.contains("Authorization")));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = { 500, 503, 429 })
     void failingRedirectTargetMeansUnavailable(final int status) throws IOException, GeneralSecurityException {

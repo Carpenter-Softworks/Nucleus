@@ -201,7 +201,7 @@ public final class UpstreamClient implements Closeable {
         return this.fetch(url, accept, maxBytes, true);
     }
 
-    /** As {@link #get}, but the login stays out, for a URL that another host chose. */
+    /** As {@link #get}, but the login stays out, also after a redirect. */
     public UpstreamAnswer getWithoutLogin(final URI url, final String accept, final long maxBytes) throws IOException {
         return this.fetch(url, accept, maxBytes, false);
     }

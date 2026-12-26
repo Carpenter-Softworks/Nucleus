@@ -153,9 +153,12 @@ repositories:
           password: {env: NPM_INTERNAL_TOKEN}
         # Optional: further paths on this host. The login goes with a download
         # link from a document of this upstream only below `url` or one of
-        # them; any other link is fetched without it. Name no more than the
-        # registry's links need: whoever can make its documents name a link
-        # gets through nucleus what the login may read below these paths.
+        # them; any other link gets none. Name no more than the registry's
+        # links need: whoever can make its documents name a link gets through
+        # nucleus what the login may read below these paths, and what a
+        # redirect of this host leads to from there. This entry covers every
+        # project of the instance; /api/v4/projects/42/packages/npm/ would
+        # cover one.
         credentialPaths:
           - /api/v4/projects/
 

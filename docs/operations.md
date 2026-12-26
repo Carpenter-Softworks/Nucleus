@@ -346,16 +346,17 @@ a registry:
   down. It fails where nucleus cannot be reached, also with the public registry
   configured there. With `omit-lockfile-registry-resolved=true` in the `.npmrc`
   of those who write the lockfile, npm leaves the links out, keeps the checksums
-  and asks the configured registry, so the lockfile works with any registry.
-  `npm ci` then needs each package's document too. While the upstream is down,
-  nucleus serves a document only until `maxStale` is over: after that, `npm ci`
-  fails with a 502 although every tarball is stored. It also fails for a package
-  whose document nucleus refuses. Whoever uses the setting sets `maxStale` to
-  the longest outage that builds have to get through. pnpm's lockfile holds no
-  links.
-  A lockfile from elsewhere whose links name `registry.npmjs.org` works: npm
-  asks the configured registry for those. One that names a file without its
-  version, such as `express-3.0.0rc3.tgz`, gets a 404 for it.
+  and asks the configured registry. `npm ci` then needs each package's document
+  too. While the upstream is down, nucleus serves a document until `ttl` and
+  `maxStale` have passed since it last fetched it, which it does only when a
+  client asks: after that, `npm ci` fails with a 502 although every tarball is
+  stored. It also fails for a package whose document nucleus refuses. Whoever
+  uses the setting sets `maxStale` to the longest outage that builds have to get
+  through plus the longest time between two builds that ask for the package.
+  pnpm's lockfile holds no links. A lockfile from elsewhere whose links name
+  `registry.npmjs.org` works: npm asks the configured registry for those. One
+  that names a file without its version, such as `express-3.0.0rc3.tgz`, gets a
+  404 for it.
 - **The document of a package is refused if it links a version that is no
   semantic version.** If the upstream's document links a tarball for a version
   other than the likes of `1.2.3`, `1.2.3-rc.1` or `1.2.3+build.5`, every
@@ -366,22 +367,30 @@ a registry:
 
 A tarball is fetched from the link that the registry's document names. If the
 upstream has `credentials`, nucleus sends them with a link only if a document
-from the upstream's own host names it and it lies below the upstream's `url` or
-a path in its `credentialPaths`. Any other link is fetched without the login,
-and a private tarball then fails as the registry answers such a request: with a
-502 after its 401 or 403, where the line that starts with "No content" names the
-status, or with a 404 after its 404.
+from the upstream's own host names it and its path begins with the path of the
+upstream's `url` or with one in its `credentialPaths`. Any other link gets no
+login: nucleus fetches it without one, if it is at the upstream's host or one of
+its `allowedHosts`. A private tarball then fails as the registry answers such a
+request: with a 502 after its 401 or 403, where the line that starts with
+"No content" names the status, or with a 404 after its 404.
 
 - A registry that keeps its tarballs outside its own path needs that path in
   `credentialPaths`. The registry of a GitLab group or instance links them below
-  `/api/v4/projects/`, as seen on gitlab.com.
-- A link whose path has a `.` or `..` segment, or holds a `%` after one
-  decoding, a backslash, a space or a character outside ASCII, gets no login,
-  whatever is listed. Nor does a link in a document that a redirect to another
-  host produced.
+  `/api/v4/projects/<id>/packages/npm/`, as seen on gitlab.com with public
+  packages. The entry `/api/v4/projects/` covers every project, also one created
+  later, and all that the login may read of them; an entry for each project is
+  narrower. By its source, GitLab takes a deploy token as the password of such a
+  login; no private package of GitLab was fetched through nucleus.
+- The start of the path is compared as the link writes it, so an escape there,
+  such as `%2F`, gets no login. Nor does a path that, decoded once, has a `.` or
+  `..` segment or holds a `%`, `?`, `#`, a backslash, a space or anything else
+  outside printable ASCII, whatever is listed. Nor does a link in a document
+  that a redirect to another host produced.
 - Whoever can make the registry's documents name a link gets through nucleus
-  what the login may read below `url` and the listed paths. So list no more than
-  the links need, and give the login no more than this repository needs to read.
+  what the login may read below `url` and the listed paths, and what a redirect
+  of the registry's host leads to from there, since the login stays with a
+  redirect within that host. So list no more than the links need, and give the
+  login no more than this repository needs to read.
 
 A repository that needs a [token](#tokens-for-clients) takes it as the password
 of a login, not as `_authToken`, which gets a 401. The user name can be
@@ -462,7 +471,8 @@ Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 A 401 or 403 does not lead to the copy: clients get a 502, and a line that
 starts with "No content" names the status. If that answer takes longer than five
 seconds, clients get the copy and only the line tells. Check the login of that
-upstream.
+upstream and, for an npm tarball, whether its link gets the login: see
+[npm and pnpm](#npm-and-pnpm).
 
 ## Backup
 
@@ -620,8 +630,10 @@ files are still served.
   snapshot. For npm, it serves a package's document and the tarballs named
   `<package>-<version>.tgz`, and no package whose name holds anything but
   letters, digits, `.`, `_` and `-`, apart from the `@` and `/` of a scope, as
-  some old ones do. After a mirror's 404 it asks no other. nucleus remembers a
-  404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
+  some old ones do. A private tarball whose link gets no login can end in a 404
+  as well: see [npm and pnpm](#npm-and-pnpm). After a mirror's 404 it asks no
+  other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U` asks
+  nucleus again.
 - **A 502 for the document of an npm package, each time:** it is no JSON
   document, it links a version that nucleus does not serve (see
   [npm and pnpm](#npm-and-pnpm)), or it is
