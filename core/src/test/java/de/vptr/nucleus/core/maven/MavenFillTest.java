@@ -12,19 +12,20 @@ import static de.vptr.nucleus.core.maven.MavenRepositoryTest.requested;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.serving;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.status;
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.fill.BlobRequest;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
@@ -148,8 +150,6 @@ class MavenFillTest {
     void keepsTimestampedSnapshotFileToItsFirstUse(@TempDir final Path root) throws Exception {
         final var file = new MavenFile(TIMESTAMPED);
         final var other = "other content of a jar";
-        final var otherSha1 =
-                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(other.getBytes(US_ASCII)));
         final var files = new ConcurrentHashMap<>(
                 Map.of("/" + TIMESTAMPED, file(CONTENT), "/" + TIMESTAMPED + ".sha1", file(hex("SHA-1"))));
         final var index = new InMemoryCacheIndex();
@@ -159,7 +159,7 @@ class MavenFillTest {
 
             index.evict(repository.resource(file).key());
             files.put("/" + TIMESTAMPED, file(other));
-            files.put("/" + TIMESTAMPED + ".sha1", file(otherSha1));
+            files.put("/" + TIMESTAMPED + ".sha1", file(hex("SHA-1", other)));
             try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
                 final var failure = assertThrows(FillException.class, request::open);
                 assertInstanceOf(UntrustedContentException.class, failure.getCause());
@@ -184,6 +184,55 @@ class MavenFillTest {
             index.age(repository.resource(file).key(), Duration.ofMinutes(2));
             assertAsksOnce(fills, repository, server, file);
             assertEquals(4, server.requests().size());
+        }
+    }
+
+    /** Opens the request and reads its content to the end. */
+    private static String content(final BlobRequest request) throws IOException {
+        try (var reader = request.open()) {
+            final var buffer = ByteBuffer.allocate(1000);
+            var count = 0;
+            while (count >= 0) {
+                count = reader.read(buffer);
+            }
+            return US_ASCII.decode(buffer.flip()).toString();
+        }
+    }
+
+    /**
+     * These failures of a refresh end in the stored copy. The adapter decides that by passing on the types of the
+     * upstream client's exceptions unwrapped.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "document cut off", "mirror unavailable", "checksum file cut off" })
+    void servesStoredMetadataWhenItsRefreshFails(final String failure, @TempDir final Path root) throws Exception {
+        final var file = new MavenFile(METADATA);
+        final var changed = DOCUMENT.replace(">g<", ">h<");
+        final var failing = new AtomicBoolean();
+        final var index = new InMemoryCacheIndex();
+        final var fills = fills(root, index);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var checksum = requested(head).endsWith(".sha1");
+            if (!failing.get()) {
+                TestUpstream.send(out, file(checksum ? hex("SHA-1", DOCUMENT) : DOCUMENT));
+            } else if ("mirror unavailable".equals(failure)) {
+                TestUpstream.send(out, status(503));
+            } else if ("checksum file cut off".equals(failure) && !checksum) {
+                TestUpstream.send(out, file(changed));
+            } else {
+                TestUpstream.send(out, TestUpstream.response(200, "abc", "Content-Length: 40"));
+                out.close();
+            }
+        }); var repository = repository(server, new Freshness(Duration.ofHours(1), Duration.ofDays(1), false))) {
+            assertAsksOnce(fills, repository, server, file);
+            index.age(repository.resource(file).key(), Duration.ofMinutes(61));
+            failing.set(true);
+
+            try (var request = fills.request(repository.resource(file), "client", repository.source(file))) {
+                assertEquals(DOCUMENT, assertDoesNotThrow(() -> content(request)));
+            }
+            // Two for the stored copy, then the document and, if that arrived whole, its checksum file.
+            assertEquals("checksum file cut off".equals(failure) ? 4 : 3, server.requests().size());
         }
     }
 
