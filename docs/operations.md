@@ -229,8 +229,8 @@ A rule does not reach
   configuration;
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
-  a package: npm downloads from there, not through nucleus. Only a network that
-  leaves the clients no other way out prevents that;
+  a package: the client asks there, not nucleus. Only a network that leaves the
+  clients no other way out prevents that;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one.
 
@@ -372,7 +372,8 @@ a registry:
   `npm ci` fails where nucleus cannot be reached, also with the public registry
   configured there. Set `omit-lockfile-registry-resolved=true` in the `.npmrc`
   of those who write the lockfile: npm then leaves the links out, keeps the
-  checksums and asks the configured registry. pnpm's lockfile holds no links.
+  checksums and asks the configured registry, for each package's document too
+  when it runs `npm ci`. pnpm's lockfile holds no links.
   A lockfile from elsewhere whose links name `registry.npmjs.org` works: npm
   asks the configured registry for those. One that names a file without its
   version, such as `express-3.0.0rc3.tgz`, gets a 404 for it.
@@ -385,9 +386,11 @@ a registry:
   public registry.
 
 A tarball is fetched from the link that the registry's document names. If the
-upstream has `credentials`, nucleus sends them with every such link on the
-upstream's own host, wherever there it points. So give that login no more than
-this repository needs to read.
+upstream has `credentials`, nucleus sends them with every link on the upstream's
+own host that a document from that host names, wherever there it points. So give
+that login no more than this repository needs to read. A link in a document that
+a redirect to another host produced gets no login: if such a tarball needs one,
+it fails with a 502, and the line that starts with "No content" names the 401.
 
 A repository that needs a [token](#tokens-for-clients) takes it as the password
 of a login, not as `_authToken`, which gets a 401. The user name can be
@@ -635,9 +638,9 @@ files are still served.
   `-SNAPSHOT` itself gets a 404, and so does a signature of a
   `maven-metadata.xml`. For npm, it serves a package's document and the tarballs
   named `<package>-<version>.tgz`, and no package whose name holds anything but
-  letters, digits, `.`, `_` and `-`, as some old ones do. After a mirror's 404
-  it asks no other. nucleus remembers a 404 for a minute and Maven for a day;
-  `mvn -U` asks nucleus again.
+  letters, digits, `.`, `_` and `-`, apart from the `@` and `/` of a scope, as
+  some old ones do. After a mirror's 404 it asks no other. nucleus remembers a
+  404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -648,8 +651,10 @@ files are still served.
   "not the metadata that was asked for" and names no `RefusedDocumentException`
   means XML whose root is not `metadata`.
 - **A 502 for the document of an npm package, each time:** it is no JSON
-  document, or it links a version that nucleus does not serve: see
-  [npm and pnpm](#npm-and-pnpm).
+  document, it links a version that nucleus does not serve (see
+  [npm and pnpm](#npm-and-pnpm)), or it is
+  [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
+  sends it or with the links of nucleus. The log line says which.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of

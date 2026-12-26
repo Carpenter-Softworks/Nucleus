@@ -72,13 +72,14 @@ final class RewrittenMetadata extends InputStream {
             // The generator passes its output on in blocks, so most tokens add nothing here.
             if (this.written.size() > 0) {
                 this.size += this.written.size();
-                if (this.size > this.maxBytes) {
-                    throw new IOException("The rewritten document is larger than allowed");
-                }
                 this.ready = new ByteArrayInputStream(this.written.toByteArray());
                 this.written.reset();
                 read = this.ready.read(buffer, offset, length);
             }
+        }
+        // Here and not where the size grows, so that every later read fails too.
+        if (this.size > this.maxBytes) {
+            throw new IOException("The rewritten document is larger than allowed");
         }
         return read;
     }

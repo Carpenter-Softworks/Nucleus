@@ -158,7 +158,8 @@ status. It names a later mirror that sent content which can change in
 bytes: the fill cannot give such a read up, and a body of that size gets a
 minute. A fill takes everything of one resource from one mirror; a link in that
 mirror's document is fetched with `Mirror.get`, under the client's rules for the
-address (ADR-30).
+address, and with the login only if the mirror's own host sent that document
+(`UpstreamAnswer.fromOrigin`, ADR-30).
 
 ## Parsing
 
@@ -176,7 +177,8 @@ security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
 quote the document: never log their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter` while the fill reads
-it, without a declared length and without the upstream's digests. Rewrite by the
+it, without a declared length and without the upstream's digests, and it fails
+before it gives out more than the repository's largest file. Rewrite by the
 place in the document, at every occurrence, since clients take the last of two
 equal names. Links in it are built from `publicUrl`; `docs/operations.md` says
 what to do when that changes.

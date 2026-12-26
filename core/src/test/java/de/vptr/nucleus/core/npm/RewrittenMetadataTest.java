@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -198,7 +199,7 @@ class RewrittenMetadataTest {
             assertEquals(document, new String(rewritten.readAllBytes(), UTF_8));
         }
         try (var rewritten = new RewrittenMetadata(stream(document), size - 1, version -> LINK)) {
-            assertTooLarge(rewritten);
+            assertTrue(givenBeforeTooLarge(rewritten) < size);
         }
     }
 
@@ -207,13 +208,22 @@ class RewrittenMetadataTest {
         final var document = "{\"versions\":{\"" + "1".repeat(100) + "\":{\"dist\":{\"tarball\":0,\"tarball\":0}}}}";
         final var limit = 2 * document.length();
         try (var rewritten = new RewrittenMetadata(stream(document), limit, version -> LINK + version)) {
-            assertTooLarge(rewritten);
+            assertTrue(givenBeforeTooLarge(rewritten) <= limit);
         }
     }
 
-    private static void assertTooLarge(final InputStream rewritten) {
-        final var failure = assertThrows(IOException.class, rewritten::readAllBytes);
+    /** How many bytes the stream gives out before it fails as too large, which every later read does too. */
+    private static long givenBeforeTooLarge(final InputStream rewritten) {
+        final var given = new AtomicLong();
+        final var buffer = new byte[100];
+        final var failure = assertThrows(IOException.class, () -> {
+            for (var count = rewritten.read(buffer); count >= 0; count = rewritten.read(buffer)) {
+                given.addAndGet(count);
+            }
+        });
         assertEquals("The rewritten document is larger than allowed", failure.getMessage());
+        assertThrows(IOException.class, () -> rewritten.read(buffer));
+        return given.get();
     }
 
     private static RewrittenMetadata rewriting(final String document) throws IOException {
