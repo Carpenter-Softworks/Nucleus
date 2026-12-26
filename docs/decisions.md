@@ -1171,8 +1171,8 @@ Decision:
   more than 1000 characters; an encoded slash is refused too, except the one
   after a scope
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
-  An adapter makes the key and the upstream path from the result. `PathFilter`
-  does this before any resource is matched.
+  `PathFilter` does this before any resource is matched, and an adapter makes
+  the key and the upstream path from the result.
 - **All content** is sent with `nosniff`, a sandboxing Content-Security-Policy,
   as an attachment, and for no other site to load.
 - **The largest file** is the smaller quota that applies, divided by one more
@@ -1489,11 +1489,11 @@ Context: the npm registry describes a package in one JSON document, which
 `Accept` selects in a full or an abbreviated form and which links each version's
 tarball on the registry's own host. Measured on 2026-12-26 with npm 10.9.9 and
 pnpm 12.30.1: `npm install` and `npm view` ask for the full document, pnpm and
-`npm outdated` for the abbreviated one, and `npm ci` for none, only for the
-tarballs under the file names of its lockfile. Both write a scoped package with
-an encoded slash (`@scope%2fname`). All 4,325 versions of 17 packages had a
-SHA-512 `integrity` and a `shasum`. This is the first adapter with two
-representations of one resource
+`npm outdated` for the abbreviated one, and `npm ci` for none where its lockfile
+holds links, only for the tarballs under the file names there. Both write a
+scoped package with an encoded slash (`@scope%2fname`). All 4,325 versions of 17
+packages had a SHA-512 `integrity` and a `shasum`. This is the first adapter
+with two representations of one resource
 ([#11](https://github.com/Carpenter-Softworks/Nucleus/issues/11)), and the first
 that rewrites a document.
 
@@ -1543,9 +1543,9 @@ Decision:
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to).
   The upstream's login goes with that request only if the mirror's own host
   sent the document, without a request elsewhere on the way: a host that wrote
-  the document chose the link.
-  A digest that cannot be read refuses the tarball before the download, also
-  beside one that can. The tarball must reach `CORRUPTION_CHECKED`.
+  the document chose the link. A digest that cannot be read refuses the tarball
+  before the download, also beside one that can. The tarball must reach
+  `CORRUPTION_CHECKED`.
 - **A version with neither digest is not served:** the store refuses its
   tarball, with a 502 and a security event.
 - **The encoded slash** directly after a path segment that starts with `@`
@@ -1586,9 +1586,9 @@ tarball only at its end
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)):
 pnpm then failed after three tries and kept nothing, and npm failed but left
 some files of the package in `node_modules`. A new tarball costs two upstream
-requests, or three where the mirror has no document for a single version. Those
-documents are read before the fill's own time limit starts, each within the
-limit of one body, so a mirror that sends them slowly holds one of the
+requests, or three where the mirror has no document for a single version.
+Nothing checks the fill's time limit while those documents are read, each within
+the limit of one body, so a mirror that sends them slowly holds one of the
 upstream's places for that long. A mirror that answers the request for a single
 version with a 200 that is no JSON object serves no tarball. A document is
 fetched whole again after each `ttl`
@@ -1606,12 +1606,13 @@ from elsewhere that names a file without its version gets a 404. npm writes the
 links of a document into its lockfile, so `npm ci` with it failed where nucleus
 could not be reached, also with the public registry configured; with
 `omit-lockfile-registry-resolved` npm wrote no links and the lockfile worked
-with either, and pnpm's lockfile held none. `npm install`
-skips its audit without a message, `npm audit` and `pnpm audit` fail, and the
-registry's signing keys, its search and its dist-tags are not served. Nor is
-the document of a single version: with `minimumReleaseAge` at 0, `pnpm add` of
-a package without a version asks for `<name>/latest` and fails. With a version,
-a range or a tag, and with its default setting, it does not ask.
+with either, at the price that `npm ci` then asked for each package's document
+too. pnpm's lockfile held no links. `npm install` skips its audit without a
+message, `npm audit` and `pnpm audit` fail, and the registry's signing keys, its
+search and its dist-tags are not served. Nor is the document of a single
+version: with `minimumReleaseAge` at 0, `pnpm add` of a package without a
+version asks for `<name>/latest` and fails. With a version, a range or a tag,
+and with its default setting, it does not ask.
 
 The document of a package that links one version outside the grammar is
 refused, so nothing new can be installed of it; the tarballs of its other
@@ -1623,15 +1624,20 @@ refused document is not marked as a security event yet
 ([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
 
 The rewrite keeps a client at nucleus only while the upstream means well. A
-package can name a dependency by a URL or a git repository, which npm fetches
-by itself. Run against documents made for it, npm 10.9.9 also downloaded from a
-foreign link in a `versions` that is an array, in the `_resolved` of a version
-without `dist`, and in `policyRestrictions`, none of which is rewritten;
-pnpm 12.30.1 followed none of the three. They stay open, since closing them
-would leave what a dependency by URL gives: only a network that leaves the
-clients no other way out prevents such a download.
+package can name a dependency by a URL or a git repository, which a client
+fetches by itself: npm 10.9.9 installed one, and pnpm 12.30.1 asked the foreign
+host for it once and then refused to install it. Run against documents made for
+it, npm also downloaded from a foreign link in a `versions` that is an array, in
+the `_resolved` of a version without `dist`, and in `policyRestrictions`, none
+of which is rewritten. pnpm, tried with `pnpm add` of the name alone, asked the
+foreign host for none of the three: it ended with an error for two and did not
+finish with the array within 60 s. They stay open, since closing them would
+leave what a dependency by URL gives: only a network that leaves the clients no
+other way out prevents such a download.
 
-A link at the upstream's own host gets the upstream's login whatever its path,
+A registry that redirects its documents to another host and wants the login for
+the tarballs at its own gets none there: they fail with a 502. A link that a
+document from the upstream's own host names gets the login whatever its path,
 since
 [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)
 sends the login to the whole origin. Whoever can make that host's document name

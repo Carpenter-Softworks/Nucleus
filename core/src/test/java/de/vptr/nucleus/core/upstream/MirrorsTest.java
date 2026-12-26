@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -136,7 +137,9 @@ class MirrorsTest {
     void fetchesLinkAtTheMirror(final boolean byOrigin) throws IOException, GeneralSecurityException {
         final var login = Optional.of(new Credentials("user", new Secret("password")));
         try (var server = TestUpstream.answering(ok("content"));
-                var mirrors = mirrors(TestUpstream.upstream(server, server, login));
+                // The link is outside the mirror's path, and is fetched all the same.
+                var mirrors = mirrors(new Upstream(server.url("up.test", "/base/"), login, Set.of(),
+                        TestUpstream.loopback(), List.of(TestUpstream.certificate())));
                 var answer = mirrors
                         .ask(mirror -> mirror.get(server.url("up.test", "/elsewhere"), "text/plain", 100, byOrigin))) {
             assertEquals("content", text(answer));
