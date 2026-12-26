@@ -25,8 +25,8 @@ import de.vptr.nucleus.app.fill.LogCapture;
 @Timeout(10)
 class StoreThreadsTest {
 
-    private static final String LEFT = "WARN Downloads did not end within 100 ms of the stop: the store stays locked "
-            + "until the process has ended";
+    private static final String LEFT = "WARN Downloads did not end within 100 ms of the stop: the store can stay "
+            + "locked until the process has ended";
 
     @Test
     void stopEndsTheFillsAndThenRefusesNewOnes() throws Exception {

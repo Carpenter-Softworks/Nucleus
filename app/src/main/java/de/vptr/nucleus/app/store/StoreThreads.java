@@ -14,9 +14,9 @@ import org.jboss.logging.Logger;
 import io.quarkus.runtime.Shutdown;
 
 /**
- * The threads that fills run on, which are all that writes into the store. A stop interrupts them and waits a limited
- * time for them, and {@link StoreProducer} frees the store's lock only if none is left. Not an {@code Executor}, since
- * a bean of that type could take the place of one of Quarkus's.
+ * The threads that fills run on, which are all that writes into the store once it is open. A stop interrupts them and
+ * waits a limited time for them, and {@link StoreProducer} frees the store's lock only if none is left. Not an
+ * {@code Executor}, since a bean of that type could take the place of one of Quarkus's.
  */
 @Singleton
 public final class StoreThreads {
@@ -52,10 +52,11 @@ public final class StoreThreads {
     void end() throws InterruptedException {
         this.threads.shutdown();
         // On a thread of its own that nothing waits for: an interrupt of a thread inside FileChannel.force returns only
-        // after that fsync.
-        Thread.startVirtualThread(this.threads::shutdownNow);
+        // after that fsync, and the fills behind it get theirs only then. A platform thread, since fills that never
+        // pause could keep a virtual one from running.
+        Thread.ofPlatform().daemon().name("stop-fills").start(this.threads::shutdownNow);
         if (!this.threads.awaitTermination(this.limit.toNanos(), TimeUnit.NANOSECONDS)) {
-            LOG.warnf("Downloads did not end within %s ms of the stop: the store stays locked until the process has "
+            LOG.warnf("Downloads did not end within %s ms of the stop: the store can stay locked until the process has "
                     + "ended", this.limit.toMillis());
         }
     }

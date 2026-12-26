@@ -189,7 +189,7 @@ class StoreProducerTest {
             assertTrue(holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
             this.open(MIB);
             assertFalse(Files.exists(leftover));
-            // Still held after opening. Last, since the failed attempt closes a channel of the file, which frees it.
+            // Still held after opening.
             this.assertLocked();
         } finally {
             holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS);

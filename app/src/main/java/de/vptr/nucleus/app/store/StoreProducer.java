@@ -72,8 +72,7 @@ public class StoreProducer {
 
     @PreDestroy
     void release() throws IOException {
-        // Never waits: the threads had their time at the stop. A thread that is left keeps the lock, which then goes
-        // with the process.
+        // Never waits: StoreThreads.end did, at a stop.
         if (this.lockFile.isPresent() && this.threads.shut()) {
             this.lockFile.get().close();
         }
