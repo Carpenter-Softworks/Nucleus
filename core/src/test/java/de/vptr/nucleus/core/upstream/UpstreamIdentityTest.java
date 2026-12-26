@@ -53,7 +53,7 @@ class UpstreamIdentityTest {
     @Test
     void changesWithNothingElse() throws GeneralSecurityException {
         final var plain = TestUpstream.loggingIn("https://a.example/path/", "reader", "secret");
-        final var full = new Upstream(plain.url(), plain.credentials(), Set.of("/files/"), Set.of("cdn.example:443"),
+        final var full = new Upstream(plain.url(), plain.credentials(), Set.of("/files/"), Set.of("cdn.example"),
                 TestUpstream.loopback(), List.of(TestUpstream.certificate()));
 
         assertEquals(UpstreamIdentity.of(plain), UpstreamIdentity.of(full));

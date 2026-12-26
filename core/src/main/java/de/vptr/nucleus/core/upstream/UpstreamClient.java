@@ -179,8 +179,8 @@ public final class UpstreamClient implements Closeable {
      * followed under the same rule, at most five of them. The upstream's login goes to the {@code host:port} of its URL
      * only, and no longer once a redirect has led elsewhere.
      * <p>
-     * The path is sent as it is, so the caller keeps its percent-encoding and has removed its dot segments. Headers and
-     * body come as the server sent them, which can be a compressed body although none was asked for.
+     * The path is sent as it is, with its percent-encoding and any dot segment. Headers and body come as the server
+     * sent them, which can be a compressed body although none was asked for.
      *
      * @param url
      *            in ASCII
