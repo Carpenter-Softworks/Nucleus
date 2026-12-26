@@ -74,7 +74,7 @@ class StoreProducerTest {
     private Path root;
 
     /** The one whose store is open, so that it holds its lock. */
-    private StoreProducer producer = new StoreProducer();
+    private StoreProducer producer = new StoreProducer(new StoreThreads());
 
     @BeforeEach
     @AfterEach
@@ -135,6 +135,41 @@ class StoreProducerTest {
     }
 
     @Test
+    void lockOutlastsTheFills() throws Exception {
+        final var threads = new StoreThreads();
+        this.producer = new StoreProducer(threads);
+        this.producer.store(this.config(this.root, MIB), this.index);
+        final var end = new CompletableFuture<Void>();
+        threads.execute(end::join);
+        this.producer.release();
+        this.assertLocked();
+
+        end.complete(null);
+        threads.end();
+        this.producer.release();
+        assertDoesNotThrow(() -> this.open(MIB));
+    }
+
+    /** As at a stop: the fills are interrupted, and one that does not end by the limit keeps the lock. */
+    @Test
+    void lockStaysWithFillThatDoesNotEnd() throws Exception {
+        final var threads = new StoreThreads(Duration.ofMillis(100));
+        this.producer = new StoreProducer(threads);
+        this.producer.store(this.config(this.root, MIB), this.index);
+        final var end = new CompletableFuture<Void>();
+        // Ignores the interrupt.
+        threads.execute(end::join);
+        try {
+            threads.end();
+            this.producer.release();
+            this.assertLocked();
+        } finally {
+            end.complete(null);
+            threads.end();
+        }
+    }
+
+    @Test
     @Timeout(40)
     void anotherProcessKeepsTheStoreToItselfUntilItDies() throws Exception {
         final var leftover = this.root.resolve("staging").resolve(UUID.randomUUID().toString());
@@ -155,8 +190,7 @@ class StoreProducerTest {
             this.open(MIB);
             assertFalse(Files.exists(leftover));
             // Still held after opening. Last, since the failed attempt closes a channel of the file, which frees it.
-            assertThrows(OverlappingFileLockException.class,
-                    () -> new StoreProducer().store(this.config(this.root, MIB), this.index));
+            this.assertLocked();
         } finally {
             holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
         }
@@ -190,18 +224,24 @@ class StoreProducerTest {
         Files.delete(publish(this.open(MIB), "lost").file());
         this.producer.release();
         // Kept, so that nothing but the producer itself can have freed its lock.
-        final var refused = new StoreProducer();
+        final var refused = new StoreProducer(new StoreThreads());
         assertThrows(IOException.class, () -> refused.store(this.config(this.root, MIB), this.index));
         IndexTables.empty(this.dataSource);
         assertDoesNotThrow(() -> this.open(MIB));
         refused.release();
     }
 
+    /** The failed attempt frees the lock for other processes, so a test that needs them kept out calls this last. */
+    private void assertLocked() {
+        assertThrows(OverlappingFileLockException.class,
+                () -> new StoreProducer(new StoreThreads()).store(this.config(this.root, MIB), this.index));
+    }
+
     /** The message names the kind of failure and no path, which might be a secret in the wrong place. */
     private void assertUnusable(final Path directory, final String failure) throws IOException {
         final var listing = this.listing();
         final var refusal = assertThrows(IOException.class,
-                () -> new StoreProducer().store(this.config(directory, MIB), this.index));
+                () -> new StoreProducer(new StoreThreads()).store(this.config(directory, MIB), this.index));
         assertEquals("store.directory: must be an existing directory in which nucleus can create and lock a file ("
                 + failure + ")", refusal.getMessage());
         final var trace = new StringWriter();
@@ -227,7 +267,7 @@ class StoreProducerTest {
     /** A store under the root, opened after the lock on the one before is released. */
     private BlobStore open(final long quota) throws IOException {
         this.producer.release();
-        final var next = new StoreProducer();
+        final var next = new StoreProducer(new StoreThreads());
         final var store = next.store(this.config(this.root, quota), this.index);
         this.producer = next;
         return store;

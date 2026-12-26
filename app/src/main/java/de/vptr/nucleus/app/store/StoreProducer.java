@@ -25,8 +25,8 @@ import io.quarkus.runtime.Startup;
 
 /**
  * Provides the configured store. It is opened during the start, after the database migration and before the port opens,
- * and a store that cannot be opened stops the start. A lock on its directory, held until the application ends, keeps a
- * second nucleus out.
+ * and a store that cannot be opened stops the start. A lock on its directory keeps a second nucleus out. It is freed
+ * when the application ends, but only if no thread of {@link StoreThreads} is left, or else it goes with the process.
  */
 @Singleton
 public class StoreProducer {
@@ -36,7 +36,12 @@ public class StoreProducer {
 
     private static final Logger LOG = Logger.getLogger(StoreProducer.class);
 
+    private final StoreThreads threads;
     private Optional<FileChannel> lockFile = Optional.empty();
+
+    StoreProducer(final StoreThreads threads) {
+        this.threads = threads;
+    }
 
     @Produces
     @Singleton
@@ -67,7 +72,9 @@ public class StoreProducer {
 
     @PreDestroy
     void release() throws IOException {
-        if (this.lockFile.isPresent()) {
+        // Never waits: the threads had their time at the stop. A thread that is left keeps the lock, which then goes
+        // with the process.
+        if (this.lockFile.isPresent() && this.threads.shut()) {
             this.lockFile.get().close();
         }
     }
