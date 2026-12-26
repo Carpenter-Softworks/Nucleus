@@ -14,6 +14,7 @@ import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import java.util.zip.ZipException;
 
 import javax.xml.stream.XMLStreamException;
 
@@ -161,7 +162,8 @@ public final class FillLog implements FillListener, RefusalListener {
 
     private static boolean isHeldBack(final Throwable reason) {
         return reason instanceof SQLException || reason instanceof RuntimeException
-                || reason instanceof JacksonException || reason instanceof XMLStreamException;
+                || reason instanceof JacksonException || reason instanceof XMLStreamException
+                || reason instanceof ZipException;
     }
 
     private static String describe(final Throwable reason, final boolean quotable) {
