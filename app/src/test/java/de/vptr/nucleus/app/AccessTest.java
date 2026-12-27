@@ -183,14 +183,6 @@ class AccessTest extends RepositoryTests {
         return headers;
     }
 
-    private long entries() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
-            return result.next() ? result.getLong(1) : -1;
-        }
-    }
-
     static String basic(final String password) {
         return "Authorization: Basic "
                 + Base64.getEncoder().encodeToString(("ci:" + password).getBytes(StandardCharsets.US_ASCII));

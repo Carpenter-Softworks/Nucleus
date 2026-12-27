@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -50,22 +51,24 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All those are below paths of {@code npm.example.org}. The OCI repositories are on
+ * is not served yet. All those are below paths of {@code npm.example.org}. Two OCI repositories are on
  * {@code oci.example.org}: {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
- * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag, and
- * {@code oci-restricted} under {@code private/} with the mirror {@code /oci-private/}, which needs a token. One
- * manifest is denied by its digest. A path without an answer gets a 404. All files are in a temporary directory.
+ * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag.
+ * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
+ * {@code /oci-private/}, which needs a token. One manifest is denied by its digest. A path without an answer gets a
+ * 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
 
     /** The {@code publicUrl} of {@code npm}. */
     static final String NPM = "https://npm.example.org/npm/";
-    /** The host of the OCI repositories. */
+    /** The host of the OCI repositories that everyone reads. */
     static final String OCI = "oci.example.org";
+    /** The host of {@code oci-restricted}, with no repository at its root. */
+    static final String OCI_PRIVATE = "private.example.org";
     /** A blob that the open OCI repositories deny below the image {@code shared}. */
-    static final String DENIED_BLOB =
-            "sha256:" + Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).hex();
+    static final String DENIED_BLOB = Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).toString();
     /** A manifest whose content {@code deniedDigests} names. */
     static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
     static final String FULL = "application/json";
@@ -176,6 +179,25 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     /** Answers requests for this path as the handler does. */
     void answer(final String path, final HttpHandler handler) {
         this.answers.put(path, handler);
+    }
+
+    /** Answers this path with these bytes, and holds back the last one until the returned latch opens. */
+    CountDownLatch publishHeldBack(final String path, final byte[] sent) {
+        final var release = new CountDownLatch(1);
+        this.answer(path, exchange -> {
+            exchange.sendResponseHeaders(200, sent.length);
+            final var body = exchange.getResponseBody();
+            body.write(sent, 0, sent.length - 1);
+            body.flush();
+            try {
+                release.await();
+            } catch (final InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            body.write(sent, sent.length - 1, 1);
+            exchange.close();
+        });
+        return release;
     }
 
     /** Answers requests for this path with a 200 and these bytes. */
@@ -363,7 +385,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     upstreams:
                 %s  oci-restricted:
                     format: oci
-                    publicUrl: https://oci.example.org/private/
+                    publicUrl: https://private.example.org/private/
                     access: [valid, second, expired]
                     upstreams:
                 %s""".formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),

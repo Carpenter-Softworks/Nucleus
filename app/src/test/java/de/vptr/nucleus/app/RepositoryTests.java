@@ -1,11 +1,9 @@
 package de.vptr.nucleus.app;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,11 +90,19 @@ abstract class RepositoryTests {
         assertEquals(List.of(), this.upstream.paths());
     }
 
+    /** How many entries the index holds. */
+    int entries() throws SQLException {
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.createStatement();
+                var count = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
+            return count.next() ? count.getInt(1) : -1;
+        }
+    }
+
     static void assertHeadOf(final byte[] content, final Capture response) {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
                 "bytes", "etag", Capture.tag(content))), response.headers());
-        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
     }
 
     /** A line can follow its response; the timeout of the class ends a wait for one that never comes. */

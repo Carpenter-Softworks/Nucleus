@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -190,6 +192,29 @@ class OciRepositoryTest {
             final var failure = assertThrows(IOException.class, () -> repository.source(TAG).fetch());
 
             assertEquals("localhost:" + server.port() + ": not the media type of a manifest", failure.getMessage());
+        }
+    }
+
+    /** The body never ends, so that the server only gets past it once the connection is gone. */
+    @ParameterizedTest
+    @CsvSource({ "true, application/octet-stream, gzip, Content-Encoding",
+            "false, application/vnd.oci.image.manifest.v1+json, gzip, Content-Encoding",
+            "false, text/html, identity, not the media type of a manifest" })
+    void closesTheAnswerThatItRefuses(final boolean blob, final String type, final String encoding, final String reason)
+            throws Exception {
+        final var gone = new CountDownLatch(1);
+        try (var server = TestUpstream.byHead((head, out) -> {
+            try {
+                TestUpstream.trickle(out, TestUpstream.response(200, "", "Content-Length: 1000",
+                        "Content-Type: " + type, "Content-Encoding: " + encoding), "<", Duration.ofMillis(50));
+            } finally {
+                gone.countDown();
+            }
+        }); var repository = repository(server)) {
+            final var refusal = assertThrows(IOException.class, () -> repository.source(blob ? BLOB : TAG).fetch());
+
+            assertTrue(refusal.toString().contains(reason), refusal.toString());
+            assertTrue(gone.await(10, TimeUnit.SECONDS), "the connection is still open");
         }
     }
 

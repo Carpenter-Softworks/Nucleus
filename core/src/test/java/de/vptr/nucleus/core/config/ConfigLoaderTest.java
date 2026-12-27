@@ -562,15 +562,13 @@ class ConfigLoaderTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "maven, https://m.example.org/v2/, https://o.example.org/",
-            "maven, https://o.example.org:8443/v2/, https://o.example.org/",
-            "maven, https://o.example.org/v2x/, https://o.example.org/",
-            "maven, https://o.example.org/a/v2/, https://o.example.org/",
-            "maven, https://o.example.org/v2/, https://o.example.org:8443/" })
-    void allowsPathsThatNoOciRegistryTakes(final String format, final String url, final String registry)
-            throws IOException {
+    @CsvSource({ "https://m.example.org/v2/, https://o.example.org/",
+            "https://o.example.org:8443/v2/, https://o.example.org/",
+            "https://o.example.org/v2x/, https://o.example.org/", "https://o.example.org/a/v2/, https://o.example.org/",
+            "https://o.example.org/v2/, https://o.example.org:8443/" })
+    void allowsPathsThatNoOciRegistryTakes(final String url, final String registry) throws IOException {
         final var config =
-                this.load(withRepositories(repository("first", format, url), repository("second", "oci", registry)));
+                this.load(withRepositories(repository("first", "maven", url), repository("second", "oci", registry)));
         assertEquals(url, config.repositories().get(1).publicUrl().toString());
     }
 

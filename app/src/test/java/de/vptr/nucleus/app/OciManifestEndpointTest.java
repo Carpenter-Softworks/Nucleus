@@ -127,6 +127,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         assertEquals("HTTP/1.1 502 Bad Gateway", response.status());
         assertEquals(REFUSED, response.headers());
         assertEquals("", response.body());
+        this.awaitLine("WARN No content");
         assertEquals(0, this.entries());
     }
 
@@ -194,6 +195,9 @@ class OciManifestEndpointTest extends RepositoryTests {
         final var response = client.response();
         assertEquals("HTTP/1.1 " + status, response.status());
         assertEquals(upstreamStatus == 404 ? MANIFEST_UNKNOWN : "", response.body());
+        if (upstreamStatus == 401) {
+            this.awaitLine("WARN No content");
+        }
         assertEquals(upstreamStatus == 404 ? 0 : 1, this.entries());
     }
 
@@ -213,8 +217,10 @@ class OciManifestEndpointTest extends RepositoryTests {
     @ValueSource(strings = { "/v2/", "/v2/open/" })
     void refusesDeniedTagAndAsksNoUpstream(final String repository) throws IOException {
         final var plain = repository + "tagged/manifests/1.0";
-        assertDeniedDocuments(this, List.of(plain, plain.replace("/v2/", "/%762/"), plain.replace("tagged", "t%61gged"),
-                repository + "tagged/manifests/%31.0", repository + "tagged/manifests/1%2E0", plain + "?ns=x"));
+        assertDeniedDocuments(this,
+                List.of(plain, plain.replace("/v2/", "/%762/"), plain.replace("tagged", "t%61gged"),
+                        repository + "tagged/manifests/%31.0", repository + "tagged/manifests/1%2E0", plain + "?ns=x",
+                        repository + "banned/manifests/latest"));
     }
 
     @Test
@@ -242,14 +248,6 @@ class OciManifestEndpointTest extends RepositoryTests {
         try (var connection = this.dataSource.getConnection(); var statement = connection.createStatement()) {
             assertEquals(1,
                     statement.executeUpdate("UPDATE cache_entry SET fetched_at = fetched_at - INTERVAL '11 minutes'"));
-        }
-    }
-
-    private int entries() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var count = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
-            return count.next() ? count.getInt(1) : -1;
         }
     }
 

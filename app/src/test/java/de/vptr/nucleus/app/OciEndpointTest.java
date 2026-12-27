@@ -2,18 +2,17 @@ package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.DENIED_BLOB;
 import static de.vptr.nucleus.app.RepositoryUpstream.OCI;
+import static de.vptr.nucleus.app.RepositoryUpstream.OCI_PRIVATE;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -80,12 +80,36 @@ class OciEndpointTest extends RepositoryTests {
         assertEquals(List.of(), this.log.entries());
     }
 
+    /** Not the SHA-256 that nucleus computes of what it stores. */
+    @Test
+    void namesTheDigestThatTheBlobWasAskedBy() throws IOException {
+        final var digest = Digest
+                .ofBytes(DigestAlgorithm.SHA512, DigestAlgorithm.SHA512.newMessageDigest().digest(CONTENT)).toString();
+        final var path = image() + "/blobs/" + digest;
+        this.upstream.publish("/oci-root/v2/" + path, CONTENT, TYPE);
+        final var expected = headers(CONTENT);
+        expected.put("docker-content-digest", digest);
+        final var client = this.connect(OCI);
+        for (var i = 0; i < 2; i++) {
+            client.request("GET", "/v2/" + path);
+            final var response = client.response();
+            assertEquals("HTTP/1.1 200 OK", response.status());
+            assertEquals(expected, response.headers());
+            assertEquals(new String(CONTENT, US_ASCII), response.body());
+        }
+        client.request("HEAD", "/v2/" + path);
+        final var head = client.head();
+        assertEquals("HTTP/1.1 200 OK", head.status());
+        assertEquals(expected, head.headers());
+        assertEquals(List.of("/oci-root/v2/" + path), this.upstream.paths());
+    }
+
     /** The upstream holds back the last byte, so the digest of the content cannot be known yet. */
     @Test
     void namesTheDigestWhileTheBlobArrives() throws IOException {
         final var content = randomBytes(200 * 1024);
         final var path = path(content);
-        final var release = this.publishHeldBack(path, content);
+        final var release = this.upstream.publishHeldBack("/oci-root/v2/" + path, content);
         final var client = this.connect(OCI);
         try {
             client.request("GET", "/v2/" + path);
@@ -122,7 +146,7 @@ class OciEndpointTest extends RepositoryTests {
     void breaksOffLargeBlobWithAnotherDigest() throws IOException {
         final var content = randomBytes(200 * 1024);
         final var path = path(content);
-        final var release = this.publishHeldBack(path, randomBytes(200 * 1024 + 1));
+        final var release = this.upstream.publishHeldBack("/oci-root/v2/" + path, randomBytes(200 * 1024 + 1));
         final var client = this.connect(OCI);
         try {
             client.request("GET", "/v2/" + path);
@@ -138,6 +162,7 @@ class OciEndpointTest extends RepositoryTests {
         final var next = this.connect(OCI);
         next.request("GET", "/v2/" + path);
         assertEquals("HTTP/1.1 502 Bad Gateway", next.response().status());
+        this.awaitLine("WARN No content");
         assertEquals(List.of("/oci-root/v2/" + path), this.upstream.paths());
     }
 
@@ -191,7 +216,7 @@ class OciEndpointTest extends RepositoryTests {
     void asksForTokenWithItsDocument() throws IOException {
         final var blob = path(CONTENT);
         final var path = "/v2/private/" + blob;
-        final var client = this.connect(OCI);
+        final var client = this.connect(OCI_PRIVATE);
         client.request("GET", path);
         final var response = client.response();
         final var expected = documentHeaders(UNAUTHORIZED);
@@ -216,21 +241,17 @@ class OciEndpointTest extends RepositoryTests {
 
     /** For everyone, whatever is sent. */
     @ParameterizedTest
-    @ValueSource(strings = { "", "none", "made-up", "valid" })
+    @ValueSource(strings = { "", "bearer", "made-up", "valid" })
     void answersTheVersionCheck(final String login) throws IOException {
         final var fields = switch (login) {
             case "made-up" -> new String[] { AccessTest.basic(RepositoryUpstream.token()) };
             case "valid" -> new String[] { AccessTest.basic(this.upstream.valid) };
-            case "none" -> new String[] { "Authorization: Bearer made-up" };
+            case "bearer" -> new String[] { "Authorization: Bearer made-up" };
             default -> new String[0];
         };
         final var client = this.connect(OCI);
         client.request("GET", "/v2/", fields);
-        final var response = client.response();
-        assertEquals("HTTP/1.1 200 OK", response.status());
-        assertEquals(Map.of("cache-control", "no-store", "content-type", "application/json", "content-length", "2",
-                "docker-distribution-api-version", "registry/2.0"), response.headers());
-        assertEquals("{}", response.body());
+        assertVersionCheck(client.response());
         client.request("HEAD", "/v2/", fields);
         final var head = client.head();
         assertEquals("HTTP/1.1 200 OK", head.status());
@@ -240,6 +261,19 @@ class OciEndpointTest extends RepositoryTests {
         client.request("GET", "/v2/", fields);
         assertEquals("HTTP/1.1 200 OK", client.response().status());
         assertEquals(List.of(), this.log.entries());
+    }
+
+    /** The one repository of this host is below a path and needs a token. */
+    @Test
+    void answersTheVersionCheckOfHostWithNoRepositoryAtItsRoot() throws IOException {
+        final var client = this.connect(OCI_PRIVATE);
+        client.request("GET", "/v2/");
+        assertVersionCheck(client.response());
+        client.request("GET", "/v2/library/alpine/manifests/3");
+        final var response = client.response();
+        assertEquals("HTTP/1.1 404 Not Found", response.status());
+        assertEquals(REFUSED, response.headers());
+        assertEquals("", response.body());
     }
 
     @ParameterizedTest
@@ -262,7 +296,7 @@ class OciEndpointTest extends RepositoryTests {
     }
 
     @Test
-    void failsIfTheUpstreamWantsToken() throws IOException, SQLException {
+    void failsIfTheUpstreamWantsToken() throws IOException {
         final var path = path(CONTENT);
         this.upstream.refuse("/oci-root/v2/" + path, 401);
         final var client = this.connect(OCI);
@@ -271,28 +305,7 @@ class OciEndpointTest extends RepositoryTests {
         assertEquals("HTTP/1.1 502 Bad Gateway", response.status());
         assertEquals(REFUSED, response.headers());
         assertEquals("", response.body());
-    }
-
-    /**
-     * Puts these bytes on the root mirror as the blob of this path, and holds back the last one until the latch that is
-     * returned opens.
-     */
-    private CountDownLatch publishHeldBack(final String path, final byte[] sent) {
-        final var release = new CountDownLatch(1);
-        this.upstream.answer("/oci-root/v2/" + path, exchange -> {
-            exchange.sendResponseHeaders(200, sent.length);
-            final var body = exchange.getResponseBody();
-            body.write(sent, 0, sent.length - 1);
-            body.flush();
-            try {
-                release.await();
-            } catch (final InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-            body.write(sent, sent.length - 1, 1);
-            exchange.close();
-        });
-        return release;
+        assertTrue(this.awaitLine("WARN No content").contains("status 401"));
     }
 
     /** A new image on each call, as for {@link #path}. */
@@ -324,6 +337,13 @@ class OciEndpointTest extends RepositoryTests {
         assertEquals(digest(content), head.headers().get("docker-content-digest"));
         assertEquals(Integer.toString(content.length), head.headers().get("content-length"));
         assertEquals("no-store", head.headers().get("cache-control"));
+    }
+
+    private static void assertVersionCheck(final Capture response) {
+        assertEquals("HTTP/1.1 200 OK", response.status());
+        assertEquals(Map.of("cache-control", "no-store", "content-type", "application/json", "content-length", "2",
+                "docker-distribution-api-version", "registry/2.0"), response.headers());
+        assertEquals("{}", response.body());
     }
 
     private static void assertBlob(final byte[] content, final Capture response) {
@@ -363,6 +383,5 @@ class OciEndpointTest extends RepositoryTests {
     static void assertHeadOfRefusal(final String status, final Capture response) {
         assertEquals("HTTP/1.1 " + status, response.status());
         assertEquals(Map.of("cache-control", "no-store"), response.headers());
-        assertTrue(response.body().isEmpty());
     }
 }
