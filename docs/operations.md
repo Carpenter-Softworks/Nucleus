@@ -116,9 +116,12 @@ you change the configuration.
   no such files: the digest is in the package's document, under `dist` of the
   version, or on the project's page, under `hashes` of the file and, for its
   metadata, under `core-metadata`, or `dist-info-metadata` where that is
-  missing. That of a container image is in the path. If one of them does not
-  match there either, the published checksum is wrong, and no setting admits the
-  file. Otherwise the copy of a mirror is damaged or replaced: tell its
+  missing. For a p2 repository it is in the `artifacts` document of the
+  directory, and a file that was replaced a short while ago fails until that
+  document is fetched again: see [Eclipse p2](#eclipse-p2). That of a container
+  image is in the path. If one of them does not match there either, the
+  published checksum is wrong, and no setting admits the file. Otherwise the
+  copy of a mirror is damaged or replaced: tell its
   operator. The line names the first mirror, also where one of the others sent
   the file; only for an NVD feed does the reason start with the mirror that sent
   it. For a `maven-metadata.xml` it can also mean that the upstream was just
@@ -132,12 +135,14 @@ you change the configuration.
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
   `.sha1` and `.md5` count. For npm it means that the registry's document names
   neither an `integrity` in an algorithm that nucleus knows nor a `shasum` for
-  the version.
+  the version. For p2 it means that the `artifacts` document names no checksum
+  for the artifact.
 - **An unreadable digest, or none that can be checked:** the document of an npm
   registry names an `integrity` or a `shasum` for the version that is malformed,
-  or the page of a PyPI project names no hash of the file that counts: see
-  [pip and uv](#pip-and-uv). nucleus does not download the file then, and no
-  setting admits it: tell the operator of the registry or the index.
+  the `artifacts` document of a p2 repository a malformed checksum, or the page
+  of a PyPI project no hash of the file that counts: see [pip and
+  uv](#pip-and-uv). nucleus does not download the file then, and no setting
+  admits it: tell the operator of the registry, the repository or the index.
 - **A document that was refused:** the line names a `RefusedDocumentException`
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
@@ -151,15 +156,18 @@ you change the configuration.
   `<name>/<version>`. For PyPI it is a project's page, refused for the same
   reasons, also where nucleus reads it for a file or its metadata: ask each
   mirror for `<project>/` with `Accept: application/vnd.pypi.simple.v1+json`.
-  Not every refusal is such an event. For npm and PyPI the line starts with "No
-  content" if the answer is empty, starts with another JSON value than an
-  object, such as an array, or has a second value after the object. For PyPI it
-  also does if the answer is not sent as that type, as a web page is not, or if
-  its `files` is no list of objects. For a container image it is a manifest,
-  refused for the same reasons as npm's documents and with the same exceptions,
-  and the line names the mirror's host. It can also be the answer of the
-  registry's token service, whose host the line then names. For the metadata of
-  Maven, npm and PyPI and for the tag of an image, clients get a stored copy
+  For p2 it is one of the documents of a repository, or a JAR that does not hold
+  it. That line names the first mirror too. For a container image it is a
+  manifest, refused for the same reasons as npm's documents, and the line names
+  the mirror's host. It can also be the answer of the registry's token service,
+  whose host the line then names. Not every refusal is such an event. For npm,
+  PyPI and a container image the line starts with "No content" if the answer is
+  empty, starts with another JSON value than an object, such as an array, or has
+  a second value after the object. For PyPI it also does if the answer is not
+  sent as that type, as a web page is not, or if its `files` is no list of
+  objects. For p2 it does if a JAR is only damaged, and it then names the mirror
+  that sent it. For the metadata of Maven, npm, PyPI and p2 and for the tag of
+  an image, clients get a stored copy
   instead of the 502 where [the answer takes longer than five
   seconds](#when-an-upstream-fails). No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
@@ -168,10 +176,10 @@ you change the configuration.
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
-  and a copy that is kept logs this line up to once a minute. Release files,
-  timestamped snapshot files, npm tarballs, PyPI files and images by digest that
-  are stored are not asked for again, so they are still served until you [deny
-  them](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
+  and a copy that is kept logs this line up to once a minute. Stored content
+  that never changes, such as a release file or an image by digest, is not asked
+  for again, so it is still served until you [deny
+  it](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
   under its date either, and is served for as long as its `.meta` is.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
@@ -187,15 +195,14 @@ Clients then get a 403.
 - **`deniedPaths` of a repository is the way to block a package.** Each path
   covers itself and everything below it, by whole segments and in its exact
   case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
-  upstream is asked for it. A version on PyPI or in a p2 repository can take one
-  entry for each of its files. A data feed of NVD is denied by its file name,
-  such as `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its
-  `.meta` is an entry of its own, and nucleus still asks the upstream for it
-  while only the feed is denied: it reads the `.meta` before it looks for the
-  feed. So an entry for the `.meta` alone refuses the feed too. And while the
-  `.meta` cannot be fetched and no stored copy may stand in, a request for a
-  denied feed gets that failure, a 404, 502 or 503, instead of the 403, and logs
-  no denial.
+  upstream is asked for it. A version on PyPI can take one entry for each of its
+  files. A data feed of NVD is denied by its file name, such as
+  `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its `.meta` is an
+  entry of its own, and nucleus still asks the upstream for it while only the
+  feed is denied: it reads the `.meta` before it looks for the feed. So an entry
+  for the `.meta` alone refuses the feed too. And while the `.meta` cannot be
+  fetched and no stored copy may stand in, a request for a denied feed gets that
+  failure, a 404, 502 or 503, instead of the 403, and logs no denial.
 - **In an npm repository, a path is a scope, a package or a version:**
   `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
   `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. The path that a
@@ -216,6 +223,16 @@ Clients then get a 403.
   mistyped name with such an ending is accepted and covers nothing: copy it from
   the project's page. The pages are stored as `zope-interface/-/json` and
   `zope-interface/-/html`; deny the project, not one of them.
+- **In a p2 repository, a path starts with the kind of artifact:**
+  `plugins/<id>` covers every version of a bundle in every directory, and
+  `plugins/<id>/<version>` one version. `features/…` and `binary/…` work the
+  same. A feature, its bundles and their source bundles have an id each, so each
+  takes an entry. The id of a feature is the one in its file name, without the
+  `.feature.group` that p2 adds to it elsewhere. The path of the URL, such as
+  `releases/2026-12/plugins/<id>_<version>.jar`, is accepted as a rule and
+  covers nothing. A directory, such as `releases/2026-12`, covers the documents
+  below it, and with them the artifacts that are not stored yet; a stored one is
+  still served.
 - **In an OCI repository, deny an image or a tag by its path:**
   `example-org/example-image` (the image and every image below that name) or
   `example-org/example-image/manifests/1.4.2` (one tag). Leave out `v2` and the
@@ -251,10 +268,11 @@ Clients then get a 403.
 
 The paths are those in the log, which are not always those of the URLs. This
 finds the path and the digest of what nucleus has stored, and of content that
-never changes, such as release files, timestamped snapshot files and images by
-digest, that it once had, but not a digest that was replaced as under [Accepting
-changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate): that one
-is in the column `note` of `first_use`. Save it as `find.sql` and run it with
+never changes and that it once had, such as a release file, an npm tarball, a p2
+artifact or an image by digest, but not a digest that was replaced as under
+[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
+that one is in the column `note` of `first_use`. Save it as `find.sql` and run
+it with
 `psql -X -f find.sql`:
 
 ```sql
@@ -316,6 +334,10 @@ A rule does not reach
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
+- Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
+  asks the build's own Maven repositories for it first. Deny it there too, or
+  run Maven with `-Dtycho.p2.transport.mavenmirror.enabled=false`. By Tycho's
+  source, a property of that name in the pom has no effect;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.
@@ -343,8 +365,8 @@ is stored, so go on if the publisher names another digest than that.
 ## After a mirror turned out to be compromised
 
 Its wrong files passed the check, since the checksum files came from it too, or
-for npm the documents and for PyPI the pages that name the digests. Do the
-following for each repository that named it.
+for npm and p2 the documents and for PyPI the pages that name the digests. Do
+the following for each repository that named it.
 
 Remove it from `upstreams`, or replace it if it is the only one, and restart
 nucleus. That alone is not enough: files that it sent as a fallback are still
@@ -856,12 +878,13 @@ somebody set up differently.
 
 ## When an upstream fails
 
-Stored content that never changes, such as a release file, a snapshot file with
-a timestamp, an npm tarball, a PyPI file or the layer of an image, needs no
-upstream. Content that can change, such as a `maven-metadata.xml`, the page of a
-PyPI project, an index, a tag or the `.meta` of an NVD feed, is asked for again
-once its `ttl` is over. For as long as `maxStale` allows, clients get the copy
-that nucleus has if
+Stored content that never changes needs no upstream: release files, snapshot
+files with a timestamp, npm tarballs, PyPI files, p2 artifacts, images by digest
+and their layers. Content that can change, such as a `maven-metadata.xml`, the
+page of a PyPI project, an index, a tag, the `.meta` of an NVD feed, or a
+document or the `p2.index` of a p2 repository, is asked for again once its `ttl`
+is over. For as long as `maxStale` allows, clients get the copy that nucleus has
+if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
@@ -896,11 +919,11 @@ it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
 database's clock and that of nucleus have to agree.
 
-A `maven-metadata.xml`, a PyPI page or a tag of an image that a later mirror
-sends replaces the copy, even if it is older. nucleus then logs a WARN line that
-starts with "Later mirror answered" and names the mirror's host: the first time
-for a repository and host, and after that at most once an hour, so not for every
-document.
+A `maven-metadata.xml`, a PyPI page, a tag of an image, or a document or
+`p2.index` of a p2 repository, that a later mirror sends replaces the copy, even
+if it is older. nucleus then logs a WARN line that starts with "Later mirror
+answered" and names the mirror's host: the first time for a repository and host,
+and after that at most once an hour, so not for every document.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -940,11 +963,10 @@ It shows what the configuration says and what nucleus saw since it started.
   last kind was content that clients could get; it is fetched again when one
   asks.
 - The table of repositories repeats the configuration. `needs a token` does not
-  say which token. `not served yet` marks a format that this version of nucleus
-  does not serve: a client that may read the repository gets a 404.
+  say which token.
 
-The table of mirrors has a row for each upstream of a served repository, in the
-order they are asked, such as `(1 of 2)`:
+The table of mirrors has a row for each upstream of a repository, in the order
+they are asked, such as `(1 of 2)`:
 
 - `last answered at` is the last time a request to the mirror got an answer that
   nucleus took as one. A 404 counts, and so does a 401 or 403: the line says
@@ -1110,6 +1132,99 @@ A feed has to fit into a 17th of the smaller quota that applies to it, the
 store's or the repository's, like any file. On 2026-12-26 the largest one, that
 of 2026, had 59 MB, which needs a quota of 1 GiB, and all yearly feeds together
 had 261 MB.
+
+## Eclipse p2
+
+nucleus serves every p2 repository that lies below the upstream's `url`, each at
+the same path below `publicUrl`. With `https://download.eclipse.org/` as the
+upstream, `https://p2.example.org/releases/2026-12` is the release train of that
+name. For each it serves `p2.index`, the documents `content.jar`,
+`artifacts.jar`, `compositeContent.jar` and `compositeArtifacts.jar`, and the
+artifacts at `plugins/<id>_<version>.jar`, `features/<id>_<version>.jar` and
+`binary/<id>_<version>`. Every other path gets a 404 without a request to the
+upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
+asks for the JAR, which nucleus also has where the upstream offers only the
+`.xml`. A repository that offers its documents only as `.xml.xz` is not served,
+nor is an artifact whose version is not three numbers, with or without a
+qualifier.
+
+nucleus writes each document anew, so that clients stay at nucleus:
+
+- **Name the root of a host as `url`,** not one release. A composite repository
+  names its children by their addresses, and they often lie elsewhere on the
+  host. An address that the `url` covers becomes one below `publicUrl`. One with
+  a query, a fragment or a user name never counts as covered, nor does one that
+  has a character that needs an escape, or a directory named `-`, after the
+  `url`.
+- **For addresses on another host, configure a p2 repository for that host.**
+  nucleus then leads to it, also from the documents of other repositories. So
+  clients can see the `publicUrl` of a repository that they may not read: its
+  `access` still applies.
+- **A child that no p2 repository here covers** keeps its place in the
+  composite, with an address below `<publicUrl>-/outside/` that ends in the name
+  of its host and answers with a 404. p2 logs "No repository found at" with that
+  address and goes on, or fails if the composite asks for that.
+- **A reference that no p2 repository here covers is left out,** and so is every
+  mapping rule whose output does not start with `${repoUrl}/`. nucleus logs a
+  line that starts with "Left out of" and names the repository, the document and
+  the host. For a repository, it names the same host for the same reason at most
+  once an hour, so not for every document. One document causes at most 20 of
+  these lines. Look for them when a build resolves directly but not through
+  nucleus. If one names a reference, configure a repository for its host if you
+  want it.
+- **Lists of mirrors and addresses for statistics are left out,** and so are the
+  properties `artifact.reference` and `p2.blobstore.name`, which name another
+  place for artifacts. Clients would ask those hosts themselves. So the project
+  does not learn of the downloads.
+- **Links for people are passed on,** such as those to a licence or to the
+  description of an update. An Eclipse that shows one asks its host.
+- **What is installed keeps the original addresses.** An instruction in a
+  document that adds an update site is passed on as it is. So an Eclipse that
+  was installed through nucleus looks for updates at the original site, unless
+  you change its list of sites.
+
+A document is refused with a 502 if its JAR is damaged, if its root is not
+`repository`, or if a name in it has a prefix. If it is no XML, has a DOCTYPE or
+exceeds a limit, that is a [security event](#security-events-from-fetching) as
+well.
+
+The checksums of an artifact are those in the `artifacts` document of its
+directory. nucleus reads that document, through the cache, when it does not have
+the artifact yet. A stored artifact is served without it, also while the
+upstream is down.
+
+- **An artifact that the document does not list gets a 404,** and so does one
+  that it lists only in a packed form.
+- **An artifact for which the document names no checksum is refused.** nucleus
+  reads those named `download.checksum.sha-256`, `…sha-512`, `…sha-1` and
+  `…md5`, and `download.md5`.
+- **The document can be older than the upstream** by the repository's `ttl`. If
+  the upstream replaces a file in that time, the new one does not fit the old
+  checksum: it is refused until the document is fetched again.
+- **A version that was published again with other bytes** fails at the client,
+  which compares the bytes with the new document, while nucleus still has the
+  old ones and logs nothing. See [Accepting changed
+  bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
+
+p2 itself downloads the documents again whenever it loads a repository, since it
+compares only `Last-Modified`, which nucleus does not send. They come from the
+store. For each, p2 logs the warning "Server returned lastModified <= 0", which
+needs nothing done. The p2 director of Eclipse 4.42 was tried; Tycho was not,
+nor was a repository that needs a token.
+
+After a change of `publicUrl`, or of the p2 repositories that are configured,
+stored documents keep the old addresses until their `ttl` is over, and for
+`maxStale` after that while the upstream does not answer. To drop them at once,
+stop nucleus, run this, and start it again. It reaches every p2 repository,
+since the documents of each can name the others:
+
+```sql
+DELETE FROM cache_entry
+WHERE path ~ '(^|/)(content|artifacts|compositeContent|compositeArtifacts)\.jar$'
+AND path NOT LIKE '%/-/%';
+```
+
+Artifacts stay.
 
 ## Backup
 
@@ -1293,9 +1408,10 @@ files are still served.
   projects, the files on them and their metadata, and some files are [missing
   from their page](#pip-and-uv). If every project gets a 404, check that the
   upstream's `url` is the index itself. For NVD, it serves only the yearly
-  feeds, the modified feed and their `.meta` files. After a mirror's 404 it asks
-  no other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U`
-  asks nucleus again.
+  feeds, the modified feed and their `.meta` files. For p2, see [Eclipse
+  p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
+  not list is a 404 too. After a mirror's 404 it asks no other. nucleus
+  remembers a 404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -1334,6 +1450,11 @@ files are still served.
   which. A file and its metadata get the 502 too where nucleus cannot use the
   page that it reads for them, and where the page has no link to the file that
   nucleus can fetch.
+- **A 502 for the document of a p2 repository, each time:** it was refused or
+  its JAR is damaged (see [Eclipse p2](#eclipse-p2)), or it is [larger than
+  allowed](#when-a-file-is-larger-than-allowed). The log line says which. The
+  artifacts below that directory that are not stored get a 502 too, if it is the
+  `artifacts` document.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
@@ -1360,8 +1481,8 @@ is. Files already stored are still served.
   to keep to a quota, never because the disk is short. Free the disk of what
   else is on it. Or lower `store.quota` to more than 1 GiB below what `blobs`
   holds and restart: the next download then removes what is above it.
-- **The content was evicted twice before a client could open it.** The store is
-  too small for what is asked for at once.
+- **The content was evicted before a client could open it.** The store is too
+  small for what is asked for at once.
 
 A file that nucleus cannot delete, such as one in a directory that has another
 owner after a restore, stops it from making room: downloads that need room fail,
@@ -1379,21 +1500,24 @@ A refusal with "larger than allowed" has one of these causes:
   found had 79 MB, which needs 2 GiB. The page of a PyPI project is one too, as
   the index sends it and with nucleus's links: the largest found on pypi.org,
   that of `ddtrace`, had 31 MB, which needs 512 MiB. The largest file seen there
-  had 645 MB, which needs 11 GiB. Where the quota admits more, a document or a
-  page above 256 MiB is refused all the same, as a
+  had 645 MB, which needs 11 GiB. The document of a p2 repository is such a file
+  too, both as the upstream sends it and as nucleus packs it. Where the quota
+  admits more, a document or a page above 256 MiB is refused all the same, as a
   [security event](#security-events-from-fetching) with a text of its own: "A
-  document larger than the 268435456 bytes allowed".
+  document larger than the 268435456 bytes allowed". The XML of a p2 repository
+  is refused above 128 MiB, in the same way.
 - **The HTML page of a PyPI project** has more than 16 MiB, as that of `ddtrace`
   has ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)), or
   one of its texts more than 65,536 characters, or **one file's entry in its
   JSON page** has more than 64 KiB. No quota changes any of these. For a large
   HTML page, use a client that asks for JSON, as pip 25.1.1 and uv do.
-- **A checksum file, a signature or the `.meta` of an NVD feed** has more than
-  64 KiB, so it is not what its name says. No quota changes that. nucleus also
-  reads an artifact's checksum files to check it, and the `.meta` of a feed to
-  check that, and the line then names the artifact or the feed: some servers
-  answer with a long web page where a file is missing. Ask the mirror for the
-  path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or for the `.meta`.
+- **A checksum file, a signature, the `.meta` of an NVD feed or a `p2.index`**
+  has more than 64 KiB, so it is not what its name says. No quota changes that.
+  nucleus also reads an artifact's checksum files to check it, and the `.meta`
+  of a feed to check that, and the line then names the artifact or the feed:
+  some servers answer with a long web page where a file is missing. Ask the
+  mirror for the path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or
+  for the `.meta`.
 - **A `maven-metadata.xml` or the manifest of a container image** has more than
   1 MiB. No quota changes that either. The largest `maven-metadata.xml` measured
   on Maven Central had 66 KB, for 1956 versions.

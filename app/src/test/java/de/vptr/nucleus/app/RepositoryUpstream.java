@@ -51,19 +51,21 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
- * with the mirror {@code /npm/}, a denied scope, package and version, the PyPI repository {@code pypi} with the mirror
- * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, and the repository
- * {@code p2} of a format that is not served yet. All those are below paths of {@code npm.example.org}. OCI repositories
- * on {@code oci.example.org} are {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
- * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag.
- * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
- * {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on {@code oci.example.org} with
- * the mirror {@code /oci-token/}, a login, and a token service on a server of its own on another port, which answers as
- * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
- * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
- * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
- * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at
- * {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
+ * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
+ * {@code /p2/}, a denied version of a plugin and a denied directory, the p2 repository {@code p2-restricted} with the
+ * mirror {@code /p2-restricted/}, which needs a token, and the PyPI repository {@code pypi} with the mirror
+ * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file. All those are below paths
+ * of {@code npm.example.org}. OCI repositories on {@code oci.example.org} are {@code oci} at the root with the mirror
+ * {@code /oci-root/}, {@code oci-open} under {@code open/} with the mirror {@code /oci-open/}, both with denied images,
+ * a denied blob and a denied tag. {@code oci-restricted} is under {@code private/} on {@code private.example.org} with
+ * the mirror {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on
+ * {@code oci.example.org} with the mirror {@code /oci-token/}, a login, and a token service on a server of its own on
+ * another port, which answers as the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the
+ * mirror {@code /oci-mixed/}, which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror
+ * {@code /oci-mixed-private/}, which needs a token as {@code oci-restricted} does, and the Maven repository
+ * {@code mixed-releases} under {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its
+ * digest. The web UI is at {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary
+ * directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -266,9 +268,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return this.server.getAddress().getPort();
     }
 
-    /** The URL of the mirror of {@code npm}, below which its documents must link. */
-    String npmMirror() {
-        return "https://localhost:%d/npm/".formatted(this.port());
+    /** The URL of the mirror of this name, such as {@code npm}, all of which are on one server. */
+    String mirror(final String name) {
+        return "https://localhost:%d/%s/".formatted(this.port(), name);
     }
 
     /**
@@ -279,13 +281,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.answer("/npm/" + name.replace("/", "%2f"), exchange -> {
             final var type =
                     exchange.getRequestHeaders().getFirst("Accept").startsWith(ABBREVIATED) ? ABBREVIATED : FULL;
-            send(exchange, document(name, type, this.npmMirror(), versions), type);
+            send(exchange, document(name, type, this.mirror("npm"), versions), type);
         });
     }
 
     /** Puts a tarball and the document of its version, which names its SHA-1, on the mirror of {@code npm}. */
     void publishTarball(final String name, final String version, final byte[] content) {
-        final var link = link(this.npmMirror(), name, version);
+        final var link = link(this.mirror("npm"), name, version);
         this.publish(URI.create(link).getRawPath(), content);
         this.publish("/npm/" + name.replace("/", "%2f") + "/" + version,
                 "{\"version\":\"%s\",\"dist\":{\"tarball\":\"%s\",\"shasum\":\"%s\"}}"
@@ -428,7 +430,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
     }
 
-    /** The quota of {@code releases} and of {@code npm} makes 1 MiB the largest file, a 17th of it. */
+    /** A quota of 17 MiB makes 1 MiB the largest file, a 17th of it. */
     private Path configuration() throws IOException {
         final var upstream = """
                       - url: https://localhost:%d/%%s/
@@ -525,16 +527,23 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             quota: 17 MiB
                             deniedPaths: ['@denied', denied-package, one-version/1.0.0]
                             upstreams:
+                        %s  p2:
+                            format: p2
+                            publicUrl: https://npm.example.org/p2/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [plugins/org.example.denied/1.0.0, denied-directory]
+                            upstreams:
+                        %s  p2-restricted:
+                            format: p2
+                            publicUrl: https://npm.example.org/p2-restricted/
+                            access: [valid]
+                            upstreams:
                         %s  pypi:
                             format: pypi
                             publicUrl: https://npm.example.org/pypi/
                             access: [anonymous]
                             deniedPaths: [denied-project, one-file/one_file-1.0+local-py3-none-any.whl]
-                            upstreams:
-                        %s  p2:
-                            format: p2
-                            publicUrl: https://npm.example.org/p2/
-                            access: [anonymous]
                             upstreams:
                         %s%s%sstore:
                           directory: '%s'
@@ -546,8 +555,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), upstream.formatted("p2"), oci, mixed, this.store(),
-                        Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
+                        upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"), oci,
+                        mixed, this.store(), Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),

@@ -106,7 +106,25 @@ public final class CacheFills {
      *            used only if this request starts the fill
      */
     public BlobRequest request(final Resource resource, final String client, final ContentSource source) {
-        return new BlobRequest(this, resource, client, source);
+        return new BlobRequest(this, resource, new BlobRequest.Origin.Cache(client, source));
+    }
+
+    /**
+     * A request for content that is stored and current; empty if it would have to be fetched. This searches the index,
+     * so it blocks. The request serves exactly the copy that was found: it neither starts a fill nor joins one, whose
+     * failure it would share. If the copy is evicted before {@link BlobRequest#open} gets to it, that fails with
+     * {@link FillException.Reason#BUSY}, which the listener hears.
+     *
+     * @throws FillException
+     *             with {@link FillException.Reason#DENIED} if a deny rule names the resource's path, or the content of
+     *             one that never changes, which the listener hears. A denied copy of content that can change is no
+     *             refusal but nothing current, since the upstream may have other content by now
+     * @throws IOException
+     *             if the store cannot be read
+     */
+    public Optional<BlobRequest> stored(final Resource resource) throws IOException {
+        return Fetcher.ofCurrency(this.lookUp(resource), Currency.CURRENT)
+                .map(blob -> new BlobRequest(this, resource, new BlobRequest.Origin.Copy(blob)));
     }
 
     /** The fills that have a place among the {@link FillLimits#fills}, so not those that wait for one. */
@@ -126,17 +144,38 @@ public final class CacheFills {
             try {
                 return this.attempt(resource, client, source, joined);
             } catch (final NoSuchFileException e) {
-                if (calledOff.getAsBoolean()) {
-                    throw (IOException) new AsynchronousCloseException().initCause(e);
-                }
+                checkWanted(calledOff, e);
                 if (retried) {
-                    final var refusal =
-                            new FillException(Reason.BUSY, "The content was evicted twice before it was opened", e);
-                    this.listener.failed(resource.key(), refusal);
-                    throw refusal;
+                    throw this.evicted(resource, "The content was evicted twice before it was opened", e);
                 }
             }
         }
+    }
+
+    /** As {@link #serve}, for a request that has its copy. There is no second attempt, which could only be a fill. */
+    BlobReader serveCopy(final Resource resource, final StoredBlob blob, final Consumer<Watcher> joined,
+            final BooleanSupplier calledOff) throws IOException {
+        try {
+            return this.readCopy(resource, blob, joined);
+        } catch (final NoSuchFileException e) {
+            checkWanted(calledOff, e);
+            throw this.evicted(resource, "The stored content was evicted before it was opened", e);
+        }
+    }
+
+    /** A request that was called off is told that, whatever it found. */
+    private static void checkWanted(final BooleanSupplier calledOff, final NoSuchFileException cause)
+            throws IOException {
+        if (calledOff.getAsBoolean()) {
+            throw (IOException) new AsynchronousCloseException().initCause(cause);
+        }
+    }
+
+    /** No fill failed, so the listener hears it from here. */
+    private FillException evicted(final Resource resource, final String message, final NoSuchFileException cause) {
+        final var refusal = new FillException(Reason.BUSY, message, cause);
+        this.listener.failed(resource.key(), refusal);
+        return refusal;
     }
 
     /** One try at {@link #serve}, which gives back all that it took if it fails. */
@@ -144,16 +183,27 @@ public final class CacheFills {
             final Consumer<Watcher> joined) throws IOException {
         final var stored = this.lookUp(resource);
         final var current = Fetcher.ofCurrency(stored, Currency.CURRENT);
-        final var watcher =
-                current.isPresent() ? this.watch(resource, current.get()) : this.join(resource, true, stored);
+        if (current.isPresent()) {
+            return this.readCopy(resource, current.get(), joined);
+        }
+        final var watcher = this.join(resource, true, stored);
         try {
-            if (current.isPresent()) {
-                joined.accept(watcher);
-            } else {
-                this.follow(watcher, resource, client, source, joined);
-                watcher.awaitBeyond(0);
-                watcher.exchange(this.readers);
-            }
+            this.follow(watcher, resource, client, source, joined);
+            watcher.awaitBeyond(0);
+            watcher.exchange(this.readers);
+            return watcher.read();
+        } catch (final IOException | RuntimeException | Error e) {
+            watcher.close();
+            throw e;
+        }
+    }
+
+    /** A reader of a stored copy, which gives back all that it took if it fails. */
+    private BlobReader readCopy(final Resource resource, final StoredBlob blob, final Consumer<Watcher> joined)
+            throws IOException {
+        final var watcher = this.watch(resource, blob);
+        try {
+            joined.accept(watcher);
             return watcher.read();
         } catch (final IOException | RuntimeException | Error e) {
             watcher.close();

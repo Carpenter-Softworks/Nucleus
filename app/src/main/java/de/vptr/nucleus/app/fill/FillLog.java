@@ -5,7 +5,9 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -25,6 +27,7 @@ import com.fasterxml.jackson.core.JacksonException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillListener;
+import de.vptr.nucleus.core.p2.P2Repository;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.DeniedException;
 import de.vptr.nucleus.core.store.ResourceKey;
@@ -58,8 +61,14 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * Content that a later mirror sent can be older than what it replaces. It is no security event. The line is written the
  * first time for a repository and host, and after that at most once an hour.
+ *
+ * <p>
+ * What was left out of a rewritten document is no security event either. The line is written the first time for a
+ * repository and text, and after that at most once an hour. The texts name hosts that documents of an upstream chose,
+ * so no more than 1000 of them are remembered for each repository: while that many of one repository were logged within
+ * the last hour, no other one of it is logged.
  */
-public final class FillLog implements FillListener, RefusalListener {
+public final class FillLog implements FillListener, RefusalListener, P2Repository.LeftOutListener {
 
     private static final Logger LOG = Logger.getLogger(FillLog.class);
     private static final int MAX_REASONS = 10;
@@ -69,6 +78,7 @@ public final class FillLog implements FillListener, RefusalListener {
     /** The hash in {@code Mirrors.identity()}. A weak password could be found with it. */
     private static final String IDENTITY_HASH = "#[0-9a-f]{32}";
     private static final long HOUR = Duration.ofHours(1).toNanos();
+    private static final int MAX_LEFT_OUT = 1000;
 
     private final LongSupplier nanoClock;
     /**
@@ -76,6 +86,12 @@ public final class FillLog implements FillListener, RefusalListener {
      * repository, a marker and host. Only configured rules and configured mirrors' hosts get in, which bounds it.
      */
     private final ConcurrentMap<List<String>, Long> lastLogged = new ConcurrentHashMap<>();
+
+    /**
+     * When the line on a repository and a text that was left out was logged, within the last hour. Apart from
+     * {@link #lastLogged}, so that neither its bound nor its clean-up touches that. Guarded by itself.
+     */
+    private final Map<List<String>, Long> leftOutLogged = new HashMap<>();
 
     /** Logs to the class's logger. */
     public FillLog() {
@@ -118,6 +134,13 @@ public final class FillLog implements FillListener, RefusalListener {
     }
 
     @Override
+    public void leftOut(final ResourceKey document, final String what) {
+        if (this.isNewLeftOut(List.of(document.repository(), what))) {
+            warn("Left out of a document: %.500s; for %s".formatted(what, document));
+        }
+    }
+
+    @Override
     public void refused(final String host, final IOException cause) {
         final var reasons = chain(cause).map(Throwable::toString).collect(Collectors.joining(", caused by "));
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
@@ -148,6 +171,16 @@ public final class FillLog implements FillListener, RefusalListener {
             return last;
         });
         return due.get();
+    }
+
+    /** Whether its repository, the first part, has room for this one and it was not logged within the last hour. */
+    private boolean isNewLeftOut(final List<String> kind) {
+        final var now = this.nanoClock.getAsLong();
+        synchronized (this.leftOutLogged) {
+            this.leftOutLogged.values().removeIf(last -> now - last >= HOUR);
+            return this.leftOutLogged.keySet().stream().filter(other -> other.getFirst().equals(kind.getFirst()))
+                    .count() < MAX_LEFT_OUT && this.leftOutLogged.putIfAbsent(kind, now) == null;
+        }
     }
 
     private static void warn(final String event, final IOException cause, final ResourceKey key) {

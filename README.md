@@ -17,10 +17,9 @@ npm registries to npm and pnpm, without `npm audit`: name the repository's
 `publicUrl` as `registry`, and see
 [operations](docs/operations.md#npm-and-pnpm). It serves the projects of PyPI
 indexes to pip and uv. It serves NVD's yearly and modified data feeds with their
-`.meta` files. It serves container images by tag and digest, and fetches the
-token that a registry asks for; no container client was tried yet
-([operations](docs/operations.md#container-images)). p2 repositories can be
-configured but are not served yet.
+`.meta` files, and Eclipse p2 repositories. It serves container images by tag
+and digest, and fetches the token that a registry asks for; no container client
+was tried yet ([operations](docs/operations.md#container-images)).
 
 For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 
@@ -72,6 +71,12 @@ https://nvd.example.org/nvdcve-2.0-{0}.json.gz
 ```
 
 nucleus fetches the feeds without an API key.
+
+For Eclipse p2, one repository in nucleus serves the update sites of a host. Put
+its `publicUrl` in place of the host's address, such as
+`https://p2.example.org/releases/2026-12` for
+`https://download.eclipse.org/releases/2026-12`, and see
+[operations](docs/operations.md#eclipse-p2).
 
 A read-only web UI shows how the repositories are set up, how their upstreams
 last answered and what is cached. It is off until you

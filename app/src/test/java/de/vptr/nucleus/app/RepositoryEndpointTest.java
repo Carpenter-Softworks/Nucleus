@@ -111,7 +111,7 @@ class RepositoryEndpointTest extends RepositoryTests {
     @ParameterizedTest
     @ValueSource(strings = { "/maven/com/example/a/maven-metadata.xml.asc", "/maven/maven-metadata.xml",
             "/maven/com/example/a/1.0-SNAPSHOT/a-1.0-SNAPSHOT.jar", "/maven/com/example/a/1.0/", "/maven/", "/",
-            "/unknown/com/example/a/1.0/a-1.0.jar", "/npm/com/example/a/1.0/a-1.0.jar", "/p2/content.jar" })
+            "/unknown/com/example/a/1.0/a-1.0.jar", "/npm/com/example/a/1.0/a-1.0.jar" })
     void servesNothingElseAndAsksNoUpstream(final String path) throws IOException {
         this.assertRefused("HTTP/1.1 404 Not Found", path);
         assertEquals(List.of(), this.upstream.paths());

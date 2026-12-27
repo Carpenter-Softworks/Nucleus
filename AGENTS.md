@@ -106,9 +106,15 @@ all. The client's `Accept` never goes upstream. Such a resource is sent with
 a 200, a 206 and a 304 of each representation (ADR-30).
 
 An adapter that needs a cached document to name another resource reads it with
-`FillResponder.read` before `send`, never inside a `ContentSource`. An NVD feed
-is cached under its name and the date in its `.meta`, and is never older than
-that date (ADR-31).
+`FillResponder.read` before `send`, never inside a `ContentSource`. If that
+resource never changes, it calls `FillResponder.sendStored` first, so that
+stored content needs neither the document nor the upstream. An NVD feed is
+cached under its name and the date in its `.meta`, and is never older than that
+date (ADR-31). A p2 artifact is cached under its kind, id and version, with the
+directory of its repository last, after a segment `-`
+(`plugins/org.example.core/1.2.0.v1/-/releases/2026-12`), so that a deny rule
+names no directory. Its checksums are those of the stored `artifacts` document
+of that directory (ADR-36).
 
 ## Configuration
 
@@ -245,6 +251,13 @@ repository's largest file. `PackedEntry` takes that limit; `RewrittenXml` alone
 has only those of the package. Rewrite by the place in the document, at every
 occurrence, since clients take the last of two equal names. Links in it are
 built from `publicUrl`; `docs/operations.md` says what to do when that changes.
+p2's documents are the exception to rewriting by the place: rewrite them by the
+element's name at any depth, since p2's parser loses its place inside a
+`<child>`, and refuse names with a prefix, which it ignores.
+
+A document of any size that is parsed on a request's thread, with the
+`FillResponder.read` that takes a reading, keeps a processor busy: bound how
+many are parsed at once, as `P2Repository.listed` does.
 
 ## Deployment
 

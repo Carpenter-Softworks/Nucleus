@@ -78,7 +78,8 @@ public final class FillException extends IOException {
     public enum Reason {
         /**
          * The {@link FillLimits} have no place for the request, its reader or its fill, or the store has no room for
-         * the content now, or evicted it twice before it was opened; the same request can succeed later.
+         * the content now, or evicted it before it could be opened (twice, where a second fill was possible); the same
+         * request can succeed later.
          */
         BUSY,
         /** The upstream says that there is no such content. */

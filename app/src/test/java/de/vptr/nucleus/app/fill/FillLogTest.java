@@ -55,6 +55,7 @@ class FillLogTest {
             Set.of(), Set.of(), List.of(), List.of(), "upstream.example");
     private static final String START = "WARN No content: ";
     private static final String LATER = "WARN Later mirror answered, its content can be older: ";
+    private static final String LEFT_OUT = "WARN Left out of a document: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
 
@@ -189,8 +190,9 @@ class FillLogTest {
      * No thread goes on before all of them have read the clock. Even so, a look at the last line's time and a note of
      * the new one that are two steps would only now and then log twice here.
      */
-    @Test
-    void logsDenialsThatComeAtOnceOnce() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void logsWhatComesAtOnceOnce(final boolean leftOut) throws Exception {
         final var start = new CyclicBarrier(8);
         final var fillLog = new FillLog(() -> {
             try {
@@ -201,8 +203,13 @@ class FillLogTest {
             return 0;
         });
         try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var calls = IntStream.range(0, start.getParties())
-                    .mapToObj(_ -> executor.submit(() -> fillLog.failed(KEY, denial("a")))).toList();
+            final var calls = IntStream.range(0, start.getParties()).mapToObj(_ -> executor.submit(() -> {
+                if (leftOut) {
+                    fillLog.leftOut(KEY, "a");
+                } else {
+                    fillLog.failed(KEY, denial("a"));
+                }
+            })).toList();
             for (final var call : calls) {
                 call.get();
             }
@@ -256,6 +263,80 @@ class FillLogTest {
             (denialFirst ? denying : answering).run();
             (denialFirst ? answering : denying).run();
             assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void namesWhatWasLeftOutOfDocument() {
+        try (var log = new LogCapture()) {
+            new FillLog().leftOut(KEY, "a reference to elsewhere.example");
+            assertEquals(List.of(LEFT_OUT + "a reference to elsewhere.example" + END), log.entries());
+        }
+    }
+
+    @Test
+    void lineOfWhatWasLeftOutIsCleanAndBounded() throws GeneralSecurityException, IOException {
+        try (var mirrors = new Mirrors(List.of(UPSTREAM), new FillLog(), Duration.ofMinutes(1));
+                var log = new LogCapture()) {
+            new FillLog().leftOut(new ResourceKey("releases", mirrors.identity(), "a/b.jar"),
+                    "a\nb" + "x".repeat(1_000_000));
+            assertEquals(
+                    List.of(LEFT_OUT + "a?b" + "x".repeat(497)
+                            + "; for ResourceKey[repository=releases, upstream=upstream.example, path=a/b.jar]"),
+                    log.entries());
+        }
+    }
+
+    @Test
+    void logsWhatWasLeftOutOnceAnHourForEachRepositoryAndText() {
+        final var nanos = new AtomicLong(Long.MAX_VALUE - 1);
+        final var fillLog = new FillLog(nanos::get);
+        try (var log = new LogCapture()) {
+            fillLog.leftOut(key("releases", "a/1"), "a");
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.leftOut(KEY, "a");
+            assertEquals(1, log.entries().size());
+            fillLog.leftOut(KEY, "b");
+            fillLog.leftOut(key("snapshots", "a"), "a");
+            assertEquals(3, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.leftOut(KEY, "a");
+            fillLog.leftOut(KEY, "a");
+            assertEquals(4, log.entries().size());
+        }
+    }
+
+    /** Denials and later mirrors are remembered apart, so neither the bound nor the clean-up reaches them. */
+    @Test
+    void remembersNoMoreThanThousandTextsThatWereLeftOut() {
+        final var nanos = new AtomicLong();
+        final var fillLog = new FillLog(nanos::get);
+        fillLog.failed(KEY, denial("a"));
+        fillLog.fromLaterMirror(KEY, "mirror.example");
+        IntStream.range(0, 1000).forEach(i -> fillLog.leftOut(KEY, Integer.toString(i)));
+        try (var log = new LogCapture()) {
+            fillLog.leftOut(KEY, "one more");
+            nanos.addAndGet(Duration.ofHours(1).toNanos() - 1);
+            fillLog.leftOut(KEY, "one more");
+            fillLog.failed(KEY, denial("a"));
+            fillLog.fromLaterMirror(KEY, "mirror.example");
+            assertEquals(List.of(), log.entries());
+            fillLog.failed(KEY, denial("b"));
+            assertEquals(1, log.entries().size());
+            nanos.incrementAndGet();
+            fillLog.leftOut(KEY, "one more");
+            assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void boundsWhatWasLeftOutForEachRepository() {
+        final var fillLog = new FillLog(() -> 0);
+        IntStream.range(0, 1000).forEach(i -> fillLog.leftOut(KEY, Integer.toString(i)));
+        try (var log = new LogCapture()) {
+            fillLog.leftOut(KEY, "one more");
+            fillLog.leftOut(key("snapshots", "a"), "one more");
+            assertEquals(1, log.entries().size());
         }
     }
 

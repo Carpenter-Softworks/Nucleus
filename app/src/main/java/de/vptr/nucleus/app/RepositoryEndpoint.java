@@ -16,6 +16,7 @@ import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
 import de.vptr.nucleus.app.oci.OciRepositories;
+import de.vptr.nucleus.app.p2.P2Repositories;
 import de.vptr.nucleus.app.pypi.PypiRepositories;
 import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
@@ -28,9 +29,9 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven, npm, NVD, PyPI and OCI repositories, which the {@code Host} header and the path
- * name; other formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is
- * computed from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
+ * Serves the content of the configured repositories, which the {@code Host} header and the path name. A checksum file
+ * of Maven's metadata is answered with a checksum that is computed from the stored metadata. A GET method, which
+ * Quarkus REST calls for HEAD too.
  *
  * <p>
  * On a host with an OCI repository, {@code /v2/} is answered as a registry does. If an OCI repository of the host needs
@@ -53,6 +54,7 @@ public class RepositoryEndpoint {
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
     private final OciRepositories ociRepositories;
+    private final P2Repositories p2Repositories;
     private final PypiRepositories pypiRepositories;
     private final FillResponder responder;
     private final UiPages ui;
@@ -60,14 +62,16 @@ public class RepositoryEndpoint {
     /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final PypiRepositories pypiRepositories,
-            final OciRepositories ociRepositories, final FillResponder responder, final UiPages ui) {
+            final NvdRepositories nvdRepositories, final OciRepositories ociRepositories,
+            final P2Repositories p2Repositories, final PypiRepositories pypiRepositories, final FillResponder responder,
+            final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
         this.ociRepositories = ociRepositories;
+        this.p2Repositories = p2Repositories;
         this.pypiRepositories = pypiRepositories;
         this.responder = responder;
         this.ui = ui;
@@ -110,9 +114,9 @@ public class RepositoryEndpoint {
     private void send(final HttpHeaders headers, final RoutingContext context, final Grant grant,
             final Repository repository, final String path) {
         final var below = path.substring(repository.requestPath().length());
-        // A later format is added here. A repository of a served format is among those of its format.
-        switch (repository.format()) {
-            case MAVEN -> {
+        // An expression, so that it does not compile while a format is missing here.
+        final Runnable sending = switch (repository.format()) {
+            case MAVEN -> () -> {
                 final var maven = this.mavenRepositories.get(repository.name());
                 MavenFile.of(below).ifPresentOrElse(file -> {
                     final var resource = maven.resource(file);
@@ -121,25 +125,26 @@ public class RepositoryEndpoint {
                             algorithm -> this.responder.sendChecksum(context, grant, resource, source, algorithm),
                             () -> this.responder.send(context, grant, resource, source, Map.of()));
                 }, () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            }
-            case NPM -> {
+            };
+            case NPM -> () -> {
                 final var npm = this.npmRepositories.get(repository.name());
                 NpmFile.of(below, accept(headers)).ifPresentOrElse(
                         file -> this.responder.send(context, grant, npm.resource(file), npm.source(file),
                                 file instanceof NpmFile.Metadata ? BY_ACCEPT : Map.of()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            }
-            case NVD -> this.nvdRepositories.send(context, grant, repository.name(), below);
-            case OCI -> this.ociRepositories.send(context, grant, repository.name(), below);
-            case PYPI -> {
+            };
+            case NVD -> () -> this.nvdRepositories.send(context, grant, repository.name(), below);
+            case OCI -> () -> this.ociRepositories.send(context, grant, repository.name(), below);
+            case P2 -> () -> this.p2Repositories.send(context, grant, repository.name(), below);
+            case PYPI -> () -> {
                 final var pypi = this.pypiRepositories.get(repository.name());
                 PypiFile.of(below, accept(headers)).ifPresentOrElse(
                         file -> this.responder.send(context, grant, pypi.resource(file), pypi.source(file),
                                 file instanceof PypiFile.Page ? BY_ACCEPT : Map.of()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            }
-            default -> FillResponder.refuse(context, Status.NOT_FOUND);
-        }
+            };
+        };
+        sending.run();
     }
 
     /** All values of the request's {@code Accept}, joined by commas; empty if there is none. */
