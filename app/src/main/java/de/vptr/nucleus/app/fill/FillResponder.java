@@ -1,6 +1,8 @@
 package de.vptr.nucleus.app.fill;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedByInterruptException;
@@ -130,7 +132,41 @@ public final class FillResponder {
      */
     public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
-        final var blobRequest = this.request(context, grant, resource, source);
+        this.answer(context, grant, resource, this.request(context, grant, resource, source), headers);
+    }
+
+    /**
+     * Sends the resource as {@link #send} does, but only if it is stored and current, and never fetches it. A request
+     * for which this returns false is untouched, so the caller can go on to find out what it needs for {@link #send}. A
+     * denied copy of content that can change counts as not stored, as {@link CacheFills#stored} says. This is for
+     * content that never changes while what {@link #send} is to be told of it has to be looked up.
+     *
+     * @param grant
+     *            as for {@link #send}
+     * @param headers
+     *            as for {@link #send}
+     * @return true if the request was answered: with the stored content, or with a refusal
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
+     */
+    public boolean sendStored(final RoutingContext context, final Grant grant, final Resource resource,
+            final Map<String, String> headers) {
+        requireCovering(grant, resource);
+        final Optional<BlobRequest> stored;
+        try {
+            stored = this.fills.stored(resource);
+        } catch (final IOException e) {
+            this.report(resource, e);
+            refuseFailed(context, e);
+            return true;
+        }
+        stored.ifPresent(found -> this.answer(context, grant, resource, closedWith(context, found), headers));
+        return stored.isPresent();
+    }
+
+    /** What {@link #send} does once it has its request. */
+    private void answer(final RoutingContext context, final Grant grant, final Resource resource,
+            final BlobRequest blobRequest, final Map<String, String> headers) {
         final var request = context.request();
         final var response = context.response();
         final var head = HttpMethod.HEAD.equals(request.method());
@@ -210,21 +246,67 @@ public final class FillResponder {
      */
     public Optional<byte[]> read(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source) {
+        return this.readWithin(MAX_READ, context, grant, resource, source, InputStream::readAllBytes);
+    }
+
+    /**
+     * Reads a cached document of any size as a stream, otherwise like {@link #read}. This returns what {@code reading}
+     * made of it only once the content was read to its end, which alone proves it whole: what {@code reading} left is
+     * read after it returns. So it must do nothing that cannot be taken back before this returns.
+     *
+     * <p>
+     * Empty where the request was answered with a refusal. If a read of the content failed, the refusal and what the
+     * listener hears are those of that failure, whatever {@code reading} threw or swallowed. Any other
+     * {@code IOException} of {@code reading} is reported to the listener and answered with a 502. An unchecked
+     * exception leaves as it is. A client that leaves ends the reading once it has to wait for the fill, and is no
+     * failure.
+     *
+     * @param grant
+     *            as for {@link #send}
+     * @param reading
+     *            reads the content, on this thread. It must not keep the stream, and must not return null
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
+     */
+    public <T> Optional<T> read(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source, final ContentReading<T> reading) {
+        return this.readWithin(Long.MAX_VALUE, context, grant, resource, source, reading);
+    }
+
+    private <T> Optional<T> readWithin(final long limit, final RoutingContext context, final Grant grant,
+            final Resource resource, final ContentSource source, final ContentReading<T> reading) {
         try (var blobRequest = this.request(context, grant, resource, source); var reader = blobRequest.open()) {
             final var length = reader.description().length();
-            if (length > MAX_READ) {
+            if (length > limit) {
                 throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
             }
-            final var bytes = ByteBuffer.allocate((int) length);
-            var read = reader.read(bytes);
-            while (read >= 0) {
-                read = reader.read(bytes);
-            }
-            return Optional.of(bytes.array());
+            return this.readToEnd(context, resource, new ContentStream(reader), reading);
         } catch (final IOException e) {
             this.report(resource, e);
             refuseFailed(context, e);
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Lets {@code reading} have the content and reads what it left. A failure of the content is thrown on, whatever
+     * {@code reading} made of it; any other failure of {@code reading} is answered here.
+     */
+    private <T> Optional<T> readToEnd(final RoutingContext context, final Resource resource,
+            final ContentStream content, final ContentReading<T> reading) throws IOException {
+        try {
+            final var result = reading.read(content);
+            content.transferTo(OutputStream.nullOutputStream());
+            return Optional.of(result);
+        } catch (final IOException e) {
+            content.checkFailed();
+            // Not through report: whatever its type, it is not a fill's failure, which was reported already.
+            this.listener.failed(resource.key(), e);
+            refuse(context, Status.BAD_GATEWAY);
+            return Optional.empty();
+        } catch (final RuntimeException e) {
+            content.checkFailed();
+            throw e;
         }
     }
 
@@ -239,18 +321,21 @@ public final class FillResponder {
         await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
     }
 
-    private static String client(final Grant grant, final Resource resource) {
+    private static void requireCovering(final Grant grant, final Resource resource) {
         if (!grant.covers(resource.key())) {
             throw new IllegalArgumentException("The grant does not cover this resource");
         }
-        return grant.client();
     }
 
     /** Makes the request for the resource's content, which is closed with the HTTP request at the latest. */
     private BlobRequest request(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source) {
-        final var client = client(grant, resource);
-        final var blobRequest = this.fills.request(resource, client, source);
+        requireCovering(grant, resource);
+        return closedWith(context, this.fills.request(resource, grant.client(), source));
+    }
+
+    /** Closes the request with the HTTP request at the latest. */
+    private static BlobRequest closedWith(final RoutingContext context, final BlobRequest blobRequest) {
         // Not a handler on the response: it has room for one close handler and one end handler, and vertx-web takes
         // both when anything, such as the access log, uses addEndHandler. The connection has a single close handler,
         // which belongs to Quarkus's connection limit. A virtual thread, because closing takes locks, which the event
@@ -261,6 +346,14 @@ public final class FillResponder {
             blobRequest.close();
         }
         return blobRequest;
+    }
+
+    /** What {@link #read(RoutingContext, Grant, Resource, ContentSource, ContentReading)} does with a document. */
+    @FunctionalInterface
+    public interface ContentReading<T> {
+
+        /** Makes something of the content, which may end before the reading does. */
+        T read(InputStream content) throws IOException;
     }
 
     /** The hex of the content's digest. Reading to the end means that the content is verified. */

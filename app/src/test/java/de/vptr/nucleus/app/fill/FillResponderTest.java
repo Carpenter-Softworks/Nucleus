@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
@@ -131,6 +133,20 @@ class FillResponderTest {
     private final Queue<Thread> fillThreads = new ConcurrentLinkedQueue<>();
     private CacheFills fills;
     private LogCapture log;
+
+    /** What a reading can do with the failure of a read. */
+    enum Handled {
+        SWALLOWED, REPLACED, WRAPPED;
+
+        void handle(final IOException failure) throws IOException {
+            if (this == REPLACED) {
+                throw new IOException("no document", failure);
+            }
+            if (this == WRAPPED) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+    }
 
     /** A request on the server. Its thread ends when Quarkus is done with it too. */
     private record Handling(HttpServerRequest request, Thread thread, Context eventLoop) {
@@ -911,9 +927,7 @@ class FillResponderTest {
             this.store(client,
                     this.serve(this.fills, resource, new PausedUpstream(SMALL).resume(), new FillLog(), Map.of()),
                     SMALL);
-            try (var files = Files.walk(this.root.resolve("blobs"))) {
-                Files.delete(files.filter(Files::isRegularFile).findFirst().orElseThrow());
-            }
+            this.deleteStored();
             client.get(this.serveChecksum(this.fills, resource, () -> {
                 throw new UpstreamUnavailableException("upstream.example: 503");
             }, DigestAlgorithm.SHA1));
@@ -1122,11 +1136,15 @@ class FillResponderTest {
                         () -> responder.send(context, other, resource(), upstream, Map.of())).getMessage());
                 thrown.add(assertThrows(IllegalArgumentException.class,
                         () -> responder.read(context, other, resource(), upstream)).getMessage());
+                thrown.add(assertThrows(IllegalArgumentException.class,
+                        () -> responder.read(context, other, resource(), upstream, InputStream::read)).getMessage());
+                thrown.add(assertThrows(IllegalArgumentException.class,
+                        () -> responder.sendStored(context, other, resource(), Map.of())).getMessage());
                 FillResponder.refuse(context, Status.NOT_FOUND);
             }));
             assertEquals(NOT_FOUND, client.response().raw());
         }
-        assertEquals(Collections.nCopies(2, "The grant does not cover this resource"), List.copyOf(thrown));
+        assertEquals(Collections.nCopies(4, "The grant does not cover this resource"), List.copyOf(thrown));
         assertEquals(0, upstream.fetches());
         this.assertLogged(0);
     }
@@ -1262,6 +1280,319 @@ class FillResponderTest {
         assertEquals(Optional.empty(), result.join());
         assertEquals(0, upstream.fetches());
         this.assertLogged(0);
+    }
+
+    @Test
+    void storedContentIsSentAsBySend() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, LARGE);
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        final var path = this.sendStored(this.fills, resource, answers, Map.of("Cache-Control", "public"));
+        final var caching = Map.of("cache-control", "public");
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertVerified(LARGE, caching);
+            assertTrue(answers.take());
+            this.awaitHandled();
+            client.request("HEAD", path);
+            final var headers = Capture.ofContent(Map.of("content-length", Integer.toString(LARGE.length), "etag",
+                    Capture.tag(LARGE), "accept-ranges", "bytes"));
+            headers.putAll(caching);
+            assertEquals(headers, client.head().headers());
+            assertTrue(answers.take());
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=100-199");
+            final var part = client.response();
+            assertEquals("HTTP/1.1 206 Partial Content", part.status());
+            assertEquals("bytes 100-199/" + LARGE.length, part.headers().get("content-range"));
+            assertArrayEquals(Arrays.copyOfRange(LARGE, 100, 200), part.body().getBytes(StandardCharsets.ISO_8859_1));
+            assertTrue(answers.take());
+            this.awaitHandled();
+            client.request("GET", path, "If-None-Match: " + Capture.tag(LARGE));
+            assertEquals("HTTP/1.1 304 Not Modified", client.head().status());
+            assertTrue(answers.take());
+        }
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** The handler ends a response of its own after a miss, so it has to find the response as it was. */
+    @Test
+    void missingContentIsNeitherAnsweredNorFetched() throws Exception {
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        final var path = this.sendStored(this.fills, resource(), answers, Map.of("Cache-Control", "public"));
+        try (var client = this.connect()) {
+            client.get(path);
+            final var response = client.response();
+            assertEquals("HTTP/1.1 200 OK", response.status());
+            assertEquals(Map.of("content-length", "6"), response.headers());
+            assertEquals("missed", response.body());
+            assertEquals(false, answers.take());
+        }
+        this.assertLogged(0);
+        assertTrue(this.fillThreads.isEmpty());
+    }
+
+    @Test
+    void sendAnswersAfterMiss() throws Exception {
+        final var resource = resource();
+        final var upstream = new PausedUpstream(SMALL).resume();
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(context -> {
+            if (!responder.sendStored(context, grant(resource), resource, Map.of())) {
+                responder.send(context, grant(resource), resource, upstream, Map.of());
+            }
+        });
+        try (var client = this.connect()) {
+            for (var i = 0; i < 2; i++) {
+                client.get(path);
+                client.response().assertVerified(SMALL);
+                this.awaitHandled();
+            }
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+    }
+
+    @Test
+    void staleContentIsNotSentAsStored() throws Exception {
+        final var resource = new Resource(resource().key(),
+                Optional.of(new Freshness(Duration.ZERO, Duration.ofDays(1), false)), Verification.VERIFIED);
+        this.storeNow(resource, SMALL);
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        try (var client = this.connect()) {
+            client.get(this.sendStored(this.fills, resource, answers, Map.of()));
+            assertEquals("missed", client.response().body());
+            assertEquals(false, answers.take());
+        }
+        this.assertLogged(0);
+    }
+
+    @Test
+    void storedContentOfDeniedPathIsForbidden() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, SMALL);
+        final var denying = this
+                .denying(new DenyRules(Set.of(), Map.of(resource.key().repository(), Set.of(resource.key().path()))));
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        try (var client = this.connect()) {
+            client.get(this.sendStored(denying, resource, answers, Map.of()));
+            assertEquals(FORBIDDEN, client.response().raw());
+            assertTrue(answers.take());
+        }
+        this.assertLogged(1);
+    }
+
+    @Test
+    void unreadableIndexOfStoredContentGivesBadGateway() throws Exception {
+        final var pool = AgroalDataSource.from(this.dataSource.getConfiguration());
+        final var cache = this.fills(new JdbcCacheIndex(pool), 9, 9);
+        pool.close();
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        try (var client = this.connect()) {
+            client.get(this.sendStored(cache, resource(), answers, Map.of()));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+            assertTrue(answers.take());
+        }
+        this.assertLogged(1);
+    }
+
+    /** The file goes where the request is tied to the HTTP request: after the look-up and before the opening. */
+    @Test
+    void storedContentEvictedBeforeItIsOpenedIsUnavailable() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, SMALL);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var path = this.handle(context -> {
+            final var evicting = (RoutingContext) Proxy.newProxyInstance(Thread.currentThread().getContextClassLoader(),
+                    new Class<?>[] { RoutingContext.class }, (proxy, method, arguments) -> {
+                        if ("addEndHandler".equals(method.getName())) {
+                            this.deleteStored();
+                        }
+                        return method.invoke(context, arguments);
+                    });
+            responder.sendStored(evicting, grant(resource), resource, Map.of());
+        });
+        try (var client = this.connect()) {
+            client.get(path);
+            assertEquals(UNAVAILABLE, client.response().raw());
+        }
+        this.assertLogged(1);
+    }
+
+    @Test
+    void storedContentWithoutPlaceForItsReaderIsUnavailable() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, SMALL);
+        final var upstream = new PausedUpstream(LARGE);
+        final var answers = new LinkedBlockingQueue<Boolean>();
+        try (var first = this.connect(); var client = this.connect()) {
+            first.get(this.serve(this.fills, upstream));
+            first.head();
+            client.get(this.sendStored(this.fills, resource, answers, Map.of()));
+            assertEquals(UNAVAILABLE, client.response().raw());
+            assertTrue(answers.take());
+            upstream.resume();
+            first.rest().assertComplete(LARGE);
+        }
+        this.assertLogged(0);
+    }
+
+    @Test
+    void storedContentIsNotOpenedForClientThatLeft() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, SMALL);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var entered = new CountDownLatch(1);
+        final var answered = new CompletableFuture<Boolean>();
+        try (var client = this.connect()) {
+            client.get(this.handle(context -> {
+                entered.countDown();
+                await(() -> context.response().closed());
+                answered.complete(responder.sendStored(context, grant(resource), resource, Map.of()));
+            }));
+            entered.await();
+        }
+        this.awaitHandled();
+        assertTrue(answered.join());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** Once while it arrives and once from the store. The request then sends another resource. */
+    @Test
+    void documentOfAnySizeIsReadAsStream() throws Exception {
+        final var resource = resource();
+        final var upstream = new PausedUpstream(LARGE).resume();
+        final var next = resource();
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var results = new LinkedBlockingQueue<byte[]>();
+        final var path = this.handle(context -> {
+            results.add(responder.read(context, grant(resource), resource, upstream, content -> {
+                final var whole = new ByteArrayOutputStream();
+                assertEquals(0, content.read(new byte[1], 0, 0));
+                whole.write(content.read());
+                content.close();
+                content.transferTo(whole);
+                assertEquals(-1, content.read());
+                return whole.toByteArray();
+            }).orElseThrow());
+            responder.send(context, grant(next), next, new PausedUpstream(SMALL).resume(), Map.of());
+        });
+        try (var client = this.connect()) {
+            for (var i = 0; i < 2; i++) {
+                client.get(path);
+                client.response().assertVerified(SMALL);
+                assertArrayEquals(LARGE, results.take());
+                this.awaitHandled();
+            }
+        }
+        assertEquals(1, upstream.fetches());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** The content turns out to be broken only after the reading returned. */
+    @Test
+    void resultOfDocumentThatIsBrokenAtItsEndIsNotUsed() throws Exception {
+        final var upstream = Fault.CORRUPT.upstream(LARGE);
+        final var results = new LinkedBlockingQueue<Optional<Integer>>();
+        try (var client = this.connect()) {
+            client.get(this.readStream(resource(), upstream, content -> {
+                final var first = content.read();
+                upstream.resume();
+                return first;
+            }, results));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("UntrustedContentException"),
+                () -> this.log.entries().toString());
+    }
+
+    /** Whatever the reading throws, also what is a refusal when it comes from a fill. */
+    @Test
+    void failureOfTheReadingIsBadGateway() throws Exception {
+        final var results = new LinkedBlockingQueue<Optional<Integer>>();
+        try (var client = this.connect()) {
+            client.get(this.readStream(resource(), new PausedUpstream(SMALL).resume(), content -> {
+                throw FillException.notFound("no such artifact");
+            }, results));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("no such artifact"), () -> this.log.entries().toString());
+    }
+
+    @Test
+    void defectOfTheReadingLeavesAsItIs() throws Exception {
+        final var resource = resource();
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var defect = new IllegalStateException("a defect");
+        final var thrown = new LinkedBlockingQueue<Throwable>();
+        final var path = this.handle(context -> {
+            thrown.add(assertThrows(IllegalStateException.class, () -> responder.read(context, grant(resource),
+                    resource, new PausedUpstream(SMALL).resume(), content -> {
+                        throw defect;
+                    })));
+            // There is room for one reader, so this shows that the reading's was closed.
+            responder.send(context, grant(resource), resource, new PausedUpstream(SMALL).resume(), Map.of());
+        });
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertVerified(SMALL);
+        }
+        assertEquals(defect, thrown.take());
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** What the reading makes of a failed read, the failure of the content is what counts. */
+    @ParameterizedTest
+    @EnumSource(Handled.class)
+    void damagedDocumentIsReportedWhateverTheReadingMakesOfIt(final Handled handled) throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, LARGE);
+        final var results = new LinkedBlockingQueue<Optional<String>>();
+        try (var client = this.connect()) {
+            client.get(this.readStream(resource, new PausedUpstream(LARGE), content -> {
+                this.truncateStored();
+                try {
+                    content.readAllBytes();
+                } catch (final IOException e) {
+                    handled.handle(e);
+                }
+                return "found";
+            }, results));
+            assertEquals(BAD_GATEWAY, client.response().raw());
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.assertLogged(1);
+        assertTrue(this.log.entries().getFirst().contains("EOFException"), () -> this.log.entries().toString());
+        OpenFiles.assertNoneIn(this.root);
+    }
+
+    /** The content never ends, so only the disconnect can end the reading, which is no failure. */
+    @Test
+    void readingEndsWhenItsClientLeaves() throws Exception {
+        final var upstream = new PausedUpstream(LARGE);
+        final var results = new LinkedBlockingQueue<Optional<Integer>>();
+        final var reading = new CountDownLatch(1);
+        final var path = this.readStream(resource(), upstream, content -> {
+            reading.countDown();
+            return content.readAllBytes().length;
+        }, results);
+        try (var leaving = this.connect()) {
+            leaving.get(path);
+            reading.await();
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.awaitHandled();
+        upstream.resume();
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
     }
 
     @Test
@@ -1537,6 +1868,47 @@ class FillResponderTest {
                 context.response().end();
             }
         });
+    }
+
+    /** Reads a resource as a stream, as {@link #read} does as bytes. */
+    private <T> String readStream(final Resource resource, final ContentSource upstream,
+            final FillResponder.ContentReading<T> reading, final Queue<Optional<T>> results) {
+        final var responder = new FillResponder(this.fills, new FillLog());
+        return this.handle(context -> {
+            final var result = responder.read(context, grant(resource), resource, upstream, reading);
+            results.add(result);
+            if (result.isPresent()) {
+                context.response().end();
+            }
+        });
+    }
+
+    /** Sends a resource only if it is stored; a request for one that is not gets "missed". */
+    private String sendStored(final CacheFills cache, final Resource resource, final Queue<Boolean> answers,
+            final Map<String, String> headers) {
+        final var responder = new FillResponder(cache, new FillLog());
+        return this.handle(context -> {
+            final var answered = responder.sendStored(context, grant(resource), resource, headers);
+            answers.add(answered);
+            if (!answered) {
+                context.response().end("missed");
+            }
+        });
+    }
+
+    /** Fetches content, so that it is stored. */
+    private void storeNow(final Resource resource, final byte[] content) throws Exception {
+        try (var client = this.connect()) {
+            this.store(client,
+                    this.serve(this.fills, resource, new PausedUpstream(content).resume(), new FillLog(), Map.of()),
+                    content);
+        }
+    }
+
+    private void deleteStored() throws IOException {
+        try (var files = Files.walk(this.root.resolve("blobs"))) {
+            Files.delete(files.filter(Files::isRegularFile).findFirst().orElseThrow());
+        }
     }
 
     /** Serves a new resource on a response that already has every field that only {@code Answer} decides. */

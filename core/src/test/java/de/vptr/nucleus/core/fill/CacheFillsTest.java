@@ -24,6 +24,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -42,6 +43,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
+import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Resource;
 
 /** What requests get while everything goes well upstream. */
@@ -341,6 +343,119 @@ class CacheFillsTest {
         assertEquals(2, fetches.get());
         assertEquals(List.of(refusal), cache.failures());
         cache.assertNothingLeft();
+    }
+
+    @Test
+    void storedContentIsServedWithoutFill() throws Exception {
+        final var cache = new TestCache(this.root);
+        final var fetches = new AtomicInteger();
+        assertArrayEquals(CONTENT, cache.request(counting(CONTENT, fetches)).body());
+        cache.awaitFillsOver();
+        final var request = stored(cache);
+        assertArrayEquals(CONTENT, new Request(request::open).body());
+        final var description = stored(cache).describe();
+        assertEquals(CONTENT.length, description.length());
+        assertEquals(Optional.of(Contents.sha256(CONTENT)), description.sha256());
+        assertEquals(1, fetches.get());
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void nothingIsStoredForMissingContent() throws Exception {
+        final var cache = new TestCache(this.root);
+        assertEquals(Optional.empty(), cache.fills().stored(TestCache.JAR));
+        assertEquals(0, cache.fills().joinableFills());
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void contentThatIsNoLongerCurrentIsNotStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        Stored.store(cache, Stored.INDEX, Duration.ZERO);
+        assertTrue(cache.fills().stored(Stored.INDEX).isPresent());
+        cache.index().age(Stored.INDEX.key(), Stored.STALE);
+        assertEquals(Optional.empty(), cache.fills().stored(Stored.INDEX));
+        cache.assertNothingLeft();
+    }
+
+    /** A fill of the resource is under way by then, which the request must not join. */
+    @Test
+    void storedContentEvictedBeforeItIsOpenedIsBusy() throws Exception {
+        final var cache = new TestCache(this.root);
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        cache.awaitFillsOver();
+        final var request = stored(cache);
+        evict(cache);
+        final var upstream = new FedUpstream(CONTENT);
+        final var other = cache.request(upstream);
+        cache.awaitParked(1);
+        final var refusal = assertThrows(FillException.class, request::open);
+        assertEquals(Reason.BUSY, refusal.reason());
+        assertInstanceOf(NoSuchFileException.class, refusal.getCause());
+        assertEquals(List.of(refusal), cache.failures());
+        assertEquals(1, cache.fills().pendingRequests());
+        assertEquals(0, cache.fills().openReaders());
+        upstream.send(CONTENT);
+        upstream.end();
+        assertArrayEquals(CONTENT, other.body());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void storedContentThatDenyRuleNamesIsRefused() throws Exception {
+        final var cache = new TestCache(this.root);
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        cache.awaitFillsOver();
+        final var denying = cache.restartedWith(new DenyRules(Set.of(Contents.sha256(CONTENT)), Map.of()));
+        final var refusal = assertThrows(FillException.class, () -> denying.fills().stored(TestCache.JAR));
+        assertEquals(Reason.DENIED, refusal.reason());
+        assertEquals(List.of(refusal), denying.failures());
+        denying.assertNothingLeft();
+    }
+
+    @Test
+    void deniedCopyOfContentThatCanChangeIsNotStored() throws Exception {
+        final var cache = new TestCache(this.root);
+        Stored.store(cache, Stored.INDEX, Duration.ZERO);
+        final var denying = cache.restartedWith(new DenyRules(Set.of(Contents.sha256(Stored.OLD)), Map.of()));
+        assertEquals(Optional.empty(), denying.fills().stored(Stored.INDEX));
+        assertEquals(List.of(), denying.failures());
+        denying.assertNothingLeft();
+    }
+
+    @Test
+    void storedContentNeedsPlaceForItsReader() throws Exception {
+        final var cache = new TestCache(this.root, TestCache.limits(9, 99, 1, Long.MAX_VALUE));
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        cache.awaitFillsOver();
+        try (var reading = stored(cache).open()) {
+            assertEquals(CONTENT.length, reading.description().length());
+            final var request = stored(cache);
+            assertEquals(Reason.BUSY, assertThrows(FillException.class, request::open).reason());
+        }
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    @Test
+    void storedRequestThatWasCalledOffServesNothing() throws Exception {
+        final var cache = new TestCache(this.root);
+        assertArrayEquals(CONTENT, cache.request(Contents.sending(CONTENT, CONTENT)).body());
+        cache.awaitFillsOver();
+        final var opened = stored(cache);
+        opened.close();
+        assertThrows(AsynchronousCloseException.class, opened::open);
+        final var described = stored(cache);
+        described.close();
+        assertThrows(AsynchronousCloseException.class, described::describe);
+        assertEquals(List.of(), cache.failures());
+        cache.assertNothingLeft();
+    }
+
+    private static BlobRequest stored(final TestCache cache) throws IOException {
+        return cache.fills().stored(TestCache.JAR).orElseThrow();
     }
 
     private static ContentSource counting(final byte[] content, final AtomicInteger fetches) {
