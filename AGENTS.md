@@ -176,25 +176,29 @@ the usual ways around them, not every one. A further format or compression gets
 its reader there, with a limit on the unpacked bytes and tests at each limit; a
 writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
-byte for byte. Maven's metadata is read only to see that it is whole. Use
-nothing from a document or an archive until its end was reached without an
-exception. `Parsers.xml` returns only after the end of the document and refuses
-one only with a `RefusedDocumentException`, which names the reason and is logged
-as a security event. The parser of `Parsers.json` refuses with the same
-exception, at the call that runs into it, and passes an exception of the stream
-on as it is. Look at the token before asking it for a value: `getIntValue` and
-its siblings refuse a token of another type, and a number too large for theirs,
-as JSON that is not well-formed, and `getValueAs…` gives a fallback without a
-word. The libraries' own exceptions can quote the document, those of Jackson's
-writer, Jackson's unchecked ones and those of the JDK's ZIP reader included:
-never log their messages or pass them on.
+byte for byte. An archive whose content was read is never passed on, since a
+client can find entries in it that the reader did not see: read the one entry
+with `UnpackedEntry` and pack it anew with `PackedEntry`. Maven's metadata is
+read only to see that it is whole. Use nothing from a document or an archive
+until its end was reached without an exception. `Parsers.xml` returns only after
+the end of the document and refuses one only with a `RefusedDocumentException`,
+which names the reason and is logged as a security event. The parser of
+`Parsers.json` refuses with the same exception, at the call that runs into it.
+Both pass an exception of the stream on as it is. Look at the token before
+asking it for a value: `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed, and
+`getValueAs…` gives a fallback without a word. The libraries' own exceptions can
+quote the document, those of Jackson's writer, Jackson's unchecked ones and
+those of the JDK's ZIP reader included: never log their messages or pass them
+on.
 
-A rewritten document is written with `Parsers.jsonWriter` while the fill reads
-it, without a declared length and without the upstream's digests, and it fails
-before it gives out more than the repository's largest file. Rewrite by the
-place in the document, at every occurrence, since clients take the last of two
-equal names. Links in it are built from `publicUrl`; `docs/operations.md` says
-what to do when that changes.
+A rewritten document is written with `Parsers.jsonWriter`, or with
+`RewrittenXml` for XML, while the fill reads it, without a declared length and
+without the upstream's digests, and it fails before it gives out more than the
+repository's largest file. `PackedEntry` takes that limit; `RewrittenXml` alone
+has only those of the package. Rewrite by the place in the document, at every
+occurrence, since clients take the last of two equal names. Links in it are
+built from `publicUrl`; `docs/operations.md` says what to do when that changes.
 
 ## Deployment
 

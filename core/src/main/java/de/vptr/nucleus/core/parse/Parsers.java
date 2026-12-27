@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.parse;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -27,12 +28,13 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
  *
  * <p>
  * A document can be refused after content of it was already handed out: use nothing from it until its end was reached
- * without an exception. {@link #xml(byte[], Reading)} sees to that itself.
+ * without an exception. {@link #xml(byte[], Reading)} and {@link #xml(InputStream, Reading)} see to that themselves.
  *
  * <p>
- * A document that is refused ends in a {@link RefusedDocumentException}, from {@link #xml(byte[], Reading)} and from
- * the parser of {@link #json} alike. The exception's text is fixed and may be logged. The messages of the libraries'
- * own exceptions can quote the document: do not log them or pass them on.
+ * A document that is refused ends in a {@link RefusedDocumentException}, from both and from the parser of {@link #json}
+ * alike. The exception's text is fixed and may be logged. The messages of the libraries' own exceptions can quote the
+ * document: do not log them or pass them on. A stream that fails on its own is no refusal: its exception leaves as it
+ * is.
  */
 public final class Parsers {
 
@@ -64,7 +66,7 @@ public final class Parsers {
     }
 
     /**
-     * What a caller of {@link #xml(byte[], Reading)} does with a document.
+     * What a caller of {@link #xml(byte[], Reading)} or {@link #xml(InputStream, Reading)} does with a document.
      *
      * <p>
      * It reports that a document is not what it expects through its result, not through an exception of its own. It
@@ -98,26 +100,35 @@ public final class Parsers {
      *             for a document that exceeds a limit or cannot be read
      */
     public static <T> T xml(final byte[] document, final Reading<T> reading) throws RefusedDocumentException {
-        return xml(new ByteArrayInputStream(document), reading);
-    }
-
-    /** As {@link #xml(byte[], Reading)}, from a stream, with which the tests reach the large limits. */
-    static <T> T xml(final InputStream content, final Reading<T> reading) throws RefusedDocumentException {
         try {
-            final var reader = xml(content);
-            final var result = reading.read(reader);
-            while (reader.hasNext()) {
-                reader.next();
-            }
-            return result;
+            return whole(new ByteArrayInputStream(document), reading);
         } catch (final XMLStreamException e) {
             throw refusal(e);
         }
     }
 
     /**
-     * The reader behind {@link #xml(byte[], Reading)}, with its limits. Its caller has to read to the end of the
-     * document. Closing the reader does not close the stream, so the caller does.
+     * As {@link #xml(byte[], Reading)}, from a stream, which is left to the caller to close.
+     *
+     * @throws RefusedDocumentException
+     *             for a document that exceeds a limit or cannot be read
+     * @throws IOException
+     *             also the one that the stream itself threw while it was read, as it is
+     */
+    public static <T> T xml(final InputStream content, final Reading<T> reading) throws IOException {
+        final var source = new SourceStream(content);
+        try {
+            final var result = whole(source, reading);
+            source.intact();
+            return result;
+        } catch (final XMLStreamException e) {
+            throw source.behind(e);
+        }
+    }
+
+    /**
+     * The reader itself, with its limits. Its caller has to read to the end of the document. Closing the reader does
+     * not close the stream, so the caller does.
      *
      * @throws XMLStreamException
      *             from here or from the reader, for a document that exceeds a limit or cannot be read
@@ -139,7 +150,14 @@ public final class Parsers {
         // an Eclipse release is refused. Without a DOCTYPE no other entity can exist, and the document limit holds.
         factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", 0);
         factory.setProperty("jdk.xml.totalEntitySizeLimit", 0);
-        final var item = new BoundedStream(new BoundedStream(content, MAX_XML_BYTES, "A document"), MAX_XML_ITEM,
+        // The JDK's reader closes its stream at the end of the document, which is the caller's to close.
+        final var kept = new FilterInputStream(content) {
+            @Override
+            public void close() {
+                // Left open.
+            }
+        };
+        final var item = new BoundedStream(new BoundedStream(kept, MAX_XML_BYTES, "A document"), MAX_XML_ITEM,
                 "One item of a document");
         final var reader = factory.createXMLStreamReader(item);
         // The JDK reads 1.1 with other code, which ignores the limit on depth and handles namespaces regardless.
@@ -147,6 +165,15 @@ public final class Parsers {
             throw LimitedReader.refused("XML 1.1, which is not read");
         }
         return new LimitedReader(reader, item);
+    }
+
+    private static <T> T whole(final InputStream content, final Reading<T> reading) throws XMLStreamException {
+        final var reader = xml(content);
+        final var result = reading.read(reader);
+        while (reader.hasNext()) {
+            reader.next();
+        }
+        return result;
     }
 
     /** The refusal that a failure of the reader stands for. Nothing of its message is taken over. */
