@@ -46,7 +46,7 @@ final class Nucleus {
     /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
     static final String USER = "e2e-reader";
 
-    /** What a client prints when nucleus cuts off a response that it reads. */
+    /** What Maven and dependency-check print when nucleus cuts off a response that they read. */
     static final String CUT_OFF = "Premature end of Content-Length delimited message body";
 
     private static final String STORE = "/var/lib/nucleus";
@@ -150,21 +150,31 @@ final class Nucleus {
     }
 
     /**
-     * Asserts that the log holds neither the token, nor its SHA-256, nor the Basic login, nor the user name. The
-     * download is the request that carried the token, as repository and file: without its line, the log was read too
-     * early. The label names the client in a failure.
+     * Asserts that the log holds the token in no form, nor the user name. The download is the request that carried the
+     * token, as repository and file: without its line, the log was read too early. The label names the client in a
+     * failure.
      */
     void assertHidesToken(final String label, final String download) throws InterruptedException {
         final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
         final var log = this.logWith(line);
         assertTrue(log.contains(line), label + ": " + line);
-        final var sha256 = Library.checksum("SHA-256", this.token.getBytes(StandardCharsets.US_ASCII));
-        final var login =
-                Base64.getEncoder().encodeToString((USER + ":" + this.token).getBytes(StandardCharsets.US_ASCII));
-        assertFalse(log.contains(this.token), label + ": the token was found");
-        assertFalse(log.contains(sha256), label + ": the SHA-256 of the token was found");
-        assertFalse(log.contains(login), label + ": the Basic login was found");
+        this.assertWithoutToken(label, log);
         assertFalse(log.contains(USER), label + ": the user name was found");
+    }
+
+    /**
+     * Asserts that a text holds the token neither as it is, nor in Base64, nor as a Basic login, nor its SHA-256. A
+     * failure names the form, and does not print the text.
+     */
+    void assertWithoutToken(final String label, final String text) {
+        Map.of("the token", this.token, "the token in Base64", base64(this.token), "the Basic login",
+                base64(USER + ":" + this.token), "the SHA-256 of the token",
+                Library.checksum("SHA-256", this.token.getBytes(StandardCharsets.US_ASCII)))
+                .forEach((form, value) -> assertFalse(text.contains(value), label + ": " + form + " was found"));
+    }
+
+    static String base64(final String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.US_ASCII));
     }
 
     private static String configuration(final String upstreamAddress, final String token) {

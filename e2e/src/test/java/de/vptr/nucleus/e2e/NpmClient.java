@@ -1,11 +1,9 @@
 package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -17,7 +15,7 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * npm or pnpm, in a container that stays up. Each {@link #install} has a project and a home directory of its own, and
- * so a cache of its own. It reaches nucleus through {@link Registry}, and trusts that certificate only.
+ * so a cache of its own. It reaches nucleus through {@link Registry}, and trusts its certificate.
  */
 final class NpmClient {
 
@@ -43,14 +41,14 @@ final class NpmClient {
      * the install's own: with {@link #PASSWORD_VARIABLE} in it, the user's {@code .npmrc} has a login that names the
      * variable, as operators are told to write it, and the token goes into no file.
      */
-    Install install(final String repository, final List<NpmPackage> packages, final Map<String, String> environment)
+    Execution install(final String repository, final List<NpmPackage> packages, final Map<String, String> environment)
             throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
         final var home = directory + "/home";
         final var project = directory + "/project";
         // No audit, no funding message and no update check, which nucleus does not serve or which would leave the
-        // network. One retry, and soon. pnpm takes only the registry and the cafile from this file, and the rest of
-        // what it needs from the environment.
+        // network. One retry, and soon. pnpm takes the registry, the cafile and the login from this file, and the
+        // rest of what it needs from the environment.
         final var login = environment.containsKey(PASSWORD_VARIABLE) ? """
                 //%1$s/%2$s/:username=%3$s
                 //%1$s/%2$s/:_password=${%4$s}
@@ -75,37 +73,6 @@ final class NpmClient {
                 "pnpm_config_fetch_retry_maxtimeout", "1000"));
         final var command = ExecConfig.builder().command(new String[] { "timeout", "120", this.service, "install" })
                 .envVars(variables).workDir(project).build();
-        return Install.run(this.service, this.container, command, project);
-    }
-
-    /** A finished install: the client's exit code and output, which names the client first, and its project. */
-    record Install(String service, GenericContainer<?> container, ExecConfig command, String project, int exitCode,
-            String output) {
-
-        private static Install run(final String service, final GenericContainer<?> container, final ExecConfig command,
-                final String project) throws IOException, InterruptedException {
-            final var result = container.execInContainer(command);
-            return new Install(service, container, command, project, result.getExitCode(),
-                    service + "\n" + result.getStdout() + result.getStderr());
-        }
-
-        /** Runs the same install once more, on the same project and cache. */
-        Install again() throws IOException, InterruptedException {
-            return run(this.service, this.container, this.command, this.project);
-        }
-
-        /** Returns the SHA-256 of a file of an installed package, or nothing if it is not there. */
-        Optional<String> sha256(final NpmPackage installed, final String file)
-                throws IOException, InterruptedException {
-            final var result = this.container.execInContainer("sha256sum",
-                    this.project + "/node_modules/" + installed.name() + "/" + file);
-            return result.getExitCode() == 0 ? Optional.of(result.getStdout().substring(0, 64)) : Optional.empty();
-        }
-
-        /** Returns a file of the project, such as its lockfile. */
-        String read(final String file) {
-            return this.container.copyFileFromContainer(this.project + "/" + file,
-                    in -> new String(in.readAllBytes(), StandardCharsets.UTF_8));
-        }
+        return Execution.of(this.service, this.container, command, project);
     }
 }

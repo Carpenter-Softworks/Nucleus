@@ -4,10 +4,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -24,7 +23,7 @@ final class NpmPackage {
     static final String VERSION = "1.0.0";
 
     /** The member with the random content. */
-    static final String MEMBER = "content.bin";
+    private static final String MEMBER = "content.bin";
 
     private static final int CONTENT = 128 * 1024;
 
@@ -64,19 +63,20 @@ final class NpmPackage {
         return this.name + "/-/" + this.name.substring(this.name.indexOf('/') + 1) + "-" + VERSION + ".tgz";
     }
 
-    /** Returns the SHA-256 of {@link #MEMBER}, in hex. */
+    /** Returns where the member with the random content is in a project that has the package installed. */
+    String installedMember() {
+        return "node_modules/" + this.name + "/" + MEMBER;
+    }
+
+    /** Returns the SHA-256 of the member with the random content, in hex. */
     String memberSha256() {
         return Library.checksum("SHA-256", this.content);
     }
 
     /** Returns the {@code integrity} of the tarball, as the documents name it. */
     String integrity() {
-        try {
-            return "sha512-"
-                    + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-512").digest(this.tarball));
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return "sha512-" + Base64.getEncoder()
+                .encodeToString(HexFormat.of().parseHex(Library.checksum("SHA-512", this.tarball)));
     }
 
     /**

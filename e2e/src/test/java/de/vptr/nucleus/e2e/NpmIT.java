@@ -1,13 +1,9 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +52,7 @@ class NpmIT {
         return List.of(NPM, PNPM);
     }
 
-    /** npm comes first and pnpm second, so that pnpm gets what nucleus stored for npm. */
+    /** npm comes first and pnpm second, so that pnpm gets the tarballs that nucleus stored for npm. */
     @Test
     void installsWithBothClients() throws IOException, InterruptedException {
         final var packages =
@@ -99,8 +95,8 @@ class NpmIT {
     }
 
     /**
-     * pnpm's own retry gets the tarball within the one install. npm does not retry a download that broke off, so its
-     * first install fails and a second one of the same project succeeds.
+     * Each client may retry once. pnpm does and gets the tarball within the one install. npm does not retry a download
+     * that broke off, so its first install fails and a second one of the same project succeeds.
      */
     @ParameterizedTest
     @MethodSource("clients")
@@ -110,7 +106,7 @@ class NpmIT {
         var last = client(client).install(Nucleus.npm(Behaviour.INTERRUPTED), List.of(made), Map.of());
         assertTrue(last.output().contains(cutOff(client)), last.output());
         if (NPM.equals(client)) {
-            assertNotEquals(0, last.exitCode(), last.output());
+            assertEquals(1, last.exitCode(), last.output());
             last = last.again();
         }
 
@@ -139,17 +135,14 @@ class NpmIT {
     @MethodSource("clients")
     void readsRestrictedRepositoryWithTokenOnly(final String client) throws IOException, InterruptedException {
         final var made = published(NpmPackage.unscoped(Behaviour.PLAIN));
-        final var token = nucleus.token();
-        final var password = Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.US_ASCII));
 
         final var allowed = client(client).install(Nucleus.NPM_RESTRICTED, List.of(made),
-                Map.of(NpmClient.PASSWORD_VARIABLE, password));
+                Map.of(NpmClient.PASSWORD_VARIABLE, Nucleus.base64(nucleus.token())));
         final var refused = client(client).install(Nucleus.NPM_RESTRICTED, List.of(made), Map.of());
 
-        assertFalse(allowed.output().contains(token), client + ": the token was found");
-        assertFalse(allowed.output().contains(password), client + ": the token in Base64 was found");
+        nucleus.assertWithoutToken(client, allowed.output());
         assertInstalled(allowed, List.of(made));
-        assertNotEquals(0, refused.exitCode(), refused.output());
+        assertEquals(1, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains(NPM.equals(client) ? "npm error code E401" : "ERR_PNPM_FETCH_401"),
                 refused.output());
         nucleus.assertHidesToken(client, Nucleus.NPM_RESTRICTED + "/" + made.tarballPath());
@@ -168,18 +161,19 @@ class NpmIT {
         return made;
     }
 
-    private static void assertInstalled(final NpmClient.Install install, final List<NpmPackage> packages)
+    private static void assertInstalled(final Execution install, final List<NpmPackage> packages)
             throws IOException, InterruptedException {
         assertEquals(0, install.exitCode(), install.output());
         for (final var installed : packages) {
-            assertEquals(Optional.of(installed.memberSha256()), install.sha256(installed, NpmPackage.MEMBER),
+            assertEquals(Optional.of(installed.memberSha256()), install.sha256(installed.installedMember()),
                     install.output());
         }
     }
 
     /**
-     * An install fails because nucleus cut off a response that it had begun with 200, and leaves nothing of the
-     * package. npm asks for the tarball once, and pnpm once more for its one retry. The event is how nucleus's line
+     * An install fails because nucleus cut off a response that it had begun with 200, and does not install the random
+     * content. The exit code is the client's own, not that of the time limit: pnpm prints the cut-off for its first try
+     * already. npm asks for the tarball once, and pnpm once more for its one retry. The event is how nucleus's line
      * about the tarball starts.
      */
     private static void assertCutOff(final String client, final Behaviour behaviour, final String event)
@@ -189,9 +183,9 @@ class NpmIT {
 
         final var install = client(client).install(repository, List.of(made), Map.of());
 
-        assertNotEquals(0, install.exitCode(), install.output());
+        assertEquals(1, install.exitCode(), install.output());
         assertTrue(install.output().contains(cutOff(client)), install.output());
-        assertEquals(Optional.empty(), install.sha256(made, NpmPackage.MEMBER), install.output());
+        assertEquals(Optional.empty(), install.sha256(made.installedMember()), install.output());
         nucleus.assertCutOff(client, repository, made.tarballPath(), made.cachedPath(), event);
         final var requests = NPM.equals(client) ? 1 : 2;
         assertEquals(requests, downloads(repository, made, requests), install.output());

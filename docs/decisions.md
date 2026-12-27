@@ -1828,7 +1828,9 @@ on a response that is cut off.
 that is cut off, with one version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 Before a new major version of a client is supported, run it with that version,
-and by hand an install from a lockfile whose links name another registry.
+and by hand an install from a lockfile: with both clients from one that they
+wrote through nucleus, and with npm also from one whose links name another
+registry and from one without links.
 
 ## ADR-31: NVD feeds, cached by the date in their `.meta`
 
@@ -1994,10 +1996,9 @@ Rejected:
 - **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
   these tests would also depend on what Caddy does with a response.
 
-Consequences: all three Maven versions, npm and pnpm treat a response that
-nucleus cut off as a failed download, which ADR-11 demands of every client, and
-a test fails when one of them stops. No real Maven plugin is run. Neither are
-the TLS proxy
+Consequences: every client tested here treats a response that nucleus cut off as
+a failed download, which ADR-11 demands of every client, and a test fails when
+one of them stops. No real Maven plugin is run. Neither are the TLS proxy
 ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
 `deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
 tested below the client only: a Maven build cannot prove that two requests

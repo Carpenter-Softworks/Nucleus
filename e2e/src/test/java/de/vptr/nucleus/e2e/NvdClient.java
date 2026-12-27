@@ -1,7 +1,6 @@
 package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -40,7 +39,7 @@ final class NvdClient {
      * goes there, as {@code NUCLEUS_TOKEN}, and into no file. The shell puts it on dependency-check's command line,
      * which the host can read too: it is made for this run and opens only this nucleus.
      */
-    Update update(final String repository, final Map<String, String> environment)
+    Execution update(final String repository, final Map<String, String> environment)
             throws IOException, InterruptedException {
         final var directory = "/tmp/" + UUID.randomUUID();
         final var login = environment.containsKey("NUCLEUS_TOKEN")
@@ -51,38 +50,21 @@ final class NvdClient {
                 + " --data \"$1\" --nvdDatafeed \"$2\"" + login;
         final var command = new String[] { "sh", "-c", script, "sh", directory,
                 "http://nucleus:8080/" + repository + "/nvdcve-2.0-{0}.json.gz" };
-        return Update.run(this.container, ExecConfig.builder().command(command).envVars(environment).build(),
-                directory);
+        return Execution.of("dependency-check", this.container,
+                ExecConfig.builder().command(command).envVars(environment).build(), directory);
     }
 
-    /** A finished update: dependency-check's exit code and output, and its data directory. */
-    record Update(GenericContainer<?> container, ExecConfig command, String directory, int exitCode, String output) {
-
-        private static Update run(final GenericContainer<?> container, final ExecConfig command, final String directory)
-                throws IOException, InterruptedException {
-            final var result = container.execInContainer(command);
-            return new Update(container, command, directory, result.getExitCode(),
-                    result.getStdout() + result.getStderr());
+    /** Returns the IDs of the CVEs in the database that an update left, read by {@link CveList}. */
+    Set<String> cves(final Execution update) throws IOException, InterruptedException {
+        final var list = "cves.txt";
+        // The user and the password are dependency-check's own defaults for its local database.
+        final var result = this.container.execInContainer("/opt/jdk/bin/java", "-cp",
+                "/usr/share/dependency-check/lib/*:" + CLASSES, CveList.class.getName(),
+                "jdbc:h2:file:" + update.directory() + "/odc;IFEXISTS=TRUE;ACCESS_MODE_DATA=r", "dcuser",
+                "DC-Pass1337!", update.directory() + "/" + list);
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException(result.getStdout() + result.getStderr());
         }
-
-        /** Runs the same update once more, on the same data directory. */
-        Update again() throws IOException, InterruptedException {
-            return run(this.container, this.command, this.directory);
-        }
-
-        /** Returns the IDs of the CVEs in the database, read by {@link CveList}. */
-        Set<String> cves() throws IOException, InterruptedException {
-            final var list = this.directory + "/cves.txt";
-            // The user and the password are dependency-check's own defaults for its local database.
-            final var result = this.container.execInContainer("/opt/jdk/bin/java", "-cp",
-                    "/usr/share/dependency-check/lib/*:" + CLASSES, CveList.class.getName(),
-                    "jdbc:h2:file:" + this.directory + "/odc;IFEXISTS=TRUE;ACCESS_MODE_DATA=r", "dcuser",
-                    "DC-Pass1337!", list);
-            if (result.getExitCode() != 0) {
-                throw new IllegalStateException(result.getStdout() + result.getStderr());
-            }
-            return this.container.copyFileFromContainer(list,
-                    in -> new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().collect(Collectors.toSet()));
-        }
+        return update.read(list).lines().collect(Collectors.toSet());
     }
 }
