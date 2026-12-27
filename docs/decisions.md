@@ -822,15 +822,17 @@ inside the operator's network. A check made before the HTTP client resolves the
 name again can be bypassed, which a probe of the JDK's client showed.
 
 Decision: every upstream has an `UpstreamClient` in `core`, and another for a
-token service at another host. It is built on Apache HttpClient 5, and its
-resolver hook returns only checked addresses. A name with any address outside
-the public internet is refused, unless that upstream's `privateAddresses` permit
-it. Only https and the hosts named for the upstream are fetched from, with
-defaults for well-known registries; redirects are followed by hand, at most
-five, with each hop checked. Credentials go to the origin of `url` and to
-`tokenHost` only, and stay dropped once a redirect left it. There is no global
-switch. Permitted addresses and CA certificates hold for all hosts of their
-upstream, since a private registry can hand downloads to private storage.
+token service at another host. `UpstreamFenceTest` fails when other production
+code connects in one of the usual ways. It is built on Apache HttpClient 5, and
+its resolver hook returns only checked addresses. A name with any address
+outside the public internet is refused, unless that upstream's
+`privateAddresses` permit it. Only https and the hosts named for the upstream
+are fetched from, with defaults for well-known registries; redirects are
+followed by hand, at most five, with each hop checked. Credentials go to the
+origin of `url` and to `tokenHost` only, and stay dropped once a redirect left
+it. There is no global switch. Permitted addresses and CA certificates hold for
+all hosts of their upstream, since a private registry can hand downloads to
+private storage.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute
