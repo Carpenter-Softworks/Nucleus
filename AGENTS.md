@@ -127,8 +127,9 @@ except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
 and path; a new format is added there. Clients ask for a repository under
 `Repository.requestPath`, for OCI `/v2` and then the path of `publicUrl`.
-`RepositoryEndpoint` answers `/v2/` itself, without `AccessCheck`: that answer
-names no repository (ADR-35).
+`RepositoryEndpoint` answers `/v2/` itself and asks `AccessCheck.admits`, which
+asks for a login if any OCI repository on the host needs a token. It gives no
+`Grant`, since that answer names no repository (ADR-35).
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break

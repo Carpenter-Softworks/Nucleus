@@ -38,7 +38,7 @@ class AccessTest extends RepositoryTests {
     private static final String RANGE = "Range: bytes=10-19";
     private static final String UNCHANGED = "If-None-Match: " + Capture.tag(CONTENT);
     /** So that the log line names an address that does not depend on the machine. */
-    private static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
+    static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
 
     @Test
     void servesWithToken() throws IOException {

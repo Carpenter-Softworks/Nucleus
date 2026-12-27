@@ -59,6 +59,21 @@ public final class AccessRules {
         return password.<Access>map(value -> this.judge(repository, value)).orElse(MALFORMED);
     }
 
+    /**
+     * Checks a request for the {@code /v2/} of a host with these repositories. It names no repository, and a container
+     * client is understood to decide by its answer whether to send a login. So it asks for one if any of them needs a
+     * token, and a token that opens one of those is enough. It gives no {@link Grant}: nothing is read with it.
+     *
+     * @return the refusal, empty if the request is let through
+     */
+    public Optional<Refusal> checkHost(final List<Repository> repositories, final List<String> authorization,
+            final String address) {
+        final var answers = repositories.stream().filter(repository -> !repository.isAnonymous())
+                .map(repository -> this.check(repository, authorization, address)).toList();
+        return answers.stream().anyMatch(Grant.class::isInstance) ? Optional.empty()
+                : answers.stream().map(Refusal.class::cast).findFirst();
+    }
+
     private Access judge(final Repository repository, final String password) {
         // Without this, a password that somebody chose would work if its hash is in the file, and this fast hash does
         // not protect it.

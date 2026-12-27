@@ -190,6 +190,8 @@ repositories:
   # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
   # On Docker Hub, write library/ out: oci.example.org/library/alpine:3.
   # No publicUrl on this host, of any format, may begin with /v2/.
+  # Give OCI repositories that need a token a host of their own: see "Container
+  # images" in operations.md.
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/

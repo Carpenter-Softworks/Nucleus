@@ -57,8 +57,11 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
  * {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on {@code oci.example.org} with
  * the mirror {@code /oci-token/}, a login, and a token service on a server of its own on another port, which answers as
- * the first does. One manifest is denied by its digest. A path without an answer gets a 404. All files are in a
- * temporary directory.
+ * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
+ * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
+ * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
+ * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. A path without an answer
+ * gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -69,6 +72,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     static final String OCI = "oci.example.org";
     /** The host of {@code oci-restricted}, with no repository at its root. */
     static final String OCI_PRIVATE = "private.example.org";
+    /** The host with an open and a restricted OCI repository. */
+    static final String OCI_MIXED = "mixed.example.org";
     /** A blob that the open OCI repositories deny below the image {@code shared}. */
     static final String DENIED_BLOB = Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).toString();
     /** A manifest whose content {@code deniedDigests} names. */
@@ -421,6 +426,24 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                 """.formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),
                 upstream.formatted("oci-private"), upstream.formatted("oci-token"),
                 this.tokenServer.getAddress().getPort(), password);
+        final var mixed = """
+                  oci-mixed:
+                    format: oci
+                    publicUrl: https://mixed.example.org/
+                    access: [anonymous]
+                    upstreams:
+                %s  oci-mixed-private:
+                    format: oci
+                    publicUrl: https://mixed.example.org/private/
+                    access: [valid, second, expired]
+                    upstreams:
+                %s  mixed-releases:
+                    format: maven
+                    publicUrl: https://mixed.example.org/maven/
+                    access: [unlisted]
+                    upstreams:
+                %s""".formatted(upstream.formatted("oci-mixed"), upstream.formatted("oci-mixed-private"),
+                upstream.formatted("mixed-releases"));
         return Files.writeString(this.directory.resolve("nucleus.yaml"),
                 """
                         repositories:
@@ -460,14 +483,14 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             publicUrl: https://npm.example.org/pypi/
                             access: [anonymous]
                             upstreams:
-                        %s%sstore:
+                        %s%s%sstore:
                           directory: '%s'
                           quota: 1 GiB
                         deniedDigests: ['%s']
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), oci, this.store(), Digest.sha256Of(DENIED_MANIFEST),
+                        upstream.formatted("pypi"), oci, mixed, this.store(), Digest.sha256Of(DENIED_MANIFEST),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),

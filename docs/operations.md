@@ -617,11 +617,12 @@ work that long, or until nucleus is restarted.
   in Harbor or the prefix of another nucleus. Clients write it as part of the
   image name.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
-  password of a login, with any user name. For now `/v2/` answers 200 to
-  everyone, also to a wrong login. Clients are understood to decide by it
-  whether to send one, so some may not, and a login command can succeed with a
-  wrong token: not tried. Until that is settled, expect only an `anonymous`
-  repository to work.
+  password of a login, with any user name. On a host where any image repository
+  needs a token, `/v2/` asks for a login and accepts a token that opens one of
+  them. A client without a login is understood to stop there, so it does not get
+  the open images of that host either, and one that has nucleus as a mirror may
+  go on to the registry itself. So give the repositories that need a token a
+  host of their own. Not tried with any client.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
   Docker Hub counts each such download of a manifest as a pull, also when
@@ -941,7 +942,8 @@ files are still served.
   some. For a container image, the name may not begin with the path of the
   `publicUrl` that you meant, so that the repository at the root answered.
 - **A 403 with a line "Refused a request":** the token works, but the
-  repository's `access` does not name it.
+  repository's `access` does not name it. In a line for `/v2/`, no image
+  repository of the host that needs a token names it.
 - **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range.
