@@ -73,6 +73,11 @@ thead th {
     white-space: nowrap;
 }
 
+/* The rule can be a digest: beside cells that must not break, a narrow page would squeeze it to a letter a line. */
+.denied {
+    min-width: 16rem;
+}
+
 .digest {
     font-family: ui-monospace, monospace;
 }
