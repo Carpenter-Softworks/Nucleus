@@ -11,7 +11,7 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
-/** One Maven version, in a container that stays up. Each build has a local repository of its own. */
+/** One Maven version, in a container that stays up. Each {@link #build} starts with a local repository of its own. */
 final class MavenClient {
 
     private final GenericContainer<?> container;

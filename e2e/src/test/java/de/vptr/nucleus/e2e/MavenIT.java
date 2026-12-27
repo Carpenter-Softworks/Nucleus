@@ -97,6 +97,7 @@ class MavenIT {
 
         final var first = client(version).build(Behaviour.INTERRUPTED.segment(), library, Map.of(), "-C");
         assertNotEquals(0, first.exitCode(), first.output());
+        assertTrue(first.output().contains(Nucleus.CUT_OFF), first.output());
         final var last = first.again();
 
         assertEquals(0, last.exitCode(), last.output());
@@ -112,11 +113,10 @@ class MavenIT {
         final var build = client(MAVEN_3_9).build(Behaviour.MOVED.segment(), library, Map.of(), "-C");
 
         assertEquals(0, build.exitCode(), build.output());
-        final var requests = upstream.requests();
-        for (final var request : List.of("upstream:8443 /" + Behaviour.MOVED.segment() + "/" + library.jarPath(),
-                "files:8443 /" + Behaviour.PLAIN.segment() + "/" + library.jarPath())) {
-            assertTrue(requests.contains(request), request);
-        }
+        assertEquals(1, upstream.asked(Behaviour.MOVED, library.jarPath()), build.output());
+        final var redirected =
+                "files:" + UpstreamServer.PORT + " /" + Behaviour.PLAIN.segment() + "/" + library.jarPath();
+        assertTrue(upstream.requests().contains(redirected), redirected);
     }
 
     @ParameterizedTest
@@ -158,7 +158,7 @@ class MavenIT {
         final var build = client(version).build(behaviour.segment(), library, Map.of(), "-c");
 
         assertNotEquals(0, build.exitCode(), build.output());
-        assertTrue(build.output().contains("Premature end of Content-Length delimited message body"), build.output());
+        assertTrue(build.output().contains(Nucleus.CUT_OFF), build.output());
         assertEquals(Optional.empty(), build.sha256(library.jarPath()), build.output());
         nucleus.assertCutOff(version, behaviour.segment(), library.jarPath(), library.jarPath(), event);
     }

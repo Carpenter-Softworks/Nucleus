@@ -1994,8 +1994,10 @@ closed connection. Stale responses do not apply to releases
 dependency-check runs with `--updateonly`, and with its version check, hosted
 suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each
 of these would go to the internet. No scan is run. It does not retry a download
-that was cut off, and a later update fetches it again. Token challenges of an
-upstream wait for
+that was cut off, and a later update fetches it again. A wrong byte already
+damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
+a `.meta`, which is tested below the client. Token challenges of an upstream
+wait for
 [#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
 does not run these tests, so only CI stops a regression that they alone find.
 Nothing proposes newer Maven or dependency-check images, the gap that

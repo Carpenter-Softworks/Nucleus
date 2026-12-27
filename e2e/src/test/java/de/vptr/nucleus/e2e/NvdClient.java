@@ -14,8 +14,8 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * OWASP dependency-check, in a container that stays up. Each update has a data directory of its own. It only reads
- * NVD's data feeds: what it would fetch from the internet besides them is switched off.
+ * OWASP dependency-check, in a container that stays up. Each {@link #update} starts with a data directory of its own.
+ * It only reads NVD's data feeds: what it would fetch from the internet besides them is switched off.
  */
 final class NvdClient {
 
@@ -34,7 +34,7 @@ final class NvdClient {
     /**
      * Updates an empty database from the feeds of nucleus's repository. The environment is the update's own: a token
      * goes there, as {@code NUCLEUS_TOKEN}, and into no file. The shell puts it on dependency-check's command line,
-     * which nothing outside the container sees.
+     * which the host can read too: it is made for this run and opens only this nucleus.
      */
     Update update(final String repository, final Map<String, String> environment)
             throws IOException, InterruptedException {

@@ -10,21 +10,20 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 
 /**
  * NVD's data feeds as dependency-check asks for them, with content that no other test has: the feed of each year since
- * 2002 and the modified feed, each with its {@code .meta}. Every feed holds one CVE, and random content that
- * dependency-check does not import, so that it stays above the 64 KiB up to which nucleus verifies before it answers.
+ * 2002 and the modified feed, each with its {@code .meta}. Every feed holds one CVE. A large feed also holds random
+ * content that dependency-check does not import, so that it stays above the 64 KiB up to which nucleus verifies before
+ * it answers. The upstream sends the others whole, except under {@link Behaviour#MOVED}.
  */
 final class Feeds {
 
@@ -39,19 +38,37 @@ final class Feeds {
 
     /** The date of every feed: the time they were made, which dependency-check takes for recent. */
     private final String date = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
-    private final Map<String, byte[]> files = new LinkedHashMap<>();
+    private final Map<String, byte[]> files = new HashMap<>();
     private final List<String> names = new ArrayList<>();
-    private final Set<String> cves = new TreeSet<>();
+    private final Map<String, String> cves = new HashMap<>();
+    private final List<String> large;
 
+    /** Every feed is large. */
     Feeds() {
+        this(Integer.MAX_VALUE);
+    }
+
+    /**
+     * Takes how many feeds are large. These are the first of {@link #names}, the oldest years: dependency-check asks
+     * for the feeds in this order, so an update of an empty database certainly asks for the first of them.
+     */
+    Feeds(final int largeFeeds) {
         final var lastYear = OffsetDateTime.now(EARLIEST).getYear();
-        Stream.concat(IntStream.rangeClosed(FIRST_YEAR, lastYear).mapToObj(Integer::toString), Stream.of("modified"))
-                .forEach(feed -> this.add(feed, "modified".equals(feed) ? Integer.toString(lastYear) : feed));
+        for (var year = FIRST_YEAR; year <= lastYear; year++) {
+            this.add(Integer.toString(year), year, largeFeeds);
+        }
+        this.add("modified", lastYear, largeFeeds);
+        this.large = List.copyOf(this.names.subList(0, Math.min(largeFeeds, this.names.size())));
     }
 
     /** Returns the names of the feeds, without their {@code .meta}. */
     List<String> names() {
         return List.copyOf(this.names);
+    }
+
+    /** Returns the names of the large feeds. */
+    List<String> large() {
+        return this.large;
     }
 
     /** Returns the name of the {@code .meta} beside a feed. */
@@ -69,15 +86,20 @@ final class Feeds {
         return feed + "/" + this.date;
     }
 
-    /** Returns the IDs of the CVEs in the feeds. */
-    Set<String> cves() {
-        return Set.copyOf(this.cves);
+    /** Returns the ID of the CVE in a feed. */
+    String cve(final String feed) {
+        return Objects.requireNonNull(this.cves.get(feed), feed);
     }
 
-    private void add(final String feed, final String year) {
+    /** Returns the IDs of the CVEs in the feeds. */
+    Set<String> cves() {
+        return Set.copyOf(this.cves.values());
+    }
+
+    private void add(final String feed, final int year, final int largeFeeds) {
         // Seven digits: no two feeds of a run share one in practice.
         final var cve = "CVE-" + year + "-" + ThreadLocalRandom.current().nextInt(1_000_000, 10_000_000);
-        final var padding = new byte[PADDING];
+        final var padding = new byte[this.names.size() < largeFeeds ? PADDING : 0];
         new Random().nextBytes(padding);
         // The least that dependency-check imports. It keeps the English description, and a CVE only if it names an
         // application. The other description is the padding.
@@ -90,7 +112,7 @@ final class Feeds {
         final var packed = gzip(json);
         final var name = PREFIX + feed + ".json.gz";
         this.names.add(name);
-        this.cves.add(cve);
+        this.cves.put(name, cve);
         this.files.put(name, packed);
         this.files.put(meta(name),
                 "lastModifiedDate:%s\r\nsize:%d\r\nzipSize:%d\r\ngzSize:%d\r\nsha256:%s\r\n".formatted(this.date,

@@ -34,12 +34,15 @@ final class Nucleus {
 
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
-     * and repositories with one upstream share what is cached.
+     * and tests count the requests for them.
      */
     static final String NVD_RESTRICTED_FILES = NVD_RESTRICTED + "/";
 
     /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
     static final String USER = "e2e-reader";
+
+    /** What a client prints when nucleus cuts off a response that it reads. */
+    static final String CUT_OFF = "Premature end of Content-Length delimited message body";
 
     private static final String STORE = "/var/lib/nucleus";
 
@@ -106,7 +109,8 @@ final class Nucleus {
 
     /**
      * Asserts that nucleus refused a file after it had begun to answer with 200: a line that starts with the event and
-     * names the cached path, and no other status in the access log. The label names the client in a failure.
+     * names the repository and the cached path, and no other status in the access log. The label names the client in a
+     * failure.
      */
     void assertCutOff(final String label, final String repository, final String file, final String cachedPath,
             final String event) throws InterruptedException {
