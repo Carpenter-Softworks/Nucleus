@@ -560,6 +560,27 @@ class ConfigLoaderTest {
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "zope-interface", "a", "3to2/3to2-1.1.1.zip", "zope-interface/zope_interface-8.7.tar.gz",
+            "zope-interface/Zope.Interface-3.0.zip/metadata" })
+    void readsDeniedPathOfPypi(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: pypi");
+        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
+    }
+
+    /** Such a rule would cover nothing, since the paths have the normalised name. Other formats have such paths. */
+    @ParameterizedTest
+    @ValueSource(strings = { "Zope-interface", "zope_interface", "zope.interface", "zope--interface", "-zope", "zope-",
+            "@zope/interface", "Zope_Interface/zope_interface-8.7.tar.gz" })
+    void refusesDeniedPathOfPypiThatIsNotNormalised(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
+        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must start with the project's name in lower "
+                        + "case, with a single - in place of each run of -, _ and ., such as zope-interface",
+                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+    }
+
     /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """

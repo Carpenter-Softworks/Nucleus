@@ -23,6 +23,9 @@ final class DeniedContent {
     private static final Pattern NOT_A_PATH =
             Pattern.compile("(^|/)\\.{0,2}(/|\\z)|[*?#%\\\\\\p{Z}\\p{C}]|[^/]@|==|(?<!/sha(256|512)):");
 
+    /** What the name of a PyPI project does not hold once {@code PypiFile} has normalised it. */
+    private static final Pattern NOT_NORMALISED = Pattern.compile("[^a-z0-9-]|--|^-|-\\z");
+
     private DeniedContent() {
     }
 
@@ -36,8 +39,8 @@ final class DeniedContent {
         });
     }
 
-    /** The paths, each without a trailing slash. */
-    static Set<String> paths(final Optional<YamlNode> list) {
+    /** The paths in a repository of this format, each without a trailing slash. */
+    static Set<String> paths(final Optional<YamlNode> list, final Format format) {
         return read(list, node -> {
             final var path = node.text().replaceFirst("/\\z", "");
             if (NOT_A_PATH.matcher(path).find()) {
@@ -45,6 +48,10 @@ final class DeniedContent {
                         + "leading slash, an empty or a dot segment, a space or an invisible character, any of "
                         + "*?#%\\, == or an @ within a segment, or a colon other than after /sha256 or /sha512; a "
                         + "digest alone belongs in deniedDigests");
+            }
+            if (format == Format.PYPI && NOT_NORMALISED.matcher(path.split("/", 2)[0]).find()) {
+                throw node.error("must start with the project's name in lower case, with a single - in place of each "
+                        + "run of -, _ and ., such as zope-interface");
             }
             return path;
         });
