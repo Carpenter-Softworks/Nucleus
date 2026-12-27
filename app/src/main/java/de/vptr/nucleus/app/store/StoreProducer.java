@@ -20,6 +20,8 @@ import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.Catalog;
+import de.vptr.nucleus.core.store.CatalogIndex;
 import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.Recovered;
 import de.vptr.nucleus.core.store.StoreLimits;
@@ -52,11 +54,9 @@ public class StoreProducer {
     @Produces
     @Singleton
     @Startup
-    BlobStore store(final NucleusConfig config, final CacheIndex index) throws IOException {
+    BlobStore store(final NucleusConfig config, final CacheIndex index, final DenyRules rules) throws IOException {
         final var quotas = config.repositories().stream().filter(repository -> repository.quota().isPresent())
                 .collect(Collectors.toMap(Repository::name, repository -> repository.quota().orElseThrow()));
-        final var rules = new DenyRules(config.deniedDigests(),
-                config.repositories().stream().collect(Collectors.toMap(Repository::name, Repository::deniedPaths)));
         final BlobStore store;
         try {
             this.lock(config.store().directory());
@@ -73,6 +73,21 @@ public class StoreProducer {
                     removed.damaged());
         }
         return store;
+    }
+
+    /** The configured deny rules, one object for all that apply them. */
+    @Produces
+    @Singleton
+    DenyRules denyRules(final NucleusConfig config) {
+        return new DenyRules(config.deniedDigests(),
+                config.repositories().stream().collect(Collectors.toMap(Repository::name, Repository::deniedPaths)));
+    }
+
+    /** What the web UI reads of the index. */
+    @Produces
+    @Singleton
+    Catalog catalog(final CatalogIndex index, final DenyRules rules) {
+        return new Catalog(index, rules);
     }
 
     /** What the opening of the store removed, for those that may not use the {@link BlobStore} itself. */
