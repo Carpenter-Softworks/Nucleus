@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.DeniedException;
+import de.vptr.nucleus.core.store.Recovered;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreFullException;
@@ -70,6 +71,13 @@ class StoreProducerTest {
 
     @Inject
     DataSource dataSource;
+
+    /** The application's own, and what its opening removed. */
+    @Inject
+    BlobStore started;
+
+    @Inject
+    Recovered recovered;
 
     @TempDir
     private Path root;
@@ -107,6 +115,11 @@ class StoreProducerTest {
             this.open(MIB);
             assertEquals(List.of("WARN" + REMOVED.formatted(0, 0, 1)), log.entries());
         }
+    }
+
+    @Test
+    void whatRecoveryRemovedCanBeInjected() {
+        assertEquals(this.started.recovered(), this.recovered);
     }
 
     @Test

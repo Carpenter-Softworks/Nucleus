@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.upstream;
 import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.response;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static de.vptr.nucleus.core.upstream.TestUpstream.text;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,10 +18,13 @@ import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,7 +49,12 @@ class MirrorsTest {
 
     /** Mirrors whose names all lead to the loopback address. */
     private static Mirrors mirrors(final Upstream... upstreams) throws GeneralSecurityException, IOException {
-        return new Mirrors(List.of(upstreams), TestUpstream::clientOf);
+        return mirrors(InstantSource.system(), upstreams);
+    }
+
+    private static Mirrors mirrors(final InstantSource clock, final Upstream... upstreams)
+            throws GeneralSecurityException, IOException {
+        return new Mirrors(List.of(upstreams), TestUpstream::clientOf, clock);
     }
 
     @Test
@@ -119,6 +128,77 @@ class MirrorsTest {
             final var one = "up.test:" + first.port() + ": status 503";
             final var two = "up.test:" + second.port() + ": status 429";
             assertEquals(one + "; " + two, failure.getMessage());
+        }
+    }
+
+    @Test
+    void recordsWhatEachMirrorLastDid() throws IOException, GeneralSecurityException {
+        final var at = Instant.parse("2026-01-02T03:04:05Z");
+        final var gone = TestUpstream.answering(file("gone"));
+        gone.close();
+        try (var busy = TestUpstream.answering(status(503));
+                var missing = TestUpstream.answering(status(404));
+                var unasked = TestUpstream.answering(file("unasked"));
+                var mirrors = mirrors(InstantSource.fixed(at), mirrorAt(gone, "/"), mirrorAt(busy, "/"),
+                        mirrorAt(missing, "/"), mirrorAt(unasked, "/"))) {
+            assertEquals("404 ", mirrors.ask(READ));
+
+            final var refused = "up.test:" + gone.port() + ": HttpHostConnectException";
+            final var status = "up.test:" + busy.port() + ": status 503";
+            assertEquals(
+                    List.of(new MirrorHealth("up.test:" + gone.port(), Optional.empty(),
+                            Optional.of(new MirrorHealth.Failure(at, refused))),
+                            new MirrorHealth("up.test:" + busy.port(), Optional.empty(),
+                                    Optional.of(new MirrorHealth.Failure(at, status))),
+                            new MirrorHealth("up.test:" + missing.port(), Optional.of(at), Optional.empty()),
+                            new MirrorHealth("up.test:" + unasked.port(), Optional.empty(), Optional.empty())),
+                    mirrors.health());
+        }
+    }
+
+    /** By a link too. What the caller catches is what the client threw: it decides whether a stale copy stands in. */
+    @Test
+    void keepsTheLastFailureBesideTheLastAnswer() throws IOException, GeneralSecurityException {
+        final var first = Instant.parse("2026-01-02T03:04:05Z");
+        final var passed = new AtomicInteger();
+        try (var server = TestUpstream.inTurn(file("one"), status(503), file("three"));
+                var mirrors = mirrors(() -> first.plusSeconds(passed.get()), mirrorAt(server, "/"))) {
+            final var link = server.url("up.test", "/a");
+            final Mirrors.Question<String> follow = mirror -> {
+                try (var answer = mirror.get(link, "*/*", 100, true)) {
+                    return text(answer);
+                }
+            };
+            final var host = "up.test:" + server.port();
+            assertEquals("one", mirrors.ask(follow));
+
+            passed.set(1);
+            final var failure = assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(READ));
+            assertEquals(host + ": status 503", failure.getMessage());
+            final var failed = Optional.of(new MirrorHealth.Failure(first.plusSeconds(1), host + ": status 503"));
+            assertEquals(List.of(new MirrorHealth(host, Optional.of(first), failed)), mirrors.health());
+
+            passed.set(2);
+            assertEquals("three", mirrors.ask(follow));
+            assertEquals(List.of(new MirrorHealth(host, Optional.of(first.plusSeconds(2)), failed)), mirrors.health());
+        }
+    }
+
+    /** One that lets no other mirror be asked: a mirror that was asked never looks like one that was not. */
+    @Test
+    void recordsAnyOtherFailureToo() throws IOException, GeneralSecurityException {
+        final var at = Instant.parse("2026-01-02T03:04:05Z");
+        try (var server = TestUpstream.answering(file("content"));
+                var mirrors = mirrors(InstantSource.fixed(at), mirrorAt(server, "/"))) {
+            final var failure = assertThrows(IOException.class, () -> mirrors.ask(mirror -> mirror.get("a", "*/*", 1)));
+
+            final var host = "up.test:" + server.port();
+            final var reason = host + ": a body larger than allowed";
+            assertEquals(IOException.class, failure.getClass());
+            assertEquals(reason, failure.getMessage());
+            assertEquals(List
+                    .of(new MirrorHealth(host, Optional.empty(), Optional.of(new MirrorHealth.Failure(at, reason)))),
+                    mirrors.health());
         }
     }
 
@@ -259,7 +339,7 @@ class MirrorsTest {
             final var mirrors = new Mirrors(List.of(mirrorAt(server, "/one/"), mirrorAt(server, "/two/")), upstream -> {
                 clients.add(TestUpstream.clientOf(upstream));
                 return clients.getLast();
-            });
+            }, InstantSource.system());
             mirrors.close();
 
             assertEquals(2, clients.size());
@@ -280,7 +360,7 @@ class MirrorsTest {
                 }
                 clients.add(TestUpstream.clientOf(upstream));
                 return clients.getFirst();
-            }));
+            }, InstantSource.system()));
 
             assertSame(refusal, failure);
             assertTrue(clients.getFirst().connections().isClosed());

@@ -457,6 +457,24 @@ class FillResponderTest {
     }
 
     @Test
+    void countsTheRunningFills() throws Exception {
+        final var upstream = new PausedUpstream(LARGE);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        try (var client = this.connect()) {
+            client.get(this.serve(this.fills, upstream));
+            client.head();
+            assertEquals(1, responder.runningFills());
+            upstream.resume();
+            client.rest();
+            this.awaitHandled();
+        }
+        // The fill gives up its place only after its content is published.
+        while (responder.runningFills() > 0) {
+            LockSupport.parkNanos(1000);
+        }
+    }
+
+    @Test
     void headHasTheHeadersOfGet() throws Exception {
         final var path = this.serve(this.fills, new PausedUpstream(LARGE).type("a/upstream").resume(),
                 Map.of("Cache-Control", "public"));

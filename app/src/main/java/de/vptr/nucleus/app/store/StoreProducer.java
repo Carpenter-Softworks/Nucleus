@@ -76,6 +76,13 @@ public class StoreProducer {
         return store;
     }
 
+    /** What the opening of the store removed, for those that may not use the {@link BlobStore} itself. */
+    @Produces
+    @Singleton
+    Recovered recovered(final BlobStore store) {
+        return store.recovered();
+    }
+
     @PreDestroy
     void release() throws IOException {
         // Never waits: StoreThreads.end did, at a stop.
