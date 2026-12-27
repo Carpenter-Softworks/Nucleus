@@ -38,7 +38,9 @@ public final class Mirrors implements Closeable {
         T ask(Mirror mirror) throws IOException;
     }
 
-    /** Makes the client of one mirror. Tests pass their own resolver and time limits this way. */
+    /**
+     * Makes the client of one mirror or of its token service. Tests pass their own resolver and time limits this way.
+     */
     @FunctionalInterface
     interface Clients {
         UpstreamClient of(Upstream upstream) throws GeneralSecurityException, IOException;
@@ -146,7 +148,7 @@ public final class Mirrors implements Closeable {
          * @param scope
          *            the least that the request needs, such as {@code repository:library/alpine:pull}
          * @throws FetchDeniedException
-         *             also for a challenge that names a realm at any other host
+         *             also for a challenge that names a realm that is refused
          */
         public UpstreamAnswer getForScope(final String scope, final String path, final String accept,
                 final long maxBytes) throws IOException {

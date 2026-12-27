@@ -29,8 +29,7 @@ import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 /**
- * Every way a fetch can fail, with a password, a token, a signed query, a path and a service where they could be picked
- * up.
+ * Ways a fetch can fail, with a password, a token, a signed query, a path and a service where they could be picked up.
  */
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamSecretsTest {
@@ -176,15 +175,18 @@ class UpstreamSecretsTest {
         final String elsewhere;
         try (var other = TestUpstream.answering(TestUpstream.file(""))) {
             elsewhere = "up.test:" + other.port();
-            // The challenge, and each way to refuse its realm.
+            // The challenge, and ways to refuse its realm.
             this.pull(TestUpstream.asking("Bearer realm=\"" + REALM + "\",realm=\"" + SERVICE + "\""));
             this.pull(TestUpstream.asking("Basic, Bearer realm=" + REALM));
             this.pull(asking(other.url("up.test", "/" + REALM + "?sig=" + QUERY).toString()));
             this.pull(asking("https://up.test/" + REALM + " " + QUERY));
-            this.pull(asking("https://up.test/" + REALM + "#" + QUERY));
             this.pull(asking("/" + REALM));
             assertEquals(0, other.connections());
         }
+        // At the registry's own host, which is the token service here.
+        this.pullWithOwnRealm("#" + QUERY, List.of());
+        this.pullWithOwnRealm("?sig=" + QUERY, List.of());
+        this.pullWithOwnRealm("/tök", List.of());
         // From here on the realm is one that is asked.
         final var token = TestUpstream.file("{\"token\":\"" + TOKEN + "\"}");
         for (final var answers : List.of(List.of(TestUpstream.status(503)), List.of(TestUpstream.status(401)),
@@ -198,11 +200,13 @@ class UpstreamSecretsTest {
         final var asked = "up.test:PORT: ";
         final var answer = asked + "an answer to a request for a token ";
         assertEquals(List.of(asked + "a Bearer challenge that cannot be read",
-                asked + "a Bearer challenge that cannot be read", elsewhere + ": a host that is not allowed",
-                "a token realm that is no URL", "up.test: a token realm with a fragment or a character outside ASCII",
-                "a URL without a host", asked + "status 503", asked + "status 401 to a request for a token",
-                asked + "SocketTimeoutException", answer + "that cannot be read", answer + "without a usable one",
-                asked + "status 503", asked + "a body larger than allowed", "status 401"), this.messages);
+                asked + "a Bearer challenge that cannot be read",
+                elsewhere + ": a token realm at another host than tokenHost", asked + "a token realm that is no URL",
+                "a URL without a host", asked + "a token realm with a query or a fragment",
+                asked + "a token realm with a query or a fragment", asked + "a URL with a character outside ASCII",
+                asked + "status 503", asked + "status 401 to a request for a token", asked + "SocketTimeoutException",
+                answer + "that cannot be read", answer + "without a usable one", asked + "status 503",
+                asked + "a body larger than allowed", "status 401"), this.messages);
         for (final var text : Stream.concat(this.messages.stream(), this.traces.stream()).toList()) {
             for (final var secret : List.of(PASSWORD, encoded(PASSWORD), encoded("user:" + PASSWORD), TOKEN, REALM,
                     SERVICE, QUERY, PATH)) {
@@ -211,14 +215,22 @@ class UpstreamSecretsTest {
         }
     }
 
-    /** A registry that names itself in its challenge and then gives these answers. */
     private void pullWithTokenService(final List<String> answers) throws IOException, GeneralSecurityException {
+        this.pullWithOwnRealm("", answers);
+    }
+
+    /**
+     * A registry that names itself in its challenge, with this behind the path of the realm, and then gives these
+     * answers.
+     */
+    private void pullWithOwnRealm(final String end, final List<String> answers)
+            throws IOException, GeneralSecurityException {
         final var given = new AtomicInteger();
         try (var server = TestUpstream.byHead((head, out) -> {
             final var next = given.getAndIncrement();
             // The Host header of the request holds the port.
             TestUpstream.send(out,
-                    next == 0 ? asking("https://" + head.split("Host: ", 2)[1].split("\r\n", 2)[0] + "/" + REALM)
+                    next == 0 ? asking("https://" + head.split("Host: ", 2)[1].split("\r\n", 2)[0] + "/" + REALM + end)
                             : answers.get(next - 1));
         })) {
             this.pull(server);

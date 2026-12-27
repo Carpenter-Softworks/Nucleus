@@ -77,7 +77,7 @@ class TokenCacheTest {
         }
     }
 
-    private static boolean waitsForFetch(final StackTraceElement frame) {
+    static boolean waitsForFetch(final StackTraceElement frame) {
         return FutureTask.class.getName().equals(frame.getClassName()) && "awaitDone".equals(frame.getMethodName());
     }
 
@@ -90,7 +90,8 @@ class TokenCacheTest {
     /** A call whose fetch is held until {@link #release}. */
     private Call fetching() {
         final var call = this.call();
-        await(() -> this.fetches.get() == 1);
+        // Not until it is counted: the held source may read the counter again after that.
+        await(() -> Stream.of(call.thread().getStackTrace()).anyMatch(frame -> "hold".equals(frame.getMethodName())));
         return call;
     }
 

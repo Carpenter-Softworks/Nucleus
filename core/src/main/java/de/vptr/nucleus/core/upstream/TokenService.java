@@ -20,8 +20,8 @@ import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.parse.Parsers;
 
 /**
- * Asks the token service of one upstream for tokens, at the upstream's {@code tokenHost} and at no other. Safe for
- * concurrent use.
+ * Asks the token service of one upstream for tokens, at the upstream's {@code tokenHost}, and takes none from any other
+ * host. Safe for concurrent use.
  */
 final class TokenService {
 
@@ -60,14 +60,15 @@ final class TokenService {
      * A token for this scope from the realm that the challenge names.
      *
      * @throws FetchDeniedException
-     *             for a realm that is not an https URL at the token service's host, which gets no request, and for an
-     *             answer that came after a redirect to another host
+     *             for a realm that is not an https URL at the token service's host, or has a login, a query or a
+     *             fragment, which gets no request, and for an answer that came after a redirect to another host
      * @throws UpstreamUnavailableException
      *             if the token service was not reached or answered 5xx or 429
      * @throws BrokenBodyException
      *             if its answer broke off
      * @throws IOException
-     *             at any other status but 200, and for an answer without a usable token
+     *             for a realm with a character outside ASCII, at any other status but 200, and for an answer without a
+     *             usable token
      */
     Token fetch(final Challenge challenge, final String scope) throws IOException {
         final var url = this.url(challenge, scope);
@@ -89,25 +90,31 @@ final class TokenService {
         return this.token(document);
     }
 
-    /** The realm with the service and the scope in its query. No message quotes the realm. */
+    /**
+     * The realm with the service and the scope as its query. A message names the realm's host and port at most.
+     */
     @SuppressWarnings("PMD.PreserveStackTrace") // its text quotes the realm
     private URI url(final Challenge challenge, final String scope) throws IOException {
         final URI realm;
         try {
             realm = new URI(challenge.realm());
         } catch (final URISyntaxException e) {
-            throw new FetchDeniedException("a token realm that is no URL");
+            throw new FetchDeniedException(this.host + ": a token realm that is no URL");
         }
+        // Before the rules, whose "not allowed" would point an operator to allowedHosts, which does not help here.
         // Without a host the rules refuse it.
-        if (realm.getHost() != null
-                && (realm.getRawFragment() != null || challenge.realm().chars().anyMatch(c -> c > 0x7F))) {
+        if (realm.getHost() != null && !this.rules.isOrigin(TargetRules.hostAndPort(realm))) {
             throw new FetchDeniedException(
-                    realm.getHost() + ": a token realm with a fragment or a character outside ASCII");
+                    TargetRules.hostAndPort(realm) + ": a token realm at another host than tokenHost");
         }
         this.rules.check(realm);
-        return URI.create(realm + (realm.getRawQuery() == null ? "?" : "&")
-                + challenge.service().map(service -> "service=" + encoded(service) + "&").orElse("") + "scope="
-                + encoded(scope));
+        // Its query could name a scope of the registry's choice beside ours.
+        if (realm.getRawQuery() != null || realm.getRawFragment() != null) {
+            throw new FetchDeniedException(this.host + ": a token realm with a query or a fragment");
+        }
+        return URI
+                .create(realm + "?" + challenge.service().map(service -> "service=" + encoded(service) + "&").orElse("")
+                        + "scope=" + encoded(scope));
     }
 
     private static String encoded(final String value) {

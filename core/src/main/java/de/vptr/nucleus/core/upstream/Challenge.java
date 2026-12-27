@@ -16,6 +16,9 @@ import org.apache.hc.core5.http.message.ParserCursor;
 /** What a Bearer challenge says about where to get a token. Both values are as the server sent them. */
 record Challenge(String realm, Optional<String> service) {
 
+    /** The cache keeps what a challenge names, and the parser makes an object of each parameter. */
+    private static final int MAX_FIELD = 4096;
+
     // Without UNICODE_CASE only ASCII letters match their other case.
     private static final Pattern BEARER = Pattern.compile("bearer", Pattern.CASE_INSENSITIVE);
     private static final Pattern REALM = Pattern.compile("realm", Pattern.CASE_INSENSITIVE);
@@ -36,11 +39,14 @@ record Challenge(String realm, Optional<String> service) {
      * @param host
      *            of the server that sent it, for the message
      * @throws IOException
-     *             for a field that names Bearer and cannot be read, and for a Bearer challenge without exactly one
-     *             {@code realm}
+     *             for a field longer than 4096 characters, for a field that names Bearer and cannot be read, and for a
+     *             Bearer challenge without exactly one {@code realm}
      */
     @SuppressWarnings("PMD.PreserveStackTrace") // the library's text is about what the server sent
     static Optional<Challenge> of(final String field, final String host) throws IOException {
+        if (field.length() > MAX_FIELD) {
+            throw new IOException(host + ": a WWW-Authenticate field larger than allowed");
+        }
         final var unreadable = host + ": a Bearer challenge that cannot be read";
         final List<AuthChallenge> challenges;
         try {

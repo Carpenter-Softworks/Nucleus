@@ -33,6 +33,25 @@ class ChallengeTest {
     }
 
     @Test
+    void readsFieldOfTheLargestLength() throws IOException {
+        final var realm = "r".repeat(4096 - "Bearer realm=".length());
+
+        assertEquals(Optional.of(new Challenge(realm, Optional.empty())),
+                Challenge.of("Bearer realm=" + realm, "up.test"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Bearer realm=", "Basic realm=" })
+    void refusesFieldLargerThanAllowed(final String start) {
+        final var field = start + "r".repeat(4097 - start.length());
+
+        final var failure = assertThrows(IOException.class, () -> Challenge.of(field, "up.test"));
+
+        assertEquals(IOException.class, failure.getClass());
+        assertEquals("up.test: a WWW-Authenticate field larger than allowed", failure.getMessage());
+    }
+
+    @Test
     void showsNeitherRealmNorService() {
         assertEquals("Challenge", new Challenge("https://a.example/path", Optional.of("service")).toString());
     }

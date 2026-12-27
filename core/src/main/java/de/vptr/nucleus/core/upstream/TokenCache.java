@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.function.LongSupplier;
 
@@ -39,14 +38,13 @@ final class TokenCache {
 
     /** A token of this scope that was fetched and has time left. It waits for no fetch. */
     synchronized Optional<Secret> cached(final String scope) {
-        return Optional.ofNullable(this.entries.get(scope))
-                .filter(fetch -> fetch.state() == Future.State.SUCCESS && fetch.hasTime())
+        return Optional.ofNullable(this.entries.get(scope)).filter(fetch -> fetch.isDone() && fetch.hasTime())
                 .map(fetch -> fetch.resultNow().secret());
     }
 
     /**
      * A token of this scope for this challenge, other than the refused one: the one that is cached, the one that is
-     * being fetched, or a new one, which this thread then fetches.
+     * being fetched, or a new one.
      *
      * @param refused
      *            the cached token that the registry has just refused, if the request had one
@@ -57,12 +55,10 @@ final class TokenCache {
      */
     Secret get(final String scope, final Challenge challenge, final Optional<Secret> refused) throws IOException {
         final Fetch fetch;
-        var mine = false;
         synchronized (this) {
             var found = this.entries.get(scope);
             if (found == null || !found.serves(challenge, refused)) {
                 found = new Fetch(scope, challenge);
-                mine = true;
                 this.entries.putLast(scope, found);
                 if (this.entries.size() > MAX) {
                     this.entries.pollFirstEntry();
@@ -70,9 +66,9 @@ final class TokenCache {
             }
             fetch = found;
         }
-        if (mine) {
-            fetch.run();
-        }
+        // Every caller, so that an entry whose first one died before it ran is run by the next. It does nothing for a
+        // fetch that runs or is done.
+        fetch.run();
         return await(fetch);
     }
 
@@ -108,7 +104,7 @@ final class TokenCache {
 
         private final String scope;
         private final Challenge challenge;
-        /** Taken before the request, so that the token is not kept longer than its service says. */
+        /** Taken before the request, so that the token is not used longer than its service says. */
         private final long since = TokenCache.this.nanoClock.getAsLong();
 
         private Fetch(final String scope, final Challenge challenge) {

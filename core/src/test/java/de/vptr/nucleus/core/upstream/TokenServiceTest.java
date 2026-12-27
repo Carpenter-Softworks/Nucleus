@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +53,8 @@ class TokenServiceTest {
     private static final String LOGIN = "Authorization: Basic dXNlcjpwYXNzd29yZA==\r\n";
     private static final String TOKEN = "Authorization: Bearer a-token\r\n";
     private static final String GOOD = "{\"token\":\"a-token\"}";
+    private static final Optional<Credentials> USER =
+            Optional.of(new Credentials("user", new Secret("password"), false));
 
     /** What the registry has to find in a request to accept its token. */
     private volatile String accepted = TOKEN;
@@ -113,14 +116,12 @@ class TokenServiceTest {
 
     /** With a login, and the token service at another host. */
     private Upstream upstream() {
-        return this.upstream("auth.test:" + this.tokens.port(),
-                Optional.of(new Credentials("user", new Secret("password"), false)));
+        return this.upstream(this.tokenHost(), USER);
     }
 
     /** With a login, and the token service at the registry's own host. */
     private Upstream sharing() {
-        return this.upstream("up.test:" + this.registry.port(),
-                Optional.of(new Credentials("user", new Secret("password"), false)));
+        return this.upstream("up.test:" + this.registry.port(), USER);
     }
 
     private static Mirrors mirrors(final Upstream... upstreams) throws GeneralSecurityException, IOException {
@@ -196,12 +197,12 @@ class TokenServiceTest {
     }
 
     @Test
-    void keepsTheQueryOfTheRealmAndNamesNoServiceUnasked() throws IOException, GeneralSecurityException {
-        this.withoutToken = this.challenge(this.realm() + "?account=a%20b");
+    void namesNoServiceUnasked() throws IOException, GeneralSecurityException {
+        this.withoutToken = this.challenge(this.realm());
 
         assertEquals("200 content", this.read(this.upstream()));
 
-        assertEquals("/token?account=a%20b&scope=repository%3Alibrary%2Fapp%3Apull",
+        assertEquals("/token?scope=repository%3Alibrary%2Fapp%3Apull",
                 TestUpstream.requested(this.tokens.requests().getFirst()));
     }
 
@@ -275,6 +276,22 @@ class TokenServiceTest {
         assertEquals(0, this.tokens.connections());
     }
 
+    /** A service spread over many lines, which the cache would keep as long as its token. */
+    @Test
+    void refusesChallengeLargerThanAllowed() {
+        final var fields = new ArrayList<>(Collections.nCopies(90, "WWW-Authenticate: " + "s".repeat(8100)));
+        fields.addFirst("WWW-Authenticate: Bearer realm=\"" + this.realm() + "\",service=\"");
+        fields.add("WWW-Authenticate: \"");
+        fields.add("Content-Length: 0");
+        this.withoutToken = response(401, "", fields.toArray(String[]::new));
+
+        this.assertFails(IOException.class,
+                "up.test:" + this.registry.port() + ": a WWW-Authenticate field larger than allowed");
+
+        assertEquals(1, this.registry.requests().size());
+        assertEquals(0, this.tokens.connections());
+    }
+
     @Test
     void endsAtSecondRefusal() throws IOException, GeneralSecurityException {
         this.withToken = this.withoutToken;
@@ -312,19 +329,20 @@ class TokenServiceTest {
     /** No connection to the realm, and so no login, whether the mirror's client could reach it or not. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-            https://evil.test:AUTH/token       | evil.test:AUTH: a host that is not allowed
-            https://auth.test:1/token          | auth.test:1: a host that is not allowed
-            https://auth.test/token            | auth.test:443: a host that is not allowed
-            https://auth.test.:AUTH/token      | auth.test.:AUTH: a host that is not allowed
-            https://cdn.test:CDN/token         | cdn.test:CDN: a host that is not allowed
-            https://up.test:REGISTRY/token     | up.test:REGISTRY: a host that is not allowed
+            https://evil.test:AUTH/token       | evil.test:AUTH: a token realm at another host than tokenHost
+            https://auth.test:1/token          | auth.test:1: a token realm at another host than tokenHost
+            https://auth.test/token            | auth.test:443: a token realm at another host than tokenHost
+            https://auth.test.:AUTH/token      | auth.test.:AUTH: a token realm at another host than tokenHost
+            https://cdn.test:CDN/token         | cdn.test:CDN: a token realm at another host than tokenHost
+            https://up.test:REGISTRY/token     | up.test:REGISTRY: a token realm at another host than tokenHost
             http://auth.test:AUTH/token        | auth.test:AUTH: not https
             https://u:p@auth.test:AUTH/token   | auth.test:AUTH: a login in the URL
-            https://auth.test:AUTH/token#here  | auth.test: a token realm with a fragment or a character outside ASCII
-            https://auth.test:AUTH/tök         | auth.test: a token realm with a fragment or a character outside ASCII
+            https://auth.test:AUTH/token#here  | auth.test:AUTH: a token realm with a query or a fragment
+            https://auth.test:AUTH/token?a=b   | auth.test:AUTH: a token realm with a query or a fragment
+            https://auth.test:AUTH/token?      | auth.test:AUTH: a token realm with a query or a fragment
             /token                             | a URL without a host
             https:token                        | a URL without a host
-            https://auth.test:AUTH/to ken      | a token realm that is no URL
+            https://auth.test:AUTH/to ken      | auth.test:AUTH: a token realm that is no URL
             ''                                 | a URL without a host
             """)
     void refusesRealmAndConnectsNowhere(final String realm, final String message) {
@@ -332,6 +350,20 @@ class TokenServiceTest {
 
         this.assertFails(FetchDeniedException.class, this.withPorts(message));
 
+        this.assertConnectedToTheRegistryAlone();
+    }
+
+    /** As for a redirect: the realm is not refused, it cannot be sent as it is. */
+    @Test
+    void failsAtRealmWithCharacterOutsideAscii() {
+        this.withoutToken = this.challenge(this.withPorts("https://auth.test:AUTH/tök"));
+
+        this.assertFails(IOException.class, this.tokenHost() + ": a URL with a character outside ASCII");
+
+        this.assertConnectedToTheRegistryAlone();
+    }
+
+    private void assertConnectedToTheRegistryAlone() {
         assertEquals(1, this.registry.requests().size());
         assertEquals(1, this.registry.connections());
         assertEquals(0, this.tokens.connections());
@@ -349,8 +381,10 @@ class TokenServiceTest {
     void refusesRealmAtAllowedHostAlsoWithTheTokenServiceAtTheRegistry() {
         this.withoutToken = this.challenge(this.cdn.url("cdn.test", "/token").toString());
 
-        assertThrows(FetchDeniedException.class, () -> this.read(this.sharing()));
+        final var failure = assertThrows(FetchDeniedException.class, () -> this.read(this.sharing()));
 
+        assertEquals("cdn.test:" + this.cdn.port() + ": a token realm at another host than tokenHost",
+                failure.getMessage());
         assertEquals(1, this.registry.requests().size());
         assertEquals(0, this.cdn.connections());
     }
@@ -537,6 +571,24 @@ class TokenServiceTest {
         assertEquals(2, this.tokens.requests().size());
     }
 
+    /** Such an answer to a cached token is handed on, and the token stays. */
+    @ParameterizedTest
+    @ValueSource(ints = { 401, 403 })
+    void keepsTheCachedTokenAtAnswerThatAsksForNone(final int status) throws IOException, GeneralSecurityException {
+        try (var mirrors = mirrors(this.upstream())) {
+            mirrors.ask(READ);
+            this.withToken = status(status);
+            assertEquals(status + " ", mirrors.ask(READ));
+            this.withToken = file("content");
+
+            assertEquals("200 content", mirrors.ask(READ));
+        }
+
+        assertEquals(4, this.registry.requests().size());
+        assertTrue(this.registry.requests().stream().skip(1).allMatch(head -> head.contains(TOKEN)));
+        assertEquals(1, this.tokens.requests().size());
+    }
+
     private static void await(final CountDownLatch latch) {
         try {
             latch.await();
@@ -561,8 +613,7 @@ class TokenServiceTest {
         })).limit(2).toList();
         final var threads = reads.stream().map(Thread.ofVirtual()::start).toList();
         while (threads.stream().flatMap(thread -> Stream.of(thread.getStackTrace()))
-                .noneMatch(frame -> FutureTask.class.getName().equals(frame.getClassName())
-                        && "awaitDone".equals(frame.getMethodName()))) {
+                .noneMatch(TokenCacheTest::waitsForFetch)) {
             LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
         }
         release.countDown();
