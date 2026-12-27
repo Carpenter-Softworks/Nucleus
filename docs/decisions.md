@@ -1431,6 +1431,12 @@ one of the usual ways. All of them count the bytes, for an archive and for GZIP
 both as they arrive and unpacked, over all entries. They read a stream, except
 `GzipUnpacker`, which is handed the bytes
 ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
+The package also writes: `RewrittenXml` a document with changes, and
+`PackedEntry` an archive with one entry. Both are read as streams, have a limit
+on what they give out, and pass the exceptions of their source on unchanged. So
+do the readers: the JDK's XML reader wraps an exception of its stream in one of
+its own, and both it and the ZIP reader take an `EOFException` for the end of
+their input in places.
 The other limits are nesting, the length of names, numbers and strings,
 attributes per element, different names per XML document, the size of a single
 XML item such as an attribute or a comment, and entries per archive. The values
@@ -1478,6 +1484,8 @@ Rejected:
   be 79 MB.
 - **Jackson's check for duplicate names.** It keeps every name of an object: 1.3
   GB for 15 million of them.
+- **The JDK's `XMLStreamWriter`.** It leaves tabs and line breaks in attribute
+  values as they are, and the next parser reads them as spaces.
 
 Consequences: a document that outgrows a limit cannot be served until a release
 raises it. A refusal can come after content was handed out, so an adapter uses
@@ -1490,7 +1498,9 @@ The directory at the end of a ZIP is not compared with the entries. An archive
 that is cut off or damaged after an entry looks complete, and entries that only
 the directory names are not seen, while a client may find them. A digest from
 the same upstream does not catch that, so an adapter that acts on an archive's
-content must not pass the original on as checked.
+content must not pass the original on as checked. `UnpackedEntry` and
+`PackedEntry` are for that: the adapter reads one entry and passes on an archive
+of its own.
 
 A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
@@ -1519,8 +1529,9 @@ method that a later `JsonParserDelegate` declares; the log still withholds their
 messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
 fails for such a method.
 
-Metadata compressed with XZ has no reader yet
-([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
+XZ has no reader: the JDK has none, and every repository measured on 2026-12-27
+that offers XZ also offers the same document as a JAR
+([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). GZIP has
 one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
 single member without optional header fields. The fence does not see every way
 around it: `Properties.loadFromXML`, for example, passes.
