@@ -20,8 +20,11 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  *
  * <p>
  * It is read as p2 reads it: values are trimmed, and of two equal names of a property the later wins.
+ *
+ * @param properties
+ *            of the artifact, by name
  */
-record ListedArtifact(Map<String, String> properties) {
+public record ListedArtifact(Map<String, String> properties) {
 
     /** The checksums by name, the preferred first. All that the first group with any of them names count. */
     private static final List<Map<String, DigestAlgorithm>> PREFERENCE = List.of(
@@ -30,7 +33,8 @@ record ListedArtifact(Map<String, String> properties) {
             Map.of("download.checksum.sha-1", DigestAlgorithm.SHA1),
             Map.of("download.checksum.md5", DigestAlgorithm.MD5), Map.of("download.md5", DigestAlgorithm.MD5));
 
-    ListedArtifact {
+    /** Copies the properties. */
+    public ListedArtifact {
         properties = Map.copyOf(properties);
     }
 

@@ -352,7 +352,7 @@ public final class FillResponder {
     @FunctionalInterface
     public interface ContentReading<T> {
 
-        /** Makes something of the content, which may end before the reading does. */
+        /** Makes something of the content. It may end before the content does, and may close it. */
         T read(InputStream content) throws IOException;
     }
 
