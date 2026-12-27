@@ -311,7 +311,7 @@ Consequences: framework wiring, REST endpoints and database access live in
 ## ADR-10: The threading model, blocking code on virtual threads
 
 **Status:** Accepted
-**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25)
+**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25, 2026-12-27)
 
 Context: the core mechanism is one upstream download that fills the cache
 while several clients read the growing file, each at its own pace, and the
@@ -329,7 +329,8 @@ virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
 because only its `addEndHandler` tells beside other users of the response that
 it is over, which is how a client that left is noticed. A filter may also pass
 the request path it checked to the endpoint in it, and the endpoint may read the
-client's address from it. Code defines no routes.
+client's address from it, and for the web UI's listing the query parameter
+`after`. Code defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
