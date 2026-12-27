@@ -2118,6 +2118,12 @@ Decision:
   elsewhere, past the cache, the deny rules
   ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)) and
   the log.
+- **A manifest that embeds content** is refused too: one with a member `data`,
+  at any depth and in any case, whose value is not the string `e30=`, the Base64
+  of the empty object that artifacts without a configuration carry. By their
+  sources, containerd and crane take what a descriptor embeds there without a
+  request. An index could so carry a manifest with `urls`, or one that
+  `deniedDigests` names, and nucleus would see a string.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
@@ -2148,6 +2154,10 @@ Rejected:
   on top of `/v2/` are refused.
 - **Passing a manifest with external URLs on**, or fetching those layers through
   nucleus. Clients ask such a URL themselves.
+- **Decoding embedded content and checking it** like a manifest of its own, or
+  only documenting it. The first refuses fewer images, for documents within
+  documents that need limits and digest rules of their own; the second leaves a
+  way past the deny rules open that no log shows.
 - **The referrers API as content that can change.** Its answer can come in
   pages, of which only the first would be cached. Nor an empty list: it would
   call a signed image unsigned.
@@ -2179,18 +2189,19 @@ read before it is refused, and is a 502 instead of a 403 if it would not be
 served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
-some Windows base images are understood to have. A member named `urls` refuses a
-manifest wherever it is, also inside an annotation. The `mediaType` in a
-document is not compared with its content type; by digest, a wrong type stays
-until the entry is evicted or deleted. A manifest above 1 MiB is not served,
-though the specification expects registries to take pushes of at least 4 MB. A
-rule in `deniedPaths` for an image also covers the images whose names begin with
-it and a slash. The first-use history grows by a row for each name and digest,
-and clients choose the names: on 2026-12-27 `quay.io`, `mcr.microsoft.com` and
-`registry.k8s.io` did not answer a made-up name with a blob that they have, and
-no other registry was asked. The name follows the upstream's URL and `v2/`
-directly, so where a registry's images lie below a path after its own `/v2/`,
-clients write that path into the image name.
+some Windows base images are understood to have, and every image that embeds
+more than an empty object. How many do was not counted. A member named `urls` or
+`data` refuses a manifest wherever it is, also inside an annotation. The
+`mediaType` in a document is not compared with its content type; by digest, a
+wrong type stays until the entry is evicted or deleted. A manifest above 1 MiB
+is not served, though the specification expects registries to take pushes of at
+least 4 MB. A rule in `deniedPaths` for an image also covers the images whose
+names begin with it and a slash. The first-use history grows by a row for each
+name and digest, and clients choose the names: on 2026-12-27 `quay.io`,
+`mcr.microsoft.com` and `registry.k8s.io` did not answer a made-up name with a
+blob that they have, and no other registry was asked. The name follows the
+upstream's URL and `v2/` directly, so where a registry's images lie below a path
+after its own `/v2/`, clients write that path into the image name.
 
 A tag whose new manifest is refused, also one from a later mirror, gets a 502
 while the old one is still stored, as for all content that can change

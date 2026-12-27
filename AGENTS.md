@@ -182,7 +182,8 @@ its reader there, with a limit on the unpacked bytes and tests at each limit; a
 writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
 byte for byte. Maven's metadata is read only to see that it is whole, and an
-image's manifest also to see that it names no external URL. Use nothing from a
+image's manifest also to see that it has no member `urls` and embeds no content
+in a member `data`, which a client would use past the cache. Use nothing from a
 document or an archive until its end was reached without an exception.
 `Parsers.xml` returns only after the end of the document and refuses one only
 with a `RefusedDocumentException`, which names the reason and is logged as a

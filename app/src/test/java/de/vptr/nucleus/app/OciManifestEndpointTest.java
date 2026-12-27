@@ -117,7 +117,8 @@ class OciManifestEndpointTest extends RepositoryTests {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = { "application/json | {}", "text/html | <html><body>Sign in</body></html>",
             "application/vnd.oci.image.manifest.v1+json | {\"schemaVersion\":2}<html></html>",
-            "application/vnd.oci.image.manifest.v1+json | {\"layers\":[{\"urls\":[\"https://example.org/l\"]}]}" })
+            "application/vnd.oci.image.manifest.v1+json | {\"layers\":[{\"urls\":[\"https://example.org/l\"]}]}",
+            "application/vnd.oci.image.index.v1+json | {\"manifests\":[{\"size\":2,\"data\":\"W10=\"}]}" })
     void refusesWhatIsNoManifest(final String type, final String document) throws IOException, SQLException {
         final var path = image() + "/manifests/latest";
         this.upstream.publish("/oci-root/v2/" + path, document.getBytes(US_ASCII), type);

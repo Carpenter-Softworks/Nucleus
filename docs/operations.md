@@ -507,10 +507,15 @@ nucleus serves manifests, by tag and by digest, and blobs:
   Signatures that are attached as the tag `sha256-<hex>` are served like any
   tag.
 - **Some manifests are refused** with a 502, and the log line names the reason:
-  one that names external URLs for its content ("a manifest that names external
-  URLs"), one of the old schema 1 ("not the media type of a manifest"), one that
-  is not one JSON object ("not a manifest that is one JSON object"), and one
-  [above 1 MiB](#when-a-file-is-larger-than-allowed).
+  one that names external URLs for its content (`a manifest with a member
+  "urls"`), one that carries other content inside itself (`a manifest with
+  content in a member "data"`), one of the old schema 1 (`not the media type of
+  a manifest`), one that is not one JSON object that nucleus can read (`not a
+  manifest that is one JSON object`), and one [above 1
+  MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
+  two name or carry past nucleus, its deny rules and its log. Embedded content
+  is refused also where it is harmless, unless it is the empty object `{}`, and
+  no setting lets it through.
 
 **Only a registry that serves the image without a token works now.** On
 2026-12-27, `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did that for

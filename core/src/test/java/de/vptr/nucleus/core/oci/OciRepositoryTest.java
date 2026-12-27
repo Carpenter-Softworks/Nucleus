@@ -219,8 +219,10 @@ class OciRepositoryTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = { "{}{} | not a manifest that is one JSON object",
-            "{\"urls\":[]} | a manifest that names external URLs" })
+    @CsvSource(delimiter = '|',
+            value = { "{}{} | not a manifest that is one JSON object",
+                    "{\"urls\":[]} | a manifest with a member \"urls\"",
+                    "{\"data\":\"W10=\"} | a manifest with content in a member \"data\"" })
     void refusesDocumentThatIsNoServedManifest(final String document, final String reason) throws Exception {
         try (var server = serving(Map.of(TAG_PATH, typed(document, MANIFEST_TYPE)));
                 var repository = repository(server)) {

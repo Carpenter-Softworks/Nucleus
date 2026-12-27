@@ -12,13 +12,19 @@ import de.vptr.nucleus.core.parse.Parsers;
 
 /**
  * What a manifest has to be to be served: one JSON object, followed by nothing, without a member named {@code urls} at
- * any depth. A client fetches a layer with such a member from where it says, past the cache, and the clients' JSON
- * library matches the names of members without regard to case. Nothing else of the document is looked at.
+ * any depth, and without one named {@code data} that holds more than an empty object. A client fetches a layer with
+ * {@code urls} from where they say, past the cache, and takes what {@code data} embeds without asking for it, so that
+ * neither this check nor a deny rule sees it. The clients' JSON library matches the names of members without regard to
+ * case. Nothing else of the document is looked at.
  */
 final class ManifestDocument {
 
     /** As {@code equalsIgnoreCase} compares, so that a long s (U+017F) counts as an s. */
     private static final Pattern URLS = Pattern.compile("urls", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern DATA = Pattern.compile("data", Pattern.CASE_INSENSITIVE);
+
+    /** The Base64 of {@code {}}, which artifacts without a configuration embed as theirs. */
+    private static final String EMPTY_OBJECT = "e30=";
 
     private ManifestDocument() {
     }
@@ -39,8 +45,14 @@ final class ManifestDocument {
     private static Optional<String> refusal(final JsonParser parser) throws IOException {
         Parsers.requireObject(parser.nextToken());
         while (!parser.getParsingContext().inRoot()) {
-            if (parser.nextToken() == JsonToken.FIELD_NAME && URLS.matcher(parser.currentName()).matches()) {
-                return Optional.of("a manifest that names external URLs");
+            if (parser.nextToken() == JsonToken.FIELD_NAME) {
+                final var name = parser.currentName();
+                if (URLS.matcher(name).matches()) {
+                    return Optional.of("a manifest with a member \"urls\"");
+                }
+                if (DATA.matcher(name).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
+                    return Optional.of("a manifest with content in a member \"data\"");
+                }
             }
         }
         Parsers.requireEnd(parser);
