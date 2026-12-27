@@ -15,6 +15,7 @@ import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
 import de.vptr.nucleus.app.oci.OciRepositories;
+import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
@@ -31,6 +32,10 @@ import io.vertx.ext.web.RoutingContext;
  * <p>
  * On a host with an OCI repository, {@code /v2/} is answered to everyone, as a registry does that needs no login. That
  * answer names no repository and therefore asks no {@link AccessCheck}.
+ *
+ * <p>
+ * It is also the one endpoint of the web UI: a request for the UI's host goes to {@link UiPages} before any repository
+ * is looked for (ADR-37).
  */
 @Path("")
 public class RepositoryEndpoint {
@@ -45,12 +50,13 @@ public class RepositoryEndpoint {
     private final NvdRepositories nvdRepositories;
     private final OciRepositories ociRepositories;
     private final FillResponder responder;
+    private final UiPages ui;
 
-    /** Serves the repositories of the configuration. */
+    /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final OciRepositories ociRepositories,
-            final FillResponder responder) {
+            final NvdRepositories nvdRepositories, final OciRepositories ociRepositories, final FillResponder responder,
+            final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
@@ -58,12 +64,14 @@ public class RepositoryEndpoint {
         this.nvdRepositories = nvdRepositories;
         this.ociRepositories = ociRepositories;
         this.responder = responder;
+        this.ui = ui;
     }
 
     /**
-     * Sends the file, or the checksum that it stands for, or a 404 if the request names none that nucleus serves. A
-     * request that may not read the repository it names is refused before the file is looked at. The {@code /v2/} of a
-     * host with an OCI repository names no file, see above.
+     * Sends the file, or the checksum that it stands for, or an empty 404 if the request names none that nucleus
+     * serves. A request that may not read the repository it names is refused before the file is looked at. A request
+     * for the UI's host gets what {@link UiPages} answers. The {@code /v2/} of a host with an OCI repository names no
+     * file, see above.
      */
     // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET
@@ -74,6 +82,10 @@ public class RepositoryEndpoint {
         // Not host(), which would let a client with a made-up address choose whose share it uses.
         final var address = Objects.requireNonNullElse(context.request().remoteAddress().hostAddress(), "unknown");
         final var hosts = headers.getRequestHeader(HttpHeaders.HOST);
+        if (this.config.isUi(hosts)) {
+            this.ui.answer(context, headers, path, address);
+            return;
+        }
         if ("/v2/".equals(path) && !this.config.ociOn(hosts).isEmpty()) {
             context.response().putHeader("Docker-Distribution-API-Version", "registry/2.0");
             FillResponder.answer(context, Status.OK, Optional.of("{}"));

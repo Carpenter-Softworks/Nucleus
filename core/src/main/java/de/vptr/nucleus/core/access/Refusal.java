@@ -3,8 +3,8 @@ package de.vptr.nucleus.core.access;
 import java.util.Optional;
 
 /**
- * That a request may not read the repository. {@code status} is the HTTP status to answer with. {@code reason} is for
- * the log, not for the client, and holds nothing that the client sent.
+ * That a request may not read the repository or see the UI. {@code status} is the HTTP status to answer with.
+ * {@code reason} is for the log, not for the client, and holds nothing that the client sent.
  */
-public record Refusal(int status, Optional<String> reason) implements Access {
+public record Refusal(int status, Optional<String> reason) implements Access, UiAccess {
 }

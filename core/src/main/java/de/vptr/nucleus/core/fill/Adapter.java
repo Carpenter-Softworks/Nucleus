@@ -4,10 +4,12 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.List;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.MirrorHealth;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 
@@ -58,6 +60,19 @@ public abstract class Adapter implements Closeable {
     /** Puts the question to the mirrors in order, as {@link Mirrors#ask} does. */
     protected final <T> T ask(final Mirrors.Question<T> question) throws IOException {
         return this.mirrors.ask(question);
+    }
+
+    /**
+     * What content of the repository is cached under, as {@link Mirrors#identity} gives it. It is for looking into the
+     * index and is never shown.
+     */
+    public final String upstream() {
+        return this.mirrors.identity();
+    }
+
+    /** The health of the repository's mirrors, as {@link Mirrors#health} does. */
+    public final List<MirrorHealth> health() {
+        return this.mirrors.health();
     }
 
     /** Closes every mirror's client, with the answers that are still open. */

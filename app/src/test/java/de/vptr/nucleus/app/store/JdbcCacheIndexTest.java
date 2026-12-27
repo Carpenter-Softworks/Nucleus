@@ -52,7 +52,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.core.digest.Digest;
-import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.CacheIndex;
@@ -98,12 +97,13 @@ class JdbcCacheIndexTest {
     @EnumSource(Verification.class)
     void publishedEntryIsFoundUnderItsKeyOnly(final Verification verification) throws Exception {
         assertEquals(Optional.empty(), this.index.find(this.key));
-        final var entry = new CacheEntry(randomSha256(), Long.MAX_VALUE, verification, Optional.empty(), FETCHED);
+        final var entry =
+                new CacheEntry(IndexTables.randomSha256(), Long.MAX_VALUE, verification, Optional.empty(), FETCHED);
         this.index.publish(this.key, entry);
         assertEquals(Optional.of(entry), this.index.find(this.key));
         assertEquals(Optional.empty(), this.index.find(this.sameKeyElsewhere));
         assertEquals(Optional.empty(), this.index.find(this.otherPath));
-        final var other = new CacheEntry(randomSha256(), 1, verification, Optional.empty(), FETCHED);
+        final var other = new CacheEntry(IndexTables.randomSha256(), 1, verification, Optional.empty(), FETCHED);
         this.index.publish(this.otherPath, other);
         assertEquals(Optional.of(entry), this.index.find(this.key));
         assertEquals(Optional.of(other), this.index.find(this.otherPath));
@@ -111,10 +111,12 @@ class JdbcCacheIndexTest {
 
     @Test
     void publishingAgainReplacesTheEntry() throws Exception {
-        final var shared = new CacheEntry(randomSha256(), 0, Verification.UNVERIFIED, Optional.empty(), FETCHED);
+        final var shared =
+                new CacheEntry(IndexTables.randomSha256(), 0, Verification.UNVERIFIED, Optional.empty(), FETCHED);
         this.index.publish(this.key, shared);
         this.index.publish(this.sameKeyElsewhere, shared);
-        final var replacement = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var replacement =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         this.index.publish(this.key, replacement);
         assertEquals(Optional.of(replacement), this.index.find(this.key));
         assertEquals(Optional.of(shared), this.index.find(this.sameKeyElsewhere));
@@ -122,7 +124,7 @@ class JdbcCacheIndexTest {
 
     @Test
     void contentTypeIsKeptPerEntry() throws Exception {
-        final var sha256 = randomSha256();
+        final var sha256 = IndexTables.randomSha256();
         final var jar = entryOfType(sha256, Optional.of("application/java-archive"));
         final var zip = entryOfType(sha256, Optional.of("application/zip"));
         this.index.publish(this.key, jar);
@@ -133,7 +135,7 @@ class JdbcCacheIndexTest {
 
     @Test
     void publishingAgainReplacesTheContentType() throws Exception {
-        final var sha256 = randomSha256();
+        final var sha256 = IndexTables.randomSha256();
         for (final var type : List.of(Optional.of("text/plain"), Optional.of("text/xml"), Optional.<String>empty())) {
             final var entry = entryOfType(sha256, type);
             this.index.publish(this.key, entry);
@@ -143,7 +145,7 @@ class JdbcCacheIndexTest {
 
     @Test
     void publishingAgainRenewsTheTime() throws Exception {
-        final var sha256 = randomSha256();
+        final var sha256 = IndexTables.randomSha256();
         for (final var fetchedAt : List.of(FETCHED, FETCHED.plusSeconds(60))) {
             final var entry = new CacheEntry(sha256, 1, Verification.VERIFIED, Optional.empty(), fetchedAt);
             this.index.publish(this.key, entry);
@@ -153,14 +155,14 @@ class JdbcCacheIndexTest {
 
     @Test
     void forgettingRemovesOneEntryAndNothingElse() throws Exception {
-        final var entry = entryOfType(randomSha256(), Optional.empty());
+        final var entry = entryOfType(IndexTables.randomSha256(), Optional.empty());
         this.index.claimFirstUse(this.key, entry.sha256());
         this.index.publish(this.key, entry);
         this.index.publish(this.otherPath, entry);
         this.index.forget(this.key);
         assertEquals(Optional.empty(), this.index.find(this.key));
         assertEquals(Optional.of(entry), this.index.find(this.otherPath));
-        assertEquals(entry.sha256(), this.index.claimFirstUse(this.key, randomSha256()));
+        assertEquals(entry.sha256(), this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
         this.index.forget(this.otherPath);
         // The blob's row stayed, so that its file is found.
         assertEquals(Set.of(entry.sha256()), this.index.collect());
@@ -170,7 +172,8 @@ class JdbcCacheIndexTest {
     /** A row written without the columns that may be null or have a default. */
     @Test
     void entryWithoutContentTypeIsFound() throws Exception {
-        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), Instant.EPOCH);
+        final var entry =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), Instant.EPOCH);
         final var hex = entry.sha256().hex();
         assertEquals(1, this.update("INSERT INTO blob (sha256, size) VALUES (?, 1)", hex));
         assertEquals(1, this.update("""
@@ -184,7 +187,7 @@ class JdbcCacheIndexTest {
     @ParameterizedTest
     @MethodSource
     void unusableContentTypeIsRefused(final String type) throws Exception {
-        final var hex = randomSha256().hex();
+        final var hex = IndexTables.randomSha256().hex();
         assertEquals(1, this.update("INSERT INTO blob (sha256, size) VALUES (?, 1)", hex));
         final var refused = assertThrows(SQLException.class, () -> this.update("""
                 INSERT INTO cache_entry (sha256, repository, upstream, path, verification, content_type)
@@ -202,7 +205,7 @@ class JdbcCacheIndexTest {
     @Test
     void usableContentTypeIsKept() throws Exception {
         for (final var type : List.of("a".repeat(255), "text/plain; charset=utf-8")) {
-            final var entry = entryOfType(randomSha256(), Optional.of(type));
+            final var entry = entryOfType(IndexTables.randomSha256(), Optional.of(type));
             this.index.publish(this.key, entry);
             assertEquals(Optional.of(entry), this.index.find(this.key));
         }
@@ -210,18 +213,18 @@ class JdbcCacheIndexTest {
 
     @Test
     void firstClaimStaysOnRecord() throws Exception {
-        final var first = randomSha256();
+        final var first = IndexTables.randomSha256();
         assertEquals(first, this.index.claimFirstUse(this.key, first));
         assertEquals(first, this.index.claimFirstUse(this.key, first));
-        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
-        final var other = randomSha256();
+        assertEquals(first, this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
+        final var other = IndexTables.randomSha256();
         assertEquals(other, this.index.claimFirstUse(this.otherPath, other));
-        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+        assertEquals(first, this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
     }
 
     @RepeatedTest(20)
     void racingClaimsAgreeOnOneDigest() throws Exception {
-        final var digests = List.of(randomSha256(), randomSha256());
+        final var digests = List.of(IndexTables.randomSha256(), IndexTables.randomSha256());
         final var start = new CyclicBarrier(digests.size());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var claims = digests.stream().map(digest -> executor.submit(() -> {
@@ -236,7 +239,8 @@ class JdbcCacheIndexTest {
 
     @RepeatedTest(20)
     void racingPublicationsOfNewContentAllSucceed() throws Exception {
-        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var entry =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         final var keys = IntStream.range(0, RACERS)
                 .mapToObj(i -> new ResourceKey(this.repository, "first upstream", "racer/" + i)).toList();
         this.publishTogether(keys, Collections.nCopies(RACERS, entry));
@@ -247,8 +251,8 @@ class JdbcCacheIndexTest {
 
     @RepeatedTest(20)
     void racingPublicationsUnderOneKeyLeaveOneOfThem() throws Exception {
-        final var entries = Stream
-                .generate(() -> new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED))
+        final var entries = Stream.generate(
+                () -> new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED))
                 .limit(RACERS).toList();
         this.publishTogether(Collections.nCopies(RACERS, this.key), entries);
         assertTrue(entries.contains(this.index.find(this.key).orElseThrow()));
@@ -259,7 +263,8 @@ class JdbcCacheIndexTest {
     void longestKeyIsIndexed() throws Exception {
         final var longest =
                 new ResourceKey(this.repository, randomText(1000), randomText(1000 - this.repository.length()));
-        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var entry =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         assertEquals(entry.sha256(), this.index.claimFirstUse(longest, entry.sha256()));
         this.index.publish(longest, entry);
         assertEquals(Optional.of(entry), this.index.find(longest));
@@ -267,32 +272,32 @@ class JdbcCacheIndexTest {
 
     @Test
     void claimOutlivesTheCallersRollback() throws Exception {
-        final var first = randomSha256();
+        final var first = IndexTables.randomSha256();
         QuarkusTransaction.begin();
         try {
             this.index.claimFirstUse(this.key, first);
         } finally {
             QuarkusTransaction.rollback();
         }
-        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+        assertEquals(first, this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
     }
 
     @Test
     void claimOutlivesEntryAndBlob() throws Exception {
-        final var first = randomSha256();
+        final var first = IndexTables.randomSha256();
         this.index.claimFirstUse(this.key, first);
         this.index.publish(this.key, new CacheEntry(first, 1, Verification.VERIFIED, Optional.empty(), FETCHED));
         assertEquals(1, this.update("DELETE FROM cache_entry WHERE sha256 = ?", first.hex()));
         assertEquals(1, this.update("DELETE FROM blob WHERE sha256 = ?", first.hex()));
         assertEquals(Optional.empty(), this.index.find(this.key));
-        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+        assertEquals(first, this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
     }
 
     @Test
     void upstreamsShareOneHistoryRow() throws Exception {
-        final var first = randomSha256();
+        final var first = IndexTables.randomSha256();
         this.index.claimFirstUse(this.key, first);
-        assertEquals(first, this.index.claimFirstUse(this.sameKeyElsewhere, randomSha256()));
+        assertEquals(first, this.index.claimFirstUse(this.sameKeyElsewhere, IndexTables.randomSha256()));
         assertEquals(1, this.update("DELETE FROM first_use WHERE upstream = 'first upstream' AND repository = ?",
                 this.repository));
         assertEquals(0, this.update("DELETE FROM first_use WHERE repository = ?", this.repository));
@@ -313,9 +318,12 @@ class JdbcCacheIndexTest {
 
     @Test
     void contentsListWhatWasUnusedForLongestFirst() throws Exception {
-        final var oldest = new CacheEntry(randomSha256(), 3, Verification.VERIFIED, Optional.empty(), FETCHED);
-        final var newest = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
-        final var middle = new CacheEntry(randomSha256(), 2, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var oldest =
+                new CacheEntry(IndexTables.randomSha256(), 3, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var newest =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var middle =
+                new CacheEntry(IndexTables.randomSha256(), 2, Verification.VERIFIED, Optional.empty(), FETCHED);
         this.index.publish(this.key, newest);
         this.index.publish(this.sameKeyElsewhere, oldest);
         this.index.publish(this.otherPath, middle);
@@ -336,8 +344,9 @@ class JdbcCacheIndexTest {
 
     @Test
     void sharedContentIsListedOncePerScope() throws Exception {
-        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
-        final var own = new CacheEntry(randomSha256(), 2, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var shared =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var own = new CacheEntry(IndexTables.randomSha256(), 2, Verification.VERIFIED, Optional.empty(), FETCHED);
         final var elsewhere = this.otherRepository();
         this.index.publish(this.key, shared);
         this.index.publish(this.otherPath, own);
@@ -358,8 +367,10 @@ class JdbcCacheIndexTest {
 
     @Test
     void dropKeepsToItsRepository() throws Exception {
-        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
-        final var other = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var shared =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var other =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         final var elsewhere = this.otherRepository();
         this.index.publish(this.key, shared);
         this.index.publish(this.sameKeyElsewhere, shared);
@@ -379,8 +390,10 @@ class JdbcCacheIndexTest {
 
     @Test
     void collectReturnsOnlyWhatNoEntryRefersTo() throws Exception {
-        final var replaced = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
-        final var shared = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var replaced =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var shared =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         this.index.publish(this.key, replaced);
         this.index.publish(this.otherPath, shared);
         this.index.publish(this.sameKeyElsewhere, shared);
@@ -393,12 +406,12 @@ class JdbcCacheIndexTest {
 
     @Test
     void historySurvivesDropAndCollect() throws Exception {
-        final var first = randomSha256();
+        final var first = IndexTables.randomSha256();
         this.index.claimFirstUse(this.key, first);
         this.index.publish(this.key, new CacheEntry(first, 1, Verification.VERIFIED, Optional.empty(), FETCHED));
         this.index.drop(Optional.empty(), Set.of(first));
         assertEquals(Set.of(first), this.index.collect());
-        assertEquals(first, this.index.claimFirstUse(this.key, randomSha256()));
+        assertEquals(first, this.index.claimFirstUse(this.key, IndexTables.randomSha256()));
     }
 
     /**
@@ -412,9 +425,9 @@ class JdbcCacheIndexTest {
         try (var pool = pool("SET search_path TO " + schema)) {
             final var fresh = new JdbcCacheIndex(pool);
             assertTrue(fresh.isBlank());
-            fresh.claimFirstUse(this.key, randomSha256());
+            fresh.claimFirstUse(this.key, IndexTables.randomSha256());
             fresh.publish(this.key,
-                    new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED));
+                    new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED));
             assertTrue(fresh.isBlank());
             fresh.recordOpening();
             assertFalse(fresh.isBlank());
@@ -430,7 +443,7 @@ class JdbcCacheIndexTest {
     void entryFromBeforeTheTimeWasRecordedCountsAsFetchedIn1970() throws Exception {
         final var schema = newSchema();
         Flyway.configure().dataSource(this.dataSource).schemas(schema).target("1").load().migrate();
-        final var sha256 = randomSha256();
+        final var sha256 = IndexTables.randomSha256();
         assertEquals(1, this.update("INSERT INTO " + schema + ".blob (sha256, size) VALUES (?, 1)", sha256.hex()));
         assertEquals(1,
                 this.update(
@@ -449,8 +462,9 @@ class JdbcCacheIndexTest {
     void migrationsCanRunTwice() throws Exception {
         final var schema = newSchema();
         final var flyway = this.migrate(schema);
-        final var first = randomSha256();
-        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.of("text/plain"), FETCHED);
+        final var first = IndexTables.randomSha256();
+        final var entry = new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED,
+                Optional.of("text/plain"), FETCHED);
         try (var pool = pool("SET search_path TO " + schema)) {
             final var own = new JdbcCacheIndex(pool);
             own.claimFirstUse(this.key, first);
@@ -458,7 +472,7 @@ class JdbcCacheIndexTest {
             own.recordOpening();
             assertTrue(this.update("DELETE FROM " + schema + ".flyway_schema_history WHERE version IS NOT NULL") > 0);
             assertTrue(flyway.migrate().migrationsExecuted > 0);
-            assertEquals(first, own.claimFirstUse(this.key, randomSha256()));
+            assertEquals(first, own.claimFirstUse(this.key, IndexTables.randomSha256()));
             assertEquals(Optional.of(entry), own.find(this.key));
             assertFalse(own.isBlank());
             assertEquals(0, flyway.migrate().migrationsExecuted);
@@ -507,7 +521,7 @@ class JdbcCacheIndexTest {
                     outcome.completeExceptionally(e);
                 }
             });
-            this.awaitWaitingStatement();
+            IndexTables.awaitWaitingStatements(this.dataSource, 1);
             lookup.interrupt();
             assertTrue(lookup.join(Duration.ofSeconds(3)));
             final var failure = assertThrows(ExecutionException.class, outcome::get);
@@ -545,7 +559,7 @@ class JdbcCacheIndexTest {
     @Test
     void accessIsRecordedAtMostOncePerHour() throws Exception {
         this.index.publish(this.key,
-                new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED));
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED));
         this.accessedAgo(this.key, "59 minutes");
         final var recent = this.accessedAt(this.key);
         this.index.find(this.key);
@@ -561,7 +575,8 @@ class JdbcCacheIndexTest {
 
     @Test
     void hitIsServedAlthoughItsAccessCannotBeRecorded() throws Exception {
-        final var entry = new CacheEntry(randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        final var entry =
+                new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED, Optional.empty(), FETCHED);
         this.index.publish(this.key, entry);
         this.accessedAgo(this.key, "2 hours");
         final var outdated = this.accessedAt(this.key);
@@ -572,22 +587,6 @@ class JdbcCacheIndexTest {
                     log.entries());
         }
         assertEquals(outdated, this.accessedAt(this.key));
-    }
-
-    /** Returns once a statement waits for a lock on the entries. */
-    private void awaitWaitingStatement() throws SQLException, InterruptedException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.prepareStatement(
-                        "SELECT FROM pg_locks WHERE NOT granted AND relation = 'cache_entry'::regclass")) {
-            while (true) {
-                try (var waiting = statement.executeQuery()) {
-                    if (waiting.next()) {
-                        return;
-                    }
-                }
-                Thread.sleep(10);
-            }
-        }
     }
 
     private static String newSchema() {
@@ -664,22 +663,13 @@ class JdbcCacheIndexTest {
     }
 
     private int update(final String sql, final String... values) throws SQLException {
-        try (var connection = this.dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
-            for (var i = 0; i < values.length; i++) {
-                statement.setString(i + 1, values[i]);
-            }
-            return statement.executeUpdate();
-        }
+        return IndexTables.update(this.dataSource, sql, values);
     }
 
     private static String randomText(final int length) {
         // Without slashes: a resource key refuses the empty and dot segments that they could make.
         return ThreadLocalRandom.current().ints('!', '~' + 1).filter(character -> character != '/').limit(length)
                 .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
-    }
-
-    private static Digest randomSha256() {
-        return new Digest(DigestAlgorithm.SHA256, (UUID.randomUUID() + "" + UUID.randomUUID()).replace("-", ""));
     }
 
     /** Forwards between its clients and a server until it falls silent: then connections stay open and unanswered. */

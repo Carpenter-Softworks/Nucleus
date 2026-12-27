@@ -37,8 +37,9 @@ test pass; change the code.
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, for what ADR-10 names, and no routes; of Netty only `Unpooled`
-in `FillResponder`, to send a buffer without a copy.
+`RoutingContext`, for what ADR-10 names; of Netty only `Unpooled` in
+`FillResponder`, to send a buffer without a copy. That no code defines a route
+is checked, by `RequestBoundaryTest`.
 
 ## Store
 
@@ -125,17 +126,17 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path; a new format is added there. Clients ask for a repository under
-`Repository.requestPath`, for OCI `/v2` and then the path of `publicUrl`.
-`RepositoryEndpoint` answers `/v2/` itself, without `AccessCheck`: that answer
-names no repository (ADR-35).
+and path, or hands the request to the UI; a new format is added there. Clients
+ask for a repository under `Repository.requestPath`, for OCI `/v2` and then the
+path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself, without
+`AccessCheck`: that answer names no repository (ADR-35).
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
-the rules on hosts, paths and methods, not every one: a header read by hand, a
-relative redirect, a Vert.x route or a method parameter named like the path's
-template variable, for example, passes. An adapter that rewrites URLs runs the
-cases of `LinkRequests.forgedHeaders` against its own endpoint.
+the rules on hosts, paths, methods and routes, not every one: a header read by
+hand, a relative redirect or a method parameter named like the path's template
+variable, for example, passes. An adapter that rewrites URLs runs the cases of
+`LinkRequests.forgedHeaders` against its own endpoint.
 
 ## Access
 
@@ -147,6 +148,29 @@ that skips it, and for cache classes used outside `app.fill` and `app.store`. An
 endpoint that serves no repository, such as a health check, is exempted there by
 name, with the reason. Never log a token, its hash, or the user name sent with
 it.
+
+## Web UI
+
+The UI answers on `ui.host` alone (ADR-37). `RepositoryEndpoint` hands its
+requests to `UiPages`, which calls `UiCheck` before anything else; `UiResponder`
+needs the `UiPass` that this returns. Never log the proof. The UI shows what the
+configuration and the index hold, what requests showed of each mirror, the
+running downloads and what the start removed, and never sends or links cached
+content. SQL stays in `app.store`. The UI reads the index through `Catalog`,
+which marks what a deny rule covers and which nothing else outside `app.store`
+uses; `AccessBoundaryTest` checks these. What the index holds came from an
+upstream or a client: show it as text, and link a name only if `RequestPath`
+gives the link back unchanged. Pages have no script and no inline style. Never
+use `.raw` or `.safe` in a template, nor `RawString` in code; `TemplatesTest`
+reads only the templates. No file goes under `META-INF/resources` and no code
+defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
+the packaged application. An extension can bring a route of its own, which
+nothing checks: look for one before you add an extension.
+
+A mirror's line says only what a request showed: that an answer began, a refused
+login or a missing file included, or that the request failed before, for
+whatever reason. What goes wrong with a body later is not in it. A text shown
+from an exception names hosts and nothing else of a URL, and is cut.
 
 ## Upstream fetches
 
@@ -181,38 +205,45 @@ the usual ways around them, not every one. A further format or compression gets
 its reader there, with a limit on the unpacked bytes and tests at each limit; a
 writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
-byte for byte. Maven's metadata is read only to see that it is whole, and an
-image's manifest also to see that it has no member `urls` and no member `data`
-other than the empty object: a client would use both past the cache. Use nothing
-from a document or an archive until its end was reached without an exception.
-`Parsers.xml` returns only after the end of the document and refuses one only
-with a `RefusedDocumentException`, which names the reason and is logged as a
-security event. The parser of `Parsers.json` refuses with the same exception, at
-the call that runs into it, and passes an exception of the stream on as it is.
-Look at the token before asking it for a value: `getIntValue` and its siblings
-refuse a token of another type, and a number too large for theirs, as JSON that
-is not well-formed, and `getValueAs…` gives a fallback without a word. The
-libraries' own exceptions can quote the document, those of Jackson's writer,
-Jackson's unchecked ones and those of the JDK's ZIP reader included: never log
-their messages or pass them on.
+byte for byte. An archive whose content was read is never passed on, since a
+client can find entries in it that the reader did not see: read the one entry
+with `UnpackedEntry` and pack it anew with `PackedEntry`. Maven's metadata is
+read only to see that it is whole, and an image's manifest also to see that it
+has no member `urls` and no member `data` other than the empty object: a client
+would use both past the cache. Use nothing from a document or an archive until
+its end was reached without an exception. `Parsers.xml` returns only after the
+end of the document and refuses one only with a `RefusedDocumentException`,
+which names the reason and is logged as a security event. The parser of
+`Parsers.json` refuses with the same exception, at the call that runs into it.
+Both pass an exception of the stream on as it is. Look at the token before
+asking it for a value: `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed, and
+`getValueAs…` gives a fallback without a word. The libraries' own exceptions can
+quote the document, those of Jackson's writer, Jackson's unchecked ones and
+those of the JDK's ZIP reader included: never log their messages or pass them
+on.
 
-A rewritten document is written with `Parsers.jsonWriter` while the fill reads
-it, without a declared length and without the upstream's digests, and it fails
-before it gives out more than the repository's largest file. Rewrite by the
-place in the document, at every occurrence, since clients take the last of two
-equal names. Links in it are built from `publicUrl`; `docs/operations.md` says
-what to do when that changes.
+A rewritten document is written with `Parsers.jsonWriter`, or with
+`RewrittenXml` for XML, while the fill reads it, without a declared length and
+without the upstream's digests, and it fails before it gives out more than the
+repository's largest file. `PackedEntry` takes that limit; `RewrittenXml` alone
+has only those of the package. Rewrite by the place in the document, at every
+occurrence, since clients take the last of two equal names. Links in it are
+built from `publicUrl`; `docs/operations.md` says what to do when that changes.
 
 ## Deployment
 
 `deploy/` holds the single-node baseline (ADR-27): the image, the compose file
 and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
-No gate builds or starts it, and most of its settings fail without a message
-when they are lost, those that make nucleus believe only its proxy included.
-After a change there, a new digest included, and after a devkit bump, which can
-change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
-the checks there and report their output. Only the proxy publishes a port, and
-only it and nucleus join `front`.
+`ui.caddy` is that proxy's site for the web UI, off until an operator mounts it
+(ADR-37). No gate builds or starts any of it, and most of its settings fail
+without a message when they are lost, those that make nucleus believe only its
+proxy included. After a change there, a new digest included, and after a devkit
+bump, which can change what those mean, start it as under "Upgrade" in
+`docs/deployment.md`, run the checks there and report their output. The checks
+of the UI need it on: turn it on as "The web UI" there says, with values made
+for the run. Only the proxy publishes a port, and only it and nucleus join
+`front`.
 
 `deploy/checks/` checks what the proxy does with content, in a stack of its own
 ("Check content through the proxy" in `docs/deployment.md`). Run it then too and

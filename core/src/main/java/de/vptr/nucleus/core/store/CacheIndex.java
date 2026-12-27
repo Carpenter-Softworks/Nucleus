@@ -16,7 +16,7 @@ public interface CacheIndex {
 
     /**
      * Finds the entry published under exactly this key. It does not say whether the file still exists. It records the
-     * access, to the hour; a failure to record it does not fail the search.
+     * access, at most once an hour; a failure to record it does not fail the search.
      */
     Optional<CacheEntry> find(ResourceKey key) throws IOException;
 

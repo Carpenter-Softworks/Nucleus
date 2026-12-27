@@ -25,7 +25,6 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.ParserFixture;
-import de.vptr.nucleus.core.parse.ArchiveReader;
 import de.vptr.nucleus.core.parse.GzipUnpacker;
 import de.vptr.nucleus.core.parse.Parsers;
 
@@ -68,7 +67,7 @@ class ParserFenceTest {
         final var everywhere = noClasses().should().dependOnClassesThat(READERS_WITHOUT_LIMITS);
         final var violation =
                 assertThrows(AssertionError.class, () -> everywhere.check(Fence.production())).getMessage();
-        for (final var reader : List.of(ArchiveReader.class, GzipUnpacker.class, Parsers.class)) {
+        for (final var reader : List.of(GzipUnpacker.class, Parsers.class)) {
             assertTrue(String.valueOf(violation).contains(reader.getName()), violation);
         }
     }

@@ -7,12 +7,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.fill.Adapter;
+import de.vptr.nucleus.core.upstream.MirrorHealth;
 import de.vptr.nucleus.core.upstream.Mirrors;
 
 /**
@@ -23,7 +27,7 @@ import de.vptr.nucleus.core.upstream.Mirrors;
  * @param <T>
  *            what stands for one repository
  */
-public abstract class Repositories<T extends Closeable> {
+public abstract class Repositories<T extends Adapter> {
 
     /** Makes what stands for one repository. */
     @FunctionalInterface
@@ -43,6 +47,31 @@ public abstract class Repositories<T extends Closeable> {
     /** The repository of this name, which the configuration has in this format. */
     public T get(final String name) {
         return Objects.requireNonNull(this.byName.get(name));
+    }
+
+    /** The health of each repository's mirrors, by the repository's name. */
+    public Map<String, List<MirrorHealth>> health() {
+        return this.each(Adapter::health);
+    }
+
+    /**
+     * What each repository's content is cached under, by the repository's name, see {@link Adapter#upstream}. It is for
+     * looking into the index and is never shown.
+     */
+    public Map<String, String> upstreams() {
+        return this.each(Adapter::upstream);
+    }
+
+    private <V> Map<String, V> each(final Function<Adapter, V> value) {
+        return this.byName.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> value.apply(entry.getValue())));
+    }
+
+    /** What these say of their repositories, by name. Each format has its own bean, and no two hold the same name. */
+    public static <V> Map<String, V> merged(final List<Repositories<?>> formats,
+            final Function<Repositories<?>, Map<String, V>> said) {
+        return formats.stream().flatMap(format -> said.apply(format).entrySet().stream())
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     /**

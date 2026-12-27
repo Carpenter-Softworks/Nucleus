@@ -5,9 +5,13 @@ import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -51,13 +55,25 @@ public final class Mirrors implements Closeable {
         private final List<String> loginPaths;
         private final UpstreamClient client;
         private final boolean first;
+        private final InstantSource clock;
+        /** Written by the threads that ask, and read by any other. */
+        private volatile Optional<Instant> answeredAt = Optional.empty();
+        private volatile Optional<MirrorHealth.Failure> lastFailure = Optional.empty();
 
-        private Mirror(final Upstream upstream, final UpstreamClient client, final boolean first) {
+        /** One request to the mirror. */
+        @FunctionalInterface
+        private interface Request {
+            UpstreamAnswer send() throws IOException;
+        }
+
+        private Mirror(final Upstream upstream, final UpstreamClient client, final boolean first,
+                final InstantSource clock) {
             this.url = upstream.url();
             this.loginPaths =
                     Stream.concat(Stream.of(this.url.getRawPath()), upstream.credentialPaths().stream()).toList();
             this.client = client;
             this.first = first;
+            this.clock = clock;
         }
 
         /**
@@ -69,7 +85,7 @@ public final class Mirrors implements Closeable {
          */
         public UpstreamAnswer get(final String path, final String accept, final long maxBytes) throws IOException {
             // Not URI.resolve, which reads "a:b/c" as a URL with the scheme "a". The mirror's URL ends in a slash.
-            return this.client.get(URI.create(this.url + path), accept, maxBytes);
+            return this.recorded(() -> this.client.get(URI.create(this.url + path), accept, maxBytes));
         }
 
         /**
@@ -92,8 +108,26 @@ public final class Mirrors implements Closeable {
          */
         public UpstreamAnswer get(final URI url, final String accept, final long maxBytes, final boolean byOrigin)
                 throws IOException {
-            return byOrigin && this.isBelowLoginPath(url) ? this.client.get(url, accept, maxBytes)
-                    : this.client.getWithoutLogin(url, accept, maxBytes);
+            return this.recorded(() -> byOrigin && this.isBelowLoginPath(url) ? this.client.get(url, accept, maxBytes)
+                    : this.client.getWithoutLogin(url, accept, maxBytes));
+        }
+
+        /** Sends the request and keeps what it says of the mirror's health. */
+        private UpstreamAnswer recorded(final Request request) throws IOException {
+            try {
+                final var answer = request.send();
+                this.answeredAt = Optional.of(this.clock.instant());
+                return answer;
+            } catch (final IOException e) {
+                // A link from a document can name a host of any length.
+                this.lastFailure = Optional.of(new MirrorHealth.Failure(this.clock.instant(),
+                        "%.500s".formatted(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()))));
+                throw e;
+            }
+        }
+
+        private MirrorHealth health() {
+            return new MirrorHealth(this.host(), this.answeredAt, this.lastFailure);
         }
 
         /** Never for a URL without a path, such as an opaque one. */
@@ -127,14 +161,15 @@ public final class Mirrors implements Closeable {
      */
     public Mirrors(final List<Upstream> upstreams, final RefusalListener listener, final Duration bodyTime)
             throws GeneralSecurityException, IOException {
-        this(upstreams, upstream -> new UpstreamClient(upstream, listener, bodyTime));
+        this(upstreams, upstream -> new UpstreamClient(upstream, listener, bodyTime), InstantSource.system());
     }
 
-    Mirrors(final List<Upstream> upstreams, final Clients clients) throws GeneralSecurityException, IOException {
+    Mirrors(final List<Upstream> upstreams, final Clients clients, final InstantSource clock)
+            throws GeneralSecurityException, IOException {
         this.identity = UpstreamIdentity.of(upstreams.getFirst());
         try {
             for (final var upstream : upstreams) {
-                this.inOrder.add(new Mirror(upstream, clients.of(upstream), this.inOrder.isEmpty()));
+                this.inOrder.add(new Mirror(upstream, clients.of(upstream), this.inOrder.isEmpty(), clock));
             }
         } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {
             this.close();
@@ -168,6 +203,11 @@ public final class Mirrors implements Closeable {
      */
     public String identity() {
         return this.identity;
+    }
+
+    /** The health of each mirror, in the order they are asked. */
+    public List<MirrorHealth> health() {
+        return this.inOrder.stream().map(Mirror::health).toList();
     }
 
     /** Closes every client, with the answers that are still open. */

@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -47,8 +48,12 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
+import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.Catalog;
+import de.vptr.nucleus.core.store.CatalogIndex;
 import de.vptr.nucleus.core.store.DeniedException;
+import de.vptr.nucleus.core.store.Recovered;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreFullException;
@@ -70,6 +75,9 @@ class StoreProducerTest {
 
     @Inject
     DataSource dataSource;
+
+    @Inject
+    CatalogIndex catalogIndex;
 
     @TempDir
     private Path root;
@@ -96,7 +104,7 @@ class StoreProducerTest {
             assertEquals(List.of(), log.entries());
 
             final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
-            this.open(MIB);
+            assertEquals(new Recovered(1, 0, 0), this.producer.recovered(this.open(MIB)));
             assertFalse(Files.exists(leftover));
             assertEquals(List.of("INFO" + REMOVED.formatted(1, 0, 0)), log.entries());
 
@@ -136,10 +144,20 @@ class StoreProducerTest {
     }
 
     @Test
+    void catalogMarksWhatTheConfigurationDenies() throws IOException {
+        this.index.publish(new ResourceKey("limited", "https://upstream.example", "denied/a"),
+                new CacheEntry(DENIED, 1, Verification.UNVERIFIED, Optional.empty(), Instant.EPOCH));
+        final var catalog =
+                this.producer.catalog(this.catalogIndex, this.producer.denyRules(this.config(this.root, MIB)));
+        final var rows = catalog.children("limited", "https://upstream.example", "", Optional.empty(), 1).rows();
+        assertEquals(List.of(Optional.of("denied")), rows.stream().map(Catalog.Row::deniedBy).toList());
+    }
+
+    @Test
     void lockOutlastsTheFills() throws Exception {
         final var threads = new StoreThreads();
         this.producer = new StoreProducer(threads);
-        this.producer.store(this.config(this.root, MIB), this.index);
+        this.start(this.producer, this.config(this.root, MIB));
         final var end = new CompletableFuture<Void>();
         threads.execute(end::join);
         this.producer.release();
@@ -228,7 +246,7 @@ class StoreProducerTest {
         this.producer.release();
         // Kept, so that nothing but the producer itself can have freed its lock.
         final var refused = new StoreProducer(new StoreThreads());
-        assertThrows(IOException.class, () -> refused.store(this.config(this.root, MIB), this.index));
+        assertThrows(IOException.class, () -> this.start(refused, this.config(this.root, MIB)));
         IndexTables.empty(this.dataSource);
         assertDoesNotThrow(() -> this.open(MIB));
         refused.release();
@@ -238,7 +256,7 @@ class StoreProducerTest {
     private WeakReference<StoreProducer> stopWithFill(final CompletableFuture<Void> end) throws Exception {
         final var threads = new StoreThreads(Duration.ofMillis(100));
         final var stopped = new StoreProducer(threads);
-        stopped.store(this.config(this.root, MIB), this.index);
+        this.start(stopped, this.config(this.root, MIB));
         threads.execute(end::join);
         threads.end();
         stopped.release();
@@ -255,14 +273,14 @@ class StoreProducerTest {
     /** The failed attempt frees the lock for other processes, so a test that needs them kept out calls this last. */
     private void assertLocked() {
         assertThrows(OverlappingFileLockException.class,
-                () -> new StoreProducer(new StoreThreads()).store(this.config(this.root, MIB), this.index));
+                () -> this.start(new StoreProducer(new StoreThreads()), this.config(this.root, MIB)));
     }
 
     /** The message names the kind of failure and no path, which might be a secret in the wrong place. */
     private void assertUnusable(final Path directory, final String failure) throws IOException {
         final var listing = this.listing();
         final var refusal = assertThrows(IOException.class,
-                () -> new StoreProducer(new StoreThreads()).store(this.config(directory, MIB), this.index));
+                () -> this.start(new StoreProducer(new StoreThreads()), this.config(directory, MIB)));
         assertEquals("store.directory: must be an existing directory in which nucleus can create and lock a file ("
                 + failure + ")", refusal.getMessage());
         final var trace = new StringWriter();
@@ -282,14 +300,19 @@ class StoreProducerTest {
         return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
                         repository("other", Optional.empty(), Set.of())),
-                List.of(), new Store(directory, quota), Set.of(DENIED));
+                List.of(), new Store(directory, quota), Set.of(DENIED), Optional.empty());
+    }
+
+    /** Opens the producer's store as the container does, with the deny rules that the producer gives. */
+    private BlobStore start(final StoreProducer starting, final NucleusConfig config) throws IOException {
+        return starting.store(config, this.index, starting.denyRules(config));
     }
 
     /** A store under the root, opened after the lock on the one before is released. */
     private BlobStore open(final long quota) throws IOException {
         this.producer.release();
         final var next = new StoreProducer(new StoreThreads());
-        final var store = next.store(this.config(this.root, quota), this.index);
+        final var store = this.start(next, this.config(this.root, quota));
         this.producer = next;
         return store;
     }

@@ -67,6 +67,18 @@ class AdmissionGateTest {
     }
 
     @Test
+    void countsThePlacesTaken() throws IOException {
+        final var gate = gate(2, 2, 2, Duration.ZERO);
+        assertEquals(0, gate.running());
+        gate.enter("client", "a", AdmissionGateTest::givenUp);
+        gate.enter("client", "b", AdmissionGateTest::givenUp);
+        assertThrows(FillException.class, () -> gate.enter("other", "c", AdmissionGateTest::givenUp));
+        assertEquals(2, gate.running());
+        gate.leave("client", "a");
+        assertEquals(1, gate.running());
+    }
+
+    @Test
     void placeGoesToTheFirstWaiter() throws Exception {
         final var gate = gate(1, 1, 1, LONG);
         gate.enter("client", "upstream", AdmissionGateTest::givenUp);

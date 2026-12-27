@@ -41,7 +41,7 @@ services:
       outbound:
     healthcheck:
       # The port opens only after the database migration and the opening of the store. No publicUrl
-      # has a host with an underscore, so nucleus answers 421.
+      # and no ui.host has an underscore in its host, so nucleus answers 421.
       test:
         - CMD
         - bash

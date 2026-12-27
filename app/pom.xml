@@ -55,6 +55,10 @@
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-qute</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
       <artifactId>quarkus-agroal</artifactId>
     </dependency>
     <dependency>
@@ -74,9 +78,8 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- The ArchUnit fences. What their fixtures use beyond the JDK (Mutiny, Vert.x, Jackson,
-         jakarta.json, HttpClient) comes through other dependencies: declaring it here at test
-         scope would demote it off the runtime classpath. -->
+    <!-- The ArchUnit fences. What their fixtures use beyond the JDK comes through other
+         dependencies: declaring it here at test scope would demote it off the runtime classpath. -->
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit</artifactId>
@@ -105,8 +108,8 @@
     </testResources>
     <pluginManagement>
       <plugins>
-        <!-- LoopbackHostIT runs in every make test: only the packaged application has the prod profile. make install
-             passes skipTests, which failsafe does not read by itself. -->
+        <!-- The integration tests (*IT) run in every make test: only the packaged application has the prod profile.
+             make install passes skipTests, which failsafe does not read by itself. -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-failsafe-plugin</artifactId>

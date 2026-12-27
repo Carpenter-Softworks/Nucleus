@@ -99,6 +99,16 @@ final class AdmissionGate {
         }
     }
 
+    /** The number of places taken, without the fills that wait for one. */
+    int running() {
+        this.lock.lock();
+        try {
+            return this.taken.size();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
     /** Makes every waiting fill ask again whether it is given up. */
     void wake() {
         this.lock.lock();

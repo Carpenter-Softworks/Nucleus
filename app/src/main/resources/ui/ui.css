@@ -1,0 +1,100 @@
+:root {
+    color-scheme: light dark;
+    --text: #1b1d1f;
+    --back: #ffffff;
+    --line: #85898e;
+    --head: #f0f1f2;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #e4e6e8;
+        --back: #16181a;
+        --line: #6c7278;
+        --head: #24272a;
+    }
+}
+
+body {
+    margin: 0 auto;
+    max-width: 80rem;
+    padding: 1rem;
+    color: var(--text);
+    background: var(--back);
+    font: 0.9375rem/1.45 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 1.4rem;
+}
+
+nav {
+    display: flex;
+    gap: 1.25rem;
+}
+
+h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1.15rem;
+}
+
+p {
+    margin: 0.35rem 0;
+    max-width: 70ch;
+}
+
+.scroll {
+    overflow-x: auto;
+}
+
+table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+    border-bottom: 1px solid var(--line);
+    padding: 0.3rem 0.6rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+thead th {
+    background: var(--head);
+    overflow-wrap: normal;
+}
+
+/* A short value that must not break inside. */
+.nowrap {
+    white-space: nowrap;
+}
+
+/* The rule can be a digest: beside cells that must not break, a narrow page would squeeze it to a letter a line. */
+.denied {
+    min-width: 16rem;
+}
+
+.digest {
+    font-family: ui-monospace, monospace;
+}
+
+/* Nine columns, of which four can hold long texts, need more room than a page has: their region scrolls. */
+.listing {
+    min-width: 100rem;
+}
+
+/* Without a floor, cells that may break anywhere get squeezed to a few letters each instead of scrolling. */
+@media (max-width: 50rem) {
+    table {
+        min-width: 48rem;
+    }
+}
+
+:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
