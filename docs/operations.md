@@ -600,6 +600,20 @@ default = true
 `uv.lock` holds nucleus's link for every file, with its hash, size and upload
 time, and `uv sync --locked` works from it.
 
+A `uv.lock` that was written elsewhere can take uv past nucleus.
+`uv sync --frozen` downloads from the links in it, whatever index is configured,
+so nucleus sees no request and no deny rule applies. `uv sync --locked` refuses
+it if its index is no longer configured, and a plain `uv sync` writes it anew
+with the links of the configured index. Only a firewall keeps clients from other
+indexes for certain.
+
+Whoever cannot reach nucleus cannot install from a `uv.lock` that names it
+([#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113)). For a
+project that is shared with them,
+`uv export --frozen --no-emit-project --format requirements-txt` writes the
+versions and hashes without a link or an index. uv and pip install from that
+file. All of this was tried with uv 0.14.0.
+
 A project's page is fetched whole again once its `ttl` is over, and a new
 release shows up that much later. Stored files need no upstream, but pip needs
 the pages to find them. While the upstream is down, nucleus serves a page until
