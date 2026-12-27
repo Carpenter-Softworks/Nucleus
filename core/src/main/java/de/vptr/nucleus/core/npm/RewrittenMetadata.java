@@ -50,20 +50,6 @@ final class RewrittenMetadata extends InputStream {
         this.links = links;
     }
 
-    /** Refuses a document whose first token does not begin an object. */
-    static void requireObject(final JsonToken first) throws IOException {
-        if (first != JsonToken.START_OBJECT) {
-            throw new IOException("The document is not a JSON object");
-        }
-    }
-
-    /** Refuses anything but white space after the root, which the parser would pass on as further tokens. */
-    static void requireEnd(final JsonParser parser) throws IOException {
-        if (parser.nextToken() != null) {
-            throw new IOException("More follows the document");
-        }
-    }
-
     @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         var read = this.ready.read(buffer, offset, length);
@@ -101,7 +87,7 @@ final class RewrittenMetadata extends InputStream {
         final var first = !this.parser.hasCurrentToken();
         final var token = this.parser.nextToken();
         if (first) {
-            requireObject(token);
+            Parsers.requireObject(token);
         }
         if (token.isNumeric()) {
             // By its text: as a value, 1E400 or -0 would come out changed.
@@ -115,7 +101,7 @@ final class RewrittenMetadata extends InputStream {
             this.parser.skipChildren();
             this.generator.writeString(this.links.of(context.getParent().getParent().getCurrentName()));
         } else if (context.inRoot()) {
-            requireEnd(this.parser);
+            Parsers.requireEnd(this.parser);
             this.generator.close();
             this.ended = true;
         }

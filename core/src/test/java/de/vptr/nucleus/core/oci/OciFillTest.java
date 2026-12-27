@@ -1,11 +1,16 @@
 package de.vptr.nucleus.core.oci;
 
 import static de.vptr.nucleus.core.oci.OciRepositoryTest.BLOB;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.BY_DIGEST;
 import static de.vptr.nucleus.core.oci.OciRepositoryTest.CONTENT;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.DOCUMENT;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.TAG;
 import static de.vptr.nucleus.core.oci.OciRepositoryTest.blob;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.manifest;
 import static de.vptr.nucleus.core.oci.OciRepositoryTest.repository;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,9 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -76,6 +83,58 @@ class OciFillTest {
             assertInstanceOf(UntrustedContentException.class,
                     failure instanceof FillException ? failure.getCause() : failure);
             assertEquals(Map.of(), index.contents(Optional.empty()));
+        }
+    }
+
+    @Test
+    void publishesManifestByDigestOnceAndRefusesAnotherOne(@TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var wrong = manifest("{}");
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        try (var server = serving(
+                Map.of("/v2/" + BY_DIGEST.path(), file(DOCUMENT, type), "/v2/" + wrong.path(), file(DOCUMENT, type)));
+                var repository = repository(server)) {
+            final var failure = assertThrows(IOException.class,
+                    () -> TestFills.bytes(fills, repository.resource(wrong), repository.source(wrong)));
+            assertInstanceOf(UntrustedContentException.class,
+                    failure instanceof FillException ? failure.getCause() : failure);
+            assertEquals(Map.of(), index.contents(Optional.empty()));
+
+            for (var i = 0; i < 2; i++) {
+                assertEquals(DOCUMENT,
+                        TestFills.bytes(fills, repository.resource(BY_DIGEST), repository.source(BY_DIGEST)));
+            }
+            assertEquals(2, server.requests().size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 503, 404 })
+    void refreshesTagAfterItsTimeToLive(final int status, @TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        final var files = new ConcurrentHashMap<>(Map.of("/v2/" + TAG.path(), file(DOCUMENT, type)));
+        try (var server = serving(files); var repository = repository(server)) {
+            final var resource = repository.resource(TAG);
+            final var source = repository.source(TAG);
+            assertEquals(DOCUMENT, TestFills.bytes(fills, resource, source));
+
+            files.put("/v2/" + TAG.path(), file("{}", type));
+            assertEquals(DOCUMENT, TestFills.bytes(fills, resource, source));
+            index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
+            assertEquals("{}", TestFills.bytes(fills, resource, source));
+
+            files.put("/v2/" + TAG.path(), status(status));
+            index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
+            if (status == 503) {
+                assertEquals("{}", TestFills.bytes(fills, resource, source));
+            } else {
+                assertEquals(FillException.Reason.NOT_FOUND, TestFills.refusal(fills, resource, source).reason());
+                assertEquals(Map.of(), index.contents(Optional.empty()));
+            }
+            assertEquals(3, server.requests().size());
         }
     }
 

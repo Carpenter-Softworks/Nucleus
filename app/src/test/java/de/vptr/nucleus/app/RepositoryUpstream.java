@@ -52,9 +52,9 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
  * is not served yet. All those are below paths of {@code npm.example.org}. The OCI repositories are on
  * {@code oci.example.org}: {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
- * {@code open/} with the mirror {@code /oci-open/}, both with denied images and a denied blob, and
- * {@code oci-restricted} under {@code private/} with the mirror {@code /oci-private/}, which needs a token. A path
- * without an answer gets a 404. All files are in a temporary directory.
+ * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag, and
+ * {@code oci-restricted} under {@code private/} with the mirror {@code /oci-private/}, which needs a token. One
+ * manifest is denied by its digest. A path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -66,6 +66,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     /** A blob that the open OCI repositories deny below the image {@code shared}. */
     static final String DENIED_BLOB =
             "sha256:" + Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).hex();
+    /** A manifest whose content {@code deniedDigests} names. */
+    static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
 
@@ -345,7 +347,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     sha256: '%s'
                     expires: %s
                 """;
-        final var denied = "[banned, walled, 'shared/blobs/%s']".formatted(DENIED_BLOB);
+        final var denied = "[banned, walled, 'shared/blobs/%s', tagged/manifests/1.0]".formatted(DENIED_BLOB);
         final var oci = """
                   oci:
                     format: oci
@@ -366,53 +368,56 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     upstreams:
                 %s""".formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),
                 upstream.formatted("oci-private"));
-        return Files.writeString(this.directory.resolve("nucleus.yaml"), """
-                repositories:
-                  releases:
-                    format: maven
-                    publicUrl: https://npm.example.org/maven/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths:
-                      - com/example/denied/1.0
-                      - com/example/denied/2.0-SNAPSHOT
-                      - com/example/one-file/1.0/one-file-1.0.jar
-                      - com/example/one-file/maven-metadata.xml
-                    upstreams:
-                %s%s  restricted:
-                    format: maven
-                    publicUrl: https://npm.example.org/restricted/
-                    access: [valid, second, expired]
-                    deniedPaths: [com/example/denied/1.0]
-                    upstreams:
-                %s  nvd:
-                    format: nvd
-                    publicUrl: https://npm.example.org/nvd/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
-                    upstreams:
-                %s  npm:
-                    format: npm
-                    publicUrl: https://npm.example.org/npm/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths: ['@denied', denied-package, one-version/1.0.0]
-                    upstreams:
-                %s  pypi:
-                    format: pypi
-                    publicUrl: https://npm.example.org/pypi/
-                    access: [anonymous]
-                    upstreams:
-                %s%sstore:
-                  directory: '%s'
-                  quota: 1 GiB
-                tokens:
-                %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                upstream.formatted("pypi"), oci, this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
-                token.formatted("second", hash(this.second), "9999-12-31"),
-                token.formatted("expired", hash(this.expired), "2000-01-01"),
-                token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
+        return Files.writeString(this.directory.resolve("nucleus.yaml"),
+                """
+                        repositories:
+                          releases:
+                            format: maven
+                            publicUrl: https://npm.example.org/maven/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths:
+                              - com/example/denied/1.0
+                              - com/example/denied/2.0-SNAPSHOT
+                              - com/example/one-file/1.0/one-file-1.0.jar
+                              - com/example/one-file/maven-metadata.xml
+                            upstreams:
+                        %s%s  restricted:
+                            format: maven
+                            publicUrl: https://npm.example.org/restricted/
+                            access: [valid, second, expired]
+                            deniedPaths: [com/example/denied/1.0]
+                            upstreams:
+                        %s  nvd:
+                            format: nvd
+                            publicUrl: https://npm.example.org/nvd/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
+                            upstreams:
+                        %s  npm:
+                            format: npm
+                            publicUrl: https://npm.example.org/npm/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: ['@denied', denied-package, one-version/1.0.0]
+                            upstreams:
+                        %s  pypi:
+                            format: pypi
+                            publicUrl: https://npm.example.org/pypi/
+                            access: [anonymous]
+                            upstreams:
+                        %s%sstore:
+                          directory: '%s'
+                          quota: 1 GiB
+                        deniedDigests: ['%s']
+                        tokens:
+                        %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
+                        upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
+                        upstream.formatted("pypi"), oci, this.store(), Digest.sha256Of(DENIED_MANIFEST),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        token.formatted("second", hash(this.second), "9999-12-31"),
+                        token.formatted("expired", hash(this.expired), "2000-01-01"),
+                        token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
     }
 }

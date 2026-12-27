@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.fill;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -46,6 +47,19 @@ public final class TestFills {
             }
             assertEquals(-1, reader.read(ByteBuffer.allocate(1)));
             return new String(buffer.array(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** All of content whose length may not be declared, as UTF-8 text. */
+    public static String bytes(final CacheFills fills, final Resource resource, final ContentSource source)
+            throws IOException {
+        try (var request = fills.request(resource, "client", source); var reader = request.open()) {
+            final var content = new ByteArrayOutputStream();
+            final var buffer = ByteBuffer.allocate(1024);
+            while (reader.read(buffer.clear()) >= 0) {
+                content.write(buffer.array(), 0, buffer.position());
+            }
+            return content.toString(StandardCharsets.UTF_8);
         }
     }
 

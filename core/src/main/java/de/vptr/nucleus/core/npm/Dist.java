@@ -53,9 +53,9 @@ record Dist(Optional<String> tarball, Optional<String> integrity, Optional<Strin
     private static Optional<Dist> document(final InputStream document, final Value<Optional<Dist>> root)
             throws IOException {
         try (var parser = Parsers.json(document)) {
-            RewrittenMetadata.requireObject(parser.nextToken());
+            Parsers.requireObject(parser.nextToken());
             final var dist = root.read(parser);
-            RewrittenMetadata.requireEnd(parser);
+            Parsers.requireEnd(parser);
             return dist;
         }
     }

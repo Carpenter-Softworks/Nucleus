@@ -36,9 +36,12 @@ class OciEndpointTest extends RepositoryTests {
     private static final byte[] CONTENT = "nucleus ".repeat(128).getBytes(US_ASCII);
     private static final String TYPE = "application/octet-stream";
     private static final String UNAUTHORIZED = error("UNAUTHORIZED", "authentication required");
-    private static final String DENIED = error("DENIED", "requested access to the resource is denied");
+    static final String DENIED = error("DENIED", "requested access to the resource is denied");
     private static final String BLOB_UNKNOWN = error("BLOB_UNKNOWN", "blob unknown to registry");
     private static final String NAME_UNKNOWN = error("NAME_UNKNOWN", "repository name not known to registry");
+
+    /** 64 of them: twice this and one more is a tag too long by one. */
+    private static final String LETTERS = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     @ParameterizedTest
     @CsvSource({ "/v2/, /oci-root/v2/", "/v2/open/, /oci-open/v2/" })
@@ -145,15 +148,9 @@ class OciEndpointTest extends RepositoryTests {
     void refusesDeniedPathAndAsksNoUpstream(final String repository, final String name) throws IOException {
         final var digest = "shared".equals(name) ? DENIED_BLOB : digest(CONTENT);
         final var plain = repository + name + "/blobs/" + digest;
-        for (final var path : List.of(plain, plain.replace("sha256:", "sha256%3A"), plain.replace("/v2/", "/%762/"),
-                repository + name.replaceFirst("a", "%61") + "/blobs/" + digest, plain + "?ns=x")) {
-            final var client = this.connect(OCI);
-            client.request("GET", path);
-            assertDocument("403 Forbidden", DENIED, client.response());
-            client.request("HEAD", path);
-            assertHeadOfRefusal("403 Forbidden", client.head());
-        }
-        assertEquals(List.of(), this.upstream.paths());
+        assertDeniedDocuments(this,
+                List.of(plain, plain.replace("sha256:", "sha256%3A"), plain.replace("/v2/", "/%762/"),
+                        repository + name.replaceFirst("a", "%61") + "/blobs/" + digest, plain + "?ns=x"));
     }
 
     @Test
@@ -176,9 +173,11 @@ class OciEndpointTest extends RepositoryTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/v2/app/manifests/latest", "/v2/app/tags/list", "/v2/_catalog", "/v2/open/",
-            "/v2/App/blobs/sha256:0000000000000000000000000000000000000000000000000000000000000000",
-            "/v2/app/blobs/uploads/" })
+    @ValueSource(
+            strings = { "/v2/app/referrers/sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                    "/v2/app/manifests/" + LETTERS + LETTERS + "a", "/v2/app/tags/list", "/v2/_catalog", "/v2/open/",
+                    "/v2/App/blobs/sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                    "/v2/app/blobs/uploads/" })
     void knowsNothingElseAndAsksNoUpstream(final String path) throws IOException {
         final var client = this.connect(OCI);
         client.request("GET", path);
@@ -296,7 +295,12 @@ class OciEndpointTest extends RepositoryTests {
         return release;
     }
 
-    private static String digest(final byte[] content) {
+    /** A new image on each call, as for {@link #path}. */
+    static String image() {
+        return "library/i" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    static String digest(final byte[] content) {
         return Digest.sha256Of(content).toString();
     }
 
@@ -305,10 +309,10 @@ class OciEndpointTest extends RepositoryTests {
      * does not have, longer than a test takes.
      */
     private static String path(final byte[] content) {
-        return "library/i" + UUID.randomUUID().toString().replace("-", "") + "/blobs/" + digest(content);
+        return image() + "/blobs/" + digest(content);
     }
 
-    private static Map<String, String> headers(final byte[] content) {
+    static Map<String, String> headers(final byte[] content) {
         return new HashMap<>(Capture.ofContent(
                 Map.of("content-type", TYPE, "content-length", Integer.toString(content.length), "accept-ranges",
                         "bytes", "etag", Capture.tag(content), "docker-content-digest", digest(content))));
@@ -328,7 +332,7 @@ class OciEndpointTest extends RepositoryTests {
         assertEquals(new String(content, ISO_8859_1), response.body());
     }
 
-    private static String error(final String code, final String message) {
+    static String error(final String code, final String message) {
         return "{\"errors\":[{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}]}";
     }
 
@@ -337,14 +341,26 @@ class OciEndpointTest extends RepositoryTests {
                 Integer.toString(document.length())));
     }
 
-    private static void assertDocument(final String status, final String document, final Capture response) {
+    /** Checks that a GET and a HEAD of each path are denied with a registry's error, and that no upstream was asked. */
+    static void assertDeniedDocuments(final RepositoryTests test, final List<String> paths) throws IOException {
+        for (final var path : paths) {
+            final var client = test.connect(OCI);
+            client.request("GET", path);
+            assertDocument("403 Forbidden", DENIED, client.response());
+            client.request("HEAD", path);
+            assertHeadOfRefusal("403 Forbidden", client.head());
+        }
+        assertEquals(List.of(), test.upstream.paths());
+    }
+
+    static void assertDocument(final String status, final String document, final Capture response) {
         assertEquals("HTTP/1.1 " + status, response.status());
         assertEquals(documentHeaders(document), response.headers());
         assertEquals(document, response.body());
     }
 
     /** As for every refusal, a HEAD gets neither type nor length. */
-    private static void assertHeadOfRefusal(final String status, final Capture response) {
+    static void assertHeadOfRefusal(final String status, final Capture response) {
         assertEquals("HTTP/1.1 " + status, response.status());
         assertEquals(Map.of("cache-control", "no-store"), response.headers());
         assertTrue(response.body().isEmpty());

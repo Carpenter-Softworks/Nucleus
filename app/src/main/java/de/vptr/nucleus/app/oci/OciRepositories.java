@@ -39,8 +39,8 @@ public final class OciRepositories extends Repositories<OciRepository> {
     }
 
     /**
-     * Sends the blob that the path names, or a 404 that says so if it names none. This blocks until the response is
-     * over.
+     * Sends the blob or the manifest that the path names, or a 404 that says so if it names none. This blocks until the
+     * response is over.
      *
      * @param grant
      *            that the request may read the repository
@@ -58,22 +58,32 @@ public final class OciRepositories extends Repositories<OciRepository> {
 
     private static Dialect dialect(final OciFile file) {
         return switch (file) {
-            case OciFile.Blob blob -> new BlobDialect(blob.digest());
+            case OciFile.Blob blob -> new OciDialect(Optional.of(blob.digest()), OciError.BLOB_UNKNOWN);
+            case OciFile.Manifest manifest -> new OciDialect(manifest.digest(), OciError.MANIFEST_UNKNOWN);
         };
     }
 
-    /** The client asked for exactly this digest, so it is named whether the content has been verified yet or not. */
-    private record BlobDialect(Digest digest) implements Dialect {
+    /**
+     * {@code Docker-Content-Digest} and a registry's errors. A client that asked for a digest is told exactly that one,
+     * whether the content has been verified yet or not; for a tag it is the one that nucleus computed, once it has.
+     *
+     * @param asked
+     *            the digest in the path, empty for a tag
+     * @param missing
+     *            the error for content that there is none of
+     */
+    private record OciDialect(Optional<Digest> asked, OciError missing) implements Dialect {
 
         @Override
         public Map<String, String> headers(final Optional<Digest> sha256) {
-            return Map.of("Docker-Content-Digest", this.digest.toString());
+            return this.asked.or(() -> sha256).map(digest -> Map.of("Docker-Content-Digest", digest.toString()))
+                    .orElseGet(Map::of);
         }
 
         @Override
         public Optional<String> refusal(final Status status) {
             return switch (status) {
-                case NOT_FOUND -> Optional.of(OciError.BLOB_UNKNOWN.json());
+                case NOT_FOUND -> Optional.of(this.missing.json());
                 case FORBIDDEN -> Optional.of(OciError.DENIED.json());
                 default -> Optional.empty();
             };
