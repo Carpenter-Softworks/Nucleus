@@ -7,7 +7,6 @@ import static de.vptr.nucleus.app.RepositoryUpstream.document;
 import static de.vptr.nucleus.app.RepositoryUpstream.link;
 import static de.vptr.nucleus.app.RepositoryUpstream.packageName;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.net.URI;
@@ -207,8 +206,9 @@ class NpmEndpointTest extends RepositoryTests {
         final var name = packageName();
         this.upstream.publish("/npm/" + name, "<html></html>".getBytes(StandardCharsets.US_ASCII), FULL);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
-        // Awaited, so that no later test's capture takes it.
-        this.awaitLine("WARN Security event, no content: RefusedDocumentException: JSON that is not well-formed");
+        // Awaited, so that no later test's capture takes it. Nothing may stand between the reason and the resource.
+        this.awaitLine("WARN Security event, no content: RefusedDocumentException: JSON that is not well-formed"
+                + "; for ResourceKey[");
         assertEquals(List.of(), this.cached());
     }
 
@@ -216,12 +216,11 @@ class NpmEndpointTest extends RepositoryTests {
     @Test
     void refusesDocumentBeyondLimit() throws IOException, SQLException {
         final var name = packageName();
-        final var document = "{\"" + "a".repeat(10_001) + "\":\"secret\"}";
+        final var document = "{\"" + "a".repeat(10_001) + "\":0}";
         this.upstream.publish("/npm/" + name, document.getBytes(StandardCharsets.US_ASCII), FULL);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
-        final var line = this.awaitLine("WARN Security event, no content: RefusedDocumentException: "
-                + "A name longer than the 10000 characters allowed");
-        assertFalse(line.contains("secret"), line);
+        this.awaitLine("WARN Security event, no content: RefusedDocumentException: "
+                + "A name longer than the 10000 characters allowed; for ResourceKey[");
         assertEquals(List.of(), this.cached());
     }
 

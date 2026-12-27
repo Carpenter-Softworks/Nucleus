@@ -73,7 +73,7 @@ class RefusingParserTest {
         return Stream.of(arguments("\"a", call("getText", JsonParser::getText)),
                 arguments("\"a", call("getTextCharacters", JsonParser::getTextCharacters)),
                 arguments("[\"a", call("skipChildren", JsonParser::skipChildren)),
-                arguments("[{\"a\":\"b", call("skipChildren of an object", JsonParser::skipChildren)));
+                arguments("{\"a\":\"b", call("skipChildren of an object", JsonParser::skipChildren)));
     }
 
     @Test

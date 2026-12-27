@@ -1508,16 +1508,16 @@ For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
 valid UTF-8 leave it as a `RefusedDocumentException`, and every other
 `IOException` leaves it as it is, an exception of the stream among them. A limit
-that nucleus sets is named, though a number of millions of digits is refused as
-a string that is too long. Only the name of Jackson's limit is read from its
-message, at its own place, in whatever digits the machine's language writes the
-counts before it. A call that does not fit the token, such as for a number where
-a string stands, or a number too large for the type asked for, is refused as
-JSON that is not well-formed, although the document may be fine, so a caller
-looks at the token first. Jackson's unchecked exceptions are not converted, and
-neither are those of a method that a later `JsonParserDelegate` declares; the
-log still withholds their messages, and a test that compares `RefusingParser`
-with `JsonParserDelegate` fails for such a method.
+that nucleus sets is named, though a number that is longer than a string may be
+can be refused as such a string. Only the name of Jackson's limit is read from
+its message, at its own place, in whatever digits the machine's language writes
+the counts before it. `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed,
+although the document may be fine, so a caller looks at the token first.
+Jackson's unchecked exceptions are not converted, and neither are those of a
+method that a later `JsonParserDelegate` declares; the log still withholds their
+messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
+fails for such a method.
 
 Metadata compressed with XZ has no reader yet
 ([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
@@ -1789,9 +1789,10 @@ document too, since the JSON library refuses it (jackson-core 2.21.10). A
 document that the `parse` package refuses is logged as a security event that
 names the reason
 ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
-Ordinary failures are an answer that is empty, does not start with an object or
-has a second value after it, a link to a version outside the grammar, and a
-rewritten document that is larger than allowed.
+Ordinary failures are, among others, an answer that is empty, starts with
+another JSON value than an object or has a second value after it, a link to a
+version outside the grammar, and a document that is larger than allowed, as it
+comes or rewritten.
 
 The rewrite keeps a client at nucleus only while the upstream means well. A
 package can name a dependency by a URL or a git repository, which a client

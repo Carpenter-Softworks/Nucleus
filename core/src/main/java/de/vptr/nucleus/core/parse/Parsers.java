@@ -183,10 +183,10 @@ public final class Parsers {
      * leaves as it is.
      *
      * <p>
-     * A call for a value of another type than the token has, such as {@link JsonParser#getIntValue()} on a string, ends
-     * in the refusal "JSON that is not well-formed" although the document may be fine, so look at the token first.
-     * Jackson's unchecked exceptions are not converted. {@code delegate()} gives the parser below, which converts
-     * nothing.
+     * {@link JsonParser#getIntValue()} and its siblings refuse a token of another type, and a number too large for
+     * theirs, as "JSON that is not well-formed" although the document may be fine, so look at the token first. The
+     * {@code getValueAs…} methods give a fallback instead. Jackson's unchecked exceptions are not converted.
+     * {@code delegate()} gives the parser below, which converts nothing.
      *
      * @throws IOException
      *             from here or from the parser, for a document that is refused or a stream that fails

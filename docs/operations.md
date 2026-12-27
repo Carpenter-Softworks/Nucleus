@@ -126,11 +126,12 @@ you change the configuration.
   not valid UTF-8 or exceeds a limit. The request for the document or the
   tarball gets a 502. The line names the first mirror, also where one of the
   others sent the document: ask each of them for `<name>` and
-  `<name>/<version>`. An answer that is empty, does not start with an object or
-  has a second value after it is no such event for npm: its line starts with
-  "No content".
-  For both formats, clients get a stored copy instead of the 502 where
-  [the answer takes longer than five seconds](#when-an-upstream-fails), and no
+  `<name>/<version>`. Three answers are no such event for npm, and their lines
+  start with "No content": one that is empty, one that starts with another JSON
+  value than an object, such as an array, and one with a second value after the
+  object. For the metadata of both formats, clients get a stored copy instead of
+  the 502 where
+  [the answer takes longer than five seconds](#when-an-upstream-fails). No
   setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
@@ -790,11 +791,12 @@ files are still served.
   means XML whose root is not `metadata`.
 - **A 502 for the document of an npm package, each time:** it was refused as
   JSON (see [Security events](#security-events-from-fetching)), it is empty,
-  does not start with an object or has a second value after it, it links a
-  version that nucleus does not serve (see [npm and pnpm](#npm-and-pnpm)), or it
-  is [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
+  starts with another JSON value than an object or has a second value after it,
+  it links a version that nucleus does not serve (see
+  [npm and pnpm](#npm-and-pnpm)), or it is
+  [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
   sends it or with the links of nucleus. The log line says which. A tarball gets
-  the 502 too where the document that nucleus reads for it was refused.
+  the 502 too where nucleus cannot use the document that it reads for it.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
@@ -836,10 +838,10 @@ A refusal with "larger than allowed" has one of three causes:
   repository, 16 at most, from holding all the room. Raise that quota: a file of
   660 MB needs 11 GiB. The document of an npm package is such a file, both as
   the registry sends it and as nucleus stores it with its own links: the
-  largest found had 79 MB, which needs 2 GiB. No quota admits a document above
-  256 MiB: it is refused as a
-  [security event](#security-events-from-fetching), "A document larger than the
-  268435456 bytes allowed".
+  largest found had 79 MB, which needs 2 GiB. Where the quota admits more, a
+  document above 256 MiB is refused all the same, as a
+  [security event](#security-events-from-fetching) with a text of its own: "A
+  document larger than the 268435456 bytes allowed".
 - **A checksum file, a signature or the `.meta` of an NVD feed** has more than
   64 KiB, so it is not what its name says. No quota changes that. nucleus also
   reads an artifact's checksum files to check it, and the `.meta` of a feed to
