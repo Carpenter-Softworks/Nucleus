@@ -1,0 +1,25 @@
+# The site of the web UI, the only one that asks for a login and sends the proof. It is off unless
+# compose.override.yaml mounts it and sets the four UI_ variables: see "The web UI" in
+# docs/deployment.md.
+{$UI_HOST} {
+	tls {$PROXY_TLS}
+	basic_auth {
+		{$UI_USER} {$UI_PASSWORD_HASH}
+	}
+	reverse_proxy nucleus-front:8080 {
+		# Tells nucleus that the login above was passed. It replaces what a client sent.
+		header_up Nucleus-UI-Proof {$UI_PROOF}
+		# The password of that login is no business of nucleus.
+		header_up -Authorization
+		# With any of these three, Quarkus replaces the port in Host: a wrong port is accepted, and a
+		# ui.host with a port of its own gets a 421.
+		header_up -X-Forwarded-Proto
+		header_up -X-Forwarded-Ssl
+		header_up -X-Forwarded-Port
+		transport http {
+			# Otherwise Caddy asks for gzip and decompresses it. The pages travel as nucleus sends
+			# them, like the content of the repositories.
+			compression off
+		}
+	}
+}

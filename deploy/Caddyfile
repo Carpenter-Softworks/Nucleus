@@ -13,6 +13,10 @@
 	}
 }
 
+# The web UI is off unless a file is mounted in ui/: see ui.caddy. Without one, Caddy warns at its
+# start that the pattern matches no file.
+import ui/*.caddy
+
 # The catch-all passes unknown hosts on, so that nucleus refuses them with a 421. With named sites
 # only, Caddy answers them itself with an empty 200.
 {$PROXY_HOSTS} https:// {

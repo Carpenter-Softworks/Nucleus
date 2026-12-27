@@ -212,12 +212,15 @@ what to do when that changes.
 
 `deploy/` holds the single-node baseline (ADR-27): the image, the compose file
 and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
-No gate builds or starts it, and most of its settings fail without a message
-when they are lost, those that make nucleus believe only its proxy included.
-After a change there, a new digest included, and after a devkit bump, which can
-change what those mean, start it as under "Upgrade" in `docs/deployment.md`, run
-the checks there and report their output. Only the proxy publishes a port, and
-only it and nucleus join `front`.
+`ui.caddy` is that proxy's site for the web UI, off until an operator mounts it
+(ADR-37). No gate builds or starts any of it, and most of its settings fail
+without a message when they are lost, those that make nucleus believe only its
+proxy included. After a change there, a new digest included, and after a devkit
+bump, which can change what those mean, start it as under "Upgrade" in
+`docs/deployment.md`, run the checks there and report their output. The checks
+of the UI need it on: turn it on as "The web UI" there says, with values made
+for the run. Only the proxy publishes a port, and only it and nucleus join
+`front`.
 
 `deploy/checks/` checks what the proxy does with content, in a stack of its own
 ("Check content through the proxy" in `docs/deployment.md`). Run it then too and
