@@ -227,11 +227,14 @@ A rewritten document is written with `Parsers.jsonWriter`, or with
 without the upstream's digests, and it fails before it gives out more than the
 repository's largest file. `PackedEntry` takes that limit; `RewrittenXml` alone
 has only those of the package. Rewrite by the place in the document, at every
-occurrence, since clients take the last of two equal names. p2's documents are
-the exception: rewrite them by the element's name at any depth, since p2's
-parser loses its place inside a `<child>`, and refuse names with a prefix, which
-it ignores. Links in it are built from `publicUrl`; `docs/operations.md` says
-what to do when that changes.
+occurrence, since clients take the last of two equal names. Links in it are
+built from `publicUrl`; `docs/operations.md` says what to do when that changes.
+p2's documents are the exception to rewriting by the place: rewrite them by the
+element's name at any depth, since p2's parser loses its place inside a
+`<child>`, and refuse names with a prefix, which it ignores.
+
+A document that is parsed on a request's thread keeps a processor busy: bound
+how many are parsed at once, as `P2Repository.listed` does.
 
 ## Deployment
 

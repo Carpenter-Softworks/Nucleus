@@ -32,7 +32,7 @@ public final class NvdRepository extends Adapter {
 
     /**
      * The most that a {@code .meta} may hold. No more than a small body, which gets a minute: a {@code .meta} is read
-     * whole before the fill can watch it. {@code FillResponder.read} takes no more either.
+     * whole before the fill can watch it. A {@code FillResponder.read} that gives bytes takes no more either.
      */
     private static final int MAX_META = 64 * 1024;
 

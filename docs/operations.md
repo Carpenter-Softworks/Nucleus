@@ -135,9 +135,11 @@ you change the configuration.
   `<name>/<version>`. Three answers are no such event for npm, and their lines
   start with "No content": one that is empty, one that starts with another JSON
   value than an object, such as an array, and one with a second value after the
-  object. For p2 it is one of the documents of a repository, or a JAR around it
-  that is no such archive. For the metadata of all three formats, clients get a
-  stored copy instead of the 502 where [the answer takes longer than five
+  object. For p2 it is one of the documents of a repository, or a JAR that does
+  not hold it. That line names the first mirror too. A JAR that is only damaged
+  is no such event: its line starts with "No content" and names the mirror that
+  sent it. For the metadata of all three formats, clients get a stored copy
+  instead of the 502 where [the answer takes longer than five
   seconds](#when-an-upstream-fails). No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
@@ -207,12 +209,12 @@ Clients then get a 403.
   name by its path.
 
 The paths are those in the log, which are not always those of the URLs. This
-finds the path and the digest of what nucleus has stored, and of release files
-and timestamped snapshot files that it once had, but not a digest that was
-replaced as under
-[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
-that one is in the column `note` of `first_use`. Save it as `find.sql` and run
-it with `psql -X -f find.sql`:
+finds the path and the digest of what nucleus has stored, and of content that
+never changes and that it once had, such as a release file, an npm tarball or a
+p2 artifact, but not a digest that was replaced as under [Accepting changed
+bytes](#accepting-changed-bytes-for-an-immutable-coordinate): that one is in the
+column `note` of `first_use`. Save it as `find.sql` and run it with
+`psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -269,6 +271,9 @@ A rule does not reach
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
+- Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
+  asks the build's own Maven repositories for it first. Deny it there too, or
+  set `tycho.p2.transport.mavenmirror.enabled` to `false` in the build;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one.
 
@@ -516,10 +521,11 @@ name it.
 
 ## When an upstream fails
 
-Stored release files and snapshot files with a timestamp need no upstream.
-Content that can change, such as a `maven-metadata.xml`, an index, a tag, the
-`.meta` of an NVD feed or a document of a p2 repository, is asked for again once
-its `ttl` is over. For as long as `maxStale` allows, clients get the copy that
+Stored content that never changes needs no upstream: release files, snapshot
+files with a timestamp, npm tarballs, p2 artifacts. Content that can change,
+such as a `maven-metadata.xml`, an index, a tag, the `.meta` of an NVD feed, or
+a document or the `p2.index` of a p2 repository, is asked for again once its
+`ttl` is over. For as long as `maxStale` allows, clients get the copy that
 nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
@@ -555,10 +561,11 @@ it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
 database's clock and that of nucleus have to agree.
 
-A `maven-metadata.xml` that a later mirror sends replaces the copy, even if it
-is older. nucleus then logs a WARN line that starts with "Later mirror answered"
-and names the mirror's host: the first time for a repository and host, and
-after that at most once an hour, so not for every document.
+A `maven-metadata.xml`, or a document or `p2.index` of a p2 repository, that a
+later mirror sends replaces the copy, even if it is older. nucleus then logs a
+WARN line that starts with "Later mirror answered" and names the mirror's host:
+the first time for a repository and host, and after that at most once an hour,
+so not for every document.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -775,13 +782,17 @@ artifacts at `plugins/<id>_<version>.jar`, `features/<id>_<version>.jar` and
 `binary/<id>_<version>`. Every other path gets a 404 without a request to the
 upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
 asks for the JAR, which nucleus also has where the upstream offers only the
-`.xml`.
+`.xml`. A repository that offers its documents only as `.xml.xz` is not served,
+nor is an artifact whose version is not three numbers, with or without a
+qualifier.
 
 nucleus writes each document anew, so that clients stay at nucleus:
 
 - **Name the root of a host as `url`,** not one release. A composite repository
   names its children by their addresses, and they often lie elsewhere on the
-  host. An address that the `url` covers becomes one below `publicUrl`.
+  host. An address that the `url` covers becomes one below `publicUrl`. One with
+  a query, a fragment, a user name, a character that needs an escape or a
+  directory named `-` never counts as covered.
 - **For addresses on another host, configure a p2 repository for that host.**
   nucleus then leads to it, also from the documents of other repositories. So
   clients can see the `publicUrl` of a repository that they may not read: its
@@ -790,20 +801,28 @@ nucleus writes each document anew, so that clients stay at nucleus:
   composite, with an address below `<publicUrl>-/outside/` that ends in the name
   of its host and answers with a 404. p2 logs "No repository found at" with that
   address and goes on, or fails if the composite asks for that.
-- **A reference or a mapping rule that leads elsewhere is left out,** and
-  nucleus logs a line that starts with "Left out of" and names the repository,
-  the document and the host. Look for it when a build resolves directly but not
-  through nucleus, and configure a repository for the host if you want it.
-- **Lists of mirrors and addresses for statistics are left out.** Clients would
-  ask those hosts themselves. So the project does not learn of the downloads.
+- **A reference that no p2 repository here covers is left out,** and so is every
+  mapping rule whose output does not start with `${repoUrl}/`. nucleus logs a
+  line that starts with "Left out of" and names the repository, the document and
+  the host: the first time for a repository and host, and after that at most
+  once an hour, so not for every document, and for at most 20 of one document.
+  Look for it when a build resolves directly but not through nucleus. If it is a
+  reference, configure a repository for the host if you want it.
+- **Lists of mirrors and addresses for statistics are left out,** and so are the
+  properties `artifact.reference` and `p2.blobstore.name`, which name another
+  place for artifacts. Clients would ask those hosts themselves. So the project
+  does not learn of the downloads.
+- **Links for people are passed on,** such as those to a licence or to the
+  description of an update. An Eclipse that shows one asks its host.
 - **What is installed keeps the original addresses.** An instruction in a
   document that adds an update site is passed on as it is. So an Eclipse that
   was installed through nucleus looks for updates at the original site, unless
   you change its list of sites.
 
-A document is refused with a 502 if its root is not `repository`, or if a name
-in it has a prefix. If it is no XML, has a DOCTYPE or exceeds a limit, that is a
-[security event](#security-events-from-fetching) as well.
+A document is refused with a 502 if its JAR is damaged, if its root is not
+`repository`, or if a name in it has a prefix. If it is no XML, has a DOCTYPE or
+exceeds a limit, that is a [security event](#security-events-from-fetching) as
+well.
 
 The checksums of an artifact are those in the `artifacts` document of its
 directory. nucleus reads that document, through the cache, when it does not have
@@ -832,12 +851,13 @@ nor was a repository that needs a token.
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for
 `maxStale` after that while the upstream does not answer. To drop them at once,
-stop nucleus, run this with the repository's name in place of `p2`, and start it
-again:
+stop nucleus, run this, and start it again. It reaches every p2 repository,
+since the documents of each can name the others:
 
 ```sql
-DELETE FROM cache_entry WHERE repository = 'p2'
-AND path ~ '(^|/)(content|artifacts|compositeContent|compositeArtifacts)\.jar$';
+DELETE FROM cache_entry
+WHERE path ~ '(^|/)(content|artifacts|compositeContent|compositeArtifacts)\.jar$'
+AND path NOT LIKE '%/-/%';
 ```
 
 Artifacts stay.
@@ -1030,8 +1050,8 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
   sends it or with the links of nucleus. The log line says which. A tarball gets
   the 502 too where nucleus cannot use the document that it reads for it.
-- **A 502 for the document of a p2 repository, each time:** it was refused (see
-  [Eclipse p2](#eclipse-p2)), or it is [larger than
+- **A 502 for the document of a p2 repository, each time:** it was refused or
+  its JAR is damaged (see [Eclipse p2](#eclipse-p2)), or it is [larger than
   allowed](#when-a-file-is-larger-than-allowed). The log line says which. The
   artifacts below that directory that are not stored get a 502 too, if it is the
   `artifacts` document.
@@ -1060,8 +1080,8 @@ is. Files already stored are still served.
   to keep to a quota, never because the disk is short. Free the disk of what
   else is on it. Or lower `store.quota` to more than 1 GiB below what `blobs`
   holds and restart: the next download then removes what is above it.
-- **The content was evicted twice before a client could open it.** The store is
-  too small for what is asked for at once.
+- **The content was evicted before a client could open it.** The store is too
+  small for what is asked for at once.
 
 A file that nucleus cannot delete, such as one in a directory that has another
 owner after a restore, stops it from making room: downloads that need room fail,
@@ -1075,17 +1095,20 @@ A refusal with "larger than allowed" has one of these causes:
   it, the store's or the repository's. That share keeps the downloads of one
   repository, 16 at most, from holding all the room. Raise that quota: a file of
   660 MB needs 11 GiB. The document of an npm package is such a file, both as
-  the registry sends it and as nucleus stores it with its own links: the
-  largest found had 79 MB, which needs 2 GiB. Where the quota admits more, a
-  document above 256 MiB is refused all the same, as a
-  [security event](#security-events-from-fetching) with a text of its own: "A
-  document larger than the 268435456 bytes allowed".
-- **A checksum file, a signature or the `.meta` of an NVD feed** has more than
-  64 KiB, so it is not what its name says. No quota changes that. nucleus also
-  reads an artifact's checksum files to check it, and the `.meta` of a feed to
-  check that, and the line then names the artifact or the feed: some servers
-  answer with a long web page where a file is missing. Ask the mirror for the
-  path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or for the `.meta`.
+  the registry sends it and as nucleus stores it with its own links: the largest
+  found had 79 MB, which needs 2 GiB. Where the quota admits more, a document
+  above 256 MiB is refused all the same, as a [security
+  event](#security-events-from-fetching) with a text of its own: "A document
+  larger than the 268435456 bytes allowed". The document of a p2 repository is
+  such a file too, both as the upstream sends it and as nucleus packs it. Its
+  XML is refused above 128 MiB, in the same way.
+- **A checksum file, a signature, the `.meta` of an NVD feed or a `p2.index`**
+  has more than 64 KiB, so it is not what its name says. No quota changes that.
+  nucleus also reads an artifact's checksum files to check it, and the `.meta`
+  of a feed to check that, and the line then names the artifact or the feed:
+  some servers answer with a long web page where a file is missing. Ask the
+  mirror for the path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or
+  for the `.meta`.
 - **A `maven-metadata.xml`** has more than 1 MiB. No quota changes that either.
   The largest one measured on Maven Central had 66 KB, for 1956 versions.
 

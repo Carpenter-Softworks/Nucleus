@@ -689,6 +689,8 @@ needs another
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 npm's package documents are exempt too, and its minimum for tarballs is fixed
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+The same holds for p2's documents and artifacts
+([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -917,7 +919,8 @@ The refusal itself evicts nothing, and hits are served all the while. The disk
 is checked again before each write, since it can fill up meanwhile: a running
 download is cut off rather than take the last GiB. A request whose content was
 evicted before it could be opened tries once more, and gets the same 503 if that
-happens again.
+happens again. One that asks for stored content alone, as for a p2 artifact,
+gets it the first time.
 
 Leftovers of a crash are removed before the store opens. A start is refused, and
 nothing in the store directory deleted or created but the lock file, in three
@@ -1057,14 +1060,14 @@ downloads all of the content. Clients are not told that content is stale.
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
-first one is blocked. For Maven's metadata the log names that mirror's host, at
-first and then at most once an hour
+first one is blocked. For Maven's metadata and p2's documents the log names that
+mirror's host, at first and then at most once an hour
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
-A stale path on which the upstream keeps failing can win
-the one try after each pause and start the next one, which keeps the others
-stale. A clock that is set back makes copies seem younger, and those from after
-the new time count as expired, the checksum files and signatures of Maven's
-artifacts and NVD's feeds included.
+A stale path on which the upstream keeps failing can win the one try after each
+pause and start the next one, which keeps the others stale. A clock that is set
+back makes copies seem younger, and those from after the new time count as
+expired, the checksum files and signatures of Maven's artifacts and NVD's feeds
+included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -2162,19 +2165,22 @@ Decision:
   its `publicUrl`. No directory may be named `-`.
 - **Every document is served in one form, a JAR that nucleus packs.** It is made
   from the upstream's `.jar`, or from its `.xml` where the same mirror answers
-  with another status than 200, rewritten while the fill reads it, and stored
-  without a digest, `UNVERIFIED`. A mirror lacks it only if it says so of both,
-  since an expired login can hide one. `p2.index` is passed on unchanged. `.xml`
-  and `.xml.xz` get a 404 without a request upstream, after which a client tries
-  the next form.
+  with another status than 200, 5xx or 429, rewritten while the fill reads it,
+  and stored without a digest, `UNVERIFIED`. A mirror lacks it only if it says
+  so of both, since an expired login can hide one. `p2.index` is passed on
+  unchanged. `.xml` and `.xml.xz` get a 404 without a request upstream, after
+  which a client tries the next form.
 - **Locations stay inside.** One that the upstream URL of a configured p2
-  repository covers becomes an address below that repository's `publicUrl`. A
-  composite child that none covers becomes an address below
-  `<publicUrl>-/outside/` that names its host and answers with a 404. A
-  reference that none covers, `p2.mirrorsURL`, `p2.mirrorsBaseURL`,
-  `p2.statsURI`, `artifact.reference` and mapping rules whose output does not
-  start with `${repoUrl}/` are left out. For a reference or a rule that was left
-  out, nucleus logs the host.
+  repository covers becomes an address below that repository's `publicUrl`. The
+  repository that serves the document comes first, then the others in the order
+  of the configuration. A query, a fragment, a user name, a character that needs
+  an escape or a segment `-` leaves a location uncovered. A composite child that
+  none covers becomes an address below `<publicUrl>-/outside/` that names its
+  host and answers with a 404. A reference that none covers, `p2.mirrorsURL`,
+  `p2.mirrorsBaseURL`, `p2.statsURI`, `artifact.reference`, `p2.blobstore.name`
+  and all mapping rules whose output does not start with `${repoUrl}/` are left
+  out. For a reference or a rule that was left out, nucleus logs the host, at
+  first and then at most once an hour for each repository and host.
 - **Edits go by the element's name at any depth,** and a document with a prefix
   in a name is refused: p2's parser compares local names, trims attribute values
   and loses its place inside a `<child>`.
@@ -2184,11 +2190,17 @@ Decision:
   split is unique, since a version's qualifier holds no dot. It is immutable,
   and its first use is recorded.
 - **Its checksums are those of the stored `artifacts` document** of its
-  directory, read on the request's own thread and only when the artifact is not
-  stored. SHA-256 and SHA-512 are passed on where present, else SHA-1, else MD5.
-  An artifact that the document does not list, or lists only with steps to
-  unpack it, gets a 404. One without a usable checksum is refused with a 502 and
-  a security event.
+  directory, read on the request's own thread, and only when the artifact is not
+  stored. It is read before the fill, since a fill must not read the cache: that
+  is why
+  [ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
+  rejected this for npm. At most half as many of these look-ups as there are
+  processors run at once, for all repositories together: each keeps a processor
+  busy, and without a bound some dozens of them would leave no other request a
+  turn. SHA-256 and SHA-512 are passed on where present, else SHA-1, else MD5.
+  An artifact that the document does not list, or lists only in a packed form,
+  gets a 404. One without a usable checksum is refused with a 502 and a security
+  event.
 - **No XZ, and no `Last-Modified`**
   ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
 
@@ -2226,20 +2238,25 @@ Consequences: an upstream that offers a document as XZ alone is not served. p2's
 own transport goes by `Last-Modified` alone. So it downloads the documents from
 nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
 keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
-`ETag`. A deny rule on a directory covers its documents, and so the artifacts
-that are not stored yet, but not stored ones. A feature, a binary and a source
-bundle each have an id of their own. A document and the upstream can disagree
-for a `ttl`: a file that the upstream replaced is refused until the document is
+`ETag`. It also asks the build's Maven repositories first for a bundle whose
+Maven coordinates the document names, so a deny rule for p2 does not cover that.
+A deny rule on a directory covers its documents, and so the artifacts that are
+not stored yet, but not stored ones. A feature, a binary and a source bundle
+each have an id of their own. A document and the upstream can disagree for a
+`ttl`: a file that the upstream replaced is refused until the document is
 fetched again, and one that left the document gets a 404 unless it is stored. A
 version republished with other bytes fails at the client's own check while
-nucleus still holds the old bytes, and nucleus logs nothing. Each artifact that
-is not stored costs one read of its directory's document. An installed Eclipse
-looks for updates at the original site, and the statistics host no longer hears
-of downloads. Clients of one repository can see the `publicUrl` of another.
-Metadata has no digest, so a mirror that lies in a document is believed, as with
-Maven's. An update of the JDK can bring another zlib, which packs the same
-document into other bytes. Only artifacts at the three default paths with a
-version of three numbers, with or without a qualifier, are served.
+nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
+artifact that is not stored costs one read of its directory's document. One
+client can take all places for these reads, which delays new p2 artifacts for
+the others, and each request that waits holds one of the 1024 places for
+readers. An installed Eclipse looks for updates at the original site, and the
+statistics host no longer hears of downloads. Clients of one repository can see
+the `publicUrl` of another. Metadata has no digest, so a mirror that lies in a
+document is believed, as with Maven's. An update of the JDK can bring another
+zlib, which packs the same document into other bytes. Only artifacts at the
+three default paths with a version of three numbers, with or without a
+qualifier, are served.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed

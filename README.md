@@ -50,8 +50,8 @@ https://nvd.example.org/nvdcve-2.0-{0}.json.gz
 
 nucleus fetches the feeds without an API key.
 
-For Eclipse p2, one repository in nucleus serves every update site of a host.
-Put its `publicUrl` in place of the host's address, such as
+For Eclipse p2, one repository in nucleus serves the update sites of a host. Put
+its `publicUrl` in place of the host's address, such as
 `https://p2.example.org/releases/2026-12` for
 `https://download.eclipse.org/releases/2026-12`, and see
 [operations](docs/operations.md#eclipse-p2).

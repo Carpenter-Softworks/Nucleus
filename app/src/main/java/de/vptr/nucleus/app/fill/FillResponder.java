@@ -59,7 +59,7 @@ public final class FillResponder {
     }
 
     private static final int CHUNK = 64 * 1024;
-    /** The most that {@link #read} reads whole, whatever a chunk holds. Its source allows such content no more. */
+    /** The most that a {@code read} which gives bytes takes, whatever a chunk holds. Its source allows no more. */
     private static final int MAX_READ = 64 * 1024;
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
@@ -75,7 +75,8 @@ public final class FillResponder {
 
     /**
      * Uses a listener for the failures that the one of {@link CacheFills} does not hear of because no fill failed: the
-     * index or a stored file cannot be read. Neither hears of a request refused for want of a place to wait or to read.
+     * index or a stored file cannot be read, or a {@link ContentReading} failed. Neither hears of a request refused for
+     * want of a place to wait or to read.
      */
     public FillResponder(final CacheFills fills, final FillListener listener) {
         this.fills = fills;
@@ -146,8 +147,9 @@ public final class FillResponder {
     /**
      * Sends the resource as {@link #send} does, but only if it is stored and current, and never fetches it. A request
      * for which this returns false is untouched, so the caller can go on to find out what it needs for {@link #send}. A
-     * denied copy of content that can change counts as not stored, as {@link CacheFills#stored} says. This is for
-     * content that never changes while what {@link #send} is to be told of it has to be looked up.
+     * denied copy of content that can change counts as not stored, as {@link CacheFills#stored} says. A copy that is
+     * evicted before it is opened gives a 503, where {@link #send} would fetch it. This is for content that never
+     * changes while what {@link #send} is to be told of it has to be looked up.
      *
      * @param grant
      *            as for {@link #send}
@@ -258,9 +260,10 @@ public final class FillResponder {
     }
 
     /**
-     * Reads a cached document of any size as a stream, otherwise like {@link #read}. This returns what {@code reading}
-     * made of it only once the content was read to its end, which alone proves it whole: what {@code reading} left is
-     * read after it returns. So it must do nothing that cannot be taken back before this returns.
+     * Reads a cached document of any size as a stream, otherwise like
+     * {@link #read(RoutingContext, Grant, Resource, ContentSource)}. This returns what {@code reading} made of it only
+     * once the content was read to its end, which alone proves it whole: what {@code reading} left is read after it
+     * returns. So it must do nothing that cannot be taken back before this returns.
      *
      * <p>
      * Empty where the request was answered with a refusal. If a read of the content failed, the refusal and what the

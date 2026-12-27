@@ -42,7 +42,10 @@ public final class P2Repository extends Adapter {
     @FunctionalInterface
     public interface LeftOutListener {
 
-        /** Told while the document is read, with a text that quotes nothing of it but a host. */
+        /**
+         * Told while a fill reads the document, which can still be refused then, and by several fills at once. The text
+         * quotes nothing of the document but a host.
+         */
         void leftOut(ResourceKey document, String what);
     }
 
