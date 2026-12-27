@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -22,6 +23,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -31,6 +33,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -42,6 +47,7 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.p2.P2File;
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
@@ -49,9 +55,11 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
- * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A
- * path without an answer gets a 404. All files are in a temporary directory.
+ * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
+ * {@code /p2/} and a denied version of a plugin, the p2 repository {@code p2-restricted} with the mirror
+ * {@code /p2-restricted/}, which needs a token, and the repository {@code pypi} of a format that is not served yet. All
+ * are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A path without an answer
+ * gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -215,6 +223,74 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         .formatted(version, link, sha1(content)).getBytes(StandardCharsets.US_ASCII));
     }
 
+    /** The id of a plugin, a feature or a binary of its own. */
+    static String bundle() {
+        return "b" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** A JAR with this one entry, as p2 packs a document. */
+    static byte[] jar(final String entry, final String document) {
+        final var packed = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(packed)) {
+            zip.putNextEntry(new ZipEntry(entry));
+            zip.write(document.getBytes(StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return packed.toByteArray();
+    }
+
+    /** The content of the first entry of a JAR that a response holds, one character for each byte. */
+    static String unpacked(final String jar) throws IOException {
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(jar.getBytes(StandardCharsets.ISO_8859_1)))) {
+            Objects.requireNonNull(zip.getNextEntry());
+            return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /**
+     * Puts the document of this name, such as {@code content}, on a p2 mirror, packed as a JAR or as plain XML.
+     *
+     * @param directory
+     *            of the mirror and below it, such as {@code p2/} or {@code p2/nested/}
+     */
+    void publishDocument(final String directory, final String name, final boolean packed, final String document) {
+        if (packed) {
+            this.publish("/" + directory + name + ".jar", jar(name + ".xml", document), "application/java-archive");
+        } else {
+            this.publish("/" + directory + name + ".xml", document.getBytes(StandardCharsets.UTF_8), "text/xml");
+        }
+    }
+
+    /**
+     * What an artifacts document says of a file such as {@code plugins/a_1.0.0.jar}: the SHA-256 of this content, or no
+     * checksum where there is none.
+     */
+    static String listed(final String file, final byte... content) {
+        final var artifact = (P2File.Artifact) P2File.of(file).orElseThrow();
+        final var checksum = content.length == 0 ? ""
+                : "<property name='download.checksum.sha-256' value='" + Digest.sha256Of(content).hex() + "'/>";
+        return "<artifact classifier='%s' id='%s' version='%s'><properties>%s</properties></artifact>"
+                .formatted(artifact.classifier(), artifact.id(), artifact.version(), checksum);
+    }
+
+    /** An artifacts document with these entries. */
+    static String artifacts(final String... listed) {
+        return "<?xml version='1.0' encoding='UTF-8'?><repository><artifacts>" + String.join("", listed)
+                + "</artifacts></repository>";
+    }
+
+    /**
+     * Puts an artifact on a p2 mirror, and in its directory the packed artifacts document that lists it alone.
+     *
+     * @param directory
+     *            as for {@link #publishDocument}
+     */
+    void publishBundle(final String directory, final String file, final byte[] content) {
+        this.publish("/" + directory + file, content);
+        this.publishDocument(directory, "artifacts", true, artifacts(listed(file, content)));
+    }
+
     /** The content packed as NVD packs a feed. */
     static byte[] gzip(final byte[] content) {
         final var packed = new ByteArrayOutputStream();
@@ -331,7 +407,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
     }
 
-    /** The quota of {@code releases} and of {@code npm} makes 1 MiB the largest file, a 17th of it. */
+    /** The quota of {@code releases}, of {@code npm} and of {@code p2} makes 1 MiB the largest file, a 17th of it. */
     private Path configuration() throws IOException {
         final var upstream = """
                       - url: https://localhost:%d/%%s/
@@ -377,6 +453,18 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             quota: 17 MiB
                             deniedPaths: ['@denied', denied-package, one-version/1.0.0]
                             upstreams:
+                        %s  p2:
+                            format: p2
+                            publicUrl: https://npm.example.org/p2/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [plugins/org.example.denied/1.0.0]
+                            upstreams:
+                        %s  p2-restricted:
+                            format: p2
+                            publicUrl: https://npm.example.org/p2-restricted/
+                            access: [valid]
+                            upstreams:
                         %s  pypi:
                             format: pypi
                             publicUrl: https://npm.example.org/pypi/
@@ -391,8 +479,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), this.store(), hash(this.proof),
-                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
+                        this.store(), hash(this.proof), token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

@@ -36,7 +36,7 @@ abstract class LinkRequests {
         return Stream.concat(headers.stream(), Stream.of(String.join("\r\n", headers), "X-Forwarded-Ssl: on"));
     }
 
-    /** The whole response: status line, headers and body. */
+    /** The whole response: status line, headers and body, one character for each byte. */
     String get(final String... headers) throws IOException {
         return this.getTarget(this.endpoint.getPath(), headers);
     }
@@ -49,7 +49,7 @@ abstract class LinkRequests {
             final var request =
                     "GET " + target + " HTTP/1.1\r\nConnection: close\r\n" + String.join("\r\n", headers) + "\r\n\r\n";
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
-            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
         }
     }
 }

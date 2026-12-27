@@ -9,8 +9,6 @@ commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 # no [[java.unused-methods.accepted]] table beside it.
 [java.unused-methods]
 accepted = [
-  # Waiting for code that is not built yet.
-  { method = "de.vptr.nucleus.core.parse.Parsers#xml(java.io.InputStream,de.vptr.nucleus.core.parse.Parsers$Reading)", reason = "the p2 adapter, which reads the stored artifacts document, is not built yet (#19)" },
   # For tests only.
   { method = "de.vptr.nucleus.core.fill.CacheFills#joinableFills()", reason = "tests count the fills that requests can join" },
   { method = "de.vptr.nucleus.core.fill.CacheFills#openReaders()", reason = "tests count the open readers" },

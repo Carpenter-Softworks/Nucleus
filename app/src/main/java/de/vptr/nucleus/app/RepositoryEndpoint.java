@@ -13,6 +13,7 @@ import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
+import de.vptr.nucleus.app.p2.P2Repositories;
 import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
@@ -23,7 +24,7 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven, npm and NVD repositories, which the {@code Host} header and the path name; other
+ * Serves the content of the Maven, npm, NVD and p2 repositories, which the {@code Host} header and the path name; other
  * formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is computed from the
  * stored metadata. A GET method, which Quarkus REST calls for HEAD too.
  *
@@ -42,18 +43,21 @@ public class RepositoryEndpoint {
     private final MavenRepositories mavenRepositories;
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
+    private final P2Repositories p2Repositories;
     private final FillResponder responder;
     private final UiPages ui;
 
     /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final FillResponder responder, final UiPages ui) {
+            final NvdRepositories nvdRepositories, final P2Repositories p2Repositories, final FillResponder responder,
+            final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
+        this.p2Repositories = p2Repositories;
         this.responder = responder;
         this.ui = ui;
     }
@@ -106,6 +110,7 @@ public class RepositoryEndpoint {
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
             }
             case NVD -> this.nvdRepositories.send(context, grant, repository.name(), below);
+            case P2 -> this.p2Repositories.send(context, grant, repository.name(), below);
             default -> FillResponder.refuse(context, Status.NOT_FOUND);
         }
     }
