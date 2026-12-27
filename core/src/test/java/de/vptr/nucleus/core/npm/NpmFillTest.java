@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
@@ -44,6 +43,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.DenyRules;
@@ -72,20 +72,6 @@ class NpmFillTest {
         }
     }
 
-    /** All of the content, whose length was declared. */
-    private static String content(final CacheFills fills, final NpmRepository repository, final NpmFile file)
-            throws IOException {
-        try (var request = fills.request(repository.resource(file), "client", repository.source(file));
-                var reader = request.open()) {
-            final var buffer = ByteBuffer.allocate(Math.toIntExact(reader.description().length()));
-            while (buffer.hasRemaining()) {
-                reader.read(buffer);
-            }
-            assertEquals(-1, reader.read(ByteBuffer.allocate(1)));
-            return new String(buffer.array(), StandardCharsets.UTF_8);
-        }
-    }
-
     private static void serveTarball(final Map<String, String> files, final TestUpstream server)
             throws NoSuchAlgorithmException {
         files.put(SINGLE, file(single(right(server))));
@@ -100,8 +86,8 @@ class NpmFillTest {
         try (var server = serving(files); var repository = repository(server)) {
             serveTarball(files, server);
 
-            assertEquals(CONTENT, content(fills, repository, TARBALL));
-            assertEquals(CONTENT, content(fills, repository, TARBALL));
+            assertEquals(CONTENT, TestFills.content(fills, repository.resource(TARBALL), repository.source(TARBALL)));
+            assertEquals(CONTENT, TestFills.content(fills, repository.resource(TARBALL), repository.source(TARBALL)));
 
             assertEquals(2, server.requests().size());
             assertEquals(Digest.sha256Of(CONTENT.getBytes(StandardCharsets.UTF_8)),
@@ -161,8 +147,8 @@ class NpmFillTest {
         try (var server = serving(Map.of(LISTING, file(document))); var repository = repository(server)) {
             final var expected = document.replace("https://elsewhere/a.tgz", PUBLIC_URL + "pkg/-/pkg-1.0.0.tgz");
 
-            assertEquals(expected, content(fills, repository, FULL));
-            assertEquals(expected, content(fills, repository, FULL));
+            assertEquals(expected, TestFills.content(fills, repository.resource(FULL), repository.source(FULL)));
+            assertEquals(expected, TestFills.content(fills, repository.resource(FULL), repository.source(FULL)));
 
             assertEquals(1, server.requests().size());
         }

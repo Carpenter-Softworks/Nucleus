@@ -154,21 +154,7 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
 
         @Override
         public String path() {
-            return this.file().path() + "/metadata";
-        }
-
-        /**
-         * Where a client gets the file of this metadata from nucleus; it appends {@code .metadata} itself.
-         *
-         * @param publicUrl
-         *            of the repository, ending in a slash
-         */
-        public String link(final URI publicUrl) {
-            return this.file().link(publicUrl);
-        }
-
-        private Distribution file() {
-            return new Distribution(this.project, this.filename);
+            return new Distribution(this.project, this.filename).path() + "/metadata";
         }
     }
 }

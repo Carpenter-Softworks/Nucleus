@@ -82,7 +82,6 @@ class PypiFileTest {
         assertEquals("a-b/", distribution.upstreamPath());
         assertEquals("a-b/", metadata.upstreamPath());
         assertEquals("https://pypi.example.org/simple/a-b/A_b-1!1.0+x.tar.gz", distribution.link(publicUrl));
-        assertEquals("https://pypi.example.org/simple/a-b/A_b-1!1.0+x.tar.gz", metadata.link(publicUrl));
     }
 
     @ParameterizedTest

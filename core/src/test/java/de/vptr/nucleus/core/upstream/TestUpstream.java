@@ -135,7 +135,8 @@ public final class TestUpstream implements Closeable {
                 (server, out) -> send(out, responses[Math.min(server.requests().size(), responses.length) - 1]));
     }
 
-    static String redirect(final int status, final String target) {
+    /** A redirect of this status to this target. */
+    public static String redirect(final int status, final String target) {
         return response(status, "", "Location: " + target, "Content-Length: 0");
     }
 
