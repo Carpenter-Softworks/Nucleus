@@ -842,10 +842,10 @@ with neither a length nor chunking, because nobody could tell whether it was cut
 off. The search ends at a refused redirect, since there the upstream did answer,
 and at a body that breaks off.
 
-A token service is fetched like anything else. Credentials go only to a token
-origin configured for that upstream, never because a challenge names one, and a
-cached token is bound to upstream, service, scope and expiry. The flow comes
-with #17.
+A token service is fetched like anything else, at one host: the upstream's
+`tokenHost`. Credentials go to that host, never because a challenge names
+another, and a cached token is bound to its mirror, service, scope and expiry
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 Rejected:
 
@@ -1257,7 +1257,8 @@ send a password but not follow a login page. There is no page for people yet.
 
 Decision: every repository states in `access` who may read it: `anonymous`, or
 tokens by name. There is no default, and a repository whose upstream has a login
-cannot be anonymous.
+cannot be anonymous, unless `readsOnlyPublic` declares that the login reads only
+public content ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 A token is an entry in the configuration file: a name, the SHA-256 of the token
 and the last day it works. nucleus accepts only the form of the documented
@@ -1312,25 +1313,24 @@ Rejected:
   that only shows status.
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
-every client need a token. Whether a login that reads only public content may be
-an exception is for the OCI adapter to settle
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). Withdrawing a
+every client need a token, unless `readsOnlyPublic` declares it. Withdrawing a
 token takes a restart. Refusals are logged without a limit on the rate, and
 nothing logs which token read a file. A restricted repository loses what its
 adapter says about caching, a lifetime as well as a `no-store`. What a login
 fetched stays cached after the login is gone, so a repository that becomes
 anonymous opens that too, unless it is [deleted
-first](operations.md#tokens-for-clients). What `/v2/` answers on a host where
-only some repositories need a token is for the OCI adapter to settle
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
-cannot tell whether the proxy asked for a login: where a server block without
-one takes requests for any host, a client can send the UI's `Host` and any
-header through it. So #20 has to find a proof that a client cannot send.
+first](operations.md#tokens-for-clients). `/v2/` names no repository, so it asks
+for a login if any OCI repository on the host needs a token
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). nucleus cannot tell
+whether the proxy asked for a login: where a server block without one takes
+requests for any host, a client can send the UI's `Host` and any header through
+it. So #20 has to find a proof that a client cannot send.
 
-nucleus refuses `anonymous` only beside `credentials`. An upstream with
-`privateAddresses` can be a public one, and a secret in the path of a URL looks
-like any other path. So the operator has to decide there whether everyone who
-reaches nucleus may read what it fetches.
+nucleus refuses `anonymous` only beside `credentials` without `readsOnlyPublic`,
+and takes the operator's word for that. An upstream with `privateAddresses` can
+be a public one, and a secret in the path of a URL looks like any other path. So
+the operator has to decide there whether everyone who reaches nucleus may read
+what it fetches.
 
 **Premise:** every token is random, which the fast hash and the missing limit on
 attempts rely on.
@@ -2037,18 +2037,17 @@ overlapped or trigger an eviction reliably, and one that is killed is only a
 closed connection. Stale responses do not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 dependency-check runs with `--updateonly`, and with its version check, hosted
-suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each
-of these would go to the internet. No scan is run. It does not retry a download
+suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each of
+these would go to the internet. No scan is run. It does not retry a download
 that was cut off, and a later update fetches it again. A wrong byte already
 damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. Token challenges of an upstream
-wait for
-[#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
-does not run these tests, so only CI stops a regression that they alone find.
-Nothing proposes newer images of the clients, the gap that
+from elsewhere is tested. Token challenges of an upstream are tested below the
+client only ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
+hook does not run these tests, so only CI stops a regression that they alone
+find. Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28.
 
@@ -2125,9 +2124,10 @@ Context: a container client asks a registry for `/v2/`, then for a manifest by
 tag or by digest, and then for what that manifest names, each by its digest
 ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
 fixes content; only a tag can change. Most registries answer a first request
-with a challenge for a token, and that flow is no part of this entry yet. No
-client was run against nucleus for it: what it says about clients was read or is
-understood, not tried, and the Premise names it.
+with a challenge for a Bearer token, also for public images: seven of the eight
+that were asked on 2026-12-27. No client was run against nucleus for this entry,
+and no valid login was tried at a registry: what it says about clients was read
+or is understood, and the Premise names it.
 
 Decision:
 
@@ -2186,10 +2186,33 @@ Decision:
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
   instead, which is a tag like any other.
-- **`/v2/`** is for now a 200 for everyone on a host with an OCI repository. It
-  names no repository, so no access check applies to it. What it answers where a
-  repository needs a token stays open
-  ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)).
+- **A token for the upstream.** If a mirror's own host answers 401 with a Bearer
+  challenge, nucleus asks for a token that pulls this one image
+  (`repository:<name>:pull`), whatever scope the challenge names, and sends the
+  request once more with it. A second 401 is the answer. The token goes where
+  the login may go, never to a download host.
+- **The token service** is asked with a GET, at one host: the upstream's
+  `tokenHost`, by default the host of its `url`, and `auth.docker.io` for Docker
+  Hub. A login in `credentials` goes there too. A realm at any other host gets
+  no connection, and an answer that came after a redirect to another host is not
+  used; both are security events.
+- **A failure of the token service counts as the mirror's**: no answer, a 5xx or
+  a 429 lead to the next mirror and permit a stale copy
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+  Any other status does neither, and none says that the content is gone.
+- **Tokens are kept in memory**, by mirror, scope and what the challenge named,
+  for the time that the token service says, but at least a minute and at most an
+  hour, and at most 256 per mirror. Fills that need the same one share its
+  fetch.
+- **`readsOnlyPublic`** in an upstream's `credentials` is the operator's
+  declaration that the login reads only what everyone can and is there for the
+  registry's pull limit. If every login of a repository has it, the repository
+  may be `anonymous`
+  ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
+- **`/v2/`** asks for a login if any OCI repository on the host needs a token,
+  and answers 200 to a token that opens one of them. If all of them are
+  anonymous, it is a 200 for everyone. It gives no grant: each repository still
+  asks for itself.
 
 Rejected:
 
@@ -2208,6 +2231,26 @@ Rejected:
   decided after the fill.
 - **An endpoint class of its own for `/v2/`.** It would be matched by the raw
   path, not by the one that `PathFilter` checked.
+- **The token flow inside the client, for every format.** It would have to trust
+  the scope of the challenge. On 2026-12-27 that of `ghcr.io` named the image
+  asked for, but `user/image` when the request had a made-up login. Nor inside
+  the adapter, for which `Mirror` would have to send any header that it is
+  given.
+- **A URL for the token service** in the configuration. The challenge names the
+  rest. Nor the hosts of `allowedHosts`: a list for downloads would then decide
+  where a login goes, and one written without the token service would end tokens
+  without a word.
+- **A token from any realm, if no login is sent.** An upstream would then choose
+  whom nucleus asks, and an operator who adds a login later would find that
+  pulls stop.
+- **No open repository with a login**, as before. An open mirror of Docker Hub
+  would have to run without one, at the limit for anonymous clients. Nor asking
+  without the login first: a second request for each file.
+- **A 200 at `/v2/` for everyone.** Clients are understood to send no login
+  then. Nor refusing a host with open and restricted repositories at the start:
+  clients with a login can use it.
+- **A 404 for an image that a registry answers with 401.** A login that stopped
+  working would look like a removal and delete stored tags.
 - **Only OCI repositories on a host with one.** Nothing needs it once the paths
   on top of `/v2/` are refused.
 - **Passing a manifest with external URLs on**, or fetching those layers through
@@ -2224,11 +2267,22 @@ Rejected:
   then be asked for upstream with every request, instead of being refused at
   once.
 
-Consequences: a registry that asks for a token gives a 502 until nucleus fetches
-tokens. On 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
-served a public image to `curl` without one, and Docker Hub, `ghcr.io` and
-`public.ecr.aws` did not. `quay.io` answers 401 also for an image that it does
-not have, so clients get a 502 for it, and `whenRemoved` does not apply.
+Consequences: on 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
+served a public image to `curl` without a token. Docker Hub, `ghcr.io`,
+`public.ecr.aws` and `registry.gitlab.com` did it with an anonymous token for
+the scope that nucleus names; the last needs `tokenHost: gitlab.com`. A registry
+whose token service wants a scope of another form is not served.
+
+Docker Hub and `quay.io` answer 401 also for an image that they do not have,
+with a token too, and `ghcr.io`'s token service a 403. So clients get a 502 for
+it, `whenRemoved` does not apply, and each such request costs up to three
+requests to the registry and its token service. A login that was withdrawn works
+until its tokens expire or nucleus restarts. The login also goes to the registry
+itself, with each request for which nucleus holds no token. `tokenHost` and
+`readsOnlyPublic` are no part of the upstream's identity, so stored content
+stays when they change. nucleus takes the operator's word for `readsOnlyPublic`,
+also after the secret behind it was replaced by one that reads more.
+
 `mcr.microsoft.com` sent the download of a blob to a host of the region, which
 an operator lists in `allowedHosts`, as the two of `registry.k8s.io` are.
 
@@ -2263,10 +2317,12 @@ after its own `/v2/`, clients write that path into the image name.
 
 A tag whose new manifest is refused, also one from a later mirror, gets a 502
 while the old one is still stored, as for all content that can change
-([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). A repository
-that needs a token answers a pull without one with a 401 and a Basic challenge.
-Clients are understood to ask `/v2/` first whether to send a login, and there
-nothing asks them for one yet, so some may not send it.
+([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
+
+Clients are understood to ask `/v2/` first whether to send a login. On a host
+with open and restricted repositories, one without a login is understood to stop
+there, and so not to read the open ones either. So each kind gets a host of its
+own.
 
 After a refusal a client can go on to the registry itself, if it is set up with
 nucleus as a mirror: `docs/operations.md` names set-ups that are understood to
@@ -2274,8 +2330,12 @@ prevent it, and a firewall as the second line. None was tried.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
 against the digest they asked for, treat a response that is cut off as failed,
-and accept all four media types whatever they asked for.
+and accept all four media types whatever they asked for. They decide by `/v2/`
+whether to send a login. Docker Hub, `ghcr.io` and `quay.io` answer a request
+that needs a token with a 401 and a Bearer challenge at the default `tokenHost`,
+also one with a Basic login (measured with a made-up one).
 **Guard:** watcher: none was run against nucleus; run each by hand before the
 README names it as supported, until
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
-gate.
+gate. For the registries, the two commands under "Container images" in
+`docs/operations.md`, by hand before the defaults in `TokenHosts` change.
