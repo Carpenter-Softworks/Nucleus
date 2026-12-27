@@ -602,6 +602,7 @@ as using a cached file.
 - `Store` is the size of all stored files. A file that several entries share
   counts once, so the sizes of the repositories can add up to more. Running
   downloads are not in it, though they need room below the quota too.
+- `Latest fetch` is in 1970 for entries from before nucleus recorded the time.
 - `Of an earlier upstream` counts the entries from before the first upstream of
   the repository was changed. nucleus no longer serves them, and they stay until
   their room is needed. The other columns include them; the listing does not

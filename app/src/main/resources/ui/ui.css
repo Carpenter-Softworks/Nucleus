@@ -68,7 +68,7 @@ thead th {
     overflow-wrap: normal;
 }
 
-/* A time, which is short and must not break inside its date. */
+/* A time or a feed's name, which is short and must not break inside. */
 .nowrap {
     white-space: nowrap;
 }
