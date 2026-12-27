@@ -1,15 +1,81 @@
+:root {
+    color-scheme: light dark;
+    --text: #1b1d1f;
+    --back: #ffffff;
+    --line: #85898e;
+    --head: #f0f1f2;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #e4e6e8;
+        --back: #16181a;
+        --line: #6c7278;
+        --head: #24272a;
+    }
+}
+
 body {
-    font-family: system-ui, sans-serif;
-    margin: 2rem;
+    margin: 0 auto;
+    max-width: 80rem;
+    padding: 1rem;
+    color: var(--text);
+    background: var(--back);
+    font: 0.9375rem/1.45 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 1.4rem;
+}
+
+h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1.15rem;
+}
+
+p {
+    margin: 0.35rem 0;
+    max-width: 70ch;
+}
+
+.scroll {
+    overflow-x: auto;
 }
 
 table {
     border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
 }
 
 th,
 td {
-    border: 1px solid #ccc;
-    padding: 0.25rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    padding: 0.3rem 0.6rem;
     text-align: left;
+    vertical-align: top;
+}
+
+thead th {
+    background: var(--head);
+    overflow-wrap: normal;
+}
+
+/* A time, which is short and must not break inside its date. */
+.nowrap {
+    white-space: nowrap;
+}
+
+/* Without a floor, cells that may break anywhere get squeezed to a few letters each instead of scrolling. */
+@media (max-width: 50rem) {
+    table {
+        min-width: 48rem;
+    }
+}
+
+:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
 }

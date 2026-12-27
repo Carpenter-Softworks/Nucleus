@@ -83,7 +83,7 @@ class UiPagesTest {
                 "<p>Downloads from upstreams: 0 running, at most ", "<p>Store: at most 1 GiB</p>",
                 "<p>At its start nucleus found nothing to remove from the store.</p>", "<th scope=\"row\">npm</th>",
                 "<td>npm</td>", "<td>https://npm.example.org/</td>", "<td>anonymous</td>", "<td>none of its own</td>",
-                "<td>registry.example.net</td>", "<td>not asked since the start</td>",
+                "<td>registry.example.net</td>", "<td class=\"nowrap\">not asked since the start</td>",
                 "A download that broke off is not noticed here.")) {
             assertTrue(page.contains(part), part);
         }
