@@ -21,8 +21,8 @@ class ImagesTest {
     void listsImagesPinnedByTagAndDigest() {
         final var images = Images.all();
 
-        assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check"),
-                images.keySet());
+        assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check", "npm",
+                "pnpm"), images.keySet());
         images.forEach((service, reference) -> assertTrue(PINNED.matcher(reference).matches(), service));
     }
 

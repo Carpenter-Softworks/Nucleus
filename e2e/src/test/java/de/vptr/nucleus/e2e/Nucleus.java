@@ -12,6 +12,8 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
 import org.testcontainers.containers.GenericContainer;
@@ -24,7 +26,8 @@ import org.testcontainers.utility.MountableFile;
 /**
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
- * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}.
+ * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm}, whose clients reach nucleus
+ * through {@link Registry}.
  */
 final class Nucleus {
 
@@ -84,6 +87,11 @@ final class Nucleus {
         return "nvd-" + behaviour.segment();
     }
 
+    /** Returns the name of the npm repository whose upstream behaves this way. */
+    static String npm(final Behaviour behaviour) {
+        return "npm-" + behaviour.segment();
+    }
+
     /** Returns the token that reads {@link #RESTRICTED} and {@link #NVD_RESTRICTED}. */
     String token() {
         return this.token;
@@ -98,9 +106,22 @@ final class Nucleus {
      * Returns nucleus's log once it holds each text, or as it is after five seconds: a line can follow the response.
      */
     String logWith(final String... texts) throws InterruptedException {
+        return this.logOnce(log -> Stream.of(texts).allMatch(log::contains));
+    }
+
+    /**
+     * Returns how many lines of nucleus's log hold the text, once they are as many as expected, or as it is after five
+     * seconds.
+     */
+    long logLines(final String text, final int expected) throws InterruptedException {
+        final ToLongFunction<String> count = log -> log.lines().filter(line -> line.contains(text)).count();
+        return count.applyAsLong(this.logOnce(log -> count.applyAsLong(log) >= expected));
+    }
+
+    private String logOnce(final Predicate<String> complete) throws InterruptedException {
         final var deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         var log = this.log();
-        while (!Stream.of(texts).allMatch(log::contains) && System.nanoTime() < deadline) {
+        while (!complete.test(log) && System.nanoTime() < deadline) {
             Thread.sleep(Duration.ofMillis(100));
             log = this.log();
         }
@@ -159,6 +180,7 @@ final class Nucleus {
             final var path = behaviour.segment() + "/";
             yaml.append(repository(behaviour.segment(), "maven", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
@@ -174,13 +196,13 @@ final class Nucleus {
         return """
                   %1$s:
                     format: %7$s
-                    publicUrl: https://nucleus:8080/%1$s/
+                    publicUrl: https://%8$s/%1$s/
                     access: [%2$s]
                     upstreams:
                       - url: https://upstream:%3$d/%4$s
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
-                """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format)
-                + allowedHosts;
+                """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format,
+                "npm".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
     }
 }
