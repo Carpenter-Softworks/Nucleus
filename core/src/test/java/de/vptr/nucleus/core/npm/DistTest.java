@@ -2,12 +2,10 @@ package de.vptr.nucleus.core.npm;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 import java.util.Optional;
 
@@ -94,42 +92,12 @@ class DistTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = { "", "  ", "[]", "\"a\"", "[secret", "\"secret", "{}{}", "{} 1", "{}[secret", "{}\"secret" })
-    void refusesAllButOneObject(final String document) {
-        for (final Executable reading : List.<Executable>of(() -> ofVersion(document), () -> ofPackage(document))) {
-            // npm's own refusal, of which the parser knows nothing: no document that it refuses, so no security event.
-            final var refusal = assertThrows(IOException.class, reading);
-            assertEquals(IOException.class, refusal.getClass(), refusal::toString);
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = { "{} x", "{", "{\"version\":\"1\",\"dist\":{}", "{\"versions\":{\"1\":{\"dist\":{", "{\"a\":[" })
-    void namesWhatTheParserRefuses(final String document) {
+    @ValueSource(strings = { "{\"version\":\"1\",\"dist\":{}", "{\"versions\":{\"1\":{\"dist\":{" })
+    void givesNothingOfTruncatedDocument(final String document) {
         for (final Executable reading : List.<Executable>of(() -> ofVersion(document), () -> ofPackage(document))) {
             final var refusal = assertThrows(RefusedDocumentException.class, reading);
             assertEquals("JSON that is not well-formed", refusal.getMessage());
         }
-    }
-
-    @Test
-    void passesOnTheExceptionOfTheDocument() {
-        final var failure = new IOException("broken");
-        final var document = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                throw failure;
-            }
-        };
-        assertSame(failure, assertThrows(IOException.class, () -> Dist.ofVersion(document, "1")));
-        assertSame(failure, assertThrows(IOException.class, () -> Dist.ofPackage(document, "1")));
     }
 
     private static Optional<Dist> ofVersion(final String document) throws IOException {

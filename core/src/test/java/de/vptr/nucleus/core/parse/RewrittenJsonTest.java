@@ -1,4 +1,4 @@
-package de.vptr.nucleus.core.npm;
+package de.vptr.nucleus.core.parse;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -24,63 +24,47 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonToken;
 
-import de.vptr.nucleus.core.parse.Parsers;
-import de.vptr.nucleus.core.parse.RefusedDocumentException;
+class RewrittenJsonTest {
 
-class RewrittenMetadataTest {
+    private static final RewrittenJson.Edit NOTHING = (_, _) -> false;
 
-    private static final String LINK = "https://npm.example.org/";
+    /** Leaves out every member {@code out}, with its value. */
+    private static final RewrittenJson.Edit LEAVE_OUT = (parser, _) -> {
+        if (parser.currentToken() != JsonToken.FIELD_NAME || !"out".equals(parser.currentName())) {
+            return false;
+        }
+        parser.nextToken();
+        parser.skipChildren();
+        return true;
+    };
+
+    /** Adds two members at the end of every object. */
+    private static final RewrittenJson.Edit ADD = (parser, generator) -> {
+        if (parser.currentToken() == JsonToken.END_OBJECT) {
+            generator.writeStringField("added", "x");
+            generator.writeBooleanField("more", false);
+        }
+        return false;
+    };
 
     @Test
-    void replacesTheLinksOfScopedAndUnscopedPackages() throws IOException {
-        final var document = """
-                {"name":"@s/a","versions":{
-                "1.0.0":{"name":"@s/a","dist":{"shasum":"ab","tarball":"https://registry/@s/a/-/a-1.0.0.tgz"}},
-                "2.0.0":{"name":"a","dist":{"tarball":"https://registry/a/-/a-2.0.0.tgz","size":1}}}}""";
-        assertEquals("""
-                {"name":"@s/a","versions":{\
-                "1.0.0":{"name":"@s/a","dist":{"shasum":"ab","tarball":"https://npm.example.org/1.0.0"}},\
-                "2.0.0":{"name":"a","dist":{"tarball":"https://npm.example.org/2.0.0","size":1}}}}""",
-                rewritten(document));
+    void leavesOutWhatTheEditDealsWith() throws IOException {
+        assertEquals("{\"a\":[{\"b\":1},{}],\"c\":\"out\"}", rewritten(
+                "{\"out\":{\"x\":[1,{}]},\"a\":[{\"out\":[[]],\"b\":1},{\"out\":0}],\"c\":\"out\"}", LEAVE_OUT));
     }
 
     @Test
-    void replacesEveryDuplicate() throws IOException {
-        final var document = """
-                {"versions":{"1":{"dist":{"tarball":"a","tarball":"b"},"dist":{"tarball":"c"}},
-                "1":{"dist":{"tarball":"d"}}},"versions":{"2":{"dist":{"tarball":"e"}}}}""";
-        final var one = "\"tarball\":\"" + LINK + "1\"";
-        assertEquals(
-                "{\"versions\":{\"1\":{\"dist\":{" + one + "," + one + "},\"dist\":{" + one + "}},\"1\":{\"dist\":{"
-                        + one + "}}},\"versions\":{\"2\":{\"dist\":{\"tarball\":\"" + LINK + "2\"}}}}",
-                rewritten(document));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "{\"a\":[{\"tarball\":\"x\"}]}", "[[\"x\"],{}]", "42", "null", "true", "\"x\"" })
-    void replacesLinkOfAnyType(final String value) throws IOException {
-        assertEquals("{\"versions\":{\"1\":{\"dist\":{\"tarball\":\"" + LINK + "1\",\"after\":0}}}}",
-                rewritten("{\"versions\":{\"1\":{\"dist\":{\"tarball\":" + value + ",\"after\":0}}}}"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "{\"dist\":{\"tarball\":\"x\"}}", "{\"tarball\":\"x\"}",
-            "{\"time\":{\"versions\":{\"1\":{\"dist\":{\"tarball\":\"x\"}}}}}",
-            "{\"versions\":[{\"dist\":{\"tarball\":\"x\"}}]}", "{\"versions\":{\"1\":[{\"tarball\":\"x\"}]}}",
-            "{\"versions\":{\"1\":{\"dist\":[{\"tarball\":\"x\"}]}}}",
-            "{\"versions\":{\"1\":{\"dist\":{\"a\":{\"tarball\":\"x\"}}}}}",
-            "{\"versions\":{\"1\":{\"dist\":{\"Tarball\":\"x\"}}}}",
-            "{\"versions\":{\"1\":{\"other\":{\"tarball\":\"x\"}}}}",
-            "{\"other\":{\"1\":{\"dist\":{\"tarball\":\"x\"}}}}", "{\"a\":[[{\"dist\":{\"tarball\":\"x\"}}]]}" })
-    void leavesTheSameNamesElsewhere(final String document) throws IOException {
-        assertEquals(document, rewritten(document));
+    void writesWhatTheEditAddsBeforeTheClosingBrace() throws IOException {
+        final var added = "\"added\":\"x\",\"more\":false}";
+        assertEquals("{\"a\":[{" + added + ",{\"b\":1," + added + "]," + added,
+                rewritten("{\"a\":[{},{\"b\":1}]}", ADD));
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "[]", "[{}]", "\"a\"", "1", "", "  ", "[secret", "\"secret", "{}{}", "{} 1", "{}[]",
             "{}[secret", "{}\"secret" })
     void refusesAllButOneObject(final String document) {
-        final var refusal = assertThrows(IOException.class, () -> rewritten(document));
+        final var refusal = assertThrows(IOException.class, () -> rewritten(document, NOTHING));
         // Not a document that the parser refuses, so no security event.
         assertEquals(IOException.class, refusal.getClass(), refusal::toString);
         assertTrue(String.valueOf(refusal.getMessage()).contains("document"), refusal::toString);
@@ -88,14 +72,13 @@ class RewrittenMetadataTest {
 
     @Test
     void passesWhiteSpaceAfterTheRoot() throws IOException {
-        assertEquals("{}", rewritten("{} \r\n\t "));
+        assertEquals("{}", rewritten("{} \r\n\t ", NOTHING));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "{", "{\"a\":1", "{\"a\":\"b", "{\"versions\":{\"1\":{\"dist\":{\"tarball\":",
-            "{\"versions\":{\"1\":{\"dist\":{\"tarball\":{\"a\":", "{} x" })
+    @ValueSource(strings = { "{", "{\"a\":1", "{\"a\":\"b", "{\"a\":[", "{\"out\":{\"a\":", "{} x" })
     void failsOnTruncatedDocument(final String document) {
-        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten(document));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten(document, LEAVE_OUT));
         assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
@@ -116,19 +99,17 @@ class RewrittenMetadataTest {
             }
         };
         final var document = new SequenceInputStream(stream("{\"a\":\"b\","), broken);
-        try (var rewritten = new RewrittenMetadata(document, Long.MAX_VALUE, version -> LINK)) {
+        try (var rewritten = new RewrittenJson(document, Long.MAX_VALUE, NOTHING)) {
             assertSame(failure, assertThrows(IOException.class, rewritten::readAllBytes));
         }
     }
 
     @Test
-    void passesOnRefusedVersion() throws IOException {
+    void passesOnTheExceptionOfTheEdit() throws IOException {
         final var refusal = new IOException("refused");
-        try (var rewritten = new RewrittenMetadata(stream("{\"versions\":{\"x\":{\"dist\":{\"tarball\":0}}}}"),
-                Long.MAX_VALUE, version -> {
-                    assertEquals("x", version);
-                    throw refusal;
-                })) {
+        try (var rewritten = new RewrittenJson(stream("{}"), Long.MAX_VALUE, (_, _) -> {
+            throw refusal;
+        })) {
             assertSame(refusal, assertThrows(IOException.class, rewritten::readAllBytes));
         }
     }
@@ -136,7 +117,7 @@ class RewrittenMetadataTest {
     @Test
     void closingEarlyClosesTheDocumentAndReadsNoMore() throws IOException {
         final var document = new Counting(stream("{\"a\":[" + "0,".repeat(100_000) + "0]}"));
-        final var rewritten = new RewrittenMetadata(document, Long.MAX_VALUE, version -> LINK);
+        final var rewritten = new RewrittenJson(document, Long.MAX_VALUE, NOTHING);
         assertEquals('{', rewritten.read());
         final var read = document.read;
         rewritten.close();
@@ -148,16 +129,15 @@ class RewrittenMetadataTest {
 
     @Test
     void readsByteByByteAsInBlocks() throws IOException {
-        final var document =
-                "{\"versions\":{\"1\":{\"dist\":{\"tarball\":\"x\"},\"é€𝄞\":[" + "\"é\",".repeat(5000) + "0]}}}";
+        final var document = "{\"é€𝄞\":[" + "\"é\",".repeat(5000) + "0]}";
         final var bytes = new ByteArrayOutputStream();
-        try (var rewritten = rewriting(document)) {
+        try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, NOTHING)) {
             for (var next = rewritten.read(); next >= 0; next = rewritten.read()) {
                 bytes.write(next);
             }
             assertEquals(-1, rewritten.read());
         }
-        try (var rewritten = rewriting(document)) {
+        try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, NOTHING)) {
             assertArrayEquals(bytes.toByteArray(), rewritten.readNBytes(1 << 20));
             assertEquals(-1, rewritten.read(new byte[10], 0, 10));
         }
@@ -166,15 +146,15 @@ class RewrittenMetadataTest {
     @Test
     void passesStringOfSeveralMegabytes() throws IOException {
         final var document = "{\"readme\":\"" + "a".repeat(3 << 20) + "\"}";
-        assertEquals(document, rewritten(document));
+        assertEquals(document, rewritten(document, NOTHING));
     }
 
     @Test
     void keepsNumbersAndAnUnpairedSurrogate() throws IOException {
         final var numbers = "{\"n\":[1E400,-0,1.0,0.10,12345678901234567890123,1e-7,1.50E+3,-0.0]}";
-        assertEquals(numbers, rewritten(numbers));
+        assertEquals(numbers, rewritten(numbers, NOTHING));
         final var surrogate = "{\"a\":\"\\ud800\"}";
-        assertDoesNotThrow(() -> assertEquals(tokens(surrogate), tokens(rewritten(surrogate))));
+        assertDoesNotThrow(() -> assertEquals(tokens(surrogate), tokens(rewritten(surrogate, NOTHING))));
     }
 
     /**
@@ -183,17 +163,16 @@ class RewrittenMetadataTest {
      */
     @Test
     void refusesUnpairedSurrogateInName() {
-        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten("{\"\\ud800\":1}"));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten("{\"\\ud800\":1}", NOTHING));
         assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
     @Test
-    void changesNoTokenButTheLinks() throws IOException {
+    void changesNoTokenOfItsOwn() throws IOException {
         final var document = """
-                { "_id": "a", "a": 1, "a": null, "b": [ true, false, {}, [], -1.5e2, "\\u0000\\n\\"\\/é𝄞" ],
-                  "versions": { "1": { "dist": { "tarball": "old" } } } }
+                { "_id": "a", "a": 1, "a": null, "b": [ true, false, {}, [], -1.5e2, "\\u0000\\n\\"\\/é𝄞" ] }
                 """;
-        assertEquals(tokens(document.replace("old", LINK + "1")), tokens(rewritten(document)));
+        assertEquals(tokens(document), tokens(rewritten(document, NOTHING)));
     }
 
     @Test
@@ -201,19 +180,19 @@ class RewrittenMetadataTest {
         // Long enough for several of the generator's blocks, so that only the last one passes the lower limit.
         final var document = "{\"a\":[" + "\"é\",".repeat(5000) + "0]}";
         final var size = document.getBytes(UTF_8).length;
-        try (var rewritten = new RewrittenMetadata(stream(document), size, version -> LINK)) {
+        try (var rewritten = new RewrittenJson(stream(document), size, NOTHING)) {
             assertEquals(document, new String(rewritten.readAllBytes(), UTF_8));
         }
-        try (var rewritten = new RewrittenMetadata(stream(document), size - 1, version -> LINK)) {
+        try (var rewritten = new RewrittenJson(stream(document), size - 1, NOTHING)) {
             assertTrue(givenBeforeTooLarge(rewritten) < size);
         }
     }
 
     @Test
-    void failsIfOnlyTheRewrittenDocumentIsLargerThanAllowed() throws IOException {
-        final var document = "{\"versions\":{\"" + "1".repeat(100) + "\":{\"dist\":{\"tarball\":0,\"tarball\":0}}}}";
-        final var limit = 2 * document.length();
-        try (var rewritten = new RewrittenMetadata(stream(document), limit, version -> LINK + version)) {
+    void countsWhatTheEditWrites() throws IOException {
+        final var document = "{\"a\":[" + "{},".repeat(100) + "{}]}";
+        final var limit = 2L * document.length();
+        try (var rewritten = new RewrittenJson(stream(document), limit, ADD)) {
             assertTrue(givenBeforeTooLarge(rewritten) <= limit);
         }
     }
@@ -232,12 +211,8 @@ class RewrittenMetadataTest {
         return given.get();
     }
 
-    private static RewrittenMetadata rewriting(final String document) throws IOException {
-        return new RewrittenMetadata(stream(document), Long.MAX_VALUE, version -> LINK + version);
-    }
-
-    private static String rewritten(final String document) throws IOException {
-        try (var rewritten = rewriting(document)) {
+    private static String rewritten(final String document, final RewrittenJson.Edit edit) throws IOException {
+        try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, edit)) {
             return new String(rewritten.readAllBytes(), UTF_8);
         }
     }
