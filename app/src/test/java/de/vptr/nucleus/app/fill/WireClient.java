@@ -32,17 +32,23 @@ public final class WireClient implements Closeable {
 
     /** Requests paths without waiting for a response. The requests travel together, so the server has all or none. */
     void get(final String... paths) throws IOException {
-        this.write(Stream.of(paths).map(path -> this.message("GET", path)).collect(Collectors.joining()));
+        this.write(Stream.of(paths).map(path -> message(this.host, "GET", path)).collect(Collectors.joining()));
     }
 
     /** Requests one path, with any method and further header fields, each as {@code name: value}. */
     public void request(final String method, final String path, final String... fields) throws IOException {
-        this.write(this.message(method, path, fields));
+        this.requestOf(this.host, method, path, fields);
+    }
+
+    /** As {@link #request}, for another host. */
+    public void requestOf(final String host, final String method, final String path, final String... fields)
+            throws IOException {
+        this.write(message(host, method, path, fields));
     }
 
     /** The host is that of a {@code publicUrl} in the test configuration, since {@code HostFilter} refuses others. */
-    private String message(final String method, final String path, final String... fields) {
-        return "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\n".formatted(method, path, this.host,
+    private static String message(final String host, final String method, final String path, final String... fields) {
+        return "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\n".formatted(method, path, host,
                 Stream.of(fields).map(field -> field + "\r\n").collect(Collectors.joining()));
     }
 

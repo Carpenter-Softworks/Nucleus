@@ -34,10 +34,7 @@ final class LimitedReader extends StreamReaderDelegate {
         if (event == START_ELEMENT) {
             this.names.add(this.getLocalName());
             for (var i = 0; i < this.getAttributeCount(); i++) {
-                // The JDK splits an attribute's name at the colon even without namespace handling.
-                final var prefix = this.getAttributePrefix(i);
-                final var name = this.getAttributeLocalName(i);
-                this.names.add(prefix.isEmpty() ? name : prefix + ':' + name);
+                this.names.add(attributeName(this, i));
             }
         } else if (event == PROCESSING_INSTRUCTION) {
             this.names.add(this.getPITarget());
@@ -77,6 +74,13 @@ final class LimitedReader extends StreamReaderDelegate {
             }
         }
         return text.toString();
+    }
+
+    /** An attribute's name as written. The JDK splits it at the colon even without namespace handling. */
+    static String attributeName(final XMLStreamReader reader, final int index) {
+        final var prefix = reader.getAttributePrefix(index);
+        final var name = reader.getAttributeLocalName(index);
+        return prefix.isEmpty() ? name : prefix + ':' + name;
     }
 
     /** A refusal in the type that the methods of StAX may throw. */

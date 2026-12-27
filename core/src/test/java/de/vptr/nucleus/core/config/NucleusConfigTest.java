@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -28,11 +29,8 @@ class NucleusConfigTest {
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "ab".repeat(32));
-    private static final NucleusConfig CONFIG =
-            new NucleusConfig(
-                    List.of(repository(Format.NPM, "https://npm.example.org/"),
-                            repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/")),
-                    List.of(), STORE, Set.of());
+    private static final NucleusConfig CONFIG = config(repository(Format.NPM, "https://npm.example.org/"),
+            repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/"));
 
     @ParameterizedTest
     @CsvSource({ "npm.example.org, true", "NPM.Example.ORG, true", "npm.example.org:443, true",
@@ -50,6 +48,42 @@ class NucleusConfigTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "ui.example.org, ui.example.org, true", "ui.example.org, UI.Example.ORG:443, true",
+            "ui.example.org, ui.example.org:8443, false", "ui.example.org, npm.example.org, false",
+            "ui.example.org:8443, ui.example.org:8443, true", "ui.example.org:8443, ui.example.org, false",
+            "ui.example.org:8443, ui.example.org:443, false", "ui.example.org:8443, ui.example.org:8443:443, false",
+            "[::1], [::1]:443, true" })
+    void knowsAndAcceptsTheUisHost(final String uiHost, final String host, final boolean ui) {
+        final var config = withUi(uiHost);
+        assertEquals(ui, config.isUi(List.of(host)));
+        assertEquals(ui || CONFIG.acceptsHost(List.of(host)), config.acceptsHost(List.of(host)));
+    }
+
+    @Test
+    void refusesMissingAndRepeatedHostForTheUi() {
+        final var config = withUi("ui.example.org");
+        for (final var headers : List.of(List.<String>of(), List.of("ui.example.org", "ui.example.org"))) {
+            assertFalse(config.isUi(headers));
+            assertFalse(config.acceptsHost(headers));
+        }
+    }
+
+    @Test
+    void hasNoUiHostWithoutUi() {
+        assertFalse(CONFIG.isUi(List.of("ui.example.org")));
+        assertFalse(CONFIG.acceptsHost(List.of("ui.example.org")));
+    }
+
+    /** The loader refuses such a file. */
+    @Test
+    void tellsTheUiAndRepositoriesApartByPort() {
+        final var config = withUi("oci.example.org");
+        assertFalse(config.isUi(List.of("oci.example.org:8443")));
+        assertTrue(config.isUi(List.of("oci.example.org")));
+        assertEquals(Optional.empty(), config.find(List.of("oci.example.org"), "/ghcr.io/x"));
+    }
+
+    @ParameterizedTest
     @CsvSource({ "npm.example.org, /, https://npm.example.org/",
             "NPM.example.org:443, /left-pad, https://npm.example.org/", "npm.example.org, /a, https://npm.example.org/",
             "npm.example.org, /ab/c, https://npm.example.org/", "npm.example.org, /a/, https://npm.example.org/a/",
@@ -60,10 +94,10 @@ class NucleusConfigTest {
             "oci.example.org:8443, /v2/ghcr.io, ", "oci.example.org, /v2/ghcr.io/x, ", "evil.example.com, /, ",
             "'', /, " })
     void findsRepositoryWithLongestPath(final String host, final String path, final String publicUrl) {
-        final var config = new NucleusConfig(List.of(repository(Format.NPM, "https://npm.example.org/a/"),
+        final var config = config(repository(Format.NPM, "https://npm.example.org/a/"),
                 repository(Format.NPM, "https://npm.example.org/"),
                 repository(Format.NPM, "https://npm.example.org/a/b/"),
-                repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/")), List.of(), STORE, Set.of());
+                repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/"));
         assertEquals(Optional.ofNullable(publicUrl),
                 config.find(List.of(host), path).map(repository -> repository.publicUrl().toString()));
     }
@@ -74,9 +108,9 @@ class NucleusConfigTest {
             "/v2/ghcr.io/nested/x, https://oci.example.org/ghcr.io/nested/",
             "/v2/ghcr.io/nestedx, https://oci.example.org/ghcr.io/", "/ghcr.io/x, ", "/, ", "/v2, " })
     void findsOciRepositoryBelowV2(final String path, final String publicUrl) {
-        final var config = new NucleusConfig(List.of(repository(Format.OCI, "https://oci.example.org/ghcr.io/"),
+        final var config = config(repository(Format.OCI, "https://oci.example.org/ghcr.io/"),
                 repository(Format.OCI, "https://oci.example.org/"),
-                repository(Format.OCI, "https://oci.example.org/ghcr.io/nested/")), List.of(), STORE, Set.of());
+                repository(Format.OCI, "https://oci.example.org/ghcr.io/nested/"));
         assertEquals(Optional.ofNullable(publicUrl),
                 config.find(List.of("oci.example.org"), path).map(repository -> repository.publicUrl().toString()));
     }
@@ -85,8 +119,8 @@ class NucleusConfigTest {
     @CsvSource({ "/v2/ghcr.io/x, https://example.org/ghcr.io/", "/v2/x, https://example.org/",
             "/ghcr.io/x, https://example.org/" })
     void leavesWhatIsNotBelowAnOciRepositoryToTheOthers(final String path, final String publicUrl) {
-        final var config = new NucleusConfig(List.of(repository(Format.MAVEN, "https://example.org/"),
-                repository(Format.OCI, "https://example.org/ghcr.io/")), List.of(), STORE, Set.of());
+        final var config = config(repository(Format.MAVEN, "https://example.org/"),
+                repository(Format.OCI, "https://example.org/ghcr.io/"));
         assertEquals(Optional.of(publicUrl),
                 config.find(List.of("example.org"), path).map(repository -> repository.publicUrl().toString()));
     }
@@ -98,8 +132,8 @@ class NucleusConfigTest {
         final var root = repository(Format.OCI, "https://oci.example.org/");
         final var nested = repository(Format.OCI, "https://oci.example.org/ghcr.io/");
         final var other = repository(Format.OCI, "https://oci.example.org:8443/");
-        final var config = new NucleusConfig(List.of(root, repository(Format.NPM, "https://oci.example.org/npm/"),
-                nested, other, repository(Format.NPM, "https://npm.example.org/")), List.of(), STORE, Set.of());
+        final var config = config(root, repository(Format.NPM, "https://oci.example.org/npm/"), nested, other,
+                repository(Format.NPM, "https://npm.example.org/"));
         final var expected = switch (count) {
             case 2 -> List.of(root, nested);
             case 1 -> List.of(other);
@@ -126,8 +160,8 @@ class NucleusConfigTest {
         final var repository = new Repository("name", Format.MAVEN, URI.create("https://maven.example.org/"),
                 Set.of(Repository.ANONYMOUS), List.of(UPSTREAM), Optional.ofNullable(repositoryQuota), FRESHNESS,
                 Set.of());
-        final var config =
-                new NucleusConfig(List.of(repository), List.of(), new Store(STORE.directory(), storeQuota), Set.of());
+        final var config = new NucleusConfig(List.of(repository), List.of(), new Store(STORE.directory(), storeQuota),
+                Set.of(), Optional.empty());
         assertEquals(largest, config.largestFile(repository, 16));
     }
 
@@ -141,7 +175,7 @@ class NucleusConfigTest {
                 URI.create("https://npm.example.org/"), access, upstreams, Optional.empty(), FRESHNESS, paths)));
         final var token = new AccessToken("ci", new Digest(DigestAlgorithm.SHA256, "ab".repeat(32)), LocalDate.EPOCH);
         final var tokens = new ArrayList<>(List.of(token));
-        final var config = new NucleusConfig(repositories, tokens, STORE, digests);
+        final var config = new NucleusConfig(repositories, tokens, STORE, digests, Optional.empty());
         access.clear();
         upstreams.clear();
         repositories.clear();
@@ -179,6 +213,15 @@ class NucleusConfigTest {
         assertEquals(Set.of("files.example.org"), upstream.allowedHosts());
         assertEquals(List.of(AddressRange.parse("10.0.0.0/8")), upstream.privateAddresses());
         assertEquals(List.of(), upstream.authorities());
+    }
+
+    private static NucleusConfig config(final Repository... repositories) {
+        return new NucleusConfig(List.of(repositories), List.of(), STORE, Set.of(), Optional.empty());
+    }
+
+    private static NucleusConfig withUi(final String host) {
+        return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Set.of(),
+                Optional.of(new Ui(URI.create("https://" + host), DENIED)));
     }
 
     private static Repository repository(final Format format, final String publicUrl) {

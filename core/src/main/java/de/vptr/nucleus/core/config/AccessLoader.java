@@ -39,7 +39,7 @@ final class AccessLoader {
         return new AccessToken(name, sha256(node.get("sha256")), date(node.get("expires")));
     }
 
-    private static Digest sha256(final YamlNode node) {
+    static Digest sha256(final YamlNode node) {
         try {
             return new Digest(DigestAlgorithm.SHA256, node.text());
         } catch (final IllegalArgumentException _) { // its message may quote the value

@@ -42,6 +42,18 @@ class QueuedFillTest {
     }
 
     @Test
+    void countsOnlyFillsWithPlaces() throws Exception {
+        final var queued = new Request(request(Contents.sending(CONTENT, CONTENT))::open);
+        this.cache.awaitParked(2);
+        this.cache.awaitQueued();
+        assertEquals(1, this.cache.fills().runningFills());
+        this.running.end();
+        assertArrayEquals(CONTENT, this.first.body());
+        assertArrayEquals(CONTENT, queued.body());
+        TestCache.await(() -> this.cache.fills().runningFills() == 0);
+    }
+
+    @Test
     void queuedFillNobodyWaitsForEndsWithNoFetch() throws Exception {
         final var queued = new FedUpstream(CONTENT);
         final var request = request(queued);

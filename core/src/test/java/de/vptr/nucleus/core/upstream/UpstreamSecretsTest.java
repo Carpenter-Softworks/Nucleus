@@ -13,6 +13,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -148,7 +149,8 @@ class UpstreamSecretsTest {
                 TestUpstream.loopback(), List.of(TestUpstream.certificate()), "up.test:" + server.port());
         try (var mirrors = new Mirrors(List.of(upstream),
                 one -> new UpstreamClient(one, TestUpstream.IGNORE, TestUpstream.LOOPBACK,
-                        TestUpstream.reading(Duration.ofSeconds(1))));
+                        TestUpstream.reading(Duration.ofSeconds(1))),
+                InstantSource.system());
                 var answer = mirrors.ask(mirror -> mirror.getForScope("repository:a:pull", PATH, "*/*", 7))) {
             answer.body().readAllBytes();
             this.messages.add("status " + answer.status());

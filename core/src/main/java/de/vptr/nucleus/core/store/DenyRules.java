@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.store;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,9 +28,7 @@ public record DenyRules(Set<Digest> digests, Map<String, Set<String>> paths) {
 
     /** Refuses a key whose path a rule of its repository covers. */
     void check(final ResourceKey key) throws DeniedException {
-        final var path = key.path() + "/";
-        final var rule = this.paths.getOrDefault(key.repository(), Set.of()).stream()
-                .filter(denied -> path.startsWith(denied + "/")).findFirst();
+        final var rule = this.ruleFor(key.repository(), key.path());
         if (rule.isPresent()) {
             throw new DeniedException(rule.get());
         }
@@ -37,9 +36,21 @@ public record DenyRules(Set<Digest> digests, Map<String, Set<String>> paths) {
 
     /** Refuses content that has one of these digests. */
     void check(final Set<Digest> content) throws DeniedException {
-        final var rule = content.stream().filter(this.digests::contains).findFirst();
+        final var rule = this.ruleFor(content);
         if (rule.isPresent()) {
-            throw new DeniedException(rule.get().toString());
+            throw new DeniedException(rule.get());
         }
+    }
+
+    /** The path rule of this repository that covers the path, if one does. */
+    Optional<String> ruleFor(final String repository, final String path) {
+        final var covered = path + "/";
+        return this.paths.getOrDefault(repository, Set.of()).stream().filter(denied -> covered.startsWith(denied + "/"))
+                .findFirst();
+    }
+
+    /** The digest rule that names one of these digests, if one does, as {@code sha256:<hex>}. */
+    Optional<String> ruleFor(final Set<Digest> content) {
+        return content.stream().filter(this.digests::contains).findFirst().map(Digest::toString);
     }
 }

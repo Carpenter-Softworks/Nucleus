@@ -21,6 +21,7 @@ class NvdFileTest {
         assertEquals(path, file.path());
         assertEquals(isMeta, file.isMeta());
         assertEquals(new NvdFile(meta), file.meta());
+        assertEquals(isMeta ? new NvdFile(path.replace(".meta", ".json.gz")) : file, file.feed());
     }
 
     @ParameterizedTest

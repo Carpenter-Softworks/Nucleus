@@ -240,15 +240,17 @@ Rejected:
 - **Quarkus's own YAML configuration:** environment variables could override the
   file.
 
-Consequences: PostgreSQL is a deployment requirement. Eviction queries are
-plain SQL. The trusted reverse proxy
+Consequences: PostgreSQL is a deployment requirement. Eviction queries are plain
+SQL. The trusted reverse proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 and the public base URL are configuration, never taken from a request. The base
 URL is set per repository (`publicUrl`), because each format can have its own
-hostname, and the accepted `Host` values follow from it. Listener and proxy
-settings are the exception to the one file: they stay in Quarkus's
-configuration, trusted proxies in `quarkus.http.proxy.trusted-proxies`, because
-Quarkus is what evaluates forwarding headers, and no link depends on one.
+hostname, and the accepted `Host` values follow from it and from the host of the
+web UI ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
+Listener and proxy settings are the exception to the one file: they stay in
+Quarkus's configuration, trusted proxies in
+`quarkus.http.proxy.trusted-proxies`, because Quarkus is what evaluates
+forwarding headers, and no link depends on one.
 
 ## ADR-7: Qute and vanilla JavaScript instead of Vaadin
 
@@ -309,7 +311,7 @@ Consequences: framework wiring, REST endpoints and database access live in
 ## ADR-10: The threading model, blocking code on virtual threads
 
 **Status:** Accepted
-**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25)
+**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25, 2026-12-27)
 
 Context: the core mechanism is one upstream download that fills the cache
 while several clients read the growing file, each at its own pace, and the
@@ -327,7 +329,8 @@ virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
 because only its `addEndHandler` tells beside other users of the response that
 it is over, which is how a client that left is noticed. A filter may also pass
 the request path it checked to the endpoint in it, and the endpoint may read the
-client's address from it. Code defines no routes.
+client's address from it, and for the web UI's listing the query parameter
+`after`. Code defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -1253,7 +1256,7 @@ admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
 
 Context: nucleus fetches with the operator's logins, so whoever may read a
 repository reads what those logins can. Its clients are build tools, which can
-send a password but not follow a login page. There is no page for people yet.
+send a password but not follow a login page.
 
 Decision: every repository states in `access` who may read it: `anonymous`, or
 tokens by name. There is no default, and a repository whose upstream has a login
@@ -1310,7 +1313,7 @@ Rejected:
 - **A request filter.** It sees REST requests only, and an endpoint could still
   use the cache without it.
 - **OIDC or local accounts.** They bring sessions and a write endpoint for a UI
-  that only shows status.
+  that only reads.
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
 every client need a token, unless `readsOnlyPublic` declares it. Withdrawing a
@@ -1324,7 +1327,8 @@ for a login if any OCI repository on the host needs a token
 ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). nucleus cannot tell
 whether the proxy asked for a login: where a server block without one takes
 requests for any host, a client can send the UI's `Host` and any header through
-it. So #20 has to find a proof that a client cannot send.
+it. So the proxy proves it with a value that a client cannot know
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 nucleus refuses `anonymous` only beside `credentials` without `readsOnlyPublic`,
 and takes the operator's word for that. An upstream with `privateAddresses` can
@@ -1356,7 +1360,9 @@ passes `Host` and `Authorization` on, waits for an answer as long as nucleus
 takes, and neither caches, compresses nor cuts ranges. With one of those three
 headers, Quarkus replaces the port in `Host`: a wrong port was accepted, and a
 `publicUrl` with a port of its own refused. Those that Traefik sets do no harm,
-since they name the port in `Host`.
+since they name the port in `Host`. On the site of the web UI the proxy asks for
+a login and removes `Authorization`
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
@@ -1463,12 +1469,28 @@ that is not valid UTF-8 is refused.
 An archive is never written to disk. It is refused if two entries have the same
 name, if it has none, or if an entry starts like a ZIP.
 
+The package also writes. `Parsers.jsonWriter` makes the writer for JSON,
+`RewrittenXml` is an XML document with changes, and `PackedEntry` an archive
+with one entry. The last two are streams that write while they are read.
+`RewrittenXml` has fixed limits for the document and for each item in it, so
+that this package can read again what was stored. `PackedEntry` takes the limit
+of its caller, which is the repository's largest file. The time of its entry is
+fixed: otherwise each refresh would give the same content other bytes and
+another `ETag`.
+
+An exception of the stream that is read is passed on as it is, by readers and
+writers alike, since its type decides whether a stale copy may stand in
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+The JDK does not do that by itself: its XML reader wraps the exception in one of
+its own, and both this reader and the one for ZIP take an `EOFException` for the
+end of their input in places.
+
 Rejected:
 
 - **Limits in the configuration file.** Nobody has needed one yet, and a key can
   still come later.
-- **A limit that each caller passes.** An adapter could forget it or choose it
-  too high.
+- **A limit that each caller passes to a reader.** An adapter could forget it or
+  choose it too high.
 - **Converting Jackson's exceptions in each caller.** An adapter could forget
   it.
 - **Converting them in the fill.** What the `parse` package promises would
@@ -1481,6 +1503,8 @@ Rejected:
   be 79 MB.
 - **Jackson's check for duplicate names.** It keeps every name of an object: 1.3
   GB for 15 million of them.
+- **The JDK's `XMLStreamWriter`.** It leaves tabs and line breaks in attribute
+  values as they are, and the next parser reads them as spaces.
 
 Consequences: a document that outgrows a limit cannot be served until a release
 raises it. A refusal can come after content was handed out, so an adapter uses
@@ -1489,23 +1513,27 @@ in a JSON object are both passed on, and clients such as npm take the last one,
 so an adapter has to do the same or refuse. An XML attribute looked up by its
 local name can be one with a prefix.
 
-The directory at the end of a ZIP is not compared with the entries. An archive
-that is cut off or damaged after an entry looks complete, and entries that only
-the directory names are not seen, while a client may find them. A digest from
-the same upstream does not catch that, so an adapter that acts on an archive's
-content must not pass the original on as checked.
+What follows the entries of a ZIP, its directory included, is read to the end of
+the stream but not looked at. An archive that is cut off or damaged there looks
+complete, unless the stream itself fails, and entries that only the directory
+names are not seen, while a client may find them. A digest from the same
+upstream does not catch that, so an adapter that acts on an archive's content
+must not pass the original on as checked. `UnpackedEntry` and `PackedEntry` are
+for that: the adapter reads one entry and passes on an archive of its own.
 
 A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
-document. For limits that the JDK's XML reader checks, only the code in its
-message is read, since the text around it quotes the document and is in the
-language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. For bytes
-that are invalid in a document's encoding the JDK also writes a line to stderr,
-which an `XMLReporter` does not stop; it names the byte and quotes no text. An
-upstream can cause one with each `maven-metadata.xml` that is fetched.
+document. More than the caller of `PackedEntry` allows is an ordinary
+`IOException`, since that limit says nothing about the document. For limits that
+the JDK's XML reader checks, only the code in its message is read, since the
+text around it quotes the document and is in the language of the machine.
+`FillLog` still withholds the messages of the libraries, a `ZipException` of the
+JDK's ZIP reader included. For bytes that are invalid in a document's encoding
+the JDK also writes a line to stderr, which an `XMLReporter` does not stop; it
+names the byte and quotes no text. An upstream can cause one with each
+`maven-metadata.xml` that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -1522,11 +1550,12 @@ method that a later `JsonParserDelegate` declares; the log still withholds their
 messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
 fails for such a method.
 
-Metadata compressed with XZ has no reader yet
-([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
-one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
-single member without optional header fields. The fence does not see every way
-around it: `Properties.loadFromXML`, for example, passes.
+XZ has no reader: the JDK has none, and of the seven p2 repositories measured on
+2026-12-27, each one that offers XZ also offers the same document as a JAR. A
+repository that offers XZ alone cannot be served. GZIP has one since
+[ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a single
+member without optional header fields. The fence does not see every way around
+it: `Properties.loadFromXML`, for example, passes.
 
 ## ADR-29: Maven metadata and snapshots, with checksums made from the stored metadata
 
@@ -2339,3 +2368,110 @@ README names it as supported, until
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
 gate. For the registries, the two commands under "Container images" in
 `docs/operations.md`, by hand before the defaults in `TokenHosts` change.
+
+## ADR-37: The web UI, behind a login that the proxy proves
+
+**Status:** Proposed
+**Date:** 2026-12-27
+
+Context: the UI
+([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) has a host of
+its own, and the TLS proxy asks for the login there
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
+nucleus knows that host only from `Host`. A server block without a login that
+takes requests for any host can pass on the UI's `Host` and any header that a
+client sends. The catch-all of the example got it as `<ui.host>:443[`: Caddy
+does not know that name, and Quarkus reads it as the UI's. No identity reaches
+nucleus, so everyone who passes the login sees the same.
+
+Decision:
+
+- **The UI** is the section `ui` of the configuration file: `host`, which no
+  `publicUrl` may use, whatever its port, and `proofSha256`. Without the section
+  there is no UI, and its host gets a 421 like any unknown one.
+- **The proof** is a random value, `nucleus_ui_` and 64 hex digits. The proxy
+  sends it in the header `Nucleus-UI-Proof`, only from the site that asks for
+  the login, and removes `Authorization` there. Every other site removes the
+  header, and the example's catch-all refuses a malformed `Host`. nucleus holds
+  the proof's SHA-256 alone and compares as it does for tokens. A GET or HEAD
+  for the UI's host without exactly one valid proof gets a 403 and a line in the
+  log, which never holds the value. A path, a query or a method that every host
+  refuses is refused before that, as on every host. By their form, a token is
+  never taken for a proof, nor a proof for a token.
+- **Every page and the stylesheet** are answered by the one REST endpoint, which
+  hands a request for the UI's host on before it looks for a repository. Nothing
+  is a static resource and no code defines a route: both would skip the checks
+  of `Host` and of the path. One test bans routes, and another looks for static
+  resources in the packaged application.
+- **The UI shows** what the configuration and the index hold of every
+  repository, those that need a token included: paths, sizes, digests, levels
+  and times. It never sends cached content and never links to it. An entry that
+  a deny rule covers is shown and marked. The stored identity of an upstream is
+  never shown.
+- **SQL** stays in `app.store`, which a test checks. The UI reads through
+  `Catalog`, which marks what a deny rule covers.
+- **Reads of the index** are bounded, so that showing it does not take the
+  database from downloads: ten seconds for each statement and two at once. A
+  third fails at once, and the page is then a 503.
+- **Pages have no script.** Their policy allows nothing but the UI's own
+  stylesheet: `default-src 'none'; style-src 'self'; base-uri 'none';
+  form-action 'none'; frame-ancestors 'none'`.
+- **Upstream health** is what the requests of clients showed: when a mirror last
+  answered, and when and how it last failed. It is kept in memory.
+
+Rejected:
+
+- **The presence of a header.** A client can send it through a block without a
+  login.
+- **A listener of its own.** Quarkus has one plain port for REST endpoints. Its
+  TLS port needs certificates between the proxy and nucleus
+  ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
+  A domain socket needs a volume that the proxy shares, loses the client's
+  address, and needs code that reads the local address
+  ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
+- **The proof itself in nucleus,** from an environment variable or a file. One
+  value would do for both ends, but nucleus would hold a secret.
+- **A resource class of its own.** Paths are not per host, so its `browse` would
+  take a package of that name on every repository's host.
+- **Static resources.** They skip the checks of `Host` and of the path on every
+  host.
+- **Totals only for repositories that need a token.** The UI would be blind
+  where nothing else shows what is cached.
+- **Sending cached content, or linking to it.** Sending would turn the login
+  into access to a repository, can start a fill, and puts cached content into
+  the UI's origin
+  ([ADR-7](#adr-7-qute-and-vanilla-javascript-instead-of-vaadin)). A link needs
+  the client's URL, which only Maven's cache path is.
+- **A script.** No page needs one. The first that does adds `script-src 'self'`.
+- **A read-only database role for the UI.** It needs a role, a password and a
+  second pool, where nucleus is the database's superuser
+  ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)).
+- **An index for the listing,** on
+  `(repository, upstream, path COLLATE "C")`. With a million entries in one
+  repository, the first level took 1.4 to 3.3 seconds with and without it, since
+  it reads every entry. Only a deep level gained, from 49 ms to under 1 ms, and
+  every publication would pay for it.
+- **Asking upstreams for their health.** It would spend the operator's login and
+  the upstream's rate limit on requests that no client made.
+- **Store usage from the store's own counters.** They are behind a lock that an
+  eviction can hold for minutes.
+
+Consequences: whoever passes the login learns the paths, sizes and digests of
+everything cached, also in repositories that need a token, and so does whoever
+gets the proof and reaches nucleus past the login, through a site that passes
+the header on or from the proxy's network. Neither gets a byte. Caddy sets no
+limit on guesses at the login, so the password is a random one, and each guess
+costs the proxy CPU time. A proof is replaced at both ends, with a restart of
+both. Health is lost at a restart, says nothing about a mirror that nobody
+asked, and counts a 404 and a refused login as answers. A listing reads the rows
+of one repository, and the page about the cache reads those of all. Another site
+can make the browser of somebody who is logged in run such a read; it gets
+nothing back, and the limits above bound what it costs. `quarkus-qute` brings
+one more build extension that devkit's checksums do not cover
+([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+
+**Premise:** only the proxy and the operator know the proof, and the proxy sends
+it only from a site that asks for a login.
+**Guard:** watcher: the checks of the UI in `docs/deployment.md`, run after
+every change in `deploy/` or to the proxy's sites, and after every devkit bump.
+That no other site sends the proof is seen only by reading those sites.

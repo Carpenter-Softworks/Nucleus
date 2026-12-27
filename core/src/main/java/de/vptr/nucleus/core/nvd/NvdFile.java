@@ -41,6 +41,11 @@ public record NvdFile(String path) {
         return this.path.endsWith(META);
     }
 
+    /** The feed beside this {@code .meta}; a feed gives itself. */
+    public NvdFile feed() {
+        return this.isMeta() ? new NvdFile(this.path.substring(0, this.path.length() - META.length()) + FEED) : this;
+    }
+
     /** The {@code .meta} beside this feed; a {@code .meta} gives itself. */
     public NvdFile meta() {
         return this.isMeta() ? this : new NvdFile(this.path.substring(0, this.path.length() - FEED.length()) + META);

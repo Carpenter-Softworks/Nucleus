@@ -32,6 +32,12 @@
 #   downloads are all in use waits 10 seconds for its 503, and content without a
 #   declared length sends nothing until all of it is verified, for up to 30
 #   minutes. nginx gives up after 60 seconds unless proxy_read_timeout is set.
+# - The web UI (see ui below) needs a site of its own that asks for a login,
+#   sets the header Nucleus-UI-Proof to the proof, replacing what a client sent,
+#   and removes Authorization. Every other site removes that header.
+# - If a site asks for a login, whichever it is, no other site passes on a
+#   malformed Host such as npm.example.org:443[, which nucleus reads as that
+#   host. Caddy's catch-all does, unless it is told otherwise.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
@@ -59,6 +65,19 @@ tokens:
     sha256: "0000000000000000000000000000000000000000000000000000000000000000"
     # The last day it works, in UTC.
     expires: 2027-12-31
+
+# Optional: the web UI, read-only. Without this section there is none. Everyone
+# who passes the proxy's login sees how every repository is set up and the
+# paths, sizes and digests of everything cached, repositories that need a token
+# included.
+ui:
+  # Where the UI is reached: a host, or host:port unless the port is 443. No
+  # publicUrl may have its host name, whatever the port.
+  host: nucleus.example.org
+  # The SHA-256 of the proof that the proxy sends, never the proof. Make it as
+  # "The web UI" in deployment.md describes; nucleus accepts no other form. No
+  # proof has this one, so it lets nobody in.
+  proofSha256: "0000000000000000000000000000000000000000000000000000000000000000"
 
 repositories:
   # The name: letters, digits and hyphens, starting with a letter or digit.

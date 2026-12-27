@@ -60,8 +60,8 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
  * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
  * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
- * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. A path without an answer
- * gets a 404. All files are in a temporary directory.
+ * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at
+ * {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -96,6 +96,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     final String expired = token();
     /** It works, but {@code restricted} does not list it. */
     final String unlisted = token();
+    /** That the proxy asked for the UI's login. */
+    final String proof = "nucleus_ui_" + "ab".repeat(32);
 
     private final Map<String, HttpHandler> answers = new ConcurrentHashMap<>();
     private final List<Seen> requests = new CopyOnWriteArrayList<>();
@@ -239,9 +241,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         exchange.close();
     }
 
+    int port() {
+        return this.server.getAddress().getPort();
+    }
+
     /** The URL of the mirror of {@code npm}, below which its documents must link. */
     String npmMirror() {
-        return "https://localhost:%d/npm/".formatted(this.server.getAddress().getPort());
+        return "https://localhost:%d/npm/".formatted(this.port());
     }
 
     /**
@@ -387,7 +393,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                       - url: https://localhost:%d/%%s/
                         privateAddresses: ['127.0.0.0/8', '::1/128']
                         caFile: '%s'
-                """.formatted(this.server.getAddress().getPort(), this.directory.resolve("ca.pem"));
+                """.formatted(this.port(), this.directory.resolve("ca.pem"));
         final var token = """
                   %s:
                     sha256: '%s'
@@ -487,11 +493,14 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           directory: '%s'
                           quota: 1 GiB
                         deniedDigests: ['%s']
+                        ui:
+                          host: ui.example.org
+                          proofSha256: '%s'
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
                         upstream.formatted("pypi"), oci, mixed, this.store(), Digest.sha256Of(DENIED_MANIFEST),
-                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        hash(this.proof), token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

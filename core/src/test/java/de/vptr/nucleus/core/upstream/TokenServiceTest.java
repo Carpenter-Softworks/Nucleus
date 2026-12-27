@@ -15,6 +15,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -122,7 +124,7 @@ class TokenServiceTest {
     }
 
     private static Mirrors mirrors(final Upstream... upstreams) throws GeneralSecurityException, IOException {
-        return new Mirrors(List.of(upstreams), TestUpstream::clientOf);
+        return new Mirrors(List.of(upstreams), TestUpstream::clientOf, InstantSource.system());
     }
 
     private static final Mirrors.Question<String> READ = mirror -> {
@@ -146,6 +148,23 @@ class TokenServiceTest {
 
     private String tokenHost() {
         return "auth.test:" + this.tokens.port();
+    }
+
+    /** The registry's 401 alone is no answer: whoever reads the health would think that the mirror works. */
+    @Test
+    void countsTheTokenServiceForTheHealthOfTheMirror() throws IOException, GeneralSecurityException {
+        final var at = Instant.parse("2026-12-27T00:00:00Z");
+        final var host = "up.test:" + this.registry.port();
+        this.fromTokens = status(503);
+        try (var mirrors = new Mirrors(List.of(this.upstream()), TestUpstream::clientOf, InstantSource.fixed(at))) {
+            assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(READ));
+            final var failed = Optional.of(new MirrorHealth.Failure(at, this.tokenHost() + ": status 503"));
+            assertEquals(List.of(new MirrorHealth(host, Optional.empty(), failed)), mirrors.health());
+
+            this.fromTokens = file(GOOD);
+            assertEquals("200 content", mirrors.ask(READ));
+            assertEquals(List.of(new MirrorHealth(host, Optional.of(at), failed)), mirrors.health());
+        }
     }
 
     /** The login to the registry and to the token service, then the token to the registry only. */
@@ -194,7 +213,7 @@ class TokenServiceTest {
         final var mirrors = new Mirrors(List.of(shared ? this.sharing() : this.upstream()), upstream -> {
             clients.add(TestUpstream.clientOf(upstream));
             return clients.getLast();
-        });
+        }, InstantSource.system());
         mirrors.close();
 
         assertEquals(expected, clients.size());
@@ -212,7 +231,7 @@ class TokenServiceTest {
             }
             clients.add(TestUpstream.clientOf(upstream));
             return clients.getFirst();
-        }));
+        }, InstantSource.system()));
 
         assertTrue(clients.getFirst().connections().isClosed());
     }

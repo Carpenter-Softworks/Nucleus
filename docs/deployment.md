@@ -34,12 +34,13 @@ so that the tracked files stay as they are.
 cd deploy
 (umask 077 && set -C && printf 'QUARKUS_DATASOURCE_PASSWORD=%s\n' "$(openssl rand -hex 32)" >.env)
 cp -n ../docs/nucleus.example.yaml nucleus.yaml
-chmod 644 nucleus.yaml Caddyfile
+chmod 644 nucleus.yaml Caddyfile ui.caddy
 ```
 
-This replaces no file that is there. The containers can read the last two only
-if everyone may. `nucleus.yaml` holds no secrets, unless you put one into the
-URL of an upstream: of the tokens for clients, it has only the hashes.
+This replaces no file that is there. The containers can read the files of the
+last line only if everyone may. `nucleus.yaml` holds no secrets, unless you put
+one into the URL of an upstream: of the tokens for clients, it has only the
+hashes.
 
 Add to `.env`:
 
@@ -200,8 +201,149 @@ ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$
    `docker compose logs nucleus` has the address of the machine that asked, not
    the forged one and not Traefik's.
 
-The [checks](#check-the-installation) from the sixth on stay the same, with
-`image=$(docker compose images -q postgres)`.
+The [checks](#check-the-installation) from the sixth to the eighth stay the
+same, with `image=$(docker compose images -q postgres)`.
+
+## The web UI
+
+nucleus has a read-only web UI, which is off until you turn it on. It answers on
+a host name of its own, where the proxy asks for a login.
+[Reading the web UI](operations.md#reading-the-web-ui) explains its pages.
+
+Everyone who passes the login sees the same: how every repository is set up,
+what its mirrors last answered and the paths, sizes and digests of everything
+cached, also for repositories that need a token. Nobody gets a byte of a cached
+file through the UI, and a token never opens it.
+
+The proxy shows nucleus that it asked for the login by sending a secret, the
+proof, in the header `Nucleus-UI-Proof`. Without it, nucleus could not tell a
+request that passed the login from one that went around it. nucleus has only the
+proof's SHA-256.
+
+Pick a host name that no `publicUrl` uses and give it an A record. Leave it out
+of `PROXY_HOSTS`, since [ui.caddy](../deploy/ui.caddy) is a site of its own.
+Caddy's own CA issues its certificate. With
+[certificate files](#certificate-files), the certificate has to cover the name.
+
+### Turn it on
+
+Do this after [Install](#install), in `deploy/`. Make the proof and its hash:
+
+```sh
+proof="nucleus_ui_$(openssl rand -hex 32)"
+printf 'proof:  %s\n' "$proof"
+printf 'sha256: %s\n' "$(printf %s "$proof" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+unset proof
+```
+
+The hash goes into the section `ui` of `nucleus.yaml`, with the host name,
+without a port. A copy of the example has that section, with a hash that lets
+nobody in:
+
+```yaml
+ui:
+  host: nucleus.example.org
+  proofSha256: "the sha256 from above"
+```
+
+Make the password for the login and its hash, which this prints with every `$`
+doubled, as Compose needs it. Keep the password in a password manager. Do not
+choose one yourself: Caddy sets no limit on guesses and logs none of them.
+
+```sh
+password="$(openssl rand -hex 16)"
+printf 'password: %s\n' "$password"
+printf '%s\n' "$password" | docker compose exec -T proxy caddy hash-password |
+  sed 's/\$/$$/g'
+unset password
+```
+
+`compose.override.yaml` is about to hold the proof, so let nobody else read it:
+
+```sh
+touch compose.override.yaml && chmod 600 compose.override.yaml
+```
+
+Add to it:
+
+```yaml
+services:
+  proxy:
+    environment:
+      # The host of ui.host.
+      UI_HOST: nucleus.example.org
+      # A name without spaces.
+      UI_USER: admin
+      # In single quotes, with every $ doubled.
+      UI_PASSWORD_HASH: 'the hash from above'
+      # The proof itself, not its hash.
+      UI_PROOF: the proof from above
+    volumes:
+      - type: bind
+        source: ./ui.caddy
+        target: /etc/caddy/ui/ui.caddy
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+Do not put these values into `.env`: Compose hands all of that file to nucleus,
+which is not to have the proof. Then apply both files. The first `up` recreates
+the proxy, the restart makes nucleus read `nucleus.yaml` again, and the last
+command waits until it is healthy:
+
+```sh
+docker compose up -d &&
+  docker compose restart nucleus &&
+  docker compose up -d --wait
+```
+
+Then run the [checks](#check-the-installation), those of the UI included. A 421
+on the UI's host after the login means that nucleus has no section `ui` or
+another `host` in it. If the page says that nucleus got no proof, `UI_PROOF` and
+`proofSha256` do not match.
+
+Always write the `https://` in front of the UI's host. Nothing of the example
+answers on port 80, where a browser may try first, so somebody else in your
+network could, and ask for the password.
+
+Every guess at the login takes the proxy much CPU time, half a second on one
+machine. So whoever reaches the proxy can slow it down for the repositories too.
+
+While the file is mounted, Caddy refuses its whole configuration if `UI_HOST`,
+`UI_USER` or `UI_PASSWORD_HASH` is missing or empty, and then no repository is
+reachable either: `docker compose logs proxy` has Caddy's reason. An empty
+`UI_PROOF` only gets the UI a 403.
+
+To replace the proof, make a new one, put it and its hash in the two places and
+apply both files as above, which restarts both ends. To change the password,
+put the new hash into `compose.override.yaml` and run
+`docker compose up -d --wait`. To turn the UI off, take out what you added to
+`compose.override.yaml` and the section `ui` of `nucleus.yaml`, and apply both
+as above.
+
+### With a proxy of your own
+
+[ui.caddy](../deploy/ui.caddy) is for the example's Caddy, and no other proxy's
+configuration for the UI was tried. Make the proof, its hash and the section
+`ui` as above, and restart nucleus. The four `UI_` variables, the mount and the
+hash of the password are for Caddy alone. Whatever the proxy, it has to:
+
+- Ask for a login on the UI's host, over TLS.
+- Set `Nucleus-UI-Proof` to the proof there, replacing what a client sent.
+- Remove that header on every other site, and for unknown hosts.
+- Refuse a malformed `Host` such as `nucleus.example.org:443[`. nucleus takes it
+  for that host, so a site without a login could pass it on. The same goes for a
+  login that you put in front of a repository.
+- Remove `Authorization` on the UI's host, which holds the login's password.
+- Pass the path and the query unchanged, without a prefix: the UI is at the root
+  of its host.
+
+Everything else is as for the repositories, at the top of
+[nucleus.example.yaml](nucleus.example.yaml). Then run the
+[checks](#check-the-installation) from the ninth on, with `askui` without
+`--cacert` and `--resolve`, and `image` as
+[above](#a-proxy-of-your-own).
 
 ## Who can reach what
 
@@ -279,9 +421,49 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 
 8. `docker compose exec nucleus stat -c '%a %u:%g' /var/lib/nucleus` prints
    `700 10001:10001`: only nucleus's user can read the store.
+9. With [the web UI](#the-web-ui) on, set `ui` to its host, and make up a proof
+   of the right form:
 
-The checks do not cover every setting. Read a change to the Caddyfile or to
-`compose.yaml` closely.
+   ```sh
+   ui=nucleus.example.org
+   forged="nucleus_ui_$(printf %064d 0)"
+   askui() { curl -s --cacert ~/nucleus-ca.crt --resolve "$ui:443:${address%:*}" \
+     -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
+   askui -o /dev/null -H "Nucleus-UI-Proof: $forged"
+   askui -o /dev/null -H "Nucleus-UI-Proof: $forged" -H "Host: $ui:443["
+   ```
+
+   This prints `2 401` and `2 400`: the proxy asks for a login, a client's proof
+   does not stand in for it, and a malformed host does not get around it.
+   Another proxy may refuse that host with another status, but a `403` or `200`
+   means that it reached nucleus.
+10. With the login, for which `curl` asks:
+
+    ```sh
+    askui -u admin -H "Nucleus-UI-Proof: $forged" | grep -E '<title>|^2 '
+    ```
+
+    This prints `<title>nucleus</title>` and `2 200`: the page arrives, and the
+    proxy replaced the made-up proof, which nucleus would refuse.
+11. The same proof, sent past the proxy:
+
+    ```sh
+    docker run --rm --network nucleus_front "$image" sh -c \
+      "hostname -i; wget -qO /dev/null --header 'Host: $ui' \
+      --header 'Nucleus-UI-Proof: $forged' http://nucleus-front:8080/"
+    docker compose logs --since 10s nucleus | grep 'request for the UI'
+    ```
+
+    `wget` reports the 403. The log line has the address that `hostname -i`
+    printed, and not the value.
+12. Open `https://` and the UI's host in a browser that trusts the certificate,
+    with the console of its developer tools open, log in and follow `Cache`. The
+    console reports no violation of the page's Content Security Policy, except
+    perhaps for `/favicon.ico`, which some browsers ask for by themselves.
+
+The checks do not cover every setting. Read a change to the Caddyfile, to
+`ui.caddy` or to `compose.yaml` closely. No check would notice every site
+without a login that sends the proof.
 
 What the proxy does with content, such as cut-off downloads and ranges, has
 [checks of its own](#check-content-through-the-proxy).
@@ -290,12 +472,13 @@ What the proxy does with content, such as cut-off downloads and ranges, has
 
 These checks are for the files in `deploy/`: run them after a change to the
 Caddyfile, to `compose.yaml` or to the `Dockerfile`, and after a devkit bump.
-They say nothing about a proxy of your own. They start a stack of their own, the
-compose project `nucleus-check`, from those files and the application as
-`make install` left it. Its upstream is a program that misbehaves on purpose.
-They leave your installation alone, but they need port 443 on 127.0.0.1. A proxy
-that listens on every address of this machine holds that port, as an
-installation without `PROXY_ADDRESS` does: stop it for the time.
+They say nothing about a proxy of your own, nor about the web UI's site. They
+start a stack of their own, the compose project `nucleus-check`, from those
+files and the application as `make install` left it. Its upstream is a program
+that misbehaves on purpose. They leave your installation alone, but they need
+port 443 on 127.0.0.1. A proxy that listens on every address of this machine
+holds that port, as an installation without `PROXY_ADDRESS` does: stop it for
+the time.
 
 They also need `javac` of JDK 25, OpenSSL 3, a `curl` with HTTP/2, and half a
 gigabyte under `deploy/checks/work/`. In the top directory of the checkout:
@@ -373,7 +556,7 @@ checkout:
 git pull &&
   make install &&
   cd deploy &&
-  chmod 644 Caddyfile &&
+  chmod 644 Caddyfile ui.caddy &&
   docker compose up -d --build --wait &&
   docker compose restart proxy
 ```
@@ -385,5 +568,7 @@ Then run the [checks](#check-the-installation), and after a change to a file in
 Compose stops the old nucleus, which breaks off running downloads, before it
 starts the new one. Migrations of the database only go forward. So to return to
 an older version, check it out, run `make install` and
-`chmod 644 deploy/Caddyfile`, [restore](operations.md#restore) the backup made
-before the upgrade, `nucleus.yaml` included, and restart the proxy.
+`chmod 644 deploy/Caddyfile`, and the same for `deploy/ui.caddy` if it has one.
+If it has none, take the UI out of `compose.override.yaml`. Then
+[restore](operations.md#restore) the backup made before the upgrade,
+`nucleus.yaml` included, and restart the proxy.
