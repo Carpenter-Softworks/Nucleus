@@ -535,6 +535,56 @@ seconds, clients get the copy and only the line tells. After a 401 or 403, check
 the login of that upstream and, for an npm tarball, whether its link gets the
 login: see [npm and pnpm](#npm-and-pnpm).
 
+## Reading the web UI
+
+The UI is there only with a section `ui` in `nucleus.yaml`;
+[The web UI](deployment.md#the-web-ui) says how to turn it on. Everyone who
+passes the proxy's login sees the same page. It shows what the configuration
+says and what nucleus saw since it started. Nothing can be changed there, and no
+cached file can be fetched through it.
+
+- `Running since` is when the process started. What the page says about mirrors
+  is counted from then and is gone after a restart.
+- `Downloads from upstreams` is the number that run right now and the most that
+  may run at once. Requests that wait for a place are not counted. A number that
+  stays at the limit means that clients wait, and that some get a 503 with
+  `Retry-After`.
+- `Store` is the `quota` of the configuration, not the space in use.
+- The line about the start repeats the log line that begins with "Opening the
+  store removed": files of downloads that never finished, files that no entry
+  referred to, and entries whose file was missing or of another size. Only the
+  last kind was content that clients could get; it is fetched again when one
+  asks.
+- The table of repositories repeats the configuration. `needs a token` does not
+  say which token. `not served yet` marks a format that this version of nucleus
+  does not serve: a client that may read the repository gets a 404.
+
+The table of mirrors has a row for each upstream of a served repository, in the
+order they are asked:
+
+- `last answered at` is the last time a request to the mirror got an answer that
+  nucleus took as one. A 404 counts, and so does a 401 or 403: the line says
+  that the mirror was reached, not that it had the file or took the login.
+- `last failed at` is the last request that failed, with the reason: no
+  connection, no answer in time, a 5xx or 429 (`status 503`), too many
+  redirects, a body larger than allowed. It stays when a later request is
+  answered, so compare the two times: a failure older than the answer is over.
+- `not asked since the start` means just that. nucleus asks an upstream only
+  when a client asks for something that is not stored or is due again, and a
+  later mirror only after the one before it failed. So a mirror that is never
+  asked is not known to work.
+
+What these lines leave out:
+
+- A download that broke off after it began shows up nowhere on the page. The log
+  has it, see [When an upstream fails](#when-an-upstream-fails).
+- A link that a mirror's document names, such as an npm tarball on another host,
+  counts for that mirror. So a reason can name a host that is not the mirror's,
+  and a link that nucleus refuses to follow (`a host that is not allowed`) is
+  listed as a failure although nothing was sent.
+- Whether clients were served. With a stored copy that is still allowed they
+  are, whatever the mirror does.
+
 ## NVD data feeds
 
 nucleus serves NVD's yearly feeds and the modified feed, each as

@@ -37,8 +37,9 @@ test pass; change the code.
 The test does not check these rules yet (#42 tracks widening the fence): no
 reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
 REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, for what ADR-10 names, and no routes; of Netty only `Unpooled`
-in `FillResponder`, to send a buffer without a copy.
+`RoutingContext`, for what ADR-10 names; of Netty only `Unpooled` in
+`FillResponder`, to send a buffer without a copy. That no code defines a route
+is checked, by `RequestBoundaryTest`.
 
 ## Store
 
@@ -123,14 +124,14 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path; a new format is added there.
+and path, or hands the request to the UI; a new format is added there.
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
-the rules on hosts, paths and methods, not every one: a header read by hand, a
-relative redirect, a Vert.x route or a method parameter named like the path's
-template variable, for example, passes. An adapter that rewrites URLs runs the
-cases of `LinkRequests.forgedHeaders` against its own endpoint.
+the rules on hosts, paths, methods and routes, not every one: a header read by
+hand, a relative redirect or a method parameter named like the path's template
+variable, for example, passes. An adapter that rewrites URLs runs the cases of
+`LinkRequests.forgedHeaders` against its own endpoint.
 
 ## Access
 
@@ -142,6 +143,23 @@ that skips it, and for cache classes used outside `app.fill` and `app.store`. An
 endpoint that serves no repository, such as a health check, is exempted there by
 name, with the reason. Never log a token, its hash, or the user name sent with
 it.
+
+## Web UI
+
+The UI answers on `ui.host` alone (ADR-37). `RepositoryEndpoint` hands its
+requests to `UiPages`, which checks the proof before anything else;
+`UiResponder` needs the `UiPass` that this returns. Never log the proof. The UI
+shows what the configuration holds and what requests showed of each mirror, and
+never sends or links cached content. SQL stays in `app.store`, which
+`AccessBoundaryTest` checks. Pages have no script and no inline style. Never use
+`.raw` or `.safe` in a template; `TemplatesTest` reads the templates for these.
+No file goes under `META-INF/resources` and no code defines a route: both would
+skip `HostFilter`. `UiIT` looks for such files in the packaged application.
+
+A mirror's line says only what a request showed: every failed request is kept
+as its last failure, whatever its kind, so that a mirror without an answer and
+without a failure was never asked. A text shown from an exception names hosts
+and nothing else of a URL.
 
 ## Upstream fetches
 

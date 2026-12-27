@@ -2082,10 +2082,11 @@ Decision:
 - **The proof** is a random value, `nucleus_ui_` and 64 hex digits. The proxy
   sends it in the header `Nucleus-UI-Proof`, only from the site that asks for
   the login, and removes `Authorization` there. nucleus holds its SHA-256 alone
-  and compares as it does for tokens. A request for the UI's host without
+  and compares as it does for tokens. A GET or HEAD for the UI's host without
   exactly one valid proof gets a 403 and a line in the log, which never holds
-  the value. By their form, a token is never taken for a proof, nor a proof for
-  a token.
+  the value. A path or a method that every host refuses is refused before that,
+  as on every host. By their form, a token is never taken for a proof, nor a
+  proof for a token.
 - **Every page and the stylesheet** are answered by the one REST endpoint, which
   hands a request for the UI's host on before it looks for a repository. Nothing
   is a static resource and no code defines a route: both would skip the checks
