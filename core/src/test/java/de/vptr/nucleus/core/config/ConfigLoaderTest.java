@@ -86,6 +86,7 @@ class ConfigLoaderTest {
     private static final String BAD_PUBLIC_URL = ":4: repositories.npm.publicUrl: ";
     private static final String BAD_PASSWORD = ":9: repositories.npm.upstreams[0].credentials.password";
     private static final String BAD_USERNAME = ":8: repositories.npm.upstreams[0].credentials.username: ";
+    private static final String UNDER_REGISTRY = "must not begin with /v2/, where the OCI registry of this host is";
     private static final String NOT_PLAIN_KEY =
             "has a key that is not a plain name: letters, digits and hyphens, starting with a letter or digit";
     private static final String BAD_TAG = "must not be null, carry a tag or use ${…}";
@@ -211,6 +212,27 @@ class ConfigLoaderTest {
                             upstreams: [{url: https://registry.npmjs.org/}]
                             access: [ci]
                         """ + TOKENS, ":13: repositories.copy.publicUrl: same URL as repository \"npm\""),
+
+                // Paths of the OCI registry
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/"),
+                                repository("second", "oci", "https://O.example.org:443/v2")),
+                        ":18: repositories.second.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/v2/x/"),
+                                repository("second", "oci", "https://o.example.org/")),
+                        ":13: repositories.first.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/ghcr.io/"),
+                                repository("second", "maven", "https://o.example.org/v2/maven/")),
+                        ":18: repositories.second.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "maven", "https://o.example.org/v2/"),
+                                repository("second", "oci", "https://o.example.org/ghcr.io/")),
+                        ":13: repositories.first.publicUrl: " + UNDER_REGISTRY),
+                arguments(with(PUBLIC_URL, "https://npm.example.org/v2/").replace(FORMAT, "format: oci"),
+                        BAD_PUBLIC_URL + UNDER_REGISTRY),
+
                 arguments(REPOSITORIES + "      - url: https://registry.npmjs.org\n",
                         ":10: repositories.npm.upstreams[1].url: listed twice"),
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
@@ -539,6 +561,19 @@ class ConfigLoaderTest {
         assertEquals(stored, repository.publicUrl().toString());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "maven, https://m.example.org/v2/, https://o.example.org/",
+            "maven, https://o.example.org:8443/v2/, https://o.example.org/",
+            "maven, https://o.example.org/v2x/, https://o.example.org/",
+            "maven, https://o.example.org/a/v2/, https://o.example.org/",
+            "maven, https://o.example.org/v2/, https://o.example.org:8443/" })
+    void allowsPathsThatNoOciRegistryTakes(final String format, final String url, final String registry)
+            throws IOException {
+        final var config =
+                this.load(withRepositories(repository("first", format, url), repository("second", "oci", registry)));
+        assertEquals(url, config.repositories().get(1).publicUrl().toString());
+    }
+
     @Test
     void takesLabelAsLongAsDnsDoes() throws IOException {
         final var host = "a".repeat(63) + ".example.org";
@@ -799,6 +834,22 @@ class ConfigLoaderTest {
 
     private static AccessToken token(final String name, final String hash, final String expires) {
         return new AccessToken(name, new Digest(DigestAlgorithm.SHA256, hash), LocalDate.parse(expires));
+    }
+
+    /** A repository of five lines, the third of which is its public URL. */
+    private static String repository(final String name, final String format, final String publicUrl) {
+        return """
+                  %s:
+                    format: %s
+                    publicUrl: %s
+                    upstreams: [{url: https://upstream.example.net/}]
+                    access: [ci]
+                """.formatted(name, format, publicUrl);
+    }
+
+    /** {@link #VALID} with further repositories, the first of which begins on line 11. */
+    private static String withRepositories(final String first, final String second) {
+        return REPOSITORIES + ACCESS + first + second + STORE + TOKENS;
     }
 
     private static String with(final String target, final String replacement) {

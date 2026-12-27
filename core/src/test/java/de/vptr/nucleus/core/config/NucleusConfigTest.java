@@ -28,9 +28,11 @@ class NucleusConfigTest {
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "ab".repeat(32));
-    private static final NucleusConfig CONFIG = new NucleusConfig(
-            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")),
-            List.of(), STORE, Set.of());
+    private static final NucleusConfig CONFIG =
+            new NucleusConfig(
+                    List.of(repository(Format.NPM, "https://npm.example.org/"),
+                            repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/")),
+                    List.of(), STORE, Set.of());
 
     @ParameterizedTest
     @CsvSource({ "npm.example.org, true", "NPM.Example.ORG, true", "npm.example.org:443, true",
@@ -53,14 +55,40 @@ class NucleusConfigTest {
             "npm.example.org, /ab/c, https://npm.example.org/", "npm.example.org, /a/, https://npm.example.org/a/",
             "npm.example.org, /a/c, https://npm.example.org/a/",
             "npm.example.org, /a/b/c, https://npm.example.org/a/b/",
-            "oci.example.org:8443, /ghcr.io/x, https://oci.example.org:8443/ghcr.io/", "oci.example.org:8443, /x, ",
-            "oci.example.org:8443, /ghcr.io, ", "oci.example.org, /ghcr.io/x, ", "evil.example.com, /, ", "'', /, " })
+            "oci.example.org:8443, /v2/ghcr.io/x, https://oci.example.org:8443/ghcr.io/",
+            "oci.example.org:8443, /ghcr.io/x, ", "oci.example.org:8443, /v2/x, ",
+            "oci.example.org:8443, /v2/ghcr.io, ", "oci.example.org, /v2/ghcr.io/x, ", "evil.example.com, /, ",
+            "'', /, " })
     void findsRepositoryWithLongestPath(final String host, final String path, final String publicUrl) {
-        final var config = new NucleusConfig(List.of(repository("https://npm.example.org/a/"),
-                repository("https://npm.example.org/"), repository("https://npm.example.org/a/b/"),
-                repository("https://oci.example.org:8443/ghcr.io/")), List.of(), STORE, Set.of());
+        final var config = new NucleusConfig(List.of(repository(Format.NPM, "https://npm.example.org/a/"),
+                repository(Format.NPM, "https://npm.example.org/"),
+                repository(Format.NPM, "https://npm.example.org/a/b/"),
+                repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/")), List.of(), STORE, Set.of());
         assertEquals(Optional.ofNullable(publicUrl),
                 config.find(List.of(host), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/v2/library/alpine/manifests/3, https://oci.example.org/", "/v2/, https://oci.example.org/",
+            "/v2/ghcr.io/x, https://oci.example.org/ghcr.io/",
+            "/v2/ghcr.io/nested/x, https://oci.example.org/ghcr.io/nested/",
+            "/v2/ghcr.io/nestedx, https://oci.example.org/ghcr.io/", "/ghcr.io/x, ", "/, ", "/v2, " })
+    void findsOciRepositoryBelowV2(final String path, final String publicUrl) {
+        final var config = new NucleusConfig(List.of(repository(Format.OCI, "https://oci.example.org/ghcr.io/"),
+                repository(Format.OCI, "https://oci.example.org/"),
+                repository(Format.OCI, "https://oci.example.org/ghcr.io/nested/")), List.of(), STORE, Set.of());
+        assertEquals(Optional.ofNullable(publicUrl),
+                config.find(List.of("oci.example.org"), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/v2/ghcr.io/x, https://example.org/ghcr.io/", "/v2/x, https://example.org/",
+            "/ghcr.io/x, https://example.org/" })
+    void leavesWhatIsNotBelowAnOciRepositoryToTheOthers(final String path, final String publicUrl) {
+        final var config = new NucleusConfig(List.of(repository(Format.MAVEN, "https://example.org/"),
+                repository(Format.OCI, "https://example.org/ghcr.io/")), List.of(), STORE, Set.of());
+        assertEquals(Optional.of(publicUrl),
+                config.find(List.of("example.org"), path).map(repository -> repository.publicUrl().toString()));
     }
 
     @Test
@@ -129,8 +157,8 @@ class NucleusConfigTest {
         assertEquals(List.of(), upstream.authorities());
     }
 
-    private static Repository repository(final String publicUrl) {
-        return new Repository("name", Format.OCI, URI.create(publicUrl), Set.of(Repository.ANONYMOUS),
-                List.of(UPSTREAM), Optional.empty(), FRESHNESS, Set.of());
+    private static Repository repository(final Format format, final String publicUrl) {
+        return new Repository("name", format, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), List.of(UPSTREAM),
+                Optional.empty(), FRESHNESS, Set.of());
     }
 }

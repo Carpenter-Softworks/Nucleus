@@ -71,7 +71,7 @@ public class RepositoryEndpoint {
 
     private void send(final HttpHeaders headers, final RoutingContext context, final Grant grant,
             final Repository repository, final String path) {
-        final var below = path.substring(repository.publicUrl().getRawPath().length());
+        final var below = path.substring(repository.requestPath().length());
         // A later format is added here. A repository of a served format is among those of its format.
         switch (repository.format()) {
             case MAVEN -> {

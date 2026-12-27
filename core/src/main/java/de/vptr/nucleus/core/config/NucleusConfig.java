@@ -31,15 +31,15 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
 
     /**
      * The repository that a request is for: its host is the one {@code Host} value, as in {@link #acceptsHost}, and
-     * {@code path} begins with the path of its {@code publicUrl}. Of nested repositories the innermost wins.
+     * {@code path} begins with its {@link Repository#requestPath}. Of nested repositories the innermost wins.
      *
      * @param path
      *            the path in the form {@code RequestPath.canonical} gives
      */
     public Optional<Repository> find(final List<String> hostHeaders, final String path) {
-        return this.repositories.stream().filter(
-                repository -> names(hostHeaders, repository) && path.startsWith(repository.publicUrl().getRawPath()))
-                .max(Comparator.comparingInt(repository -> repository.publicUrl().getRawPath().length()));
+        return this.repositories.stream()
+                .filter(repository -> names(hostHeaders, repository) && path.startsWith(repository.requestPath()))
+                .max(Comparator.comparingInt(repository -> repository.requestPath().length()));
     }
 
     /**
