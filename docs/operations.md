@@ -406,7 +406,15 @@ A repository can be `anonymous` although its upstreams have `credentials`, if
 each of these logins has `readsOnlyPublic: true`, as in the
 [example](nucleus.example.yaml). With it you declare that the login can read
 only what everyone can, and is there for the registry's pull limit. nucleus
-cannot check that. What can go wrong:
+cannot check that.
+
+For Docker Hub, a personal access token with the permission "Repo Public
+Read-only" is such a login: by
+[Docker's documentation](https://docs.docker.com/security/access-tokens/reference/)
+it pulls images from public repositories, and it is the default for a new token.
+"Repo Read-only" also reads your private ones. Not tried.
+
+What can go wrong:
 
 - The password or token also reads private images. Then everyone who reaches
   nucleus can read them.
