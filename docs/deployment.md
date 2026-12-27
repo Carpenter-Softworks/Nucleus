@@ -328,9 +328,9 @@ hash of the password are for Caddy alone. Whatever the proxy, it has to:
 - Ask for a login on the UI's host, over TLS.
 - Set `Nucleus-UI-Proof` to the proof there, replacing what a client sent.
 - Remove that header on every other site, and for unknown hosts.
-- Refuse a malformed `Host` such as `nucleus.example.org:443[`, which nucleus
-  takes for that host, or a site without a login may pass it on. The same goes
-  for a login that you put in front of a repository.
+- Refuse a malformed `Host` such as `nucleus.example.org:443[`. nucleus takes it
+  for that host, so a site without a login could pass it on. The same goes for a
+  login that you put in front of a repository.
 - Remove `Authorization` on the UI's host, which holds the login's password.
 - Pass the path unchanged, without a prefix: the UI is at the root of its host.
 
@@ -429,8 +429,9 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    ```
 
    This prints `2 401` and `2 400`: the proxy asks for a login, a client's proof
-   does not stand in for it, and a malformed host does not get around it. A
-   `2 403` in the second line means that it reached nucleus.
+   does not stand in for it, and a malformed host does not get around it.
+   Another proxy may refuse that host with another status, but a `403` or `200`
+   means that it reached nucleus.
 10. With the login, for which `curl` asks:
 
     ```sh
@@ -456,7 +457,7 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
     for `/favicon.ico`, which some browsers ask for by themselves.
 
 The checks do not cover every setting. Read a change to the Caddyfile, to
-`ui.caddy` or to `compose.yaml` closely. None of them would notice a site
+`ui.caddy` or to `compose.yaml` closely. No check would notice every site
 without a login that sends the proof.
 
 What the proxy does with content, such as cut-off downloads and ranges, has

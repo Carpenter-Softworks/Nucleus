@@ -35,6 +35,9 @@
 # - The web UI (see ui below) needs a site of its own that asks for a login,
 #   sets the header Nucleus-UI-Proof to the proof, replacing what a client sent,
 #   and removes Authorization. Every other site removes that header.
+# - If a site asks for a login, whichever it is, no other site passes on a
+#   malformed Host such as npm.example.org:443[, which nucleus reads as that
+#   host. Caddy's catch-all does, unless it is told otherwise.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:

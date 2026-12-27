@@ -359,7 +359,9 @@ yet. A second token gives a large group of runners eight more. A third does not
 help with one upstream, from which nucleus runs 16 at most.
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
-of its own in front of a repository that needs a token.
+of its own in front of a repository that needs a token. A login in front of an
+anonymous one needs a proxy that refuses a malformed `Host`, as the top of
+[nucleus.example.yaml](nucleus.example.yaml) says.
 
 Cached files stay readable to everyone whom `access` names, also those that came
 through a login or a mirror that you removed since. So before you make a
@@ -808,7 +810,8 @@ files are still served.
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range.
 - **A 400:** the path is not in plain form; the answer says what that means. A
-  proxy that decodes or rewrites paths can cause it.
+  proxy that decodes or rewrites paths can cause it. One without a text is the
+  example's Caddy, which refuses a malformed `Host`.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
   `publicUrl` or `ui.host`. The example configuration has the lines for nginx.

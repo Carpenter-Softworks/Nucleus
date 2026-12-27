@@ -61,7 +61,7 @@ class UiStatusTest extends LinkRequests {
         final var release = new CountDownLatch(1);
         this.upstream.answer("/npm/" + name, exchange -> {
             asked.countDown();
-            awaitUninterrupted(release);
+            await(release);
             exchange.sendResponseHeaders(404, -1);
             exchange.close();
         });
@@ -96,9 +96,7 @@ class UiStatusTest extends LinkRequests {
         }
 
         final var file = this.upstream.publishArtifact("two", "content".getBytes(StandardCharsets.US_ASCII));
-        for (final var suffix : List.of("", ".sha512", ".sha256", ".sha1")) {
-            this.upstream.refuse("/one/" + file + suffix, 503);
-        }
+        this.upstream.refuse("/one/" + file, 503);
         assertTrue(this.getTarget("/maven/" + file, ACCEPTED_HOST).startsWith("HTTP/1.1 200 "));
 
         final var page = this.page();
@@ -132,7 +130,7 @@ class UiStatusTest extends LinkRequests {
         return Instant.parse(time.group(1) + "T" + time.group(2) + "Z");
     }
 
-    private static void awaitUninterrupted(final CountDownLatch latch) {
+    private static void await(final CountDownLatch latch) {
         try {
             latch.await();
         } catch (final InterruptedException e) {

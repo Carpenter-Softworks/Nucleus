@@ -337,7 +337,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                       - url: https://localhost:%d/%%s/
                         privateAddresses: ['127.0.0.0/8', '::1/128']
                         caFile: '%s'
-                """.formatted(this.server.getAddress().getPort(), this.directory.resolve("ca.pem"));
+                """.formatted(this.port(), this.directory.resolve("ca.pem"));
         final var token = """
                   %s:
                     sha256: '%s'

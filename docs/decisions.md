@@ -2148,9 +2148,10 @@ reaches nucleus past the login, through a site that passes the header on or from
 the proxy's network. Neither gets a byte. Caddy sets no limit on guesses at the
 login, so the password is a random one, and each guess costs the proxy CPU time.
 A proof is replaced at both ends, with a restart of both. Health is lost at a
-restart, says nothing about a mirror that nobody asked, and counts a 404 as an
-answer. A listing reads the rows of one repository. `quarkus-qute` brings one
-more build extension that devkit's checksums do not cover
+restart, says nothing about a mirror that nobody asked, and counts a 404 and a
+refused login as answers. A listing reads the rows of one repository.
+`quarkus-qute` brings one more build extension that devkit's checksums do not
+cover
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
