@@ -24,8 +24,8 @@ import java.util.stream.IntStream;
  *            requests still without a first byte or their description, not counting those still searching the index:
  *            each costs only a parked virtual thread. No client has a share of its own
  * @param openReaders
- *            readers open at once: each holds a file descriptor beside its client's socket, and one that looks a p2
- *            artifact up in a document an inflater and a parser. No client has a share of its own
+ *            readers open at once: each holds a file descriptor beside its client's socket. No client has a share of
+ *            its own
  * @param admissionWait
  *            how long a fill waits for a place before it is refused, zero meaning not at all: below the 15 s that pip
  *            waits, so that the client gets an answer

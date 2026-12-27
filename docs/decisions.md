@@ -1049,11 +1049,11 @@ failure that takes longer than five seconds, such as a 403, a wrong digest or a
 removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
-its timeout. Stored release files and timestamped snapshot files are not asked
-for again, so a takedown does not reach them; stopping those takes a deny rule
-([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
-stored NVD feed is not asked for again under its date either, and is served for
-as long as its `.meta` is
+its timeout. Stored content that never changes, such as a release file, is not
+asked for again, so a takedown does not reach it; stopping that takes a deny
+rule ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
+A stored NVD feed is not asked for again under its date either, and is served
+for as long as its `.meta` is
 ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). Every refresh
 downloads all of the content. Clients are not told that content is stale.
 
@@ -2173,14 +2173,15 @@ Decision:
 - **Locations stay inside.** One that the upstream URL of a configured p2
   repository covers becomes an address below that repository's `publicUrl`. The
   repository that serves the document comes first, then the others in the order
-  of the configuration. A query, a fragment, a user name, a character that needs
-  an escape or a segment `-` leaves a location uncovered. A composite child that
-  none covers becomes an address below `<publicUrl>-/outside/` that names its
-  host and answers with a 404. A reference that none covers, `p2.mirrorsURL`,
-  `p2.mirrorsBaseURL`, `p2.statsURI`, `artifact.reference`, `p2.blobstore.name`
-  and all mapping rules whose output does not start with `${repoUrl}/` are left
-  out. For a reference or a rule that was left out, nucleus logs the host, at
-  first and then at most once an hour for each repository and host.
+  of the configuration. A query, a fragment or a user name leaves a location
+  uncovered, and so does a character that needs an escape, or a segment `-`,
+  after the upstream's URL. A composite child that none covers becomes an
+  address below `<publicUrl>-/outside/` that names its host and answers with a
+  404. A reference that none covers, `p2.mirrorsURL`, `p2.mirrorsBaseURL`,
+  `p2.statsURI`, `artifact.reference`, `p2.blobstore.name` and all mapping rules
+  whose output does not start with `${repoUrl}/` are left out. For a reference
+  or a rule that was left out, nucleus logs the host, the same text at most once
+  an hour for each repository.
 - **Edits go by the element's name at any depth,** and a document with a prefix
   in a name is refused: p2's parser compares local names, trims attribute values
   and loses its place inside a `<child>`.
@@ -2195,12 +2196,12 @@ Decision:
   is why
   [ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
   rejected this for npm. At most half as many of these look-ups as there are
-  processors run at once, for all repositories together: each keeps a processor
-  busy, and without a bound some dozens of them would leave no other request a
-  turn. SHA-256 and SHA-512 are passed on where present, else SHA-1, else MD5.
-  An artifact that the document does not list, or lists only in a packed form,
-  gets a 404. One without a usable checksum is refused with a 502 and a security
-  event.
+  processors, and at least one, run at once, for all repositories together: each
+  keeps a processor busy, and without a bound some dozens of them would leave no
+  other request a turn. SHA-256 and SHA-512 are passed on where present, else
+  SHA-1, else MD5. An artifact that the document does not list, or lists only in
+  a packed form, gets a 404. One without a usable checksum is refused with a 502
+  and a security event.
 - **No XZ, and no `Last-Modified`**
   ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
 
@@ -2249,8 +2250,9 @@ version republished with other bytes fails at the client's own check while
 nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
 artifact that is not stored costs one read of its directory's document. One
 client can take all places for these reads, which delays new p2 artifacts for
-the others, and each request that waits holds one of the 1024 places for
-readers. An installed Eclipse looks for updates at the original site, and the
+the others, and each request that waits holds one of the 1024 places for readers
+until its client leaves. The look-up of a client that left ends at its first
+read. An installed Eclipse looks for updates at the original site, and the
 statistics host no longer hears of downloads. Clients of one repository can see
 the `publicUrl` of another. Metadata has no digest, so a mirror that lies in a
 document is believed, as with Maven's. An update of the JDK can bring another

@@ -1595,6 +1595,29 @@ class FillResponderTest {
         OpenFiles.assertNoneIn(this.root);
     }
 
+    /** Stored content never makes a read wait, so nothing else would end the reading. */
+    @Test
+    void readingOfStoredDocumentEndsWhenItsClientLeaves() throws Exception {
+        final var resource = resource();
+        this.storeNow(resource, LARGE);
+        final var responder = new FillResponder(this.fills, new FillLog());
+        final var results = new LinkedBlockingQueue<Optional<Integer>>();
+        final var reading = new CountDownLatch(1);
+        try (var leaving = this.connect()) {
+            leaving.get(this.handle(context -> results
+                    .add(responder.read(context, grant(resource), resource, new PausedUpstream(LARGE), content -> {
+                        reading.countDown();
+                        await(() -> context.response().closed());
+                        return content.readAllBytes().length;
+                    }))));
+            reading.await();
+        }
+        assertEquals(Optional.empty(), results.take());
+        this.awaitHandled();
+        this.assertLogged(0);
+        OpenFiles.assertNoneIn(this.root);
+    }
+
     @Test
     void contentIsPublishedAlthoughItsClientLeft() throws Exception {
         final var upstream = new PausedUpstream(LARGE);

@@ -269,8 +269,7 @@ public final class FillResponder {
      * Empty where the request was answered with a refusal. If a read of the content failed, the refusal and what the
      * listener hears are those of that failure, whatever {@code reading} threw or swallowed. Any other
      * {@code IOException} of {@code reading} is reported to the listener and answered with a 502. An unchecked
-     * exception leaves as it is. A client that leaves ends the reading once it has to wait for the fill, and is no
-     * failure.
+     * exception leaves as it is. A client that leaves ends the reading at its next read, and is no failure.
      *
      * @param grant
      *            as for {@link #send}
@@ -291,7 +290,7 @@ public final class FillResponder {
             if (length > limit) {
                 throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
             }
-            return this.readToEnd(context, resource, new ContentStream(reader), reading);
+            return this.readToEnd(context, resource, new ContentStream(reader, context.response()::closed), reading);
         } catch (final IOException e) {
             this.report(resource, e);
             refuseFailed(context, e);

@@ -147,11 +147,11 @@ you change the configuration.
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
-  and a copy that is kept logs this line up to once a minute. Release files,
-  timestamped snapshot files and p2 artifacts that are stored are not asked for
-  again, so they are still served until you [deny
-  them](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
-  under its date either, and is served for as long as its `.meta` is.
+  and a copy that is kept logs this line up to once a minute. Stored content
+  that never changes, such as a release file, is not asked for again, so it is
+  still served until you [deny it](#denying-a-package-or-a-file). A stored NVD
+  feed is not asked for again under its date either, and is served for as long
+  as its `.meta` is.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -273,7 +273,8 @@ A rule does not reach
   clients no other way out prevents that;
 - Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
   asks the build's own Maven repositories for it first. Deny it there too, or
-  set `tycho.p2.transport.mavenmirror.enabled` to `false` in the build;
+  run Maven with `-Dtycho.p2.transport.mavenmirror.enabled=false`. By Tycho's
+  source, a property of that name in the pom has no effect;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one.
 
@@ -791,8 +792,9 @@ nucleus writes each document anew, so that clients stay at nucleus:
 - **Name the root of a host as `url`,** not one release. A composite repository
   names its children by their addresses, and they often lie elsewhere on the
   host. An address that the `url` covers becomes one below `publicUrl`. One with
-  a query, a fragment, a user name, a character that needs an escape or a
-  directory named `-` never counts as covered.
+  a query, a fragment or a user name never counts as covered, nor does one that
+  has a character that needs an escape, or a directory named `-`, after the
+  `url`.
 - **For addresses on another host, configure a p2 repository for that host.**
   nucleus then leads to it, also from the documents of other repositories. So
   clients can see the `publicUrl` of a repository that they may not read: its
@@ -804,10 +806,11 @@ nucleus writes each document anew, so that clients stay at nucleus:
 - **A reference that no p2 repository here covers is left out,** and so is every
   mapping rule whose output does not start with `${repoUrl}/`. nucleus logs a
   line that starts with "Left out of" and names the repository, the document and
-  the host: the first time for a repository and host, and after that at most
-  once an hour, so not for every document, and for at most 20 of one document.
-  Look for it when a build resolves directly but not through nucleus. If it is a
-  reference, configure a repository for the host if you want it.
+  the host. For a repository, it names the same host for the same reason at most
+  once an hour, so not for every document. One document causes at most 20 of
+  these lines. Look for them when a build resolves directly but not through
+  nucleus. If one names a reference, configure a repository for its host if you
+  want it.
 - **Lists of mirrors and addresses for statistics are left out,** and so are the
   properties `artifact.reference` and `p2.blobstore.name`, which name another
   place for artifacts. Clients would ask those hosts themselves. So the project

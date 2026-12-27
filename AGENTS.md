@@ -233,8 +233,9 @@ p2's documents are the exception to rewriting by the place: rewrite them by the
 element's name at any depth, since p2's parser loses its place inside a
 `<child>`, and refuse names with a prefix, which it ignores.
 
-A document that is parsed on a request's thread keeps a processor busy: bound
-how many are parsed at once, as `P2Repository.listed` does.
+A document of any size that is parsed on a request's thread, with the
+`FillResponder.read` that takes a reading, keeps a processor busy: bound how
+many are parsed at once, as `P2Repository.listed` does.
 
 ## Deployment
 

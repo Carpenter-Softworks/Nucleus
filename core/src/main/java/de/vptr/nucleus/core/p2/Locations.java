@@ -18,8 +18,8 @@ import de.vptr.nucleus.core.http.RequestPath;
  * <p>
  * The repository's own upstreams come first, then those of the other p2 repositories in the order of the configuration.
  * An address counts as not covered, although its host is configured, if it has another scheme than http or https,
- * another port, a query, a fragment or user info, or if what follows the upstream's path is too long for
- * {@link RequestPath}, or has a segment {@code -} or an empty one, a semicolon or a character that needs an escape.
+ * another port, a query, a fragment or user info, or if what follows the upstream's path is no canonical path of
+ * {@link RequestPath} or has a segment {@code -}.
  */
 final class Locations {
 

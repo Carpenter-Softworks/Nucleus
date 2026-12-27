@@ -157,7 +157,8 @@ class MetadataEditsTest {
             "output='file:/a/${id}', that names no host", "output='mvn:group/${id}', that names no host",
             "output='', that names no host", "filter='f', that names no host",
             "output='plugins/a_${version}.jar', that names no host", "output='/plugins/a', that names no host",
-            "output='//host.example.com/a', to host.example.com" })
+            "output='//host.example.com/a', to host.example.com",
+            "output='https://download.example.org/releases/latest/a', to download.example.org" })
     void leavesOutOtherMappingRule(final String attribute, final String report) throws IOException {
         this.assertRewritten(inRoot("<after/>"), inRoot("<rule " + attribute + "><inside/></rule><after/>"));
         assertEquals(List.of("a mapping rule " + report), this.reports);

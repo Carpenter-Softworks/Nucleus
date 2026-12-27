@@ -190,8 +190,9 @@ class FillLogTest {
      * No thread goes on before all of them have read the clock. Even so, a look at the last line's time and a note of
      * the new one that are two steps would only now and then log twice here.
      */
-    @Test
-    void logsDenialsThatComeAtOnceOnce() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void logsWhatComesAtOnceOnce(final boolean leftOut) throws Exception {
         final var start = new CyclicBarrier(8);
         final var fillLog = new FillLog(() -> {
             try {
@@ -202,8 +203,13 @@ class FillLogTest {
             return 0;
         });
         try (var log = new LogCapture(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var calls = IntStream.range(0, start.getParties())
-                    .mapToObj(_ -> executor.submit(() -> fillLog.failed(KEY, denial("a")))).toList();
+            final var calls = IntStream.range(0, start.getParties()).mapToObj(_ -> executor.submit(() -> {
+                if (leftOut) {
+                    fillLog.leftOut(KEY, "a");
+                } else {
+                    fillLog.failed(KEY, denial("a"));
+                }
+            })).toList();
             for (final var call : calls) {
                 call.get();
             }
