@@ -17,8 +17,9 @@ import java.util.zip.ZipException;
  *
  * <p>
  * It takes one member without optional header fields and with nothing after it. It refuses more than {@link #MAX_BYTES}
- * bytes of packed input, and more than {@link #MAX_BYTES} unpacked bytes. A header with a flag set is refused as not
- * read, and damage with a {@link ZipException}.
+ * bytes of packed input, more than {@link #MAX_BYTES} unpacked bytes and a header with a flag set, which it does not
+ * read, with a {@link RefusedDocumentException}. Damage ends in a {@link ZipException}, which the log does not mark as
+ * a security event: that is left to the caller.
  *
  * <p>
  * The checksum and the length are at the end: use nothing of the unpacked bytes until {@link #finish()} has returned
@@ -99,9 +100,8 @@ public final class GzipUnpacker implements Closeable {
         if (this.headerRead < START.length && next != START[this.headerRead]) {
             throw new ZipException("Not a GZIP of deflate data");
         }
-        // Not damage, so no ZipException.
         if (this.headerRead == START.length && next != 0) {
-            throw new IOException("A GZIP header with optional fields, which are not read");
+            throw new RefusedDocumentException("A GZIP header with optional fields, which are not read");
         }
         this.headerRead++;
     }
@@ -141,9 +141,9 @@ public final class GzipUnpacker implements Closeable {
         }
     }
 
-    private static void checkSize(final long count) throws IOException {
+    private static void checkSize(final long count) throws RefusedDocumentException {
         if (count > MAX_BYTES) {
-            throw new IOException("Larger than the " + MAX_BYTES + " bytes allowed");
+            throw new RefusedDocumentException("Larger than the " + MAX_BYTES + " bytes allowed");
         }
     }
 

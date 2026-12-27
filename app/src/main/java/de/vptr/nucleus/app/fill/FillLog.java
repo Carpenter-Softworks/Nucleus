@@ -47,9 +47,9 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
  * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
- * and the one for a refused address or certificate, which ends with the host instead of a resource. A document or an
- * archive that the parse package refused is a security event too. Its {@link RefusedDocumentException} is quoted, since
- * its text is fixed and holds nothing from the document.
+ * and the one for a refused address or certificate, which ends with the host instead of a resource. A
+ * {@link RefusedDocumentException} of the parse package is a security event too. It is quoted, since its text is fixed
+ * and holds nothing from the document.
  *
  * <p>
  * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the

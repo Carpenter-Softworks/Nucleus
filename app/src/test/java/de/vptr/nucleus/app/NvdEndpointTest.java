@@ -108,9 +108,24 @@ class NvdEndpointTest extends RepositoryTests {
         assertEquals(List.of(META_PATH, META_PATH, FEED_PATH), this.upstream.paths());
         this.awaitLine("WARN Security event");
         this.upstream.forgetRequests();
+        this.log.entries().clear();
 
         this.assertRefused("HTTP/1.1 502 Bad Gateway", FEED_PATH);
         assertEquals(List.of(META_PATH, FEED_PATH), this.upstream.paths());
+        // Awaited, so that no later test's capture takes it.
+        this.awaitLine("WARN Security event");
+    }
+
+    /** The flag for a file name, which gzip sets for a file that it packs. */
+    @Test
+    void refusesFeedWhoseHeaderHasOptionalField() throws IOException {
+        final var packed = PACKED.clone();
+        packed[3] = 8;
+        this.upstream.publishFeed("2013", meta(packed.length, JSON), packed);
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/nvd/nvdcve-2.0-2013.json.gz");
+        final var line = this.awaitLine("WARN Security event, no content: IOException: localhost:");
+        assertTrue(line.contains(": a GZIP that was refused, caused by RefusedDocumentException: "
+                + "A GZIP header with optional fields, which are not read; for "), line);
     }
 
     @Test

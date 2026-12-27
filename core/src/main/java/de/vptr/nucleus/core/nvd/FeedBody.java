@@ -9,6 +9,7 @@ import java.util.zip.ZipException;
 import de.vptr.nucleus.core.digest.Digester;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.GzipUnpacker;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 /**
  * A packed feed on its way from an upstream, checked against its {@code .meta} as it is read. The bytes are passed on
@@ -101,8 +102,8 @@ final class FeedBody extends InputStream {
             throw this.refuse(damage);
         } catch (final UntrustedContentException e) {
             throw this.refuse(new UntrustedContentException(this.host + ": " + e.getMessage()));
-        } catch (final IOException e) {
-            throw this.refuse(new IOException(this.host + ": " + e.getMessage()));
+        } catch (final RefusedDocumentException e) {
+            throw this.refuse(new IOException(this.host + ": a GZIP that was refused", e));
         }
     }
 

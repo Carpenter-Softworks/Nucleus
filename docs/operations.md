@@ -105,6 +105,8 @@ you change the configuration.
   the mirror that sent it. For a `maven-metadata.xml` it can also mean that the
   upstream was just replacing the file and its checksum: a later request then
   works.
+- **A data feed of NVD that was refused:** see
+  [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -576,7 +578,9 @@ line says why:
 
 - **"a feed and a .meta that do not belong together":** the feed declared
   another length than the `.meta` names, twice in a row. Most likely the
-  upstream was replacing its files, and a later request succeeds.
+  upstream was replacing its files, and a later request succeeds. If it stays
+  that way, the mirror may pack the feeds itself: what it then has to change is
+  under "A GZIP header with optional fields" below.
 - **"a feed of another length than its .meta names":** the same for a feed that
   declared no length, which nucleus notices only while it downloads it. It does
   not ask a second time; the next request does.
@@ -595,12 +599,18 @@ line says why:
 - **"Security event" with "a damaged GZIP", or with "The content has" and two
   digests:** the feed cannot be unpacked, or unpacks to other content than its
   `.meta` names. If it stays that way, check the upstream by hand.
-- **"A GZIP header with optional fields", or "Larger than the 2147483648 bytes
-  allowed":** the file is not a GZIP as this version reads it, or it is larger
-  than 2 GiB, packed or unpacked. A mirror that packs the feeds itself can cause
-  the first, since `gzip` stores the name of a file it packs in the header; so
-  can a file that is no feed. If NVD's own files do it, a newer nucleus is
-  needed.
+- **"Security event" with "a GZIP that was refused":** the reason follows.
+  - "A GZIP header with optional fields, which are not read": `gzip` writes into
+    the header the name of the file it packs, so a mirror that packs the feeds
+    itself can cause this with every request. Have it pass on NVD's files and
+    their `.meta` unchanged, or pack with `gzip -n` and name the new size in the
+    `.meta`, as `gzSize`. If the mirror does not pack the feeds itself, compare
+    its file with NVD's.
+  - "Larger than the 2147483648 bytes allowed": the feed has more than 2 GiB,
+    packed or unpacked, which no quota admits. The largest feed unpacked to
+    705 MB on 2026-12-26, so suspect the file, and compare it with NVD's.
+
+  If NVD's own files do either, a newer nucleus is needed.
 
 To check a feed by hand, compare the SHA-256 of its unpacked content with the
 `sha256` line of its `.meta`, case aside. That is not the digest that
@@ -837,7 +847,7 @@ and a start does too. The error names the file.
 
 ## When a file is larger than allowed
 
-A refusal with "larger than allowed" has one of three causes:
+A refusal with "larger than allowed" has one of these causes:
 
 - **The file** would take more than a 17th of the smaller quota that applies to
   it, the store's or the repository's. That share keeps the downloads of one

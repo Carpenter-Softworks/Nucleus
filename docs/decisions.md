@@ -1886,8 +1886,8 @@ Decision:
   and names another hash. If the feed declares another length than its `.meta`
   names, both are asked for once more, and then the download fails. A feed that
   declares none is refused once it is longer than that, or at its end. The
-  unpacked bytes are hashed as the feed arrives. Damage and a wrong hash are
-  security events.
+  unpacked bytes are hashed as the feed arrives. Damage, a wrong hash and a GZIP
+  that `GzipUnpacker` refuses are security events.
 - **A feed is passed on while it arrives**, held back and cut off as
   [ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)
   says: dependency-check 13.1.0, sent a feed that ended 64 KiB early, failed
@@ -1922,6 +1922,9 @@ Rejected:
 - **Reading optional header fields.** None of the 26 feeds has one: the first
   ten bytes of each were read on 2026-12-26. A header with one is refused as not
   read, not as damage.
+- **An ordinary failure for a GZIP that is refused.**
+  [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)
+  wants a refusal of the `parse` package logged as a security event.
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
@@ -1943,7 +1946,9 @@ mirror that differs at the stored date, not a mirror that lies, which can name a
 newer date.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
-release. A request for a denied feed still reads its `.meta` first: a rule on
+release. A mirror that packs the feeds itself can cause a security event with
+each download, since `gzip` writes into the header the name of the file it
+packs. A request for a denied feed still reads its `.meta` first: a rule on
 the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
 gets that failure and not the 403. A stored feed that only its digest denies is
 downloaded again for every request, like a stored index
