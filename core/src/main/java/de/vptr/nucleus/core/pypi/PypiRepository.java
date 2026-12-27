@@ -11,10 +11,10 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
-import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 import de.vptr.nucleus.core.store.Resource;
@@ -63,14 +63,18 @@ public final class PypiRepository extends Adapter {
      */
     public Resource resource(final PypiFile file) {
         final var key = this.key(file.path());
-        return file instanceof PypiFile.Page ? new Resource(key, Optional.of(this.freshness()), Verification.UNVERIFIED)
-                : new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED);
+        final var unchanging = new Resource(key, Optional.empty(), Verification.CORRUPTION_CHECKED);
+        return switch (file) {
+            case PypiFile.Page _ -> new Resource(key, Optional.of(this.freshness()), Verification.UNVERIFIED);
+            case PypiFile.Distribution _ -> unchanging;
+            case PypiFile.Metadata _ -> unchanging;
+        };
     }
 
     /**
      * Where a fill gets the file from: the first mirror that answers, which is asked for everything about it. A
-     * distribution file whose page names no digest that nucleus knows is advertised without one, which the store
-     * refuses for {@link #resource}. The metadata of such a kind is not asked for, and reported as not found.
+     * distribution file whose page names no digest that nucleus can use is refused before the download. Metadata
+     * without one is reported as not found.
      */
     public ContentSource source(final PypiFile file) {
         return () -> this.ask(mirror -> switch (file) {
@@ -100,6 +104,9 @@ public final class PypiRepository extends Adapter {
     private UpstreamResponse distribution(final Mirrors.Mirror mirror, final PypiFile.Distribution file)
             throws IOException {
         final var listed = this.listed(mirror, file, file.filename());
+        if (listed.file().digests().isEmpty()) {
+            throw new UntrustedContentException(mirror.host() + ": no digest of the file that can be checked");
+        }
         return this.download(mirror, link(mirror, listed, ""), listed.fromOrigin(), listed.file().digests());
     }
 
@@ -108,7 +115,7 @@ public final class PypiRepository extends Adapter {
         final var listed = this.listed(mirror, metadata, metadata.filename());
         final var digests = listed.file().metadataDigests();
         if (digests.isEmpty()) {
-            throw notFound(mirror, "no metadata with a known digest");
+            throw UpstreamResponse.notFound(mirror, "no metadata with a known digest");
         }
         return this.download(mirror, link(mirror, listed, ".metadata"), listed.fromOrigin(), digests);
     }
@@ -130,15 +137,10 @@ public final class PypiRepository extends Adapter {
     private Listed listed(final Mirrors.Mirror mirror, final PypiFile file, final String filename) throws IOException {
         try (var answer = this.get(mirror, file)) {
             requirePage(mirror, answer);
-            final var entry =
-                    ProjectPage.find(answer.body(), filename).orElseThrow(() -> notFound(mirror, "no such file"));
+            final var entry = ProjectPage.find(answer.body(), filename)
+                    .orElseThrow(() -> UpstreamResponse.notFound(mirror, "no such file"));
             return new Listed(entry, answer.url(), answer.fromOrigin());
         }
-    }
-
-    private static FillException notFound(final Mirrors.Mirror mirror, final String what) {
-        final var failure = mirror.host() + ": " + what;
-        return mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
     }
 
     /**
@@ -156,7 +158,7 @@ public final class PypiRepository extends Adapter {
             throw new IOException(failure);
         }
         // Without a path, a suffix would become part of the host.
-        if (!url.getScheme().matches("(?i)https?") || url.isOpaque() || url.getRawPath().isEmpty()) {
+        if ("".equals(url.getRawPath())) {
             throw new IOException(failure);
         }
         // The fragment, often a hash, is dropped; the suffix goes before a query. Nothing is decoded on the way.

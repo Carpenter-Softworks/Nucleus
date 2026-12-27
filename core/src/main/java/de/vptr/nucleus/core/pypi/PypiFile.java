@@ -22,10 +22,7 @@ import java.util.regex.Pattern;
  */
 public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, PypiFile.Metadata {
 
-    /**
-     * The type of the JSON page, which is the {@code Accept} to send upstream for every request, whatever the client
-     * sent.
-     */
+    /** The type of the JSON page, which is the {@code Accept} to send upstream for a page, whatever the client sent. */
     String JSON_TYPE = "application/vnd.pypi.simple.v1+json";
 
     /**

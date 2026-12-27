@@ -5,6 +5,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
 import static de.vptr.nucleus.core.upstream.TestUpstream.status;
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.paths;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -14,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
@@ -42,7 +42,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
-import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -101,9 +100,7 @@ class NvdRepositoryTest {
 
     private static NvdRepository repository(final List<Upstream> mirrors, final long largestFile,
             final RefusalListener listener) throws GeneralSecurityException, IOException {
-        return new NvdRepository(
-                new Repository("nvd", Format.NVD, URI.create("https://nucleus.example/nvd/"),
-                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), FRESHNESS, Set.of()),
+        return new NvdRepository(TestFills.repository(Format.NVD, "https://nucleus.example/nvd/", FRESHNESS, mirrors),
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
@@ -115,10 +112,6 @@ class NvdRepositoryTest {
     /** As {@link #asked(Instant)}, of these unpacked bytes. The length plays no part in a fetch. */
     static FeedMeta asked(final Instant date, final byte[] unpacked) {
         return new FeedMeta(date, 1, Digest.sha256Of(unpacked));
-    }
-
-    private static List<String> paths(final TestUpstream server) {
-        return server.requests().stream().map(TestUpstream::requested).toList();
     }
 
     private static byte[] body(final UpstreamResponse response) throws IOException {

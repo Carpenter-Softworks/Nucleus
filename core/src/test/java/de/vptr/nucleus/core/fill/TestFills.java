@@ -25,7 +25,10 @@ import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoreLimits;
 
-/** The fills that the tests of a format's repository run through. */
+/**
+ * What the tests of a format's repository set up and check: fills into a store, the repository's configuration and what
+ * its sources give.
+ */
 public final class TestFills {
 
     private TestFills() {

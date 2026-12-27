@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.MirrorHealth;
@@ -139,9 +140,7 @@ class MavenRepositoryTest {
 
     static <T extends IOException> T assertFails(final Class<T> type, final String message, final TestUpstream server,
             final MavenRepository repository, final MavenFile file) {
-        final var failure = assertThrows(type, () -> repository.source(file).fetch());
-        assertEquals("localhost:" + server.port() + message, failure.getMessage());
-        return failure;
+        return TestFills.assertFails(type, "localhost:" + server.port() + message, repository.source(file));
     }
 
     @Test

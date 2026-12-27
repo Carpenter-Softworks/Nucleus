@@ -15,7 +15,6 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
-import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 import de.vptr.nucleus.core.store.Resource;
@@ -112,10 +111,8 @@ public final class NpmRepository extends Adapter {
         try (var answer = mirror.get(listing.upstreamPath(), listing.accept(), this.largestFile())) {
             UpstreamResponse.requireContent(mirror, answer);
             final var dist = Dist.ofPackage(answer.body(), tarball.version());
-            return dist.map(said -> new Found(said, answer.fromOrigin())).orElseThrow(() -> {
-                final var failure = mirror.host() + ": no such version";
-                return mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
-            });
+            return dist.map(said -> new Found(said, answer.fromOrigin()))
+                    .orElseThrow(() -> UpstreamResponse.notFound(mirror, "no such version"));
         }
     }
 

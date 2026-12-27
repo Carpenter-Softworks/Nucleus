@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedSet;
 
@@ -28,11 +27,13 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
  * @param digests
  *            of the file, from the weakest algorithm to the strongest, one per algorithm
  * @param metadataDigests
- *            of the file's metadata, in the same order; empty if the page offers none that can be checked
+ *            of the file's metadata, in the same order, from {@code core-metadata}, or from {@code dist-info-metadata}
+ *            if that is missing; empty if the page offers none that can be checked
  * @param requiresPython
  *            {@code requires-python}, if it is a string
  * @param yanked
- *            empty if the file is not yanked, else the reason, which is empty for {@code true}
+ *            empty if the file is not yanked, which an empty string says too, else the reason, which is empty for
+ *            {@code true}
  * @param gpgSig
  *            {@code gpg-sig} as {@code true} or {@code false}, if it is a boolean
  * @param provenance
@@ -42,6 +43,8 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
         SequencedSet<Digest> metadataDigests, Optional<String> requiresPython, Optional<String> yanked,
         Optional<String> gpgSig, Optional<String> provenance) {
 
+    private static final SequencedSet<Digest> NO_DIGESTS = Collections.unmodifiableSequencedSet(new LinkedHashSet<>());
+
     /**
      * Takes the members of one entry of {@code files} and applies the rules on what counts. Of two equal names the
      * later replaces the earlier entirely, also with another type.
@@ -50,7 +53,7 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
 
         private Optional<String> filename = Optional.empty();
         private Optional<String> url = Optional.empty();
-        private Hashes hashes = new Hashes();
+        private SequencedSet<Digest> hashes = NO_DIGESTS;
         private Optional<SequencedSet<Digest>> coreMetadata = Optional.empty();
         private Optional<SequencedSet<Digest>> distInfoMetadata = Optional.empty();
         private Optional<String> requiresPython = Optional.empty();
@@ -67,12 +70,9 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
             switch (name) {
                 case "filename" -> this.filename = string(parser).filter(PypiFile.Distribution::isFilename);
                 case "url" -> this.url = string(parser);
-                case "hashes" -> {
-                    this.newHashes();
-                    this.hashes.read(parser);
-                }
-                case "core-metadata" -> this.coreMetadata = Optional.of(Hashes.of(parser));
-                case "dist-info-metadata" -> this.distInfoMetadata = Optional.of(Hashes.of(parser));
+                case "hashes" -> this.hashes = digests(parser);
+                case "core-metadata" -> this.coreMetadata = Optional.of(digests(parser));
+                case "dist-info-metadata" -> this.distInfoMetadata = Optional.of(digests(parser));
                 default -> this.htmlMember(name, parser);
             }
         }
@@ -81,8 +81,8 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
         private void htmlMember(final String name, final JsonParser parser) throws IOException {
             switch (name) {
                 case "requires-python" -> this.requiresPython = string(parser);
-                case "yanked" ->
-                    this.yanked = parser.currentToken() == JsonToken.VALUE_TRUE ? Optional.of("") : string(parser);
+                case "yanked" -> this.yanked = parser.currentToken() == JsonToken.VALUE_TRUE ? Optional.of("")
+                        : string(parser).filter(reason -> !reason.isEmpty());
                 case "gpg-sig" ->
                     this.gpgSig = parser.currentToken().isBoolean() ? Optional.of(parser.getText()) : Optional.empty();
                 case "provenance" -> this.provenance = string(parser);
@@ -92,68 +92,43 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
             }
         }
 
-        /** Forgets the hashes of an earlier {@code hashes}, for a caller that passes each with {@link #hash}. */
-        void newHashes() {
-            this.hashes = new Hashes();
-        }
-
-        /** Takes one member of {@code hashes}, with the parser at its value, which it does not move. */
-        void hash(final String algorithm, final JsonParser parser) throws IOException {
-            this.hashes.put(algorithm, parser);
-        }
-
         /** Empty for an entry without a file name in the grammar, which is as if it were not on the page. */
         Optional<FileEntry> build() {
-            return this.filename.map(name -> new FileEntry(name, this.url, this.hashes.digests(),
-                    this.coreMetadata.or(() -> this.distInfoMetadata).orElseGet(() -> new Hashes().digests()),
-                    this.requiresPython, this.yanked, this.gpgSig, this.provenance));
+            return this.filename.map(name -> new FileEntry(name, this.url, this.hashes,
+                    this.coreMetadata.or(() -> this.distInfoMetadata).orElse(NO_DIGESTS), this.requiresPython,
+                    this.yanked, this.gpgSig, this.provenance));
         }
     }
 
-    /** An object of algorithm names and hex values. */
-    private static final class Hashes {
-
-        /** Empty for a known algorithm whose value is no digest. */
-        private final Map<DigestAlgorithm, Optional<Digest>> values = new EnumMap<>(DigestAlgorithm.class);
-
-        /** Those of the value that the parser is at, which has none unless it is an object. */
-        static SequencedSet<Digest> of(final JsonParser parser) throws IOException {
-            final var hashes = new Hashes();
-            hashes.read(parser);
-            return hashes.digests();
-        }
-
-        void read(final JsonParser parser) throws IOException {
-            if (parser.currentToken() == JsonToken.START_OBJECT) {
-                for (var name = nextName(parser); name != null; name = nextName(parser)) {
-                    this.put(name, parser);
-                    parser.skipChildren();
+    /**
+     * The digests of an object of algorithm names and hex values, which the parser is at; none if it is at another
+     * value. None either if any value of a known algorithm is no digest: the set is wrong, and no part of it is
+     * trusted.
+     */
+    private static SequencedSet<Digest> digests(final JsonParser parser) throws IOException {
+        // Empty for a known algorithm whose value is no digest.
+        final var values = new EnumMap<DigestAlgorithm, Optional<Digest>>(DigestAlgorithm.class);
+        if (parser.currentToken() == JsonToken.START_OBJECT) {
+            for (var name = nextName(parser); name != null; name = nextName(parser)) {
+                final var algorithm = DigestAlgorithm.named(name);
+                if (algorithm.isPresent()) {
+                    values.put(algorithm.get(), string(parser).flatMap(hex -> digest(algorithm.get(), hex)));
                 }
+                parser.skipChildren();
             }
         }
-
-        void put(final String name, final JsonParser parser) throws IOException {
-            final var algorithm = DigestAlgorithm.named(name);
-            if (algorithm.isPresent()) {
-                this.values.put(algorithm.get(), string(parser).flatMap(hex -> digest(algorithm.get(), hex)));
-            }
+        final var digests = new LinkedHashSet<Digest>();
+        if (values.values().stream().allMatch(Optional::isPresent)) {
+            values.values().forEach(value -> digests.add(value.orElseThrow()));
         }
+        return Collections.unmodifiableSequencedSet(digests);
+    }
 
-        /** Empty if any value of a known algorithm is no digest: the set is wrong, and no part of it is trusted. */
-        SequencedSet<Digest> digests() {
-            final var digests = new LinkedHashSet<Digest>();
-            if (this.values.values().stream().allMatch(Optional::isPresent)) {
-                this.values.values().forEach(value -> digests.add(value.orElseThrow()));
-            }
-            return Collections.unmodifiableSequencedSet(digests);
-        }
-
-        private static Optional<Digest> digest(final DigestAlgorithm algorithm, final String hex) {
-            try {
-                return Optional.of(new Digest(algorithm, hex));
-            } catch (final IllegalArgumentException e) {
-                return Optional.empty();
-            }
+    private static Optional<Digest> digest(final DigestAlgorithm algorithm, final String hex) {
+        try {
+            return Optional.of(new Digest(algorithm, hex));
+        } catch (final IllegalArgumentException e) {
+            return Optional.empty();
         }
     }
 }

@@ -563,7 +563,8 @@ class ConfigLoaderTest {
     @ParameterizedTest
     @ValueSource(strings = { "zope-interface", "a", "3to2/3to2-1.1.1.zip", "zope-interface/zope_interface-8.7.tar.gz",
             "zope-interface/Zope.Interface-3.0.zip/metadata", "zope-interface/-/json", "2048/2048-0.1+cu118.tar.gz",
-            "2048/2048-0.1-py3-none-any.WHL", "zope-interface/zope_interface-8.7" })
+            "2048/2048-0.1-py3-none-any.WHL", "3to2/3to2-1.1.1.txz", "zope-interface/-", "a/a-1.tlz", "a/a-1.tar.lz",
+            "a/a-1.tar.lzma" })
     void readsDeniedPathOfPypi(final String path) throws IOException {
         final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: pypi");
         assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
@@ -582,18 +583,24 @@ class ConfigLoaderTest {
                 this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
     }
 
-    /** Such a rule would cover nothing either, since no path has the version alone. npm's paths do. */
+    /**
+     * Such a rule would cover nothing either, since the name after the project's is neither that of the pages nor ends
+     * as a file does. npm's paths may.
+     */
     @ParameterizedTest
     @ValueSource(strings = { "zope-interface/8.7", "zope-interface/v8.7", "zope-interface/8", "zope-interface/8.7/",
             "zope-interface/8.7rc1", "zope-interface/8.7.post1", "zope-interface/8.7-beta", "zope-interface/1!8.7",
-            "zope-interface/8.7+cu118.d2", "zope-interface/8.7/zope_interface-8.7.tar.gz" })
-    void refusesDeniedPathOfPypiWithVersionAlone(final String path) throws IOException {
+            "zope-interface/8.7+cu118.d2", "zope-interface/8.7/zope_interface-8.7.tar.gz",
+            "zope-interface/zope_interface-8.7", "simple/zope-interface", "zope-interface/>=8.7",
+            "zope-interface/zope_interface-8.7-py3-none-any.whl.metadata",
+            "zope-interface/zope_interface-8.7.tar.gz.asc" })
+    void refusesDeniedPathOfPypiWithoutFullFileName(final String path) throws IOException {
         final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
         assertEquals(Set.of(path.replaceFirst("/$", "")), this.load(yaml).repositories().getFirst().deniedPaths());
         assertEquals(
-                this.file + ":4: repositories.npm.deniedPaths[0]: must have the name of a file after the "
-                        + "project's, such as zope-interface/zope_interface-8.7.tar.gz, since a version covers none "
-                        + "of its files; deny each of them, or the project",
+                this.file + ":4: repositories.npm.deniedPaths[0]: must have the full name of a file after the "
+                        + "project's, such as zope-interface/zope_interface-8.7.tar.gz, since a version or a part of "
+                        + "a name covers none; deny each file of a version, or the project",
                 this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
     }
 

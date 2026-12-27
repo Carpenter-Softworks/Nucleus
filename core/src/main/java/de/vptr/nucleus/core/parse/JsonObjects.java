@@ -17,10 +17,7 @@ public final class JsonObjects {
     @FunctionalInterface
     public interface Reading<T> {
 
-        /**
-         * Reads the members of the object whose start the parser is at, up to and including its end, as with
-         * {@link #nextName} until that returns null.
-         */
+        /** Reads the value that the parser is at. */
         T read(JsonParser parser) throws IOException;
     }
 
@@ -28,9 +25,10 @@ public final class JsonObjects {
     }
 
     /**
-     * Runs the reading on the document, and returns its result only once the object's end was reached without an
-     * exception and nothing followed it. Closes the document. Exceptions of the stream and of the parser leave as they
-     * are.
+     * Runs the reading on the document, with the parser at the start of the object; the reading reads up to and
+     * including its end, as with {@link #nextName} until that returns null. Returns the result only once the object's
+     * end was reached without an exception and nothing followed it. Closes the document. Exceptions of the stream and
+     * of the parser leave as they are.
      */
     public static <T> T read(final InputStream document, final Reading<T> reading) throws IOException {
         try (var parser = Parsers.json(document)) {

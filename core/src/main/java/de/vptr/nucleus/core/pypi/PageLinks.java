@@ -83,9 +83,7 @@ final class PageLinks implements RewrittenJson.Edit {
             parser.skipChildren();
             return true;
         }
-        if (token.isStructStart() || token.isScalarValue()) {
-            read(held.file(), parser, holder(parser));
-        }
+        takeFilename(held.file(), parser);
         RewrittenJson.copy(parser, held.writer());
         held.checkSize();
         return true;
@@ -140,17 +138,12 @@ final class PageLinks implements RewrittenJson.Edit {
         return parser.currentToken().isStructStart() ? context.getParent() : context;
     }
 
-    /** Takes what nucleus needs from a value that stays in the entry. */
-    private static void read(final FileEntry.Builder file, final JsonParser parser, final JsonStreamContext holder)
-            throws IOException {
-        final var depth = holder.getNestingDepth();
-        final var name = holder.getCurrentName();
-        if (depth == ENTRY && "filename".equals(name)) {
-            file.member(name, parser);
-        } else if (depth == ENTRY && "hashes".equals(name)) {
-            file.newHashes();
-        } else if (depth == ENTRY + 1 && holder.inObject() && "hashes".equals(holder.getParent().getCurrentName())) {
-            file.hash(name, parser);
+    /** Takes the entry's file name, which stays in the entry and which the link needs. */
+    private static void takeFilename(final FileEntry.Builder file, final JsonParser parser) throws IOException {
+        final var token = parser.currentToken();
+        if ((token.isStructStart() || token.isScalarValue()) && holder(parser).getNestingDepth() == ENTRY
+                && "filename".equals(parser.currentName())) {
+            file.member("filename", parser);
         }
     }
 

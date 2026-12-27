@@ -40,9 +40,11 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
+import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.TestUpstream;
@@ -110,6 +112,15 @@ class PypiRepositoryTest {
     private static <T extends IOException> T assertFails(final Class<T> type, final String message,
             final TestUpstream server, final PypiRepository repository, final PypiFile file) {
         return TestFills.assertFails(type, "localhost:" + server.port() + message, repository.source(file));
+    }
+
+    /** What reads the page: that of either representation, or a file. */
+    private static PypiFile wanted(final String kind) {
+        return switch (kind) {
+            case "json" -> JSON;
+            case "html" -> HTML;
+            default -> DISTRIBUTION;
+        };
     }
 
     @Test
@@ -286,10 +297,18 @@ class PypiRepositoryTest {
 
         assertEquals(Set.of(new Digest(DigestAlgorithm.MD5, md5), new Digest(DigestAlgorithm.SHA256, sha256)),
                 advertised("\"hashes\":{\"sha256\":\"" + sha256 + "\",\"md5\":\"" + md5 + "\",\"other\":\"x\"}"));
-        assertEquals(Set.of(), advertised());
-        assertEquals(Set.of(), advertised("\"hashes\":{}"));
-        assertEquals(Set.of(), advertised(digests("hashes", "blake2b_256", "00")));
-        assertEquals(Set.of(), advertised("\"hashes\":{\"md5\":\"" + md5 + "\",\"sha256\":\"secret\"}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"size\":1", "\"hashes\":{}", "\"hashes\":{\"blake2b_256\":\"00\"}",
+            "\"hashes\":{\"md5\":\"00000000000000000000000000000000\",\"sha256\":\"secret\"}" })
+    void refusesFileWithoutKnownDigestBeforeTheDownload(final String member) throws Exception {
+        try (var server = serving(Map.of(PAGE, page(entry(FILE, member)))); var repository = repository(server)) {
+            assertFails(UntrustedContentException.class, ": no digest of the file that can be checked", server,
+                    repository, DISTRIBUTION);
+
+            assertEquals(List.of(PAGE), paths(server));
+        }
     }
 
     /** The page is at {@code /demo/}. A {@code %2B} stays as it is, and a fragment is not sent. */
@@ -321,7 +340,7 @@ class PypiRepositoryTest {
     void resolvesRelativeLinkAgainstWhereThePageWasRedirectedTo() throws Exception {
         final var files = new ConcurrentHashMap<String, String>();
         try (var server = serving(files); var repository = repository(server)) {
-            files.put(PAGE, TestUpstream.response(302, "", "Location: /moved/demo/", "Content-Length: 0"));
+            files.put(PAGE, TestUpstream.redirect(302, "/moved/demo/"));
             files.put("/moved/demo/", right(FILENAME));
             files.put("/moved/demo/" + FILENAME, file(CONTENT));
 
@@ -334,10 +353,10 @@ class PypiRepositoryTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "", "\"url\":1", "\"url\":null", "\"url\":\"https://secret %\"",
-            "\"url\":\"ftp://localhost/secret\"", "\"url\":\"mailto:secret\"", "\"url\":\"https:secret\"",
-            "\"url\":\"https://localhost\"", "\"url\":\"//localhost?secret\"" })
+            "\"url\":\"https://[::1]\"", "\"url\":\"https://localhost\"", "\"url\":\"//localhost?secret\"" })
     void failsWithoutLinkThatCanBeFetched(final String member) throws Exception {
-        final var entry = member.isEmpty() ? entry("") : entry("", member);
+        final var hashes = digests("hashes", "sha256", hex("SHA-256", CONTENT));
+        final var entry = member.isEmpty() ? entry("", hashes) : entry("", hashes, member);
         try (var server = serving(Map.of(PAGE, page(entry))); var repository = repository(server)) {
             final var failure = assertFails(IOException.class, NO_LINK, server, repository, DISTRIBUTION);
 
@@ -347,7 +366,8 @@ class PypiRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "https://elsewhere.example/demo-1.0.tar.gz", "http://localhost/demo-1.0.tar.gz" })
+    @ValueSource(strings = { "https://elsewhere.example/demo-1.0.tar.gz", "http://localhost/demo-1.0.tar.gz",
+            "ftp://localhost/secret", "mailto:secret", "https:secret", "file:///secret" })
     void leavesTheClientToRefuseWhereTheLinkLeads(final String link) throws Exception {
         try (var server = serving(Map.of(PAGE, right(link))); var repository = repository(server)) {
             for (final var wanted : List.of(DISTRIBUTION, METADATA)) {
@@ -377,11 +397,12 @@ class PypiRepositoryTest {
         try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
             files.put("/one" + PAGE, PAGE.equals(unavailable) ? status(503) : right("/one" + FILE));
             files.put("/one" + FILE, status(503));
-            files.put("/two" + PAGE, page(entry("/two" + FILE)));
+            final var sha256 = hex("SHA-256", CONTENT);
+            files.put("/two" + PAGE, page(entry("/two" + FILE, digests("hashes", "sha256", sha256))));
             files.put("/two" + FILE, file(CONTENT));
 
             try (var response = repository.source(DISTRIBUTION).fetch()) {
-                assertEquals(Set.of(), response.advertised());
+                assertEquals(Set.of(new Digest(DigestAlgorithm.SHA256, sha256)), response.advertised());
                 assertEquals(CONTENT, text(response));
             }
             assertEquals(PAGE.equals(unavailable) ? List.of("/one" + PAGE, "/two" + PAGE, "/two" + FILE)
@@ -472,18 +493,15 @@ class PypiRepositoryTest {
         @CsvSource({ "json, false", "json, true", "html, false", "html, true", "file, false", "file, true" })
         void refusesPageLargerThanAllowed(final String kind, final boolean chunked) throws Exception {
             // Right in all but its size, so that only the limit refuses it.
-            final var large = "{\"files\":[" + entry(FILE) + "],\"name\":\"" + "x".repeat(1000) + "\"}";
+            final var hashes = digests("hashes", "sha256", hex("SHA-256", CONTENT));
+            final var large = "{\"files\":[" + entry(FILE, hashes) + "],\"name\":\"" + "x".repeat(1000) + "\"}";
             final var answer = chunked
                     ? TestUpstream.response(200, Integer.toHexString(large.length()) + "\r\n" + large + "\r\n0\r\n\r\n",
                             "Transfer-Encoding: chunked", TYPE)
                     : file(large, TYPE);
             try (var server = serving(Map.of(PAGE, answer, FILE, file(CONTENT)));
                     var repository = repository(server, 1000)) {
-                final var wanted = switch (kind) {
-                    case "json" -> JSON;
-                    case "html" -> HTML;
-                    default -> DISTRIBUTION;
-                };
+                final var wanted = wanted(kind);
 
                 final var failure = assertThrows(IOException.class, () -> {
                     try (var response = repository.source(wanted).fetch()) {
@@ -505,6 +523,24 @@ class PypiRepositoryTest {
         }
     }
 
+    /** A page breaks off while its body is read, for a file inside the fetch. */
+    @ParameterizedTest
+    @ValueSource(strings = { "json", "html", "file" })
+    void passesBrokenPageOnWithoutAskingFurther(final String kind) throws Exception {
+        try (var server = TestUpstream.byHead((head, out) -> {
+            TestUpstream.send(out, TestUpstream.response(200, "{", "Content-Length: 40", TYPE));
+            out.close();
+        }); var repository = repository(server)) {
+            assertThrows(BrokenBodyException.class, () -> {
+                try (var response = repository.source(wanted(kind)).fetch()) {
+                    response.body().readAllBytes();
+                }
+            });
+
+            assertEquals(1, server.requests().size());
+        }
+    }
+
     /**
      * A page is read through a parser: for a file inside the fetch, for a page while its body is read. An interrupt has
      * to end either as itself, since a broken body would let a stale copy stand in.
@@ -520,11 +556,7 @@ class PypiRepositoryTest {
             sent.countDown();
         }); var repository = repository(server)) {
             final var fetched = new CountDownLatch(1);
-            final var wanted = switch (kind) {
-                case "json" -> JSON;
-                case "html" -> HTML;
-                default -> DISTRIBUTION;
-            };
+            final var wanted = wanted(kind);
             final var read = new InterruptedRead(() -> {
                 try (var response = repository.source(wanted).fetch()) {
                     fetched.countDown();

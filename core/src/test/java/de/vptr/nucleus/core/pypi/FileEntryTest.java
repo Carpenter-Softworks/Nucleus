@@ -106,6 +106,11 @@ class FileEntryTest {
         assertEquals(Optional.empty(), file.provenance());
     }
 
+    @Test
+    void takesEmptyReasonAsNotYanked() throws IOException {
+        assertEquals(Optional.empty(), entry("\"yanked\":true,\"yanked\":\"\"").yanked());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "null", "1", "\"true\"", "[true]", "{\"a\":true}" })
     void takesOnlyBooleanAsSignature(final String value) throws IOException {

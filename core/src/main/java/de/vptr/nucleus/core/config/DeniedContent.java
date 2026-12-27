@@ -26,11 +26,12 @@ final class DeniedContent {
     /** What the name of a PyPI project does not hold once {@code PypiFile} has normalised it. */
     private static final Pattern NOT_NORMALISED = Pattern.compile("[^a-z0-9-]|--|^-|-\\z");
     /**
-     * A version where a PyPI repository has the name of a file: it starts like a version and does not end as an archive
-     * or an installer does. The extension tells it from a file of a project whose name starts with a digit.
+     * What a PyPI rule may have after the project's name: the {@code -} of the pages, or a name that ends, in any case,
+     * as every archive and installer does. So neither a version nor a part of a name passes.
      */
-    private static final Pattern VERSION_ALONE = Pattern.compile(
-            "v?[0-9].*+(?<!\\.(whl|egg|zip|tar|gz|tgz|bz2|tbz|xz|z|exe|msi|rpm|deb|dmg))", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FILE_OR_PAGES =
+            Pattern.compile("-|.*\\.(whl|egg|zip|tar|gz|tgz|bz2|tbz|xz|txz|z|lz|tlz|lzma|exe|msi|rpm|deb|dmg)",
+                    Pattern.CASE_INSENSITIVE);
 
     private DeniedContent() {
     }
@@ -67,10 +68,10 @@ final class DeniedContent {
             throw node.error("must start with the project's name in lower case, with a single - in place of each "
                     + "run of -, _ and ., such as zope-interface");
         }
-        if (segments.length > 1 && VERSION_ALONE.matcher(segments[1]).matches()) {
-            throw node.error("must have the name of a file after the project's, such as "
-                    + "zope-interface/zope_interface-8.7.tar.gz, since a version covers none of its files; deny each "
-                    + "of them, or the project");
+        if (segments.length > 1 && !FILE_OR_PAGES.matcher(segments[1]).matches()) {
+            throw node.error("must have the full name of a file after the project's, such as "
+                    + "zope-interface/zope_interface-8.7.tar.gz, since a version or a part of a name covers none; "
+                    + "deny each file of a version, or the project");
         }
     }
 

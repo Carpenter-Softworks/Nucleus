@@ -100,7 +100,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
     }
 
-    /** An npm package of its own. */
+    /** A package of its own. */
     static String packageName() {
         return "p" + UUID.randomUUID().toString().replace("-", "");
     }
