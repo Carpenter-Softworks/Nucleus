@@ -49,6 +49,8 @@ import io.vertx.ext.web.RoutingContext;
 public final class FillResponder {
 
     private static final int CHUNK = 64 * 1024;
+    /** The most that {@link #read} reads whole, whatever a chunk holds. Its source allows such content no more. */
+    private static final int MAX_READ = 64 * 1024;
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
@@ -205,7 +207,7 @@ public final class FillResponder {
             final ContentSource source) {
         try (var blobRequest = this.request(context, grant, resource, source); var reader = blobRequest.open()) {
             final var length = reader.description().length();
-            if (length > CHUNK) {
+            if (length > MAX_READ) {
                 throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
             }
             final var bytes = ByteBuffer.allocate((int) length);
