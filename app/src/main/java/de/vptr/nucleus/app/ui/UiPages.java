@@ -8,7 +8,6 @@ import java.util.stream.Collectors;
 
 import jakarta.inject.Singleton;
 import jakarta.ws.rs.core.HttpHeaders;
-import jakarta.ws.rs.core.Response.Status;
 
 import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.repository.Repositories;
@@ -32,10 +31,11 @@ public class UiPages {
     private final FillLimits limits;
     private final Recovered recovered;
     private final Template status;
+    private final CatalogPages catalog;
 
     UiPages(final UiCheck check, final UiResponder responder, final NucleusConfig config,
             @All final List<Repositories<?>> repositories, final FillResponder fills, final FillLimits limits,
-            final Recovered recovered, @Location("status.html") final Template status) {
+            final Recovered recovered, @Location("status.html") final Template status, final CatalogPages catalog) {
         this.check = check;
         this.responder = responder;
         this.config = config;
@@ -44,6 +44,7 @@ public class UiPages {
         this.limits = limits;
         this.recovered = recovered;
         this.status = status;
+        this.catalog = catalog;
     }
 
     /**
@@ -60,8 +61,11 @@ public class UiPages {
         this.check.check(context, headers, address).ifPresent(pass -> {
             switch (path) {
                 case "/" -> this.responder.page(context, pass, this.statusPage());
+                case "/cache" -> this.catalog.cache(context, pass);
                 case "/assets/ui.css" -> this.responder.stylesheet(context, pass);
-                default -> this.responder.text(context, Status.NOT_FOUND, "nucleus has no such page.");
+                case final String below when below.startsWith(BrowsePage.ROOT) ->
+                    this.catalog.browse(context, pass, below);
+                default -> this.responder.notFound(context);
             }
         });
     }

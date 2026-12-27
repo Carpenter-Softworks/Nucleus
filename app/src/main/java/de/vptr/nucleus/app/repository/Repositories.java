@@ -55,6 +55,15 @@ public abstract class Repositories<T extends Adapter> {
     }
 
     /**
+     * What each repository's content is cached under, by the repository's name, see {@link Adapter#upstream}. It is for
+     * looking into the index and is never shown or logged.
+     */
+    public Map<String, String> upstreams() {
+        return this.byName.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().upstream()));
+    }
+
+    /**
      * Opens each repository, by name. If one fails, those already open are closed.
      *
      * @throws IllegalStateException

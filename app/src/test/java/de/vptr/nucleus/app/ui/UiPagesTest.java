@@ -3,6 +3,7 @@ package de.vptr.nucleus.app.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -10,12 +11,18 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import javax.sql.DataSource;
 
 import jakarta.inject.Inject;
 
@@ -30,6 +37,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.app.fill.Capture;
 import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.app.fill.WireClient;
+import de.vptr.nucleus.app.npm.NpmRepositories;
+import de.vptr.nucleus.app.store.IndexTables;
 import io.quarkus.qute.Location;
 import io.quarkus.qute.Template;
 import io.quarkus.test.common.http.TestHTTPResource;
@@ -54,6 +63,12 @@ class UiPagesTest {
     /** The application runs in the JVM of the test. */
     private static final String STARTED =
             Display.time(Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()));
+    private static final String SHA256 = "ab".repeat(32);
+
+    /** A page of every kind, and one that is none. */
+    private static final List<String> PATHS = List.of("/", "/assets/ui.css", "/nothing", "/cache", "/browse/npm/");
+    private static final String INVALID = "The parameter \"after\" is not valid.";
+    private static final String UNANSWERED = "The cache index did not answer in time.";
 
     @TestHTTPResource("/")
     URL url;
@@ -62,21 +77,29 @@ class UiPagesTest {
     @Location("status.html")
     Template status;
 
+    @Inject
+    DataSource dataSource;
+
+    @Inject
+    NpmRepositories npm;
+
     private LogCapture log;
     private final List<WireClient> clients = new ArrayList<>();
 
     @BeforeEach
-    void open() {
+    void open() throws SQLException {
+        IndexTables.empty(this.dataSource);
         this.log = new LogCapture();
     }
 
     @AfterEach
-    void close() throws IOException {
+    void close() throws IOException, SQLException {
         for (final var client : this.clients) {
             client.close();
         }
         this.clients.clear();
         this.log.close();
+        IndexTables.empty(this.dataSource);
     }
 
     @Test
@@ -105,14 +128,17 @@ class UiPagesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/nothing", "/assets", "/assets/ui.css/", "/npm" })
+    @ValueSource(strings = { "/nothing", "/assets", "/assets/ui.css/", "/npm", "/cache/", "/browse", "/browse/",
+            "/browse/npm", "/browse/npm/", "/browse/nothing/" })
     void findsNoOtherPage(final String path) throws IOException {
         assertAnswer("404 Not Found", TEXT, NOT_FOUND, this.send("GET", path, PROVEN));
     }
 
     @ParameterizedTest
-    @CsvSource({ "/, true", "/assets/ui.css, true", "/nothing, true", "/, false" })
-    void answersHeadWithoutBody(final String path, final boolean proven) throws IOException {
+    @CsvSource({ "/, true", "/assets/ui.css, true", "/nothing, true", "/, false", "/cache, true", "/browse/npm/, true",
+            "/cache, false", "/browse/npm/, false" })
+    void answersHeadWithoutBody(final String path, final boolean proven) throws IOException, SQLException {
+        this.cached("a/b");
         final var fields = proven ? new String[] { PROVEN } : new String[0];
         final var get = this.send("GET", path, fields);
         final var client = this.connect();
@@ -142,11 +168,11 @@ class UiPagesTest {
             default -> Stream.of(FORWARDED, field);
         };
         final var sent = fields.toArray(String[]::new);
-        for (final var path : List.of("/", "/assets/ui.css", "/nothing")) {
+        for (final var path : PATHS) {
             assertAnswer("403 Forbidden", TEXT, REFUSAL, this.send("GET", path, sent));
         }
         final var line = "WARN Refused a request for the UI from 203.0.113.7: " + reason;
-        assertEquals(List.of(line, line, line), this.log.entries());
+        assertEquals(Collections.nCopies(PATHS.size(), line), this.log.entries());
         assertFalse(this.log.entries().toString().contains(presented));
     }
 
@@ -176,6 +202,200 @@ class UiPagesTest {
         final var rendered = this.status.data("page", page).render();
         assertTrue(rendered.contains("<td>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;</td>"), rendered);
         assertFalse(rendered.contains("<script"), rendered);
+    }
+
+    @Test
+    void sendsCachePage() throws IOException, SQLException {
+        this.cached("a/b");
+        final var response = this.send("GET", "/cache", PROVEN);
+        assertAnswer("200 OK", HTML, response.body(), response);
+        for (final var part : List.of("<title>nucleus: cache</title>", "<a href=\"/\">Status</a>",
+                "<a href=\"/cache\">Cache</a>", "<p>Store: 5 bytes of at most 1 GiB</p>",
+                "<th scope=\"row\"><a href=\"/browse/npm/\">npm</a></th>")) {
+            assertTrue(response.body().contains(part), part);
+        }
+        assertFalse(response.body().contains("not configured"), response.body());
+        assertFalse(response.body().contains("NVD"), response.body());
+        assertFalse(response.body().contains(this.identity()), response.body());
+        assertEquals(List.of(), this.log.entries());
+    }
+
+    @Test
+    void keepsStatusTitle() throws IOException {
+        assertTrue(this.send("GET", "/", PROVEN).body().contains("<title>nucleus</title>"));
+    }
+
+    /** Names and a content type as no request could store them, and one whose link needs escaping. */
+    @Test
+    void escapesWhatTheIndexHolds() throws IOException, SQLException {
+        this.cached("x&'y/<script>\"'&", "<script>\"'&/file", "x&'y/d&'/file");
+        IndexTables.update(this.dataSource, "UPDATE cache_entry SET content_type = ?", "<script>\"'&");
+        this.cachedAs("<gone>\"'&", "other", "file");
+        final var escaped = "&lt;script&gt;&quot;&#39;&amp;";
+
+        final var root = this.send("GET", "/browse/npm/", PROVEN).body();
+        assertTrue(root.contains("<th scope=\"row\">" + escaped + "/</th>"), root);
+        assertTrue(root.contains("<a href=\"/browse/npm/x&amp;&#39;y/\">x&amp;&#39;y/</a>"), root);
+
+        final var below = this.send("GET", "/browse/npm/x&'y/", PROVEN).body();
+        for (final var part : List.of("<title>nucleus: npm/x&amp;&#39;y/</title>", "<td>" + escaped + "</td>",
+                "<th scope=\"row\">" + escaped + "</th>", "<a href=\"/browse/npm/x&amp;&#39;y/d&amp;&#39;/\">")) {
+            assertTrue(below.contains(part), part);
+        }
+        final var deeper = this.send("GET", "/browse/npm/x&'y/d&'/", PROVEN).body();
+        assertTrue(deeper.contains("<a href=\"/browse/npm/x&amp;&#39;y/\">Level above</a>"), deeper);
+        final var later = this.send("GET", "/browse/npm/x&'y/?after=%3C", PROVEN).body();
+        assertTrue(later.contains("<a href=\"/browse/npm/x&amp;&#39;y/\">Start of the listing</a>"), later);
+
+        final var cache = this.send("GET", "/cache", PROVEN).body();
+        assertTrue(cache.contains("<th scope=\"row\">&lt;gone&gt;&quot;&#39;&amp;</th>"), cache);
+        for (final var page : List.of(root, below, deeper, later, cache)) {
+            for (final var raw : List.of("<script", "<gone", "x&'y", "d&'")) {
+                assertFalse(page.contains(raw), page);
+            }
+        }
+    }
+
+    @Test
+    void pagesThroughEveryNameByTheLinks() throws IOException, SQLException {
+        final var names = new ArrayList<>(List.of("a b", "a&b", "a+b", "a%b", "a#b", "a=b"));
+        for (var i = 0; i < 250; i++) {
+            names.add("name-%03d".formatted(i));
+        }
+        this.cached(names.toArray(String[]::new));
+        final var row = Pattern.compile("<th scope=\"row\">([^<]*+)</th>");
+        final var next = Pattern.compile("<a href=\"([^\"]*+)\">Next page</a>");
+        final var listed = new ArrayList<String>();
+        var path = "/browse/npm/";
+        var pages = 0;
+        while (!path.isEmpty()) {
+            final var response = this.send("GET", path, PROVEN);
+            assertEquals("HTTP/1.1 200 OK", response.status());
+            final var body = response.body();
+            row.matcher(body).results().map(found -> found.group(1).replace("&amp;", "&")).forEach(listed::add);
+            assertEquals(pages > 0, body.contains("<a href=\"/browse/npm/\">Start of the listing</a>"));
+            path = next.matcher(body).results().map(found -> found.group(1)).findFirst().orElse("");
+            pages++;
+        }
+        assertEquals(3, pages);
+        assertEquals(names.stream().sorted().toList(), listed);
+        // A cursor after which nothing follows.
+        assertAnswer("404 Not Found", TEXT, NOT_FOUND, this.send("GET", "/browse/npm/?after=z", PROVEN));
+    }
+
+    /** By the last name of a page: a cursor that the link's encoding would garble would repeat or skip names. */
+    @ParameterizedTest
+    @ValueSource(strings = { "a b", "a&b", "a+b", "a%b" })
+    void goesOnAfterTheNameInTheLink(final String last) throws IOException, SQLException {
+        final var names = new ArrayList<String>();
+        for (var i = 0; i < 99; i++) {
+            names.add("0-%03d".formatted(i));
+        }
+        names.add(last);
+        names.add("z");
+        this.cached(names.toArray(String[]::new));
+        final var first = this.send("GET", "/browse/npm/", PROVEN).body();
+        final var path = Pattern.compile("<a href=\"([^\"]*+)\">Next page</a>").matcher(first).results()
+                .map(found -> found.group(1)).findFirst().orElseThrow();
+        final var second = this.send("GET", path, PROVEN).body();
+        assertTrue(second.contains("<th scope=\"row\">z</th>"), second);
+        assertFalse(second.contains("<th scope=\"row\">" + last.replace("&", "&amp;") + "</th>"), second);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "a%00", "%0A", "%7F", "%C2%85" })
+    void refusesCursor(final String after) throws IOException, SQLException {
+        this.cached("a");
+        assertAnswer("400 Bad Request", TEXT, INVALID, this.send("GET", "/browse/npm/?after=" + after, PROVEN));
+        assertEquals(List.of(), this.log.entries());
+    }
+
+    /**
+     * The server refuses a query with a broken escape on every host before any of nucleus's code runs, so this answer
+     * has neither a text nor the UI's header fields.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "%zz", "%", "%4" })
+    void leavesBrokenEscapeToTheServer(final String after) throws IOException {
+        final var response = this.send("GET", "/browse/npm/?after=" + after, PROVEN);
+        assertEquals("HTTP/1.1 400 Bad Request", response.status());
+        assertEquals(Map.of("content-length", "0"), response.headers());
+        assertEquals("", response.body());
+    }
+
+    @Test
+    void refusesTooLongCursor() throws IOException, SQLException {
+        this.cached("b");
+        final var longest = "a".repeat(1000);
+        assertEquals("HTTP/1.1 200 OK", this.send("GET", "/browse/npm/?after=" + longest, PROVEN).status());
+        assertAnswer("400 Bad Request", TEXT, INVALID, this.send("GET", "/browse/npm/?after=a" + longest, PROVEN));
+    }
+
+    @Test
+    void leavesTheTimeOfLastUse() throws IOException, SQLException {
+        this.cached("a/b", "c");
+        IndexTables.update(this.dataSource, "UPDATE cache_entry SET accessed_at = now() - ?::interval", "2 hours");
+        final var before = this.accessedAt();
+        for (final var path : List.of("/cache", "/browse/npm/", "/browse/npm/a/")) {
+            assertEquals("HTTP/1.1 200 OK", this.send("GET", path, PROVEN).status());
+        }
+        assertEquals(before, this.accessedAt());
+    }
+
+    /** Two reads wait for a lock on the tables, so a third request finds no place to read. */
+    @Test
+    void saysThatTheIndexDidNotAnswer() throws Exception {
+        this.cached("a");
+        try (var locking = this.dataSource.getConnection(); var statement = locking.createStatement()) {
+            locking.setAutoCommit(false);
+            statement.execute("LOCK TABLE blob, cache_entry IN ACCESS EXCLUSIVE MODE");
+            final var held = new ArrayList<WireClient>();
+            for (final var path : List.of("/cache", "/browse/npm/")) {
+                final var client = this.connect();
+                client.requestOf(HOST, "GET", path, PROVEN);
+                held.add(client);
+            }
+            IndexTables.awaitWaitingStatements(this.dataSource, held.size());
+            for (final var path : List.of("/cache", "/browse/npm/")) {
+                assertAnswer("503 Service Unavailable", TEXT, UNANSWERED, this.send("GET", path, PROVEN));
+            }
+            // Refused without a proof before anything is read.
+            assertAnswer("403 Forbidden", TEXT, REFUSAL, this.send("GET", "/cache", FORWARDED));
+            locking.rollback();
+            for (final var client : held) {
+                assertEquals("HTTP/1.1 200 OK", client.response().status());
+            }
+        }
+        assertEquals(List.of("WARN Refused a request for the UI from 203.0.113.7: no single proof header"),
+                this.log.entries());
+    }
+
+    private String identity() {
+        return Objects.requireNonNull(this.npm.upstreams().get("npm"));
+    }
+
+    /** Records these paths as cached by the repository npm, all with one content of 5 bytes. */
+    private void cached(final String... paths) throws SQLException {
+        for (final var path : paths) {
+            this.cachedAs("npm", this.identity(), path);
+        }
+    }
+
+    private void cachedAs(final String repository, final String upstream, final String path) throws SQLException {
+        IndexTables.update(this.dataSource, "INSERT INTO blob (sha256, size) VALUES (?, 5) ON CONFLICT DO NOTHING",
+                SHA256);
+        IndexTables.update(this.dataSource,
+                "INSERT INTO cache_entry (repository, upstream, path, sha256, verification) "
+                        + "VALUES (?, ?, ?, ?, 'VERIFIED')",
+                repository, upstream, path, SHA256);
+    }
+
+    private Instant accessedAt() throws SQLException {
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("SELECT max(accessed_at) FROM cache_entry")) {
+            return rows.next() ? rows.getTimestamp(1).toInstant() : fail("no entry");
+        }
     }
 
     private WireClient connect() throws IOException {

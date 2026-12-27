@@ -35,6 +35,13 @@ class UiIT extends LinkRequests {
     }
 
     @Test
+    void sendsCachePageWithProof() throws IOException {
+        final var response = this.getTarget("/cache", UI_HOST, "Nucleus-UI-Proof: nucleus_ui_" + "ab".repeat(32));
+        assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+        assertTrue(response.contains("<title>nucleus: cache</title>"), response);
+    }
+
+    @Test
     void refusesWithoutProofAndUnknownHost() throws IOException {
         final var refused = this.getTarget("/", UI_HOST);
         assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);

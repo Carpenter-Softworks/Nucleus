@@ -245,7 +245,7 @@ class JdbcCatalogTest {
             statement.execute("LOCK TABLE blob, cache_entry IN ACCESS EXCLUSIVE MODE");
             final var running = List.of(executor.submit(this.catalog::stored),
                     executor.submit(() -> this.catalog.holdings(Map.of())));
-            this.awaitWaitingStatements(2);
+            IndexTables.awaitWaitingStatements(this.dataSource, 2);
             final var refused = assertThrows(IOException.class, () -> this.children("", Optional.empty(), 1));
             assertEquals("Too many reads of the cache index at once", refused.getMessage());
             assertFalse(running.getFirst().isDone() || running.getLast().isDone());
@@ -280,21 +280,6 @@ class JdbcCatalogTest {
             locking.rollback();
         }
         assertEquals(0, limited.stored());
-    }
-
-    /** Returns once this many statements wait for a lock on the tables. */
-    private void awaitWaitingStatements(final int count) throws SQLException, InterruptedException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.prepareStatement("SELECT count(*) FROM pg_locks WHERE NOT granted "
-                        + "AND relation IN ('blob'::regclass, 'cache_entry'::regclass)")) {
-            var waiting = 0;
-            while (waiting < count) {
-                Thread.sleep(10);
-                try (var rows = statement.executeQuery()) {
-                    waiting = rows.next() ? rows.getInt(1) : 0;
-                }
-            }
-        }
     }
 
     private Children children(final String prefix, final Optional<String> after, final int limit) throws IOException {

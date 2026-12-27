@@ -664,12 +664,7 @@ class JdbcCacheIndexTest {
     }
 
     private int update(final String sql, final String... values) throws SQLException {
-        try (var connection = this.dataSource.getConnection(); var statement = connection.prepareStatement(sql)) {
-            for (var i = 0; i < values.length; i++) {
-                statement.setString(i + 1, values[i]);
-            }
-            return statement.executeUpdate();
-        }
+        return IndexTables.update(this.dataSource, sql, values);
     }
 
     private static String randomText(final int length) {

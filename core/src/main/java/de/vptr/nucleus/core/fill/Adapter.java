@@ -62,6 +62,14 @@ public abstract class Adapter implements Closeable {
         return this.mirrors.ask(question);
     }
 
+    /**
+     * What content of the repository is cached under, as {@link Mirrors#identity} gives it. It is for looking into the
+     * index and is never shown or logged.
+     */
+    public final String upstream() {
+        return this.mirrors.identity();
+    }
+
     /** The health of the repository's mirrors, as {@link Mirrors#health} does. */
     public final List<MirrorHealth> health() {
         return this.mirrors.health();
