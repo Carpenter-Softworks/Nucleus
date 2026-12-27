@@ -347,6 +347,12 @@ can be anything:
 
 For npm and pnpm, see [npm and pnpm](#npm-and-pnpm).
 
+dependency-check's command line takes any user name as `--nvdUser` and the token
+as `--nvdPassword`. The token is then an argument of its Java process, which
+other users of the machine can read. With an empty token, version 13.1.0 ends
+with "Unsupported protocol in the NVD API Datafeed URL", whatever the URL. Its
+other front ends were not tried.
+
 To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
 which breaks off running downloads. The log then names each address that still
 sends it. To replace a token, add a second one under a new name to the same

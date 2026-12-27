@@ -68,6 +68,12 @@ final class Upstream {
                 in -> new String(in.readAllBytes(), StandardCharsets.ISO_8859_1).lines().toList());
     }
 
+    /** Returns how often it was asked for a file under a behaviour, by its name {@code upstream}. */
+    long asked(final Behaviour behaviour, final String path) {
+        final var request = "upstream:" + UpstreamServer.PORT + " /" + behaviour.segment() + "/" + path;
+        return this.requests().stream().filter(request::equals).count();
+    }
+
     /** Returns the container's address in the network. */
     String address() {
         return this.container.getContainerInfo().getNetworkSettings().getNetworks().values().iterator().next()
