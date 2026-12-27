@@ -511,8 +511,9 @@ class NpmRepositoryTest {
                 final Set<String> credentialPaths, final Set<String> allowedHosts)
                 throws GeneralSecurityException, IOException {
             final var plain = TestUpstream.upstream(origin.url("localhost", path));
-            final var upstream = new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"))),
-                    credentialPaths, allowedHosts, plain.privateAddresses(), plain.authorities());
+            final var upstream =
+                    new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"), false)),
+                            credentialPaths, allowedHosts, plain.privateAddresses(), plain.authorities());
             return new NpmRepository(new Repository("npm", Format.NPM, URI.create(PUBLIC_URL),
                     Set.of(Repository.ANONYMOUS), List.of(upstream), Optional.empty(), FRESHNESS, Set.of()), 10_000,
                     (host, cause) -> {

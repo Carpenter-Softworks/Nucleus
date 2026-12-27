@@ -81,6 +81,8 @@ class ConfigLoaderTest {
     private static final String PUBLIC_URL = "https://npm.example.org/";
     private static final String UPSTREAM_URL = "https://registry.npmjs.org/";
     private static final String PASSWORD = "{env: TOKEN}";
+    /** The password with the key that follows it, on line 10. */
+    private static final String DECLARED = PASSWORD + "\n          readsOnlyPublic: true";
 
     private static final String BAD_FORMAT = ":3: repositories.npm.format: ";
     private static final String BAD_PUBLIC_URL = ":4: repositories.npm.publicUrl: ";
@@ -118,6 +120,8 @@ class ConfigLoaderTest {
     private static final String BAD_DIRECTORY = ":12: store.directory: ";
     private static final String BAD_QUOTA = ":13: store.quota: ";
     private static final String BAD_ACCESS = ":10: repositories.npm.access";
+    private static final String LOGIN_OPENED =
+            ": must not be anonymous, since an upstream has credentials: anyone could read what that login can";
     private static final String BAD_SHA256 = ":16: tokens.ci.sha256: must be a SHA-256 as 64 hex digits";
     private static final String BAD_DATE = ":17: tokens.ci.expires: must be a date as YYYY-MM-DD";
     private static final String BAD_DURATION =
@@ -369,16 +373,21 @@ class ConfigLoaderTest {
                 arguments(with("[ci]", "[ci, other]"), BAD_ACCESS + "[1]: must be anonymous or the name of a token"),
                 arguments(with("[ci]", "[ci, ci]"), BAD_ACCESS + "[1]: listed twice"),
                 arguments(with("[ci]", "[ci, anonymous]"), BAD_ACCESS + ": must name anonymous alone or only tokens"),
-                arguments(with("[ci]", "[anonymous]"),
-                        BAD_ACCESS
-                                + ": must not be anonymous, since an upstream has credentials: anyone could read what "
-                                + "that login can"),
+                arguments(with("[ci]", "[anonymous]"), BAD_ACCESS + LOGIN_OPENED),
+                arguments(with("[ci]", "[anonymous]").replace(PASSWORD, DECLARED.replace("true", "false")),
+                        ":11: repositories.npm.access" + LOGIN_OPENED),
                 // The login of a second mirror counts as much
                 arguments(
                         with("[ci]", "[anonymous]").replace("- url: " + UPSTREAM_URL,
                                 "- url: https://mirror.example.org/\n      - url: " + UPSTREAM_URL),
-                        ":11: repositories.npm.access: must not be anonymous, since an upstream has credentials: anyone"
-                                + " could read what that login can"));
+                        ":11: repositories.npm.access" + LOGIN_OPENED),
+                // One login that declares it does not speak for the other
+                arguments(with("[ci]", "[anonymous]").replace(PASSWORD,
+                        DECLARED + "\n      - url: https://mirror.example.org/\n        credentials: {username: bob, "
+                                + "password: " + PASSWORD + "}"),
+                        ":13: repositories.npm.access" + LOGIN_OPENED),
+                arguments(with(PASSWORD, DECLARED.replace("true", "yes")),
+                        ":10: repositories.npm.upstreams[0].credentials.readsOnlyPublic: must be true or false"));
     }
 
     @ParameterizedTest
@@ -408,6 +417,14 @@ class ConfigLoaderTest {
         final var config = this.load(yaml);
         assertEquals(List.of(), config.tokens());
         assertTrue(config.repositories().getFirst().isAnonymous());
+    }
+
+    @Test
+    void opensRepositoryToAllWithLoginThatReadsOnlyPublic() throws IOException {
+        final var config = this.load(with("[ci]", "[anonymous]").replace(PASSWORD, DECLARED));
+        assertTrue(config.repositories().getFirst().isAnonymous());
+        assertTrue(upstreamOf(config).credentials().orElseThrow().readsOnlyPublic());
+        assertFalse(upstreamOf(this.load(VALID)).credentials().orElseThrow().readsOnlyPublic());
     }
 
     @Test
@@ -661,6 +678,8 @@ class ConfigLoaderTest {
                 .map(value -> withKey("privateAddresses: " + value));
         final var authorities = Stream.of("hunter2", "/hunter2", "\"/hunter2\\0\"", "[hunter2]")
                 .map(value -> withKey("caFile: " + value));
+        final var declarations =
+                Stream.of("hunter2", "[hunter2]").map(value -> with(PASSWORD, DECLARED.replace("true", value)));
         final var store = Stream.of(with(DIRECTORY, "hunter2"), with(DIRECTORY, "\"/hunter2\\0\""),
                 with(QUOTA, "hunter2"), with(QUOTA, "hunter2 GiB"), with("quota:", "hunter2:"));
         final var tokens = Stream.of(with(HASH, "nucleus_hunter2"), with(HASH, "hunter2"), with(LAST_DAY, "hunter2"),
@@ -676,8 +695,8 @@ class ConfigLoaderTest {
                         .map(value -> withRepositoryKey("deniedPaths: " + value)));
         return Stream
                 .of(tokens, denied, hosts, paths, ranges, authorities,
-                        passwords.map(password -> with(PASSWORD, password)), credentials, store, freshness,
-                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                        passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
+                        freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -806,6 +825,7 @@ class ConfigLoaderTest {
         final var login = config.repositories().get(4).upstreams().getFirst().credentials().orElseThrow();
         assertEquals("example-user", login.username());
         assertEquals("hunter2", login.password().reveal());
+        assertTrue(login.readsOnlyPublic());
         assertEquals(Set.of("/api/v4/projects/42/packages/npm/", "/api/v4/projects/43/packages/npm/"),
                 config.repositories().get(2).upstreams().getFirst().credentialPaths());
         final var nvd = config.repositories().get(8);
@@ -820,7 +840,7 @@ class ConfigLoaderTest {
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
         assertEquals(
-                List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous",
+                List.of("anonymous", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "anonymous", "anonymous",
                         "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());

@@ -72,7 +72,8 @@ repositories:
     publicUrl: https://maven.example.org/
     # Who may read, required: [anonymous], or names from tokens. Not anonymous if an
     # upstream has credentials: anyone could read what that login can, private images
-    # of a Docker Hub account included. If an upstream has privateAddresses or a
+    # of a Docker Hub account included. A login with readsOnlyPublic, as under
+    # dockerhub below, does not count. If an upstream has privateAddresses or a
     # secret in its URL, anonymous opens that too.
     access: [anonymous]
     # Mirrors of the same content, in order. The next is asked only after a
@@ -190,7 +191,7 @@ repositories:
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/
-    access: [ci]
+    access: [anonymous]
     upstreams:
       - url: https://registry-1.docker.io/
         credentials:
@@ -198,6 +199,11 @@ repositories:
           # Or {file: /run/secrets/dockerhub}, an absolute path. Never the
           # secret itself.
           password: {env: DOCKERHUB_TOKEN}
+          # You declare that this login can read only what everyone can, and is
+          # there for the pull limit. nucleus cannot check that. Everyone who
+          # reaches this repository uses up the login's pull limit. See
+          # operations.md before you set it.
+          readsOnlyPublic: true
     # Docker Hub counts each refresh of a tag as a pull. The price of asking only
     # hourly: a tag can be up to an hour old.
     ttl: 1 hour

@@ -33,7 +33,8 @@ import de.vptr.nucleus.core.config.Upstream;
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamRedirectTest {
 
-    private static final Optional<Credentials> LOGIN = Optional.of(new Credentials("user", new Secret("pässword")));
+    private static final Optional<Credentials> LOGIN =
+            Optional.of(new Credentials("user", new Secret("pässword"), false));
     /** {@code user:pässword} in UTF-8. */
     private static final String AUTHORIZATION = "Authorization: Basic dXNlcjpww6Rzc3dvcmQ=\r\n";
 

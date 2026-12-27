@@ -213,7 +213,7 @@ public final class TestUpstream implements Closeable {
 
     /** An upstream with a login, for tests that send nothing to it. */
     public static Upstream loggingIn(final String url, final String user, final String password) {
-        return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
+        return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password), false)), Set.of(),
                 Set.of(), List.of(), List.of());
     }
 

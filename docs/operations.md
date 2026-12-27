@@ -400,6 +400,23 @@ repository anonymous that ever had an upstream with `credentials`,
 "After a mirror turned out to be compromised" for it, and start with the new
 `access`.
 
+### A login that reads only public content
+
+A repository can be `anonymous` although its upstreams have `credentials`, if
+each of these logins has `readsOnlyPublic: true`, as in the
+[example](nucleus.example.yaml). With it you declare that the login can read
+only what everyone can, and is there for the registry's pull limit. nucleus
+cannot check that. What can go wrong:
+
+- The password or token also reads private images. Then everyone who reaches
+  nucleus can read them.
+- A broader secret is put later into the same variable or file. nucleus cannot
+  notice that.
+- You open a repository that still holds private images that were fetched with
+  that login. Stop nucleus and delete its entries first, with the
+  [`DELETE` for a repository](#after-a-mirror-turned-out-to-be-compromised).
+- Everyone who reaches nucleus uses up the login's pull limit.
+
 ## npm and pnpm
 
 Name the repository's `publicUrl` as `registry` in the client's `.npmrc`.
@@ -545,7 +562,9 @@ first, which nucleus does not fetch yet
 to them end in a 502 with "status 401" in the log. A login in `credentials` is
 sent as Basic only, and no valid one was tried. Leave it out for public images
 at `quay.io`: on that day it answered a made-up one with a 401 also for an image
-that it serves without any.
+that it serves without any. A repository with a login can be `anonymous` only if
+the login
+[reads only public content](#a-login-that-reads-only-public-content).
 
 - **Download hosts.** On that day `mcr.microsoft.com` sent blobs to a host of
   the region (`westeurope.data.mcr.microsoft.com`), and `registry.k8s.io` sent

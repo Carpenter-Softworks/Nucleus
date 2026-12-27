@@ -54,7 +54,7 @@ class UpstreamSecretsTest {
         try (var server = TestUpstream.inTurn(responses);
                 var client = new UpstreamClient(
                         new Upstream(server.url("up.test", "/"),
-                                Optional.of(new Credentials("user", new Secret(PASSWORD))), Set.of(),
+                                Optional.of(new Credentials("user", new Secret(PASSWORD), false)), Set.of(),
                                 Set.of("cdn.test:" + server.port(), "other.test:" + server.port(), "gone.test",
                                         "private.test"),
                                 TestUpstream.loopback(), List.of(TestUpstream.certificate())),

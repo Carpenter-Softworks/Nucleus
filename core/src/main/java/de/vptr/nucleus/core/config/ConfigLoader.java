@@ -199,8 +199,9 @@ public final class ConfigLoader {
     }
 
     private static Credentials credentials(final YamlNode node, final Map<String, String> environment) {
-        node.only("username", "password");
-        return new Credentials(username(node.get("username")), password(node.get("password"), environment));
+        node.only("username", "password", "readsOnlyPublic");
+        return new Credentials(username(node.get("username")), password(node.get("password"), environment),
+                node.find("readsOnlyPublic").map(YamlNode::trueOrFalse).orElse(false));
     }
 
     private static String username(final YamlNode node) {

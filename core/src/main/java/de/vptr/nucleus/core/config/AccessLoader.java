@@ -80,10 +80,13 @@ final class AccessLoader {
         return access;
     }
 
-    /** Refuses at {@code access} to open a repository to all if an upstream has credentials. */
+    /**
+     * Refuses at {@code access} to open a repository to all if an upstream has credentials that do not declare
+     * {@code readsOnlyPublic}.
+     */
     static void checkLogins(final YamlNode access, final Repository repository) {
-        if (repository.isAnonymous()
-                && repository.upstreams().stream().anyMatch(upstream -> upstream.credentials().isPresent())) {
+        if (repository.isAnonymous() && repository.upstreams().stream()
+                .flatMap(upstream -> upstream.credentials().stream()).anyMatch(login -> !login.readsOnlyPublic())) {
             throw access.error("must not be anonymous, since an upstream has credentials: anyone could read what"
                     + " that login can");
         }

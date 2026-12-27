@@ -139,8 +139,9 @@ class MirrorsTest {
     }
 
     private static Upstream withLogin(final TestUpstream server, final String path, final String also) {
-        return new Upstream(server.url("up.test", path), Optional.of(new Credentials("user", new Secret("password"))),
-                Set.of(also), Set.of(), TestUpstream.loopback(), List.of(TestUpstream.certificate()));
+        return new Upstream(server.url("up.test", path),
+                Optional.of(new Credentials("user", new Secret("password"), false)), Set.of(also), Set.of(),
+                TestUpstream.loopback(), List.of(TestUpstream.certificate()));
     }
 
     /** Every link is fetched, with or without the login. */
