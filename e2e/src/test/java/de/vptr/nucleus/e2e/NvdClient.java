@@ -22,12 +22,16 @@ final class NvdClient {
     /** Where the test classes are, for {@link CveList}. */
     private static final String CLASSES = "/opt/e2e";
 
+    /** The mode of the copied classes, rwxr-xr-x: the image's user is not the one whose umask made them. */
+    private static final int FOR_EVERYONE = 0b111_101_101;
+
     private final GenericContainer<?> container;
 
     NvdClient(final Network network) {
-        this.container = new GenericContainer<>(DockerImageName.parse(Images.of("dependency-check")))
-                .withNetwork(network).withCopyToContainer(MountableFile.forHostPath("target/test-classes"), CLASSES)
-                .withCreateContainerCmdModifier(command -> command.withEntrypoint("sleep", "infinity"));
+        this.container =
+                new GenericContainer<>(DockerImageName.parse(Images.of("dependency-check"))).withNetwork(network)
+                        .withCopyToContainer(MountableFile.forHostPath("target/test-classes", FOR_EVERYONE), CLASSES)
+                        .withCreateContainerCmdModifier(command -> command.withEntrypoint("sleep", "infinity"));
         this.container.start();
     }
 
