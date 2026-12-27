@@ -65,8 +65,8 @@ old content. So is the metadata of a PyPI file. Its path is the file's with
 `/metadata`, and it has a first use of its own: if it changed too, it is refused
 like this, and you accept it the same way. For a wheel, its digest is that of
 the `METADATA` file in the publisher's wheel. The project's page that nucleus
-stored can name the old digest until its `ttl` is over, and clients refuse the
-file until then.
+stored can name the old digest until its `ttl` is over, and for `maxStale` after
+that while the upstream is down. Clients refuse the file until then.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.
 
@@ -143,11 +143,11 @@ you change the configuration.
   reasons, also where nucleus reads it for a file or its metadata: ask each
   mirror for `<project>/` with `Accept: application/vnd.pypi.simple.v1+json`.
   Not every refusal is such an event. For npm and PyPI the line starts with "No
-  content" if the answer is larger than allowed, is empty, starts with another
-  JSON value than an object, such as an array, or has a second value after the
-  object. For PyPI it also does if the answer is not sent as that type, as a web
-  page is not, or if its `files` is no list of objects. For the metadata of all
-  three formats, clients get a stored copy instead of the 502 where
+  content" if the answer is empty, starts with another JSON value than an
+  object, such as an array, or has a second value after the object. For PyPI it
+  also does if the answer is not sent as that type, as a web page is not, or if
+  its `files` is no list of objects. For the metadata of all three formats,
+  clients get a stored copy instead of the 502 where
   [the answer takes longer than five seconds](#when-an-upstream-fails). No
   setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
@@ -1063,12 +1063,12 @@ files are still served.
   example does outside its address range. For a denied file, pip fails with
   `HTTP error 403`; for a denied project, see the next entry.
 - **pip `Could not find a version that satisfies the requirement`,** with
-  `(from versions: none)`: it got no page of the project. pip says the same
-  after a 401, 403, 404, 502 and 503, and repeats the last two five times first,
-  so one install can log the same line six times. `pip install -vv`, uv or the
-  access log name the status. After a 401, pip asks for a user name first, and
-  without a terminal it ends in an `EOFError`; with `--no-input` it does not
-  ask.
+  `(from versions: none)`: it got no page of the project, or the page lists no
+  file that it can take. pip says the same after a 401, 403, 404, 502 and 503,
+  and repeats the last two five times first, so one install can log the same
+  line six times. `pip install -vv`, uv or the access log name the status. After
+  a 401, pip asks for a user name first, and without a terminal it ends in an
+  `EOFError`; with `--no-input` it does not ask.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it. One without a text is for a
   query with a broken escape such as `%zz`, or it is the example's Caddy, which

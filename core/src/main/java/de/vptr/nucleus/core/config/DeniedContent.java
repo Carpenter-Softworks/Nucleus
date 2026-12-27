@@ -27,7 +27,7 @@ final class DeniedContent {
     private static final Pattern NOT_NORMALISED = Pattern.compile("[^a-z0-9-]|--|^-|-\\z");
     /**
      * What a PyPI rule may have after the project's name: the {@code -} of the pages, or a name that ends, in any case,
-     * as every archive and installer does. So neither a version nor a part of a name passes.
+     * as one of these archives or installers does. A version does not, nor do most parts of a name.
      */
     private static final Pattern FILE_OR_PAGES =
             Pattern.compile("-|.*\\.(whl|egg|zip|tar|gz|tgz|bz2|tbz|xz|txz|z|lz|tlz|lzma|exe|msi|rpm|deb|dmg)",
@@ -69,8 +69,8 @@ final class DeniedContent {
                     + "run of -, _ and ., such as zope-interface");
         }
         if (segments.length > 1 && !FILE_OR_PAGES.matcher(segments[1]).matches()) {
-            throw node.error("must have the full name of a file after the project's, such as "
-                    + "zope-interface/zope_interface-8.7.tar.gz, since a version or a part of a name covers none; "
+            throw node.error("must have the name of an archive or an installer after the project's, such as "
+                    + "zope-interface/zope_interface-8.7.tar.gz; a version or a part of a name covers no file, so "
                     + "deny each file of a version, or the project");
         }
     }

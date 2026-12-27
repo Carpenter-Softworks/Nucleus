@@ -34,7 +34,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -46,6 +45,7 @@ import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
+import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
@@ -119,10 +119,8 @@ class NvdRepositoryTest {
     }
 
     private static <T extends IOException> T assertFails(final Class<T> type, final String message,
-            final TestUpstream server, final Executable fetch) {
-        final var failure = assertThrows(type, fetch);
-        assertEquals("localhost:" + server.port() + message, failure.getMessage());
-        return failure;
+            final TestUpstream server, final ContentSource source) {
+        return TestFills.assertFails(type, "localhost:" + server.port() + message, source);
     }
 
     @Test
@@ -196,8 +194,7 @@ class NvdRepositoryTest {
             for (final var file : List.of(Map.entry(repository.meta(META), repository.metaSource(META)),
                     Map.entry(repository.feed(FEED, asked(DATE)), repository.feedSource(FEED, asked(DATE))))) {
                 server.requests().clear();
-                final var failure =
-                        assertFails(FillException.class, ": status " + status, server, file.getValue()::fetch);
+                final var failure = assertFails(FillException.class, ": status " + status, server, file.getValue());
                 assertEquals(FillException.Reason.NOT_FOUND, failure.reason());
                 assertEquals(once, paths(server));
 
@@ -386,7 +383,7 @@ class NvdRepositoryTest {
                 assertEquals(OptionalLong.of(MAX_META), response.length());
             }
             for (final var source : List.of(refusing.metaSource(META), refusing.feedSource(FEED, asked(DATE)))) {
-                assertFails(IOException.class, ": a body larger than allowed", server, source::fetch);
+                assertFails(IOException.class, ": a body larger than allowed", server, source);
             }
         }
     }
@@ -402,7 +399,7 @@ class NvdRepositoryTest {
                 var repository = repository(server, tooLarge ? feed.length() - 1 : feed.length())) {
             final var source = repository.feedSource(FEED, asked(DATE, unpacked));
             if (tooLarge) {
-                assertFails(IOException.class, ": a body larger than allowed", server, source::fetch);
+                assertFails(IOException.class, ": a body larger than allowed", server, source);
                 return;
             }
             try (var response = source.fetch()) {

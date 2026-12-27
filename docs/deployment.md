@@ -584,9 +584,9 @@ Then run the [checks](#check-the-installation), and after a change to a file in
 Compose stops the old nucleus, which breaks off running downloads, before it
 starts the new one. A repository whose format the old version accepted but did
 not serve yet starts to serve, and the new version can refuse a deny rule in it
-that the old one took: it then starts with no repository at all, and the log
-names the file, the line and the key. Migrations of the database only go
-forward. So to return to an older version, check it out, run `make install` and
+that the old one took: it then does not start, and the log names the file, the
+line and the key. Migrations of the database only go forward. So to return to an
+older version, check it out, run `make install` and
 `chmod 644 deploy/Caddyfile`, and the same for `deploy/ui.caddy` if it has one.
 If it has none, take the UI out of `compose.override.yaml`. Then
 [restore](operations.md#restore) the backup made before the upgrade,

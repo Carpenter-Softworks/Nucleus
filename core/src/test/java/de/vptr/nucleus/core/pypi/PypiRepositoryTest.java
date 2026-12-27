@@ -371,7 +371,8 @@ class PypiRepositoryTest {
     void leavesTheClientToRefuseWhereTheLinkLeads(final String link) throws Exception {
         try (var server = serving(Map.of(PAGE, right(link))); var repository = repository(server)) {
             for (final var wanted : List.of(DISTRIBUTION, METADATA)) {
-                assertThrows(FetchDeniedException.class, () -> repository.source(wanted).fetch());
+                final var refusal = assertThrows(FetchDeniedException.class, () -> repository.source(wanted).fetch());
+                assertFalse(refusal.toString().contains("secret"), refusal::toString);
             }
 
             assertEquals(List.of(PAGE, PAGE), paths(server));
@@ -397,12 +398,13 @@ class PypiRepositoryTest {
         try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
             files.put("/one" + PAGE, PAGE.equals(unavailable) ? status(503) : right("/one" + FILE));
             files.put("/one" + FILE, status(503));
-            final var sha256 = hex("SHA-256", CONTENT);
-            files.put("/two" + PAGE, page(entry("/two" + FILE, digests("hashes", "sha256", sha256))));
+            // Another digest than on the first mirror's page, which must not come with the second's file.
+            final var md5 = hex("MD5", CONTENT);
+            files.put("/two" + PAGE, page(entry("/two" + FILE, digests("hashes", "md5", md5))));
             files.put("/two" + FILE, file(CONTENT));
 
             try (var response = repository.source(DISTRIBUTION).fetch()) {
-                assertEquals(Set.of(new Digest(DigestAlgorithm.SHA256, sha256)), response.advertised());
+                assertEquals(Set.of(new Digest(DigestAlgorithm.MD5, md5)), response.advertised());
                 assertEquals(CONTENT, text(response));
             }
             assertEquals(PAGE.equals(unavailable) ? List.of("/one" + PAGE, "/two" + PAGE, "/two" + FILE)
@@ -530,14 +532,14 @@ class PypiRepositoryTest {
         try (var server = TestUpstream.byHead((head, out) -> {
             TestUpstream.send(out, TestUpstream.response(200, "{", "Content-Length: 40", TYPE));
             out.close();
-        }); var repository = repository(server)) {
+        }); var repository = repository(server, 10_000, "/one/", "/two/")) {
             assertThrows(BrokenBodyException.class, () -> {
                 try (var response = repository.source(wanted(kind)).fetch()) {
                     response.body().readAllBytes();
                 }
             });
 
-            assertEquals(1, server.requests().size());
+            assertEquals(List.of("/one" + PAGE), paths(server));
         }
     }
 

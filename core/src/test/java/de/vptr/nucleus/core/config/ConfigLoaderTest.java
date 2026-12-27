@@ -584,8 +584,8 @@ class ConfigLoaderTest {
     }
 
     /**
-     * Such a rule would cover nothing either, since the name after the project's is neither that of the pages nor ends
-     * as a file does. npm's paths may.
+     * Such a rule would mostly cover nothing either: what follows the project is neither the pages nor ends as an
+     * archive or an installer does. npm's paths may.
      */
     @ParameterizedTest
     @ValueSource(strings = { "zope-interface/8.7", "zope-interface/v8.7", "zope-interface/8", "zope-interface/8.7/",
@@ -598,9 +598,9 @@ class ConfigLoaderTest {
         final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
         assertEquals(Set.of(path.replaceFirst("/$", "")), this.load(yaml).repositories().getFirst().deniedPaths());
         assertEquals(
-                this.file + ":4: repositories.npm.deniedPaths[0]: must have the full name of a file after the "
-                        + "project's, such as zope-interface/zope_interface-8.7.tar.gz, since a version or a part of "
-                        + "a name covers none; deny each file of a version, or the project",
+                this.file + ":4: repositories.npm.deniedPaths[0]: must have the name of an archive or an "
+                        + "installer after the project's, such as zope-interface/zope_interface-8.7.tar.gz; a version "
+                        + "or a part of a name covers no file, so deny each file of a version, or the project",
                 this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
     }
 

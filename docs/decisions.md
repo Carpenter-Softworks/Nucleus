@@ -2291,8 +2291,9 @@ each representation that clients ask for. While a refresh ends in a refused
 page, the stored one is not served
 ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). Such a page
 is downloaded again with every request. An HTML page takes up to three times its
-size in memory while it is built. That of `ddtrace` does not fit, so a client
-that takes only HTML gets a 502 for it
+size in memory while it is built, and more if the index sends very long texts,
+which are read before they are refused. That of `ddtrace` does not fit, so a
+client that takes only HTML gets a 502 for it
 ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)).
 
 A file whose name is outside the grammar is missing from the page without an
@@ -2306,13 +2307,14 @@ pass in JSON. Signatures are not served, though `gpg-sig` passes, and
 
 A deny rule needs the project's normalised name, and a version has no path of
 its own: it takes a rule for each of its files. A rule with another spelling of
-the project, or whose second part does not end as an archive or an installer
-does, would cover nothing, so nucleus does not start with it. An index that has
-files with other endings needs a rule for the project or the digest. After a
-change of `publicUrl`, stored pages keep the old links until their `ttl` is
-over, and for `maxStale` after that while the upstream is down. A lockfile that
-holds links names nucleus. A browser downloads the HTML page instead of showing
-it, for the headers against active content
+the project would cover nothing, and one whose second part does not end as an
+archive or an installer does is mostly a version or a part of a name, which
+cover nothing either: nucleus starts with neither. A file with another ending,
+which nucleus serves, needs a rule for its project or its digest. After a change
+of `publicUrl`, stored pages keep the old links until their `ttl` is over, and
+for `maxStale` after that while the upstream is down. A lockfile that holds
+links names nucleus. A browser downloads the HTML page instead of showing it,
+for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 **Premise:** pip and uv ask for a file under the link in the page and for its

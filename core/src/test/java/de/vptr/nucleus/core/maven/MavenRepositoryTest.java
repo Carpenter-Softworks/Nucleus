@@ -487,8 +487,7 @@ class MavenRepositoryTest {
         try (var server = TestUpstream.byHead((head, out) -> {
             final var path = requested(head);
             TestUpstream.send(out,
-                    path.endsWith(".sha256") ? TestUpstream.response(302, "",
-                            "Location: https://127.0.0.1:" + port(head), "Content-Length: 0")
+                    path.endsWith(".sha256") ? TestUpstream.redirect(302, "https://127.0.0.1:" + port(head))
                             : file(path.endsWith(".sha512") ? hex("SHA-512") : CONTENT));
         })) {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));
