@@ -54,7 +54,7 @@ nucleus fetches the feeds without an API key.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
-where Maven and npm take it from.
+where Maven, npm and dependency-check take it from.
 
 ## Building
 

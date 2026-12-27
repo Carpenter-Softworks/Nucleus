@@ -105,6 +105,8 @@ you change the configuration.
   does the reason start with the mirror that sent it. For a `maven-metadata.xml`
   it can also mean that the upstream was just replacing the file and its
   checksum: a later request then works.
+- **A data feed of NVD that was refused:** see
+  [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -120,8 +122,19 @@ you change the configuration.
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
   something on the way to it, sent with a 200. The line names that mirror's
-  host. Clients get a 502 and keep their own copy. Fetch the file from the
-  mirror yourself to see it. No setting raises a limit.
+  host: fetch the file from it yourself to see it. Clients get a 502 and keep
+  their own copy. For npm it is a package's document, or the one that nucleus
+  reads for a tarball, that ends early or is otherwise no well-formed JSON, is
+  not valid UTF-8 or exceeds a limit. The request for the document or the
+  tarball gets a 502. The line names the first mirror, also where one of the
+  others sent the document: ask each of them for `<name>` and
+  `<name>/<version>`. Three answers are no such event for npm, and their lines
+  start with "No content": one that is empty, one that starts with another JSON
+  value than an object, such as an array, and one with a second value after the
+  object. For the metadata of both formats, clients get a stored copy instead of
+  the 502 where
+  [the answer takes longer than five seconds](#when-an-upstream-fails). No
+  setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -358,6 +371,12 @@ can be anything:
 ```
 
 For npm and pnpm, see [npm and pnpm](#npm-and-pnpm).
+
+dependency-check's command line takes any user name as `--nvdUser` and the token
+as `--nvdPassword`. The token is then an argument of its Java process, which
+other users of the machine can read. With an empty token, version 13.1.0 ends
+with "Unsupported protocol in the NVD API Datafeed URL", whatever the URL. Its
+other front ends were not tried.
 
 To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
 which breaks off running downloads. The log then names each address that still
@@ -669,7 +688,9 @@ line says why:
 
 - **"a feed and a .meta that do not belong together":** the feed declared
   another length than the `.meta` names, twice in a row. Most likely the
-  upstream was replacing its files, and a later request succeeds.
+  upstream was replacing its files, and a later request succeeds. If it stays
+  that way, the mirror may pack the feeds itself: what it then has to change is
+  under "A GZIP header with optional fields" below.
 - **"a feed of another length than its .meta names":** the same for a feed that
   declared no length, which nucleus notices only while it downloads it. It does
   not ask a second time; the next request does.
@@ -688,12 +709,18 @@ line says why:
 - **"Security event" with "a damaged GZIP", or with "The content has" and two
   digests:** the feed cannot be unpacked, or unpacks to other content than its
   `.meta` names. If it stays that way, check the upstream by hand.
-- **"A GZIP header with optional fields", or "Larger than the 2147483648 bytes
-  allowed":** the file is not a GZIP as this version reads it, or it is larger
-  than 2 GiB, packed or unpacked. A mirror that packs the feeds itself can cause
-  the first, since `gzip` stores the name of a file it packs in the header; so
-  can a file that is no feed. If NVD's own files do it, a newer nucleus is
-  needed.
+- **"Security event" with "a GZIP that was refused":** the reason follows.
+  - "A GZIP header with optional fields, which are not read": `gzip` writes into
+    the header the name of the file it packs, so a mirror that packs the feeds
+    itself can cause this with every request. Have it pass on NVD's files and
+    their `.meta` unchanged, or pack with `gzip -n` and name the new size in the
+    `.meta`, as `gzSize`. If the mirror does not pack the feeds itself, compare
+    its file with NVD's.
+  - "Larger than the 2147483648 bytes allowed": the feed has more than 2 GiB,
+    packed or unpacked, which no quota admits. The largest feed unpacked to
+    705 MB on 2026-12-26, so suspect the file, and compare it with NVD's.
+
+  If NVD's own files do either, a newer nucleus is needed.
 
 To check a feed by hand, compare the SHA-256 of its unpacked content with the
 `sha256` line of its `.meta`, case aside. That is not the digest that
@@ -896,11 +923,14 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed). A line that says
   "not the metadata that was asked for" and names no `RefusedDocumentException`
   means XML whose root is not `metadata`.
-- **A 502 for the document of an npm package, each time:** it is no JSON
-  document, it links a version that nucleus does not serve (see
+- **A 502 for the document of an npm package, each time:** it was refused as
+  JSON (see [Security events](#security-events-from-fetching)), it is empty,
+  starts with another JSON value than an object or has a second value after it,
+  it links a version that nucleus does not serve (see
   [npm and pnpm](#npm-and-pnpm)), or it is
   [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
-  sends it or with the links of nucleus. The log line says which.
+  sends it or with the links of nucleus. The log line says which. A tarball gets
+  the 502 too where nucleus cannot use the document that it reads for it.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
@@ -935,15 +965,17 @@ and a start does too. The error names the file.
 
 ## When a file is larger than allowed
 
-A refusal with "larger than allowed" has one of three causes:
+A refusal with "larger than allowed" has one of these causes:
 
 - **The file** would take more than a 17th of the smaller quota that applies to
   it, the store's or the repository's. That share keeps the downloads of one
   repository, 16 at most, from holding all the room. Raise that quota: a file of
   660 MB needs 11 GiB. The document of an npm package is such a file, both as
   the registry sends it and as nucleus stores it with its own links: the
-  largest found had 79 MB, which needs 2 GiB. No quota admits a document above
-  256 MiB, which is refused as "Larger than the 268435456 bytes allowed".
+  largest found had 79 MB, which needs 2 GiB. Where the quota admits more, a
+  document above 256 MiB is refused all the same, as a
+  [security event](#security-events-from-fetching) with a text of its own: "A
+  document larger than the 268435456 bytes allowed".
 - **A checksum file, a signature or the `.meta` of an NVD feed** has more than
   64 KiB, so it is not what its name says. No quota changes that. nucleus also
   reads an artifact's checksum files to check it, and the `.meta` of a feed to

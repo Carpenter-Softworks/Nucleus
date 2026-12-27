@@ -76,7 +76,8 @@ class GzipUnpackerTest {
             writeZeros(unpacker);
             // A stored block of one byte.
             final var more = "\0\1\0\376\377x".getBytes(ISO_8859_1);
-            assertEquals(TOO_LARGE, assertThrows(IOException.class, () -> write(unpacker, more)).getMessage());
+            assertEquals(TOO_LARGE,
+                    assertThrows(RefusedDocumentException.class, () -> write(unpacker, more)).getMessage());
             assertBroken(unpacker);
         }
         assertEquals(GzipUnpacker.MAX_BYTES, count.get());
@@ -99,7 +100,8 @@ class GzipUnpackerTest {
             write(unpacker, HEADER);
             writeEmptyBlocks(unpacker, GzipUnpacker.MAX_BYTES - HEADER.length);
             final var more = new byte[1];
-            assertEquals(TOO_LARGE, assertThrows(IOException.class, () -> write(unpacker, more)).getMessage());
+            assertEquals(TOO_LARGE,
+                    assertThrows(RefusedDocumentException.class, () -> write(unpacker, more)).getMessage());
             assertBroken(unpacker);
         }
     }
@@ -130,8 +132,7 @@ class GzipUnpackerTest {
         final var packed = gzip(content(10));
         packed[3] = (byte) flag;
         try (var unpacker = discarding()) {
-            final var refusal = assertThrows(IOException.class, () -> write(unpacker, packed));
-            assertEquals(IOException.class, refusal.getClass());
+            final var refusal = assertThrows(RefusedDocumentException.class, () -> write(unpacker, packed));
             assertEquals("A GZIP header with optional fields, which are not read", refusal.getMessage());
             assertBroken(unpacker);
         }

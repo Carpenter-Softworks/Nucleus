@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
@@ -78,13 +79,20 @@ class NvdFillTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "another hash", "damaged GZIP", "another length" })
+    @ValueSource(strings = { "another hash", "damaged GZIP", "optional header field", "another length" })
     void publishesNothingThatDoesNotFitItsMeta(final String fault, @TempDir final Path root) throws Exception {
         final var packed = packed(JSON);
         final var unpacked = "another hash".equals(fault) ? new byte[0] : JSON;
         final var meta = meta(DATE, "another length".equals(fault) ? packed.length() + 1 : packed.length(), unpacked);
-        // The last byte is the length in the trailer.
-        final var sent = "damaged GZIP".equals(fault) ? packed.substring(0, packed.length() - 1) + "x" : packed;
+        final var sent = switch (fault) {
+            // The last byte is the length in the trailer.
+            case "damaged GZIP" -> packed.substring(0, packed.length() - 1) + "x";
+            // The flag for a file name.
+            case "optional header field" -> packed.substring(0, 3) + "\b" + packed.substring(4);
+            default -> packed;
+        };
+        final var expected = Set.of("optional header field", "another length").contains(fault) ? IOException.class
+                : UntrustedContentException.class;
         final var fills = TestFills.open(root);
         try (var server = serving(
                 Map.of(META_PATH, file(meta), FEED_PATH, "another length".equals(fault) ? chunked(sent) : file(sent)));
@@ -93,8 +101,7 @@ class NvdFillTest {
                 final var failure = TestFills.refusal(fills, repository.feed(FEED, asked(DATE, unpacked)),
                         repository.feedSource(FEED, asked(DATE, unpacked)));
                 assertEquals(FillException.Reason.FAILED, failure.reason());
-                assertEquals("another length".equals(fault) ? IOException.class : UntrustedContentException.class,
-                        Objects.requireNonNull(failure.getCause()).getClass());
+                assertEquals(expected, Objects.requireNonNull(failure.getCause()).getClass());
                 assertEquals(2 * i, server.requests().size());
             }
         }

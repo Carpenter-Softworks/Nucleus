@@ -36,6 +36,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.fasterxml.jackson.core.JsonParseException;
+
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
@@ -125,6 +127,13 @@ class FillLogTest {
                 "WARN Security event, no content: IOException: The metadata, caused by "
                         + "RefusedDocumentException: A DOCTYPE, which is not read" + END,
                 log(KEY, new IOException("The metadata", refused)));
+        final var json = assertThrows(RefusedDocumentException.class, () -> {
+            try (var parser = Parsers.json(new ByteArrayInputStream("secret".getBytes(UTF_8)))) {
+                parser.nextToken();
+            }
+        });
+        assertEquals("WARN Security event, no content: RefusedDocumentException: JSON that is not well-formed" + END,
+                log(KEY, json));
     }
 
     /** A refusal as the fills and requests report it. */
@@ -323,13 +332,9 @@ class FillLogTest {
 
     @Test
     void quotesNoDocumentThatCannotBeRead() {
-        final var json = assertThrows(IOException.class, () -> {
-            try (var parser = Parsers.json(new ByteArrayInputStream("secret".getBytes(UTF_8)))) {
-                parser.nextToken();
-            }
-        });
-        assertTrue(String.valueOf(json.getMessage()).contains("secret"), "the case this test is for");
-        assertEquals("JsonParseException: message withheld", log(json));
+        // Parsers.json turns its parser's into a refusal, but a writer's or an unconverted one arrives as it is.
+        assertEquals("JsonParseException: message withheld",
+                log(new JsonParseException(null, "Unrecognized token 'secret'")));
         // Parsers lets none of the JDK's out, but a reading sees them.
         final var xml = new XMLStreamException("The element secret is not closed");
         assertEquals("IOException: The metadata, caused by XMLStreamException: message withheld",

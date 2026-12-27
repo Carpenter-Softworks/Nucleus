@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Gzips;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 class FeedBodyTest {
 
@@ -119,18 +120,14 @@ class FeedBodyTest {
             bytes.write(piece);
         }
         final var packed = bytes.toByteArray();
-        final var refusal = assertRefused(packed, meta(packed.length, JSON));
-        assertEquals(IOException.class, refusal.getClass());
-        assertEquals(HOST + ": Larger than the 2147483648 bytes allowed", refusal.getMessage());
+        assertRefusedGzip("Larger than the 2147483648 bytes allowed", packed);
     }
 
     @Test
-    void passesOnRefusalOfHeaderWithFlag() throws IOException {
+    void refusesHeaderWithFlag() throws IOException {
         final var packed = gzip(JSON);
         packed[3] = 8;
-        final var refusal = assertRefused(packed, meta(packed.length, JSON));
-        assertEquals(IOException.class, refusal.getClass());
-        assertEquals(HOST + ": A GZIP header with optional fields, which are not read", refusal.getMessage());
+        assertRefusedGzip("A GZIP header with optional fields, which are not read", packed);
     }
 
     @Test
@@ -194,6 +191,13 @@ class FeedBodyTest {
             assertSame(refusal, assertThrows(IOException.class, body::read));
             return refusal;
         }
+    }
+
+    /** The unpacker's refusal is the cause: the log goes by its type and prints its text. */
+    private static void assertRefusedGzip(final String reason, final byte[] packed) throws IOException {
+        final var refusal = assertRefused(packed, meta(packed.length, JSON));
+        assertEquals(HOST + ": a GZIP that was refused", refusal.getMessage());
+        assertEquals(reason, assertInstanceOf(RefusedDocumentException.class, refusal.getCause()).getMessage());
     }
 
     private static FeedBody body(final byte[] packed, final FeedMeta meta) {

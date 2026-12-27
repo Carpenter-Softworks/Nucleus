@@ -1469,6 +1469,10 @@ Rejected:
   still come later.
 - **A limit that each caller passes.** An adapter could forget it or choose it
   too high.
+- **Converting Jackson's exceptions in each caller.** An adapter could forget
+  it.
+- **Converting them in the fill.** What the `parse` package promises would
+  depend on `fill`, and an adapter could not catch the refusal itself.
 - **SAX or DOM.** SAX calls back instead of being read from, and DOM holds the
   whole document in memory.
 - **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
@@ -1498,12 +1502,26 @@ Its text names the reason, a limit where one was passed, and never quotes the
 document. For limits that the JDK's XML reader checks, only the code in its
 message is read, since the text around it quotes the document and is in the
 language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. Jackson's own
-limits get their names with the first adapter that reads JSON
-([#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16)). For bytes
+libraries, a `ZipException` of the JDK's ZIP reader included. For bytes
 that are invalid in a document's encoding the JDK also writes a line to stderr,
 which an `XMLReporter` does not stop; it names the byte and quotes no text. An
 upstream can cause one with each `maven-metadata.xml` that is fetched.
+
+For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
+passed limit of Jackson's, JSON that is not well-formed and bytes that are not
+valid UTF-8 leave it as a `RefusedDocumentException`, and every other
+`IOException` leaves it as it is, an exception of the stream among them. A limit
+that nucleus sets is named, though a number that is longer than a string may be
+can be refused as such a string. Only the name of Jackson's limit is read from
+its message, at its own place, in whatever digits the machine's language writes
+the counts before it. `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed,
+although the document may be fine, so a caller looks at the token first.
+Jackson's unchecked exceptions are not converted, and neither are those of a
+method that a later `JsonParserDelegate` declares; the log still withholds their
+messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
+fails for such a method.
+
 Metadata compressed with XZ has no reader yet
 ([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
 one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
@@ -1771,8 +1789,13 @@ versions are still served. None of 34,895 versions in 66 documents was outside
 it, and none of the 472 packages whose documents the run by hand fetched was
 refused. A name in a document that holds half of a surrogate pair fails the
 document too, since the JSON library refuses it (jackson-core 2.21.10). A
-refused document is not marked as a security event yet
-([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+document that the `parse` package refuses is logged as a security event that
+names the reason
+([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+Ordinary failures are, among others, an answer that is empty, starts with
+another JSON value than an object or has a second value after it, a link to a
+version outside the grammar, and a document that is larger than allowed, as it
+comes or rewritten.
 
 The rewrite keeps a client at nucleus only while the upstream means well. A
 package can name a dependency by a URL or a git repository, which a client
@@ -1827,10 +1850,13 @@ which both clients send for `_auth`, or for `username` with `_password`. The
 **Premise:** npm and pnpm ask for a tarball under the link in the document, or
 under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
 on a response that is cut off.
-**Guard:** watcher: the run with both clients against the packaged application,
-by hand for this entry and before each new major version of a client is
-supported, until [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21)
-runs it as a gate.
+**Guard:** watcher: `NpmIT` for an install without a lockfile and for a response
+that is cut off, with one version of each client
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+Before a new major version of a client is supported, run it with that version,
+and by hand an install from a lockfile: with both clients from one that they
+wrote through nucleus, and with npm also from one whose links name another
+registry and from one without links.
 
 ## ADR-31: NVD feeds, cached by the date in their `.meta`
 
@@ -1863,8 +1889,8 @@ Decision:
   and names another hash. If the feed declares another length than its `.meta`
   names, both are asked for once more, and then the download fails. A feed that
   declares none is refused once it is longer than that, or at its end. The
-  unpacked bytes are hashed as the feed arrives. Damage and a wrong hash are
-  security events.
+  unpacked bytes are hashed as the feed arrives. Damage, a wrong hash and a GZIP
+  that `GzipUnpacker` refuses are security events.
 - **A feed is passed on while it arrives**, held back and cut off as
   [ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)
   says: dependency-check 13.1.0, sent a feed that ended 64 KiB early, failed
@@ -1899,6 +1925,9 @@ Rejected:
 - **Reading optional header fields.** None of the 26 feeds has one: the first
   ten bytes of each were read on 2026-12-26. A header with one is refused as not
   read, not as damage.
+- **An ordinary failure for a GZIP that is refused.**
+  [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)
+  wants a refusal of the `parse` package logged as a security event.
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
@@ -1920,7 +1949,9 @@ mirror that differs at the stored date, not a mirror that lies, which can name a
 newer date.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
-release. A request for a denied feed still reads its `.meta` first: a rule on
+release. A mirror that packs the feeds itself can cause a security event with
+each download, since `gzip` writes into the header the name of the file it
+packs. A request for a denied feed still reads its `.meta` first: a rule on
 the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
 gets that failure and not the 403. A stored feed that only its digest denies is
 downloaded again for every request, like a stored index
@@ -1942,7 +1973,8 @@ Context: whether a client treats a cut-off response as a failed download
 was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
-clients of every format. This entry settles the harness and Maven.
+clients of every format. This entry settles the harness, Maven,
+dependency-check, npm and pnpm.
 
 Decision:
 
@@ -1963,6 +1995,16 @@ Decision:
   needs no plugin, so nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
   candidate.
+- dependency-check 13.1.0 updates its database from NVD feeds that the tests
+  generate
+  ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). What it
+  imported is read from that database.
+- npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+  They follow the links that nucleus builds from `publicUrl`, which is `https`,
+  so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
+  the bytes in both directions unread and ends both connections when one ends,
+  so a response that nucleus cuts off reaches the client cut off.
 
 Rejected:
 
@@ -1979,8 +2021,13 @@ Rejected:
   host.
 - **An internal network without the isolated mode.** Its containers reach what
   listens on the host.
+- **Quarkus's own TLS listener for npm and pnpm.** It needs no code, but the
+  tests would then run a listener that the baseline deployment does not use
+  ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
+- **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
+  these tests would also depend on what Caddy does with a response.
 
-Consequences: all three Maven versions treat a response that nucleus cut off as
+Consequences: every client tested here treats a response that nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
 one of them stops. No real Maven plugin is run. Neither are the TLS proxy
 ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
@@ -1989,10 +2036,19 @@ tested below the client only: a Maven build cannot prove that two requests
 overlapped or trigger an eviction reliably, and one that is killed is only a
 closed connection. Stale responses do not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-Token challenges of an upstream wait for
+dependency-check runs with `--updateonly`, and with its version check, hosted
+suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each
+of these would go to the internet. No scan is run. It does not retry a download
+that was cut off, and a later update fetches it again. A wrong byte already
+damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
+a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
+for a tarball that was cut off, and npm did not: a second `npm install` fetched
+it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
+from elsewhere is tested. Token challenges of an upstream
+wait for
 [#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
 does not run these tests, so only CI stops a regression that they alone find.
-Nothing proposes newer Maven images, the gap that
+Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28.
 
