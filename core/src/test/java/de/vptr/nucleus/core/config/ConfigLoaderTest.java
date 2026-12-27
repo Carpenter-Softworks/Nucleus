@@ -827,9 +827,8 @@ class ConfigLoaderTest {
     void loadsExample() {
         final var config = ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"),
                 Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter2"));
-        assertEquals(
-                List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "internal"),
-                config.repositories().stream().map(Repository::name).toList());
+        assertEquals(List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "p2",
+                "internal"), config.repositories().stream().map(Repository::name).toList());
         final var maven = config.repositories().getFirst();
         assertEquals(Format.MAVEN, maven.format());
         assertEquals(List.of("https://repo.maven.apache.org/maven2/", "https://maven-mirror.example.net/maven2/"),
@@ -845,6 +844,10 @@ class ConfigLoaderTest {
         assertEquals(List.of("https://nvd.nist.gov/feeds/json/cve/2.0/"),
                 nvd.upstreams().stream().map(upstream -> upstream.url().toString()).toList());
         assertEquals(Optional.of(5L << 30), nvd.quota());
+        final var p2 = config.repositories().get(9);
+        assertEquals(Format.P2, p2.format());
+        assertEquals(Set.of("plugins/org.example.compromised", "features/org.example.compromised.feature/1.4.2"),
+                p2.deniedPaths());
         final var internal = config.repositories().getLast().upstreams().getFirst();
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
@@ -857,7 +860,7 @@ class ConfigLoaderTest {
                 config.ui());
         assertEquals(
                 List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous",
-                        "anonymous", "ci"),
+                        "anonymous", "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
         assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());

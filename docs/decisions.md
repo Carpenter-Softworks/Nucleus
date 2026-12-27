@@ -1530,7 +1530,7 @@ text around it quotes the document and is in the language of the machine.
 JDK's ZIP reader included. For bytes that are invalid in a document's encoding
 the JDK also writes a line to stderr, which an `XMLReporter` does not stop; it
 names the byte and quotes no text. An upstream can cause one with each
-`maven-metadata.xml` that is fetched.
+`maven-metadata.xml` and each document of a p2 repository that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -2141,6 +2141,114 @@ hangs, Docker kills the process, which is safe like a crash.
 entries.
 **Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
 the lock into `BlobStore`.
+
+## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
+
+**Status:** Proposed
+**Date:** 2026-12-27
+
+Context: a p2 repository describes itself in documents that a client finds by
+trying names: `p2.index`, then `content` and `artifacts` as `.xml.xz`, `.jar` or
+`.xml`, or their composite forms, which list child repositories. These documents
+name locations that a client then contacts by itself: children, referenced
+repositories, a list of mirrors, a statistics address. The `artifacts` document
+names each artifact's checksums. Measured on 2026-12-27 in seven public
+repositories: every one that offers XZ also offers the same XML in a JAR, all
+have the same three mapping rules, and each of 6,938 artifacts has a SHA-256.
+
+Decision:
+
+- **A configured repository is a tree.** p2 repositories lie at any depth below
+  its `publicUrl`. No directory may be named `-`.
+- **Every document is served in one form, a JAR that nucleus packs.** It is made
+  from the upstream's `.jar`, or from its `.xml` where the same mirror answers
+  with another status than 200, rewritten while the fill reads it, and stored
+  without a digest, `UNVERIFIED`. A mirror lacks it only if it says so of both,
+  since an expired login can hide one. `p2.index` is passed on unchanged. `.xml`
+  and `.xml.xz` get a 404 without a request upstream, after which a client tries
+  the next form.
+- **Locations stay inside.** One that the upstream URL of a configured p2
+  repository covers becomes an address below that repository's `publicUrl`. A
+  composite child that none covers becomes an address below
+  `<publicUrl>-/outside/` that names its host and answers with a 404. A
+  reference that none covers, `p2.mirrorsURL`, `p2.mirrorsBaseURL`,
+  `p2.statsURI`, `artifact.reference` and mapping rules whose output does not
+  start with `${repoUrl}/` are left out. For a reference or a rule that was left
+  out, nucleus logs the host.
+- **Edits go by the element's name at any depth,** and a document with a prefix
+  in a name is refused: p2's parser compares local names, trims attribute values
+  and loses its place inside a `<child>`.
+- **An artifact** is asked for at `plugins/<id>_<version>.jar`,
+  `features/<id>_<version>.jar` or `binary/<id>_<version>` and cached under
+  `<kind>/<id>/<version>`, with `/-/<directory>` after it below the root. The
+  split is unique, since a version's qualifier holds no dot. It is immutable,
+  and its first use is recorded.
+- **Its checksums are those of the stored `artifacts` document** of its
+  directory, read on the request's own thread and only when the artifact is not
+  stored. SHA-256 and SHA-512 are passed on where present, else SHA-1, else MD5.
+  An artifact that the document does not list, or lists only with steps to
+  unpack it, gets a 404. One without a usable checksum is refused with a 502 and
+  a security event.
+- **No XZ, and no `Last-Modified`**
+  ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
+
+Rejected:
+
+- **A reader for XZ.** The JDK has none. A library would serve only an upstream
+  without a JAR, of which none was found.
+- **Serving each form that the upstream's `p2.index` names.** Whether a document
+  needs a change is known only at its end, so every form would have to be
+  unpacked and packed again, XZ included.
+- **Passing an upstream's archive on.** A client can find entries in it that the
+  reader did not see
+  ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+- **The checksums from the mirror, for every fill.** 500 new artifacts of the
+  largest repository measured would fetch its document of 2.5 MB 500 times.
+- **An index of checksums in memory.** It would be the first state in an
+  adapter. One look-up in the largest document, 7.8 MB of XML with 4,887
+  artifacts, took about 55 ms, and 200 ms the first time.
+- **Storing an artifact without a checksum,** with its first use recorded. A
+  mirror that leaves the checksums out would pass.
+- **The directory first in an artifact's path,** or the request path as it is. A
+  bundle would need a deny entry for each directory that holds it.
+- **Leaving out a child that no upstream covers,** or refusing its composite.
+  The first hides that the repository is incomplete. The second lets one child
+  disable all.
+- **A dead address for a reference too.** Clients can save a reference as an
+  update site, or fail for one that they never needed.
+- **Rewriting `addRepository` instructions.** They would write nucleus's address
+  into what is installed, and into products built through it.
+- **A `Last-Modified` from the document's `p2.timestamp`.** p2 tests the date
+  for equality only, so changed bytes under an unchanged timestamp would stay in
+  a client's cache.
+
+Consequences: an upstream that offers a document as XZ alone is not served. p2's
+own transport goes by `Last-Modified` alone. So it downloads the documents from
+nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
+keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
+`ETag`. A deny rule on a directory covers its documents, and so the artifacts
+that are not stored yet, but not stored ones. A feature, a binary and a source
+bundle each have an id of their own. A document and the upstream can disagree
+for a `ttl`: a file that the upstream replaced is refused until the document is
+fetched again, and one that left the document gets a 404 unless it is stored. A
+version republished with other bytes fails at the client's own check while
+nucleus still holds the old bytes, and nucleus logs nothing. Each artifact that
+is not stored costs one read of its directory's document. An installed Eclipse
+looks for updates at the original site, and the statistics host no longer hears
+of downloads. Clients of one repository can see the `publicUrl` of another.
+Metadata has no digest, so a mirror that lies in a document is believed, as with
+Maven's. An update of the JDK can bring another zlib, which packs the same
+document into other bytes. Only artifacts at the three default paths with a
+version of three numbers, with or without a qualifier, are served.
+
+**Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
+artifacts at the paths above, and treats a response that is cut off as a failed
+download.
+**Guard:** watcher: a run by hand with the p2 director against the packaged
+application, made for this entry on 2026-12-27 with that of Eclipse 4.42 and
+repeated before a new major version of a client is supported, until
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs it as a
+gate.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 

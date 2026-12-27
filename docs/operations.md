@@ -97,14 +97,16 @@ you change the configuration.
   counts as none. No setting permits it.
 - **Content that does not match its digest:** fetch the file and its checksum
   files from the publisher's own server. An npm registry has no such files: the
-  digest is in the package's document, under `dist` of the version. If one of
-  them does not match there either, the published checksum is wrong, and no
-  setting admits the file. Otherwise the copy of a mirror is damaged or
-  replaced: tell its operator. The line names the first mirror, also where one
-  of the others sent the file; only for an NVD feed does the reason start with
-  the mirror that sent it. For a `maven-metadata.xml` it can also mean that the
-  upstream was just replacing the file and its checksum: a later request then
-  works.
+  digest is in the package's document, under `dist` of the version. For a p2
+  repository it is in the `artifacts` document of the directory, and a file that
+  was replaced a short while ago fails until that document is fetched again: see
+  [Eclipse p2](#eclipse-p2). If one of them does not match there either, the
+  published checksum is wrong, and no setting admits the file. Otherwise the
+  copy of a mirror is damaged or replaced: tell its operator. The line names the
+  first mirror, also where one of the others sent the file; only for an NVD feed
+  does the reason start with the mirror that sent it. For a `maven-metadata.xml`
+  it can also mean that the upstream was just replacing the file and its
+  checksum: a later request then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -114,10 +116,12 @@ you change the configuration.
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
   `.sha1` and `.md5` count. For npm it means that the registry's document names
   neither an `integrity` in an algorithm that nucleus knows nor a `shasum` for
-  the version.
+  the version. For p2 it means that the `artifacts` document names no checksum
+  for the artifact.
 - **An unreadable digest:** the document of an npm registry names an `integrity`
-  or a `shasum` for the version that is malformed. nucleus does not download the
-  tarball then, and no setting admits it: tell the registry's operator.
+  or a `shasum` for the version that is malformed, or a p2 repository's
+  `artifacts` document a checksum. nucleus does not download the file then, and
+  no setting admits it: tell the operator of the registry or repository.
 - **A document that was refused:** the line names a `RefusedDocumentException`
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
@@ -131,21 +135,21 @@ you change the configuration.
   `<name>/<version>`. Three answers are no such event for npm, and their lines
   start with "No content": one that is empty, one that starts with another JSON
   value than an object, such as an array, and one with a second value after the
-  object. For the metadata of both formats, clients get a stored copy instead of
-  the 502 where
-  [the answer takes longer than five seconds](#when-an-upstream-fails). No
-  setting raises a limit.
+  object. For p2 it is one of the documents of a repository, or a JAR around it
+  that is no such archive. For the metadata of all three formats, clients get a
+  stored copy instead of the 502 where [the answer takes longer than five
+  seconds](#when-an-upstream-fails). No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
-  and a copy that is kept logs this line up to once a minute. Release files and
-  timestamped snapshot files that are stored are not asked for again, so they
-  are still served until you [deny them](#denying-a-package-or-a-file). A
-  stored NVD feed is not asked for again under its date either, and is served
-  for as long as its `.meta` is.
+  and a copy that is kept logs this line up to once a minute. Release files,
+  timestamped snapshot files and p2 artifacts that are stored are not asked for
+  again, so they are still served until you [deny
+  them](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
+  under its date either, and is served for as long as its `.meta` is.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -160,21 +164,30 @@ Clients then get a 403.
 - **`deniedPaths` of a repository is the way to block a package.** Each path
   covers itself and everything below it, by whole segments and in its exact
   case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
-  upstream is asked for it. A version on PyPI or in a p2 repository can take one
-  entry for each of its files. A data feed of NVD is denied by its file name,
-  such as `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its
-  `.meta` is an entry of its own, and nucleus still asks the upstream for it
-  while only the feed is denied: it reads the `.meta` before it looks for the
-  feed. So an entry for the `.meta` alone refuses the feed too. And while the
-  `.meta` cannot be fetched and no stored copy may stand in, a request for a
-  denied feed gets that failure, a 404, 502 or 503, instead of the 403, and logs
-  no denial.
+  upstream is asked for it. A version on PyPI can take one entry for each of its
+  files. A data feed of NVD is denied by its file name, such as
+  `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its `.meta` is an
+  entry of its own, and nucleus still asks the upstream for it while only the
+  feed is denied: it reads the `.meta` before it looks for the feed. So an entry
+  for the `.meta` alone refuses the feed too. And while the `.meta` cannot be
+  fetched and no stored copy may stand in, a request for a denied feed gets that
+  failure, a 404, 502 or 503, instead of the 403, and logs no denial.
 - **In an npm repository, a path is a scope, a package or a version:**
   `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
   `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. The path that a
   lockfile shows, `lib/-/lib-1.4.2.tgz`, is accepted as a rule and covers
   nothing. The package's documents are stored as `lib/-/full` and
   `lib/-/abbreviated`; deny the package, not one of them.
+- **In a p2 repository, a path starts with the kind of artifact:**
+  `plugins/<id>` covers every version of a bundle in every directory, and
+  `plugins/<id>/<version>` one version. `features/…` and `binary/…` work the
+  same. A feature, its bundles and their source bundles have an id each, so each
+  takes an entry. The id of a feature is the one in its file name, without the
+  `.feature.group` that p2 adds to it elsewhere. The path of the URL, such as
+  `releases/2026-12/plugins/<id>_<version>.jar`, is accepted as a rule and
+  covers nothing. A directory, such as `releases/2026-12`, covers the documents
+  below it, and with them the artifacts that are not stored yet; a stored one is
+  still served.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -282,7 +295,7 @@ is stored, so go on if the publisher names another digest than that.
 ## After a mirror turned out to be compromised
 
 Its wrong files passed the check, since the checksum files came from it too, or
-for npm the documents that name the digests. Do the following for each
+for npm and p2 the documents that name the digests. Do the following for each
 repository that named it.
 
 Remove it from `upstreams`, or replace it if it is the only one, and restart
@@ -504,9 +517,10 @@ name it.
 ## When an upstream fails
 
 Stored release files and snapshot files with a timestamp need no upstream.
-Content that can change, such as a `maven-metadata.xml`, an index, a tag or the
-`.meta` of an NVD feed, is asked for again once its `ttl` is over. For as long
-as `maxStale` allows, clients get the copy that nucleus has if
+Content that can change, such as a `maven-metadata.xml`, an index, a tag, the
+`.meta` of an NVD feed or a document of a p2 repository, is asked for again once
+its `ttl` is over. For as long as `maxStale` allows, clients get the copy that
+nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
@@ -750,6 +764,84 @@ store's or the repository's, like any file. On 2026-12-26 the largest one, that
 of 2026, had 59 MB, which needs a quota of 1 GiB, and all yearly feeds together
 had 261 MB.
 
+## Eclipse p2
+
+nucleus serves every p2 repository that lies below the upstream's `url`, each at
+the same path below `publicUrl`. With `https://download.eclipse.org/` as the
+upstream, `https://p2.example.org/releases/2026-12` is the release train of that
+name. For each it serves `p2.index`, the documents `content.jar`,
+`artifacts.jar`, `compositeContent.jar` and `compositeArtifacts.jar`, and the
+artifacts at `plugins/<id>_<version>.jar`, `features/<id>_<version>.jar` and
+`binary/<id>_<version>`. Every other path gets a 404 without a request to the
+upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
+asks for the JAR, which nucleus also has where the upstream offers only the
+`.xml`.
+
+nucleus writes each document anew, so that clients stay at nucleus:
+
+- **Name the root of a host as `url`,** not one release. A composite repository
+  names its children by their addresses, and they often lie elsewhere on the
+  host. An address that the `url` covers becomes one below `publicUrl`.
+- **For addresses on another host, configure a p2 repository for that host.**
+  nucleus then leads to it, also from the documents of other repositories. So
+  clients can see the `publicUrl` of a repository that they may not read: its
+  `access` still applies.
+- **A child that no p2 repository here covers** keeps its place in the
+  composite, with an address below `<publicUrl>-/outside/` that ends in the name
+  of its host and answers with a 404. p2 logs "No repository found at" with that
+  address and goes on, or fails if the composite asks for that.
+- **A reference or a mapping rule that leads elsewhere is left out,** and
+  nucleus logs a line that starts with "Left out of" and names the repository,
+  the document and the host. Look for it when a build resolves directly but not
+  through nucleus, and configure a repository for the host if you want it.
+- **Lists of mirrors and addresses for statistics are left out.** Clients would
+  ask those hosts themselves. So the project does not learn of the downloads.
+- **What is installed keeps the original addresses.** An instruction in a
+  document that adds an update site is passed on as it is. So an Eclipse that
+  was installed through nucleus looks for updates at the original site, unless
+  you change its list of sites.
+
+A document is refused with a 502 if its root is not `repository`, or if a name
+in it has a prefix. If it is no XML, has a DOCTYPE or exceeds a limit, that is a
+[security event](#security-events-from-fetching) as well.
+
+The checksums of an artifact are those in the `artifacts` document of its
+directory. nucleus reads that document, through the cache, when it does not have
+the artifact yet. A stored artifact is served without it, also while the
+upstream is down.
+
+- **An artifact that the document does not list gets a 404,** and so does one
+  that it lists only in a packed form.
+- **An artifact for which the document names no checksum is refused.** nucleus
+  reads those named `download.checksum.sha-256`, `…sha-512`, `…sha-1` and
+  `…md5`, and `download.md5`.
+- **The document can be older than the upstream** by the repository's `ttl`. If
+  the upstream replaces a file in that time, the new one does not fit the old
+  checksum: it is refused until the document is fetched again.
+- **A version that was published again with other bytes** fails at the client,
+  which compares the bytes with the new document, while nucleus still has the
+  old ones and logs nothing. See [Accepting changed
+  bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
+
+p2 itself downloads the documents again whenever it loads a repository, since it
+compares only `Last-Modified`, which nucleus does not send. They come from the
+store. For each, p2 logs the warning "Server returned lastModified <= 0", which
+needs nothing done. The p2 director of Eclipse 4.42 was tried; Tycho was not,
+nor was a repository that needs a token.
+
+After a change of `publicUrl`, or of the p2 repositories that are configured,
+stored documents keep the old addresses until their `ttl` is over, and for
+`maxStale` after that while the upstream does not answer. To drop them at once,
+stop nucleus, run this with the repository's name in place of `p2`, and start it
+again:
+
+```sql
+DELETE FROM cache_entry WHERE repository = 'p2'
+AND path ~ '(^|/)(content|artifacts|compositeContent|compositeArtifacts)\.jar$';
+```
+
+Artifacts stay.
+
 ## Backup
 
 The commands are for [the compose file](deployment.md). Keep the backup on
@@ -917,9 +1009,10 @@ files are still served.
   letters, digits, `.`, `_` and `-`, apart from the `@` and `/` of a scope, as
   some old ones do. A private tarball whose link gets no login can end in a 404
   as well: see [npm and pnpm](#npm-and-pnpm). For NVD, it serves only the yearly
-  feeds, the modified feed and their `.meta` files. After a mirror's 404 it asks
-  no other. nucleus remembers a 404 for a minute and Maven for a day; `mvn -U`
-  asks nucleus again.
+  feeds, the modified feed and their `.meta` files. For p2, see [Eclipse
+  p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
+  not list is a 404 too. After a mirror's 404 it asks no other. nucleus
+  remembers a 404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -937,6 +1030,11 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
   sends it or with the links of nucleus. The log line says which. A tarball gets
   the 502 too where nucleus cannot use the document that it reads for it.
+- **A 502 for the document of a p2 repository, each time:** it was refused (see
+  [Eclipse p2](#eclipse-p2)), or it is [larger than
+  allowed](#when-a-file-is-larger-than-allowed). The log line says which. The
+  artifacts below that directory that are not stored get a 502 too, if it is the
+  `artifacts` document.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
