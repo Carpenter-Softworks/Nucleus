@@ -35,7 +35,7 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
 
     /** Whether a request with these {@code Host} header values is for the UI, as in {@link #acceptsHost}. */
     public boolean isUi(final List<String> hostHeaders) {
-        return this.ui.filter(found -> names(hostHeaders, URI.create("https://" + found.host()))).isPresent();
+        return this.ui.filter(found -> names(hostHeaders, found.url())).isPresent();
     }
 
     /**

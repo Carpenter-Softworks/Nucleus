@@ -169,7 +169,8 @@ class NucleusConfigTest {
     }
 
     private static NucleusConfig withUi(final String host) {
-        return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Set.of(), Optional.of(new Ui(host, DENIED)));
+        return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Set.of(),
+                Optional.of(new Ui(URI.create("https://" + host), DENIED)));
     }
 
     private static Repository repository(final String publicUrl) {

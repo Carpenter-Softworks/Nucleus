@@ -73,10 +73,9 @@ public final class ConfigLoader {
     private static Ui ui(final YamlNode node, final List<Repository> repositories) {
         node.only("host", "proofSha256");
         final var host = node.get("host");
-        final var ui = new Ui(allowedHost(host), AccessLoader.sha256(node.get("proofSha256")));
-        final var name = URI.create("https://" + ui.host()).getHost();
-        repositories.stream().filter(repository -> repository.publicUrl().getHost().equals(name)).findFirst()
-                .ifPresent(repository -> {
+        final var ui = new Ui(URI.create("https://" + allowedHost(host)), AccessLoader.sha256(node.get("proofSha256")));
+        repositories.stream().filter(repository -> repository.publicUrl().getHost().equals(ui.url().getHost()))
+                .findFirst().ifPresent(repository -> {
                     throw host.error("is the host of the publicUrl of repository \"" + repository.name()
                             + "\"; the UI needs one of its own");
                 });

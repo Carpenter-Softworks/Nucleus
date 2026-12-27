@@ -39,7 +39,7 @@ public final class WireClient implements Closeable {
         this.write(messageOf(host, method, path, fields));
     }
 
-    /** The host is that of the {@code publicUrl} in the test configuration, since {@code HostFilter} refuses others. */
+    /** The host is that of the {@code publicUrl} in the test configuration. */
     private static String message(final String method, final String path, final String... fields) {
         return messageOf("npm.example.org", method, path, fields);
     }

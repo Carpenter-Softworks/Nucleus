@@ -67,11 +67,10 @@ public class StoreProducer {
             throw e;
         }
         final var removed = store.recovered();
-        if (!removed.equals(new Recovered(0, 0, 0))) {
+        if (!removed.equals(Recovered.NOTHING)) {
             LOG.logf(removed.damaged() > 0 ? Logger.Level.WARN : Logger.Level.INFO,
-                    "Opening the store removed %d temporary files, %d files that no entry referred to, and the entries"
-                            + " of %d contents whose file was missing or of another size",
-                    removed.temporary(), removed.unreferenced(), removed.damaged());
+                    "Opening the store removed " + Recovered.WORDS, removed.temporary(), removed.unreferenced(),
+                    removed.damaged());
         }
         return store;
     }

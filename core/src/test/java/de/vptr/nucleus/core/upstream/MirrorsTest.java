@@ -184,7 +184,7 @@ class MirrorsTest {
         }
     }
 
-    /** One that lets no other mirror be asked: a mirror that was asked never looks like one that was not. */
+    /** One that lets no other mirror be asked. */
     @Test
     void recordsAnyOtherFailureToo() throws IOException, GeneralSecurityException {
         final var at = Instant.parse("2026-01-02T03:04:05Z");
@@ -301,6 +301,16 @@ class MirrorsTest {
             assertThrows(FetchDeniedException.class,
                     () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100, true)));
             assertEquals(List.of(), server.requests());
+        }
+    }
+
+    /** The refused link says something of the mirror that sent it, and its host can have any length. */
+    @Test
+    void recordsStartOfReasonForRefusedLink() throws IOException, GeneralSecurityException {
+        final var link = URI.create("https://" + "a".repeat(600) + "/file");
+        try (var server = TestUpstream.answering(file("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
+            assertThrows(FetchDeniedException.class, () -> mirrors.ask(mirror -> mirror.get(link, "*/*", 100, true)));
+            assertEquals("a".repeat(500), mirrors.health().getFirst().lastFailure().orElseThrow().reason());
         }
     }
 

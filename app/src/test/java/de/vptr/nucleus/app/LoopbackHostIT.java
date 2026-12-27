@@ -12,7 +12,7 @@ import io.quarkus.test.junit.QuarkusIntegrationTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 
-/** The packaged application, bound to loopback, takes the Host of a publicUrl and no other. */
+/** The packaged application, bound to loopback, takes the Host of a publicUrl and refuses another. */
 @QuarkusIntegrationTest
 @TestProfile(LoopbackHostIT.Loopback.class)
 class LoopbackHostIT extends LinkRequests {

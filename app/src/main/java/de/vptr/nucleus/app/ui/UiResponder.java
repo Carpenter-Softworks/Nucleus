@@ -16,9 +16,10 @@ import io.vertx.core.http.HttpMethod;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Writes every response of the UI, with the same header fields against misuse in a browser. A page and the stylesheet
- * need a {@link UiPass}; a fixed text does not. Each method takes a GET or HEAD request whose response is not begun,
- * and returns when the response is over.
+ * Writes what the UI answers to a GET or HEAD request, with the same header fields against misuse in a browser. What is
+ * answered before a request gets to the UI, such as a refused path, has none of them. A page and the stylesheet need a
+ * {@link UiPass}; a fixed text does not. Each method takes a GET or HEAD request whose response is not begun, and
+ * returns when the response is over.
  */
 @Singleton
 final class UiResponder {

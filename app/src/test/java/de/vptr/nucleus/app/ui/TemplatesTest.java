@@ -2,6 +2,7 @@ package de.vptr.nucleus.app.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,12 +17,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * No template may switch off Qute's escaping, carry a script or a style, which the page's policy would block, or leave
- * an attribute value unquoted, where escaping does not keep a value inside it. This catches the usual ways.
+ * an attribute value unquoted, where escaping does not keep a value inside it. Qute escapes by the name's ending, so
+ * every template is a {@code .html}. This catches the usual ways, but not Java code that hands a template Qute's
+ * {@code RawString} or parses one from a string.
  */
 class TemplatesTest {
 
-    /** A start tag, whose quoted values may hold a {@code >}. */
-    private static final Pattern TAG = Pattern.compile("<[a-zA-Z](?:\"[^\"]*+\"|'[^']*+'|[^'\">]++)*+>");
+    /** A start tag, whose quoted values and Qute expressions may hold a {@code >}. */
+    private static final Pattern TAG = Pattern.compile("<[a-zA-Z](?:\"[^\"]*+\"|'[^']*+'|\\{[^}]*+}|[^'\">{]++)*+>");
     private static final Pattern QUOTED = Pattern.compile("\"[^\"]*+\"|'[^']*+'");
 
     /** What is forbidden anywhere in a template. */
@@ -38,7 +41,8 @@ class TemplatesTest {
 
     /** What is forbidden in a tag, once its quoted values are taken out. */
     private enum InTag {
-        EVENT_HANDLER("[\\s/\"']on[a-z]++\\s*+="), UNQUOTED_VALUE("=\\s*+[^\\s\"']");
+        EVENT_HANDLER("[\\s/\"'}]on[a-z]++\\s*+="), UNQUOTED_VALUE("=\\s*+[^\\s\"']"),
+        BARE_EXPRESSION("[\\s\"'}]\\{[^#/!]");
 
         private final Pattern pattern;
 
@@ -55,6 +59,7 @@ class TemplatesTest {
         }
         assertFalse(templates.isEmpty());
         for (final var template : templates) {
+            assertTrue(template.toString().endsWith(".html"), template.toString());
             assertEquals(List.of(), violations(Files.readString(template)), template.toString());
         }
     }
@@ -65,7 +70,9 @@ class TemplatesTest {
                     "RAW | <p>{page.since['raw']}</p>", "SCRIPT | <SCRIPT src=\"/a.js\"></SCRIPT>",
                     "STYLE_ELEMENT | <style>p {}</style>", "STYLE_ATTRIBUTE | <p style=\"color: red\">a</p>",
                     "SCRIPT_URL | <a href=\"javascript:void(0)\">a</a>", "EVENT_HANDLER | <p onclick=\"go()\">a</p>",
-                    "UNQUOTED_VALUE | <p class={page.since}>a</p>", "UNQUOTED_VALUE | <p title=\"a>b\" id = x>a</p>" })
+                    "UNQUOTED_VALUE | <p class={page.since}>a</p>", "UNQUOTED_VALUE | <p title=\"a>b\" id = x>a</p>",
+                    "EVENT_HANDLER | <p {#if page.running > 0}onclick=\"go()\"{/if}>a</p>",
+                    "BARE_EXPRESSION | <td {row.attributes}>a</td>" })
     void catchesViolation(final String kind, final String template) {
         assertEquals(List.of(kind), violations(template));
     }

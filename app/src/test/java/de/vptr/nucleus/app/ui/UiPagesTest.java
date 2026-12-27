@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -48,6 +51,9 @@ class UiPagesTest {
     private static final String HTML = "text/html;charset=UTF-8";
     private static final String CSS = "text/css;charset=UTF-8";
     private static final String TEXT = "text/plain;charset=UTF-8";
+    /** The application runs in the JVM of the test. */
+    private static final String STARTED =
+            Display.time(Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()));
 
     @TestHTTPResource("/")
     URL url;
@@ -78,15 +84,16 @@ class UiPagesTest {
         final var response = this.send("GET", "/", PROVEN);
         assertAnswer("200 OK", HTML, response.body(), response);
         final var page = response.body();
-        // "not asked": no test that shares this configuration asks the mirror.
-        for (final var part : List.of("<h1>nucleus</h1>", "<p>Running since 20",
-                "<p>Downloads from upstreams: 0 running, at most ", "<p>Store: at most 1 GiB</p>",
+        // "no answer": no test that shares this configuration asks the mirror.
+        for (final var part : List.of("<h1>nucleus</h1>", "<p>Running since " + STARTED + "</p>",
+                "<p>Downloads from upstreams: 0 running, at most 32 at once</p>", "<p>Store: at most 1 GiB</p>",
                 "<p>At its start nucleus found nothing to remove from the store.</p>", "<th scope=\"row\">npm</th>",
                 "<td>npm</td>", "<td>https://npm.example.org/</td>", "<td>anonymous</td>", "<td>none of its own</td>",
-                "<td>registry.example.net</td>", "<td class=\"nowrap\">not asked since the start</td>",
-                "A download that broke off is not noticed here.")) {
+                "<td>registry.example.net</td>", "<td class=\"nowrap\">no answer and no failure since the start</td>",
+                "What goes wrong with a file after its answer began is not noticed here: ")) {
             assertTrue(page.contains(part), part);
         }
+        assertTrue(page.endsWith("</html>\n"), page);
         assertEquals(List.of(), this.log.entries());
     }
 
@@ -145,7 +152,8 @@ class UiPagesTest {
 
     @Test
     void takesNoLoginForProof() throws IOException {
-        final var login = "Authorization: Bearer nucleus_" + "cd".repeat(32);
+        final var login = "Authorization: Basic "
+                + Base64.getEncoder().encodeToString(("admin:" + PROOF).getBytes(StandardCharsets.US_ASCII));
         assertAnswer("403 Forbidden", TEXT, REFUSAL, this.send("GET", "/", login));
     }
 

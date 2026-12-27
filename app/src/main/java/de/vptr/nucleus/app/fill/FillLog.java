@@ -123,9 +123,16 @@ public final class FillLog implements FillListener, RefusalListener {
         warn("Security event, no connection: %.2000s; for %s".formatted(reasons, host));
     }
 
-    /** A request that may not read the repository. The reason must hold nothing that the client sent. */
-    public void accessRefused(final String repository, final String address, final String reason) {
-        warn("Refused a request for %s from %s: %s".formatted(repository, address, reason));
+    /**
+     * A request that may not read what it asks for.
+     *
+     * @param target
+     *            the repository's name, or "the UI"
+     * @param reason
+     *            must hold nothing that the client sent
+     */
+    public void accessRefused(final String target, final String address, final String reason) {
+        warn("Refused a request for %s from %s: %s".formatted(target, address, reason));
     }
 
     /** Whether a line of this kind is to be logged now, which counts as logging it. */

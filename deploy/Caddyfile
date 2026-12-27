@@ -21,7 +21,13 @@ import ui/*.caddy
 # only, Caddy answers them itself with an empty 200.
 {$PROXY_HOSTS} https:// {
 	tls {$PROXY_TLS}
+	# Caddy takes maven.example.org:443[ for an unknown host, but Quarkus reads it as that host. So it
+	# would get around the login of a site that has one.
+	@malformed not header_regexp Host ^(\[[0-9A-Fa-f:.]+]|[^][:]+)(:[0-9]+)?$
+	respond @malformed 400
 	reverse_proxy nucleus-front:8080 {
+		# Only the site of the web UI sends the proof. A client that got hold of it needs the login too.
+		header_up -Nucleus-UI-Proof
 		# Caddy overwrites X-Forwarded-For. With any of these three, Quarkus replaces the port in Host:
 		# a wrong port is accepted, and a publicUrl with a port of its own gets a 421. nucleus builds
 		# no link from the request.

@@ -50,8 +50,8 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are
- * in a temporary directory.
+ * is not served yet. All are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A
+ * path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -73,6 +73,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     final String expired = token();
     /** It works, but {@code restricted} does not list it. */
     final String unlisted = token();
+    /** That the proxy asked for the UI's login. */
+    final String proof = "nucleus_ui_" + "ab".repeat(32);
 
     private final Map<String, HttpHandler> answers = new ConcurrentHashMap<>();
     private final List<Seen> requests = new CopyOnWriteArrayList<>();
@@ -183,9 +185,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         exchange.close();
     }
 
+    int port() {
+        return this.server.getAddress().getPort();
+    }
+
     /** The URL of the mirror of {@code npm}, below which its documents must link. */
     String npmMirror() {
-        return "https://localhost:%d/npm/".formatted(this.server.getAddress().getPort());
+        return "https://localhost:%d/npm/".formatted(this.port());
     }
 
     /**
@@ -337,53 +343,58 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     sha256: '%s'
                     expires: %s
                 """;
-        return Files.writeString(this.directory.resolve("nucleus.yaml"), """
-                repositories:
-                  releases:
-                    format: maven
-                    publicUrl: https://npm.example.org/maven/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths:
-                      - com/example/denied/1.0
-                      - com/example/denied/2.0-SNAPSHOT
-                      - com/example/one-file/1.0/one-file-1.0.jar
-                      - com/example/one-file/maven-metadata.xml
-                    upstreams:
-                %s%s  restricted:
-                    format: maven
-                    publicUrl: https://npm.example.org/restricted/
-                    access: [valid, second, expired]
-                    deniedPaths: [com/example/denied/1.0]
-                    upstreams:
-                %s  nvd:
-                    format: nvd
-                    publicUrl: https://npm.example.org/nvd/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
-                    upstreams:
-                %s  npm:
-                    format: npm
-                    publicUrl: https://npm.example.org/npm/
-                    access: [anonymous]
-                    quota: 17 MiB
-                    deniedPaths: ['@denied', denied-package, one-version/1.0.0]
-                    upstreams:
-                %s  pypi:
-                    format: pypi
-                    publicUrl: https://npm.example.org/pypi/
-                    access: [anonymous]
-                    upstreams:
-                %sstore:
-                  directory: '%s'
-                  quota: 1 GiB
-                tokens:
-                %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
-                upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                upstream.formatted("pypi"), this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
-                token.formatted("second", hash(this.second), "9999-12-31"),
-                token.formatted("expired", hash(this.expired), "2000-01-01"),
-                token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
+        return Files.writeString(this.directory.resolve("nucleus.yaml"),
+                """
+                        repositories:
+                          releases:
+                            format: maven
+                            publicUrl: https://npm.example.org/maven/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths:
+                              - com/example/denied/1.0
+                              - com/example/denied/2.0-SNAPSHOT
+                              - com/example/one-file/1.0/one-file-1.0.jar
+                              - com/example/one-file/maven-metadata.xml
+                            upstreams:
+                        %s%s  restricted:
+                            format: maven
+                            publicUrl: https://npm.example.org/restricted/
+                            access: [valid, second, expired]
+                            deniedPaths: [com/example/denied/1.0]
+                            upstreams:
+                        %s  nvd:
+                            format: nvd
+                            publicUrl: https://npm.example.org/nvd/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: [nvdcve-2.0-2003.json.gz, nvdcve-2.0-2005.meta]
+                            upstreams:
+                        %s  npm:
+                            format: npm
+                            publicUrl: https://npm.example.org/npm/
+                            access: [anonymous]
+                            quota: 17 MiB
+                            deniedPaths: ['@denied', denied-package, one-version/1.0.0]
+                            upstreams:
+                        %s  pypi:
+                            format: pypi
+                            publicUrl: https://npm.example.org/pypi/
+                            access: [anonymous]
+                            upstreams:
+                        %sstore:
+                          directory: '%s'
+                          quota: 1 GiB
+                        ui:
+                          host: ui.example.org
+                          proofSha256: '%s'
+                        tokens:
+                        %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
+                        upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
+                        upstream.formatted("pypi"), this.store(), hash(this.proof),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        token.formatted("second", hash(this.second), "9999-12-31"),
+                        token.formatted("expired", hash(this.expired), "2000-01-01"),
+                        token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));
     }
 }

@@ -32,12 +32,13 @@ so that the tracked files stay as they are.
 cd deploy
 (umask 077 && set -C && printf 'QUARKUS_DATASOURCE_PASSWORD=%s\n' "$(openssl rand -hex 32)" >.env)
 cp -n ../docs/nucleus.example.yaml nucleus.yaml
-chmod 644 nucleus.yaml Caddyfile
+chmod 644 nucleus.yaml Caddyfile ui.caddy
 ```
 
-This replaces no file that is there. The containers can read the last two only
-if everyone may. `nucleus.yaml` holds no secrets, unless you put one into the
-URL of an upstream: of the tokens for clients, it has only the hashes.
+This replaces no file that is there. The containers can read the files of the
+last line only if everyone may. `nucleus.yaml` holds no secrets, unless you put
+one into the URL of an upstream: of the tokens for clients, it has only the
+hashes.
 
 Add to `.env`:
 
@@ -211,9 +212,9 @@ what its mirrors last answered, also for repositories that need a token. Nobody
 gets a byte of a cached file through the UI, and a token never opens it.
 
 The proxy shows nucleus that it asked for the login by sending a secret, the
-proof, in the header `Nucleus-UI-Proof`. nucleus has only its SHA-256. Without
-it, a client could reach the UI past the login: the proxy's site for unknown
-hosts asks for none and passes on whatever a client sends.
+proof, in the header `Nucleus-UI-Proof`. Without it, nucleus could not tell a
+request that passed the login from one that went around it. nucleus has only the
+proof's SHA-256.
 
 Pick a host name that no `publicUrl` uses and give it an A record. Leave it out
 of `PROXY_HOSTS`, since [ui.caddy](../deploy/ui.caddy) is a site of its own.
@@ -241,18 +242,25 @@ ui:
   proofSha256: "the sha256 from above"
 ```
 
-Make the hash of the password for the login. This asks for the password and
-prints the hash with every `$` doubled, as Compose needs it:
+Make the password for the login and its hash, which this prints with every `$`
+doubled, as Compose needs it. Keep the password in a password manager. Do not
+choose one yourself: Caddy sets no limit on guesses and logs none of them.
 
 ```sh
-read -rs -p 'Password: ' password && echo
+password="$(openssl rand -hex 16)"
+printf 'password: %s\n' "$password"
 printf '%s\n' "$password" | docker compose exec -T proxy caddy hash-password |
   sed 's/\$/$$/g'
 unset password
 ```
 
-Add to `compose.override.yaml`, and then `chmod 600` it, since it holds the
-proof:
+`compose.override.yaml` is about to hold the proof, so let nobody else read it:
+
+```sh
+touch compose.override.yaml && chmod 600 compose.override.yaml
+```
+
+Add to it:
 
 ```yaml
 services:
@@ -281,8 +289,7 @@ the proxy, the restart makes nucleus read `nucleus.yaml` again, and the last
 command waits until it is healthy:
 
 ```sh
-chmod 644 ui.caddy &&
-  docker compose up -d &&
+docker compose up -d &&
   docker compose restart nucleus &&
   docker compose up -d --wait
 ```
@@ -291,6 +298,13 @@ Then run the [checks](#check-the-installation), those of the UI included. A 421
 on the UI's host after the login means that nucleus has no section `ui` or
 another `host` in it. If the page says that nucleus got no proof, `UI_PROOF` and
 `proofSha256` do not match.
+
+Always write the `https://` in front of the UI's host. Nothing of the example
+answers on port 80, where a browser may try first, so somebody else in your
+network could, and ask for the password.
+
+Every guess at the login takes the proxy much CPU time, half a second on one
+machine. So whoever reaches the proxy can slow it down for the repositories too.
 
 While the file is mounted, Caddy refuses its whole configuration if `UI_HOST`,
 `UI_USER` or `UI_PASSWORD_HASH` is missing or empty, and then no repository is
@@ -307,13 +321,17 @@ as above.
 ### With a proxy of your own
 
 [ui.caddy](../deploy/ui.caddy) is for the example's Caddy, and no other proxy's
-configuration for the UI was tried. Whatever the proxy, it has to:
+configuration for the UI was tried. Make the proof, its hash and the section
+`ui` as above, and restart nucleus. The four `UI_` variables, the mount and the
+hash of the password are for Caddy alone. Whatever the proxy, it has to:
 
-- Ask for a login on the UI's host, over TLS, and on no other: the clients of
-  the repositories cannot follow one.
+- Ask for a login on the UI's host, over TLS.
 - Set `Nucleus-UI-Proof` to the proof there, replacing what a client sent.
-- Never set that header on another site, or for unknown hosts.
-- Remove `Authorization` there, which holds the password of the login.
+- Remove that header on every other site, and for unknown hosts.
+- Refuse a malformed `Host` such as `nucleus.example.org:443[`, which nucleus
+  takes for that host, or a site without a login may pass it on. The same goes
+  for a login that you put in front of a repository.
+- Remove `Authorization` on the UI's host, which holds the login's password.
 - Pass the path unchanged, without a prefix: the UI is at the root of its host.
 
 Everything else is as for the repositories, at the top of
@@ -407,10 +425,12 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    askui() { curl -s --cacert ~/nucleus-ca.crt --resolve "$ui:443:${address%:*}" \
      -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
    askui -o /dev/null -H "Nucleus-UI-Proof: $forged"
+   askui -o /dev/null -H "Nucleus-UI-Proof: $forged" -H "Host: $ui:443["
    ```
 
-   This prints `2 401`: the proxy asks for a login, and a client's proof does
-   not stand in for it.
+   This prints `2 401` and `2 400`: the proxy asks for a login, a client's proof
+   does not stand in for it, and a malformed host does not get around it. A
+   `2 403` in the second line means that it reached nucleus.
 10. With the login, for which `curl` asks:
 
     ```sh
@@ -432,10 +452,12 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
     printed, and not the value.
 12. Open `https://` and the UI's host in a browser that trusts the certificate,
     with the console of its developer tools open, and log in. The console
-    reports no violation of the page's Content Security Policy.
+    reports no violation of the page's Content Security Policy, except perhaps
+    for `/favicon.ico`, which some browsers ask for by themselves.
 
-The checks do not cover every setting. Read a change to the Caddyfile or to
-`compose.yaml` closely.
+The checks do not cover every setting. Read a change to the Caddyfile, to
+`ui.caddy` or to `compose.yaml` closely. None of them would notice a site
+without a login that sends the proof.
 
 What the proxy does with content, such as cut-off downloads and ranges, has
 [checks of its own](#check-content-through-the-proxy).

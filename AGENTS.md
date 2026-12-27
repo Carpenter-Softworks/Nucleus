@@ -147,19 +147,22 @@ it.
 ## Web UI
 
 The UI answers on `ui.host` alone (ADR-37). `RepositoryEndpoint` hands its
-requests to `UiPages`, which checks the proof before anything else;
-`UiResponder` needs the `UiPass` that this returns. Never log the proof. The UI
-shows what the configuration holds and what requests showed of each mirror, and
-never sends or links cached content. SQL stays in `app.store`, which
-`AccessBoundaryTest` checks. Pages have no script and no inline style. Never use
-`.raw` or `.safe` in a template; `TemplatesTest` reads the templates for these.
-No file goes under `META-INF/resources` and no code defines a route: both would
-skip `HostFilter`. `UiIT` looks for such files in the packaged application.
+requests to `UiPages`, which calls `UiCheck` before anything else; `UiResponder`
+needs the `UiPass` that this returns. Never log the proof. The UI shows what the
+configuration holds, what requests showed of each mirror, the running downloads
+and what the start removed, and never sends or links cached content. SQL stays
+in `app.store`, which `AccessBoundaryTest` checks. Pages have no script and no
+inline style. Never use `.raw` or `.safe` in a template, nor `RawString` in
+code; `TemplatesTest` reads only the templates. No file goes under
+`META-INF/resources` and no code defines a route: both would skip `HostFilter`.
+`UiIT` looks for such files in the packaged application. An extension can bring
+a route of its own, which nothing checks: look for one before you add an
+extension.
 
-A mirror's line says only what a request showed: every failed request is kept
-as its last failure, whatever its kind, so that a mirror without an answer and
-without a failure was never asked. A text shown from an exception names hosts
-and nothing else of a URL.
+A mirror's line says only what a request showed: that an answer began, a refused
+login or a missing file included, or that the request failed before, for
+whatever reason. What goes wrong with a body later is not in it. A text shown
+from an exception names hosts and nothing else of a URL, and is cut.
 
 ## Upstream fetches
 

@@ -28,7 +28,6 @@ class StatusPageTest {
     private static final Instant SINCE = Instant.parse("2026-12-27T04:00:00Z");
     private static final Instant ANSWERED = Instant.parse("2026-12-27T04:26:07Z");
     private static final Instant FAILED = Instant.parse("2026-12-27T04:30:00Z");
-    private static final Recovered NOTHING = new Recovered(0, 0, 0);
 
     @Test
     void listsRepositoriesAndMirrorsInConfiguredOrder() {
@@ -41,7 +40,7 @@ class StatusPageTest {
                         List.of(new MirrorHealth("a.example.net:8443", Optional.empty(), failure),
                                 new MirrorHealth("b.example.net", Optional.of(ANSWERED), Optional.empty()),
                                 new MirrorHealth("c.example.net", Optional.of(ANSWERED), failure)));
-        final var page = StatusPage.of(config, health, SINCE, 3, 16, NOTHING);
+        final var page = StatusPage.of(config, health, SINCE, 3, 16, Recovered.NOTHING);
 
         assertEquals("2026-12-27 04:00:00 UTC", page.since());
         assertEquals("3", page.running());
@@ -57,11 +56,10 @@ class StatusPageTest {
                 page.repositories());
         final var failed = "last failed at 2026-12-27 04:30:00 UTC: no answer from a.example.net";
         final var answered = "last answered at 2026-12-27 04:26:07 UTC";
-        assertEquals(
-                List.of(new StatusPage.MirrorRow("zulu", "a.example.net:8443", "", failed),
-                        new StatusPage.MirrorRow("zulu", "b.example.net", answered, ""),
-                        new StatusPage.MirrorRow("zulu", "c.example.net", answered, failed),
-                        new StatusPage.MirrorRow("alpha", "d.example.net", "not asked since the start", "")),
+        assertEquals(List.of(new StatusPage.MirrorRow("zulu", "a.example.net:8443 (1 of 3)", "", failed),
+                new StatusPage.MirrorRow("zulu", "b.example.net (2 of 3)", answered, ""),
+                new StatusPage.MirrorRow("zulu", "c.example.net (3 of 3)", answered, failed),
+                new StatusPage.MirrorRow("alpha", "d.example.net", "no answer and no failure since the start", "")),
                 page.mirrors());
     }
 

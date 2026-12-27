@@ -11,6 +11,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.URI;
 import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -134,6 +135,16 @@ class ConfigLoaderTest {
     private static final String BAD_PROOF = ":20: ui.proofSha256: must be a SHA-256 as 64 hex digits";
     private static final String TAKEN_UI_HOST =
             ":19: ui.host: is the host of the publicUrl of repository \"npm\"; the UI needs one of its own";
+    /** The start of the file with one more repository, on six lines, before {@code npm}. */
+    private static final String FIRST_REPOSITORY = """
+            repositories:
+              first:
+                format: npm
+                publicUrl: https://first.example.org/
+                access: [anonymous]
+                upstreams:
+                  - url: https://first.example.net/
+            """;
     private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private static final Map<String, String> ENVIRONMENT =
@@ -369,6 +380,9 @@ class ConfigLoaderTest {
                 arguments(withUi(UI_HOST, "npm.example.org:8443"), TAKEN_UI_HOST),
                 arguments(withUi(UI_HOST, "npm.example.org").replace(PUBLIC_URL, "https://npm.example.org:8443/"),
                         TAKEN_UI_HOST),
+                // Of the second repository
+                arguments(withUi(UI_HOST, "npm.example.org").replace("repositories:\n", FIRST_REPOSITORY),
+                        TAKEN_UI_HOST.replace(":19:", ":25:")),
 
                 // Access
                 arguments(with(ACCESS, ""), ":2: repositories.npm: missing key \"access\""),
@@ -397,7 +411,7 @@ class ConfigLoaderTest {
             "'[2001:DB8::1]:443'",    [2001:db8::1]
             """)
     void readsTheUi(final String written, final String stored) throws IOException {
-        assertEquals(Optional.of(new Ui(stored, new Digest(DigestAlgorithm.SHA256, HASH))),
+        assertEquals(Optional.of(new Ui(URI.create("https://" + stored), new Digest(DigestAlgorithm.SHA256, HASH))),
                 this.load(withUi(UI_HOST, written)).ui());
     }
 
@@ -837,7 +851,10 @@ class ConfigLoaderTest {
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
-        assertEquals(Optional.of(new Ui(UI_HOST, new Digest(DigestAlgorithm.SHA256, "0".repeat(64)))), config.ui());
+        assertEquals(
+                Optional.of(
+                        new Ui(URI.create("https://" + UI_HOST), new Digest(DigestAlgorithm.SHA256, "0".repeat(64)))),
+                config.ui());
         assertEquals(
                 List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous",
                         "anonymous", "ci"),

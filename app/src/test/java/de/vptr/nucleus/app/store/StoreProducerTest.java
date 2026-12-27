@@ -72,13 +72,6 @@ class StoreProducerTest {
     @Inject
     DataSource dataSource;
 
-    /** The application's own, and what its opening removed. */
-    @Inject
-    BlobStore started;
-
-    @Inject
-    Recovered recovered;
-
     @TempDir
     private Path root;
 
@@ -104,7 +97,7 @@ class StoreProducerTest {
             assertEquals(List.of(), log.entries());
 
             final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
-            this.open(MIB);
+            assertEquals(new Recovered(1, 0, 0), this.producer.recovered(this.open(MIB)));
             assertFalse(Files.exists(leftover));
             assertEquals(List.of("INFO" + REMOVED.formatted(1, 0, 0)), log.entries());
 
@@ -115,11 +108,6 @@ class StoreProducerTest {
             this.open(MIB);
             assertEquals(List.of("WARN" + REMOVED.formatted(0, 0, 1)), log.entries());
         }
-    }
-
-    @Test
-    void whatRecoveryRemovedCanBeInjected() {
-        assertEquals(this.started.recovered(), this.recovered);
     }
 
     @Test

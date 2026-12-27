@@ -45,7 +45,7 @@ public class RepositoryEndpoint {
     private final FillResponder responder;
     private final UiPages ui;
 
-    /** Serves the repositories of the configuration. */
+    /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
             final NvdRepositories nvdRepositories, final FillResponder responder, final UiPages ui) {

@@ -119,8 +119,9 @@ public final class Mirrors implements Closeable {
                 this.answeredAt = Optional.of(this.clock.instant());
                 return answer;
             } catch (final IOException e) {
+                // A link from a document can name a host of any length.
                 this.lastFailure = Optional.of(new MirrorHealth.Failure(this.clock.instant(),
-                        Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName())));
+                        "%.500s".formatted(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()))));
                 throw e;
             }
         }

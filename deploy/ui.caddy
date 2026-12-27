@@ -7,7 +7,8 @@
 		{$UI_USER} {$UI_PASSWORD_HASH}
 	}
 	reverse_proxy nucleus-front:8080 {
-		# Tells nucleus that the login above was passed. It replaces what a client sent.
+		# Tells nucleus that the login above was passed. It replaces what a client sent. With the
+		# global option debug, Caddy logs it: replace the proof afterwards.
 		header_up Nucleus-UI-Proof {$UI_PROOF}
 		# The password of that login is no business of nucleus.
 		header_up -Authorization
