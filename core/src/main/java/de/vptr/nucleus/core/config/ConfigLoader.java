@@ -57,7 +57,8 @@ public final class ConfigLoader {
         final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
-        root.get("repositories").mapping().forEach((name, node) -> {
+        final var nodes = root.get("repositories").mapping();
+        nodes.forEach((name, node) -> {
             final var repository = repository(name, node, tokenNames, environment);
             final var owner = owners.putIfAbsent(repository.publicUrl(), name);
             if (owner != null) {
@@ -65,6 +66,7 @@ public final class ConfigLoader {
             }
             repositories.add(repository);
         });
+        RegistryPaths.check(repositories, nodes);
         return new NucleusConfig(repositories, tokens, store(root.get("store")),
                 DeniedContent.digests(root.find("deniedDigests")), root.find("ui").map(node -> ui(node, repositories)));
     }

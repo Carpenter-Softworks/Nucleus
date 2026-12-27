@@ -1,0 +1,187 @@
+package de.vptr.nucleus.core.oci;
+
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.BLOB;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.BY_DIGEST;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.CONTENT;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.DOCUMENT;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.TAG;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.blob;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.manifest;
+import static de.vptr.nucleus.core.oci.OciRepositoryTest.repository;
+import static de.vptr.nucleus.core.upstream.TestUpstream.file;
+import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.UntrustedContentException;
+import de.vptr.nucleus.core.fill.CacheFills;
+import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.TestFills;
+import de.vptr.nucleus.core.store.InMemoryCacheIndex;
+import de.vptr.nucleus.core.upstream.TestUpstream;
+
+/** What becomes of the files of an OCI repository in the store. */
+@Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class OciFillTest {
+
+    /** At most 64 KiB, and above it, where readers get the content while it arrives. */
+    private static final int SMALL = 100;
+    private static final int LARGE = 200 * 1024;
+
+    private static String content(final CacheFills fills, final OciRepository repository, final OciFile file)
+            throws IOException {
+        return TestFills.content(fills, repository.resource(file), repository.source(file));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { SMALL, LARGE })
+    void publishesBlobThatHasTheDigestOfItsPath(final int length, @TempDir final Path root) throws Exception {
+        final var fills = TestFills.open(root);
+        final var content = "x".repeat(length);
+        final var sha512 = new OciFile.Blob("app", Digest.ofBytes(DigestAlgorithm.SHA512,
+                DigestAlgorithm.SHA512.newMessageDigest().digest(content.getBytes(StandardCharsets.US_ASCII))));
+        final var sha256 = blob(content);
+        try (var server = serving(Map.of("/v2/" + sha256.path(), file(content), "/v2/" + sha512.path(), file(content)));
+                var repository = repository(LARGE, server.mirrors())) {
+            for (final var blob : List.of(sha256, sha512, sha256, sha512)) {
+                assertEquals(content, content(fills, repository, blob));
+            }
+
+            assertEquals(2, server.requests().size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { SMALL, LARGE })
+    void refusesBlobWithAnotherDigest(final int length, @TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var asked = blob("x".repeat(length));
+        try (var server = serving(Map.of("/v2/" + asked.path(), file("y".repeat(length))));
+                var repository = repository(LARGE, server.mirrors())) {
+            final var failure = assertThrows(IOException.class, () -> content(fills, repository, asked));
+
+            assertInstanceOf(UntrustedContentException.class,
+                    failure instanceof FillException ? failure.getCause() : failure);
+            assertEquals(Map.of(), index.contents(Optional.empty()));
+        }
+    }
+
+    @Test
+    void publishesManifestByDigestOnceAndRefusesAnotherOne(@TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var wrong = manifest("{}");
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        try (var server = serving(
+                Map.of("/v2/" + BY_DIGEST.path(), file(DOCUMENT, type), "/v2/" + wrong.path(), file(DOCUMENT, type)));
+                var repository = repository(server)) {
+            final var failure = assertThrows(IOException.class, () -> content(fills, repository, wrong));
+            assertInstanceOf(UntrustedContentException.class,
+                    failure instanceof FillException ? failure.getCause() : failure);
+            assertEquals(Map.of(), index.contents(Optional.empty()));
+
+            for (var i = 0; i < 2; i++) {
+                assertEquals(DOCUMENT, content(fills, repository, BY_DIGEST));
+            }
+            assertEquals(2, server.requests().size());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 503, 404 })
+    void refreshesTagAfterItsTimeToLive(final int status, @TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        final var files = new ConcurrentHashMap<>(Map.of("/v2/" + TAG.path(), file(DOCUMENT, type)));
+        try (var server = serving(files); var repository = repository(server)) {
+            final var resource = repository.resource(TAG);
+            final var source = repository.source(TAG);
+            assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
+
+            files.put("/v2/" + TAG.path(), file("{}", type));
+            assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
+            index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
+            assertEquals("{}", TestFills.content(fills, resource, source));
+
+            files.put("/v2/" + TAG.path(), status(status));
+            index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
+            if (status == 503) {
+                assertEquals("{}", TestFills.content(fills, resource, source));
+            } else {
+                assertEquals(FillException.Reason.NOT_FOUND, TestFills.refusal(fills, resource, source).reason());
+                assertEquals(Map.of(), index.contents(Optional.empty()));
+            }
+            assertEquals(3, server.requests().size());
+        }
+    }
+
+    /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */
+    @ParameterizedTest
+    @CsvSource({ "404, 1", "503, 4" })
+    void remembersOnlyWhatTheFirstMirrorDoesNotHave(final int first, final int requests, @TempDir final Path root)
+            throws Exception {
+        final var fills = TestFills.open(root);
+        try (var server = serving(Map.of("/one/v2/" + TAG.path(), status(first)));
+                var repository = repository(1000, server.mirrors("/one/", "/two/"))) {
+            for (var i = 0; i < 2; i++) {
+                assertEquals(FillException.Reason.NOT_FOUND,
+                        TestFills.refusal(fills, repository.resource(TAG), repository.source(TAG)).reason());
+            }
+            assertEquals(requests, server.requests().size());
+        }
+    }
+
+    @Test
+    void keepsStoredTagAtTheNotFoundOfLaterMirror(@TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var file = file(DOCUMENT, "Content-Type: application/vnd.oci.image.index.v1+json");
+        final var files = new ConcurrentHashMap<>(Map.of("/one/v2/" + TAG.path(), file));
+        try (var server = serving(files); var repository = repository(1000, server.mirrors("/one/", "/two/"))) {
+            assertEquals(DOCUMENT, content(fills, repository, TAG));
+
+            files.put("/one/v2/" + TAG.path(), status(503));
+            index.age(repository.resource(TAG).key(), Duration.ofSeconds(5 * 60 + 1));
+
+            assertEquals(DOCUMENT, content(fills, repository, TAG));
+            assertEquals(3, server.requests().size());
+            assertEquals(1, index.contents(Optional.empty()).size());
+        }
+    }
+
+    /** The upstream sends the head and then nothing, so a refusal can only have come before the download. */
+    @Test
+    void refusesDeniedContentBeforeTheDownload(@TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index, BLOB.digest());
+        final var head = TestUpstream.response(200, "", "Content-Length: " + CONTENT.length());
+        try (var server = serving(Map.of("/v2/" + BLOB.path(), head)); var repository = repository(server)) {
+            final var failure = TestFills.refusal(fills, repository.resource(BLOB), repository.source(BLOB));
+
+            assertEquals(FillException.Reason.DENIED, failure.reason());
+            assertEquals(Map.of(), index.contents(Optional.empty()));
+        }
+    }
+}

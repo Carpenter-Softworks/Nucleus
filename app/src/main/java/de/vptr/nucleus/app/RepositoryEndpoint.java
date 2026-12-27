@@ -2,6 +2,7 @@ package de.vptr.nucleus.app;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -13,6 +14,7 @@ import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
+import de.vptr.nucleus.app.oci.OciRepositories;
 import de.vptr.nucleus.app.pypi.PypiRepositories;
 import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
@@ -25,9 +27,13 @@ import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven, npm, NVD and PyPI repositories, which the {@code Host} header and the path name;
- * other formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is computed
- * from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
+ * Serves the content of the Maven, npm, NVD, PyPI and OCI repositories, which the {@code Host} header and the path
+ * name; other formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is
+ * computed from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
+ *
+ * <p>
+ * On a host with an OCI repository, {@code /v2/} is answered to everyone, as a registry does that needs no login. That
+ * answer names no repository and therefore asks no {@link AccessCheck}.
  *
  * <p>
  * It is also the one endpoint of the web UI: a request for the UI's host goes to {@link UiPages} before any repository
@@ -44,6 +50,7 @@ public class RepositoryEndpoint {
     private final MavenRepositories mavenRepositories;
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
+    private final OciRepositories ociRepositories;
     private final PypiRepositories pypiRepositories;
     private final FillResponder responder;
     private final UiPages ui;
@@ -52,12 +59,13 @@ public class RepositoryEndpoint {
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
             final NvdRepositories nvdRepositories, final PypiRepositories pypiRepositories,
-            final FillResponder responder, final UiPages ui) {
+            final OciRepositories ociRepositories, final FillResponder responder, final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
+        this.ociRepositories = ociRepositories;
         this.pypiRepositories = pypiRepositories;
         this.responder = responder;
         this.ui = ui;
@@ -66,7 +74,8 @@ public class RepositoryEndpoint {
     /**
      * Sends the file, or the checksum that it stands for, or an empty 404 if the request names none that nucleus
      * serves. A request that may not read the repository it names is refused before the file is looked at. A request
-     * for the UI's host gets what {@link UiPages} answers.
+     * for the UI's host gets what {@link UiPages} answers. The {@code /v2/} of a host with an OCI repository names no
+     * file, see above.
      */
     // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET
@@ -76,12 +85,17 @@ public class RepositoryEndpoint {
         final var path = PathFilter.path(context);
         // Not host(), which would let a client with a made-up address choose whose share it uses.
         final var address = Objects.requireNonNullElse(context.request().remoteAddress().hostAddress(), "unknown");
-        final var host = headers.getRequestHeader(HttpHeaders.HOST);
-        if (this.config.isUi(host)) {
+        final var hosts = headers.getRequestHeader(HttpHeaders.HOST);
+        if (this.config.isUi(hosts)) {
             this.ui.answer(context, headers, path, address);
             return;
         }
-        this.config.find(host, path).ifPresentOrElse(
+        if ("/v2/".equals(path) && !this.config.ociOn(hosts).isEmpty()) {
+            context.response().putHeader("Docker-Distribution-API-Version", "registry/2.0");
+            FillResponder.answer(context, Status.OK, Optional.of("{}"));
+            return;
+        }
+        this.config.find(hosts, path).ifPresentOrElse(
                 repository -> this.access.check(context, headers, repository, address)
                         .ifPresent(grant -> this.send(headers, context, grant, repository, path)),
                 () -> FillResponder.refuse(context, Status.NOT_FOUND));
@@ -89,7 +103,7 @@ public class RepositoryEndpoint {
 
     private void send(final HttpHeaders headers, final RoutingContext context, final Grant grant,
             final Repository repository, final String path) {
-        final var below = path.substring(repository.publicUrl().getRawPath().length());
+        final var below = path.substring(repository.requestPath().length());
         // A later format is added here. A repository of a served format is among those of its format.
         switch (repository.format()) {
             case MAVEN -> {
@@ -110,6 +124,7 @@ public class RepositoryEndpoint {
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
             }
             case NVD -> this.nvdRepositories.send(context, grant, repository.name(), below);
+            case OCI -> this.ociRepositories.send(context, grant, repository.name(), below);
             case PYPI -> {
                 final var pypi = this.pypiRepositories.get(repository.name());
                 PypiFile.of(below, accept(headers)).ifPresentOrElse(

@@ -7,8 +7,10 @@ nucleus works behind any TLS proxy that does what the top of
 [A proxy of your own](#a-proxy-of-your-own).
 
 nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
-PyPI projects and NVD's data feeds ([Status](../README.md#status)). No image is
-published: you build it yourself.
+PyPI projects, NVD's data feeds and, from registries that serve them without a
+token, [container images](operations.md#container-images) by tag and digest,
+with no container client tried yet ([Status](../README.md#status)). No image of
+nucleus is published: you build it yourself.
 
 ## Requirements
 
@@ -194,9 +196,9 @@ ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$
 
 1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches nucleus, which
    refuses a wrong port. A 404 here is Traefik's own.
-2. `ask` prints `2 404`, or `2 401` if the repository needs a token and its
-   `publicUrl` has no path: nucleus accepts a configured host. From outside your
-   network it prints `2 403`.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
+   repository and its `publicUrl` has no path: nucleus accepts a configured
+   host. From outside your network it prints `2 403`.
 3. After `ask -H 'X-Forwarded-For: 203.0.113.7'`, the last line of
    `docker compose logs nucleus` has the address of the machine that asked, not
    the forged one and not Traefik's.
@@ -372,8 +374,9 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 1. `docker compose ps`: all three run, nucleus and postgres are healthy, and
    only the proxy publishes a port (`->`), on no address in `[ ]`. The start
    succeeded, and the port is open on IPv4 only.
-2. `ask` prints `2 404`, or `2 401` if the repository needs a token and its
-   `publicUrl` has no path: TLS works and nucleus accepts a configured host.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
+   repository and its `publicUrl` has no path: TLS works and nucleus accepts a
+   configured host.
 3. `ask -H 'Host: unknown.example.org'` prints `2 421`: the proxy passes unknown
    hosts on and nucleus refuses them.
 4. A wrong port, with headers that would make nucleus ignore it:

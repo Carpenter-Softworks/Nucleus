@@ -107,13 +107,13 @@ you change the configuration.
   no such files: the digest is in the package's document, under `dist` of the
   version, or on the project's page, under `hashes` of the file and, for its
   metadata, under `core-metadata`, or `dist-info-metadata` where that is
-  missing. If one of them does not match there either, the published checksum is
-  wrong, and no setting admits the file. Otherwise the copy of a mirror is
-  damaged or replaced: tell its operator. The line names the first mirror, also
-  where one of the others sent the file; only for an NVD feed does the reason
-  start with the mirror that sent it. For a `maven-metadata.xml` it can also
-  mean that the upstream was just replacing the file and its checksum: a later
-  request then works.
+  missing. That of a container image is in the path. If one of them does not
+  match there either, the published checksum is wrong, and no setting admits the
+  file. Otherwise the copy of a mirror is damaged or replaced: tell its
+  operator. The line names the first mirror, also where one of the others sent
+  the file; only for an NVD feed does the reason start with the mirror that sent
+  it. For a `maven-metadata.xml` it can also mean that the upstream was just
+  replacing the file and its checksum: a later request then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -146,9 +146,11 @@ you change the configuration.
   content" if the answer is empty, starts with another JSON value than an
   object, such as an array, or has a second value after the object. For PyPI it
   also does if the answer is not sent as that type, as a web page is not, or if
-  its `files` is no list of objects. For the metadata of all three formats,
-  clients get a stored copy instead of the 502 where
-  [the answer takes longer than five seconds](#when-an-upstream-fails). No
+  its `files` is no list of objects. For a container image it is a manifest,
+  refused for the same reasons as npm's documents and with the same exceptions,
+  and the line names the mirror's host. For the metadata of Maven, npm and PyPI
+  and for the tag of an image, clients get a stored copy instead of the 502
+  where [the answer takes longer than five seconds](#when-an-upstream-fails). No
   setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
@@ -157,11 +159,10 @@ you change the configuration.
   it. If a login expired, renew it in the configuration. nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
   and a copy that is kept logs this line up to once a minute. Release files,
-  timestamped snapshot files, npm tarballs and PyPI files that are stored are
-  not asked for again, so they are still served until you
-  [deny them](#denying-a-package-or-a-file). A
-  stored NVD feed is not asked for again under its date either, and is served
-  for as long as its `.meta` is.
+  timestamped snapshot files, npm tarballs, PyPI files and images by digest that
+  are stored are not asked for again, so they are still served until you [deny
+  them](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
+  under its date either, and is served for as long as its `.meta` is.
 
 nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
@@ -205,6 +206,15 @@ Clients then get a 403.
   mistyped name with such an ending is accepted and covers nothing: copy it from
   the project's page. The pages are stored as `zope-interface/-/json` and
   `zope-interface/-/html`; deny the project, not one of them.
+- **In an OCI repository, deny an image or a tag by its path:**
+  `example-org/example-image` (the image and every image below that name) or
+  `example-org/example-image/manifests/1.4.2` (one tag). Leave out `v2` and the
+  path of `publicUrl`. To check a rule with `curl -I`, ask for the URL with
+  both, such as
+  `https://oci.example.org/v2/quay.io/example-org/example-image/manifests/1.4.2`.
+  A digest has a path too, `<image>/manifests/sha256:<hex>` or
+  `<image>/blobs/sha256:<hex>`, but a rule for it leaves the same content open
+  under tags and other names: use `deniedDigests`.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -225,15 +235,17 @@ Clients then get a 403.
   `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
   image can still be had by its digest and its other tags. Denying an index does
   not deny the images it lists: deny their digests too, or the image's whole
-  name by its path.
+  name by its path. The layers of a denied image can still be had, also as part
+  of another image: deny the digest of the layer that holds the malicious
+  content as well.
 
 The paths are those in the log, which are not always those of the URLs. This
-finds the path and the digest of what nucleus has stored, and of release files
-and timestamped snapshot files that it once had, but not a digest that was
-replaced as under
-[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
-that one is in the column `note` of `first_use`. Save it as `find.sql` and run
-it with `psql -X -f find.sql`:
+finds the path and the digest of what nucleus has stored, and of content that
+never changes, such as release files, timestamped snapshot files and images by
+digest, that it once had, but not a digest that was replaced as under [Accepting
+changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate): that one
+is in the column `note` of `first_use`. Save it as `find.sql` and run it with
+`psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -288,8 +300,8 @@ A rule does not reach
 
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
-  mirror can go on to the registry itself once nucleus refuses: check their
-  configuration;
+  mirror can go on to the registry itself once nucleus refuses: see
+  [Keeping a denied image out](#keeping-a-denied-image-out);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
@@ -363,9 +375,10 @@ can be the mirror's invention: its `maven-metadata.xml` could list versions
 and snapshot builds that were never published, and version ranges and
 snapshots pick those. Accept nothing for such a path.
 
-NVD's feeds are not in this list, since their first use is not recorded. For
-them the `DELETE` is all there is to do in nucleus; what a client imported in
-the meantime stays with it until it loads the feeds anew.
+NVD's feeds and the tags of images are not in this list, since their first use
+is not recorded. For them the `DELETE` is all there is to do in nucleus; what a
+client took in the meantime stays with it until it loads the feeds or pulls the
+tag anew.
 
 ## Tokens for clients
 
@@ -661,13 +674,110 @@ AND (path LIKE '%/-/json' OR path LIKE '%/-/html');
 Files stay. A `uv.lock` that was written through the old `publicUrl` still names
 it.
 
+## Container images
+
+An image is named by `publicUrl` without `https://`, followed by its name at the
+registry: `oci.example.org/library/alpine:3` for the repository at the root of
+the host, `oci.example.org/ghcr.io/owner/image:1.0` for one under `ghcr.io/`.
+Write `library/` out: nucleus passes the name on as it comes, and Docker Hub
+does not know `alpine` alone.
+
+nucleus serves manifests, by tag and by digest, and blobs:
+
+- **No list of tags, no catalogue, no push and no referrers API**
+  ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)).
+  Signatures that are attached as the tag `sha256-<hex>` are served like any
+  tag.
+- **Some manifests are refused** with a 502, and the log line names the reason:
+  one that names external URLs for its content (`A member "urls"`), one that
+  carries other content inside itself (`A member "data" other than "e30="`), one
+  of the old schema 1 (`not the media type of a manifest`), one that is not one
+  JSON object that nucleus can read ([a security
+  event](#security-events-from-fetching) in most cases), and one [above 1
+  MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
+  two name or carry past nucleus, its deny rules and its log. Embedded content
+  is refused also where it is harmless, unless it is `e30=`, the empty object
+  `{}`, and no setting lets it through.
+
+**Only a registry that serves the image without a token works now.** On
+2026-12-27, `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did that for
+public images. Docker Hub, `ghcr.io` and `public.ecr.aws` asked for a token
+first, which nucleus does not fetch yet
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)), so requests
+to them end in a 502 with "status 401" in the log. A login in `credentials` is
+sent as Basic only, and no valid one was tried. Leave it out for public images
+at `quay.io`: on that day it answered a made-up one with a 401 also for an image
+that it serves without any.
+
+- **Download hosts.** On that day `mcr.microsoft.com` sent blobs to a host of
+  the region (`westeurope.data.mcr.microsoft.com`), and `registry.k8s.io` sent
+  manifests and blobs to other hosts. List them in `allowedHosts`; the log names
+  a host that was refused. The hosts of `quay.io` are known to nucleus.
+- **An image that `quay.io` does not have** gets a 401 there, and so a 502 here,
+  as measured on that day. An image that is withdrawn there therefore does not
+  count as [removed](#security-events-from-fetching): stored tags stay, and can
+  stand in while the registry is down. [Deny](#denying-a-package-or-a-file) the
+  image to stop that.
+- **An upstream below a path.** nucleus asks for `<url>v2/<name>`, so `url`
+  cannot name a path that follows the registry's own `/v2/`, such as a project
+  in Harbor or the prefix of another nucleus. Clients write it as part of the
+  image name.
+- **A repository that needs a [token](#tokens-for-clients)** takes it as the
+  password of a login, with any user name. For now `/v2/` answers 200 to
+  everyone, also to a wrong login. Clients are understood to decide by it
+  whether to send one, so some may not, and a login command can succeed with a
+  wrong token: not tried. Until that is settled, expect only an `anonymous`
+  repository to work.
+- **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
+  is over, 10 minutes by default, and an image by digest not while it is stored.
+  Docker Hub counts each such download of a manifest as a pull, also when
+  nothing changed, while a client's own check of a tag, a HEAD, is free there:
+  measured on 2026-12-27 for a client without a login, with a limit of 100 an
+  hour. So a tag in steady use costs six pulls an hour at the default, and one
+  at `ttl: 1 hour`, which the [example](nucleus.example.yaml) sets for Docker
+  Hub at the price of a tag that can be an hour old. A refresh that would cost
+  none is [#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79).
+- **Large layers need a large quota,** since
+  [one file may take a 17th of it](#when-a-file-is-larger-than-allowed): a layer
+  of 5 GiB needs a quota of 85 GiB or more.
+
+### Keeping a denied image out
+
+After a refusal, a client that is set up with nucleus as a mirror can go on to
+the registry itself. These set-ups are taken from the clients' own documentation
+and, for containerd, its source. No client was run against nucleus yet.
+
+- **Every client: name images by nucleus's host,** as above. The client then has
+  nothing to go on to. Not tried.
+- **docker:**
+  [`registry-mirrors`](https://docs.docker.com/docker-hub/image-library/mirror/)
+  covers Docker Hub only, which nucleus cannot fetch from yet, and the page does
+  not say what follows a refusal. Do not rely on it to keep an image out. Not
+  tried.
+- **containerd:** make nucleus the `server` in
+  [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
+  not a `host`, after which the registry itself is used. For a repository under
+  a path, write `server = "https://oci.example.org/v2/quay.io"` and
+  `override_path = true`: containerd otherwise puts `/v2` after the path. Not
+  tried.
+- **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
+  [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
+  such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do
+  not use `[[registry.mirror]]`, after which the registry itself is tried last.
+  Not tried.
+
+As a second line, let a firewall allow only nucleus to reach the registries and
+their download hosts. That also holds for a client that somebody set up
+differently.
+
 ## When an upstream fails
 
-Stored release files, snapshot files with a timestamp, npm tarballs and PyPI
-files need no upstream. Content that can change, such as a `maven-metadata.xml`,
-the page of a PyPI project, an index, a tag or the `.meta` of an NVD feed, is
-asked for again once its `ttl` is over. For as long as `maxStale` allows,
-clients get the copy that nucleus has if
+Stored content that never changes, such as a release file, a snapshot file with
+a timestamp, an npm tarball, a PyPI file or the layer of an image, needs no
+upstream. Content that can change, such as a `maven-metadata.xml`, the page of a
+PyPI project, an index, a tag or the `.meta` of an NVD feed, is asked for again
+once its `ttl` is over. For as long as `maxStale` allows, clients get the copy
+that nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
@@ -702,10 +812,11 @@ it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
 database's clock and that of nucleus have to agree.
 
-A `maven-metadata.xml` or a PyPI page that a later mirror sends replaces the
-copy, even if it is older. nucleus then logs a WARN line that starts with "Later
-mirror answered" and names the mirror's host: the first time for a repository
-and host, and after that at most once an hour, so not for every document.
+A `maven-metadata.xml`, a PyPI page or a tag of an image that a later mirror
+sends replaces the copy, even if it is older. nucleus then logs a WARN line that
+starts with "Later mirror answered" and names the mirror's host: the first time
+for a repository and host, and after that at most once an hour, so not for every
+document.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -1053,7 +1164,8 @@ files are still served.
 - **A 401 without a line:** no login arrived. The server in `settings.xml` needs
   the id of the mirror, and the proxy has to pass `Authorization` on. By
   default, Maven asks without a login first, so the access log always shows
-  some.
+  some. For a container image, the name may not begin with the path of the
+  `publicUrl` that you meant, so that the repository at the root answered.
 - **A 403 with a line "Refused a request":** the token works, but the
   repository's `access` does not name it. If the line is about "the UI", the
   request came without the proxy's proof: see
@@ -1096,6 +1208,13 @@ files are still served.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
+- **A 404 for a container image:** the body names the reason:
+  `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN`, or `NAME_UNKNOWN` for a path that nucleus
+  does not serve. It is empty for a HEAD, and if the path does not begin with
+  `/v2` and the path of an OCI repository's `publicUrl`.
+- **A 502 for a container image with "status 401" in the log:** the registry
+  wants a token or, at `quay.io`, does not have the image: see [Container
+  images](#container-images).
 - **A 502 for a `maven-metadata.xml` or one of its checksum files:** the log
   says why. See [Security events](#security-events-from-fetching) for a document
   that was refused or has no checksum, and
@@ -1180,8 +1299,9 @@ A refusal with "larger than allowed" has one of these causes:
   check that, and the line then names the artifact or the feed: some servers
   answer with a long web page where a file is missing. Ask the mirror for the
   path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or for the `.meta`.
-- **A `maven-metadata.xml`** has more than 1 MiB. No quota changes that either.
-  The largest one measured on Maven Central had 66 KB, for 1956 versions.
+- **A `maven-metadata.xml` or the manifest of a container image** has more than
+  1 MiB. No quota changes that either. The largest `maven-metadata.xml` measured
+  on Maven Central had 66 KB, for 1956 versions.
 
 ## One nucleus per store
 

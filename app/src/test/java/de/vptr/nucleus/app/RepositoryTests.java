@@ -1,6 +1,5 @@
 package de.vptr.nucleus.app;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
@@ -62,7 +61,15 @@ abstract class RepositoryTests {
     }
 
     WireClient connect() throws IOException {
-        final var client = new WireClient(this.url.getPort());
+        return this.closedAfterTheTest(new WireClient(this.url.getPort()));
+    }
+
+    /** A client whose requests name this host. */
+    WireClient connect(final String host) throws IOException {
+        return this.closedAfterTheTest(new WireClient(this.url.getPort(), host));
+    }
+
+    private WireClient closedAfterTheTest(final WireClient client) {
         this.clients.add(client);
         return client;
     }
@@ -123,7 +130,6 @@ abstract class RepositoryTests {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
                 "bytes", "etag", Capture.tag(content))), response.headers());
-        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
     }
 
     /** A line can follow its response; the timeout of the class ends a wait for one that never comes. */

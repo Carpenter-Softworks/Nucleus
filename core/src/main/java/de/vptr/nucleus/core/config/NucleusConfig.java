@@ -40,16 +40,22 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
 
     /**
      * The repository that a request is for: its host is the one {@code Host} value, as in {@link #acceptsHost}, and
-     * {@code path} begins with the path of its {@code publicUrl}. Of nested repositories the innermost wins.
+     * {@code path} begins with its {@link Repository#requestPath}. Of nested repositories the innermost wins.
      *
      * @param path
      *            the path in the form {@code RequestPath.canonical} gives
      */
     public Optional<Repository> find(final List<String> hostHeaders, final String path) {
+        return this.repositories.stream().filter(
+                repository -> names(hostHeaders, repository.publicUrl()) && path.startsWith(repository.requestPath()))
+                .max(Comparator.comparingInt(repository -> repository.requestPath().length()));
+    }
+
+    /** The repositories of the format {@code oci} whose host is the one {@code Host} value, as in {@link #find}. */
+    public List<Repository> ociOn(final List<String> hostHeaders) {
         return this.repositories.stream()
-                .filter(repository -> names(hostHeaders, repository.publicUrl())
-                        && path.startsWith(repository.publicUrl().getRawPath()))
-                .max(Comparator.comparingInt(repository -> repository.publicUrl().getRawPath().length()));
+                .filter(repository -> repository.format() == Format.OCI && names(hostHeaders, repository.publicUrl()))
+                .toList();
     }
 
     /**

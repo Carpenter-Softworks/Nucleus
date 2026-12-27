@@ -123,10 +123,10 @@ repositories:
     # Optional, with the defaults shown: how long content that can change, such
     # as an index or a tag, is served without asking the upstream again. For
     # Maven that is maven-metadata.xml: a new version or snapshot build is seen
-    # once it is over. Release files and snapshot files with a timestamp never
-    # change and are not asked for again while they are stored, and neither is
-    # an NVD feed under the date in its .meta. All durations are whole seconds,
-    # minutes, hours or days, of up to four digits.
+    # once it is over. Release files, snapshot files with a timestamp and images
+    # by digest never change and are not asked for again while they are stored,
+    # and neither is an NVD feed under the date in its .meta. All durations are
+    # whole seconds, minutes, hours or days, of up to four digits.
     ttl: 10 minutes
     # How much longer it may be served while a refresh fails, takes more than five
     # seconds or finds no place in nucleus. Someone who can block the upstream,
@@ -218,6 +218,10 @@ repositories:
 
   # One OCI host, one repository per upstream. Docker Hub sits at the root; the
   # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
+  # On Docker Hub, write library/ out: oci.example.org/library/alpine:3.
+  # No publicUrl on this host, of any format, may begin with /v2/.
+  # dockerhub and ghcr wait for the token flow: their registries ask for a token,
+  # which nucleus does not fetch yet. See "Container images" in operations.md.
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/
@@ -229,6 +233,9 @@ repositories:
           # Or {file: /run/secrets/dockerhub}, an absolute path. Never the
           # secret itself.
           password: {env: DOCKERHUB_TOKEN}
+    # Docker Hub counts each refresh of a tag as a pull. The price of asking only
+    # hourly: a tag can be up to an hour old.
+    ttl: 1 hour
   ghcr:
     format: oci
     publicUrl: https://oci.example.org/ghcr.io/
@@ -241,6 +248,11 @@ repositories:
     access: [anonymous]
     upstreams:
       - url: https://quay.io/
+    # Paths begin with the name at the registry, without v2 and without the path
+    # of publicUrl: here an image with all of its tags, and one tag of another.
+    deniedPaths:
+      - example-org/compromised-image
+      - example-org/example-image/manifests/1.4.2
   k8s:
     format: oci
     publicUrl: https://oci.example.org/registry.k8s.io/

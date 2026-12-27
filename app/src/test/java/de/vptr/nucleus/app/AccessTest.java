@@ -77,7 +77,7 @@ class AccessTest extends RepositoryTests {
         final var files = List.of(cached, this.upstream.publishArtifact("restricted", CONTENT), artifact(),
                 "com/example/denied/1.0/denied-1.0.jar", "com/example/a/maven-metadata.xml", "");
         this.upstream.forgetRequests();
-        final var entries = this.entries();
+        final var entries = this.cached();
         final var fields = Stream.concat(Stream.of(FORWARDED), this.login(token).stream()).toList();
         final var headers = refusal(status);
         // As for every empty answer, a HEAD gets no length.
@@ -105,7 +105,7 @@ class AccessTest extends RepositoryTests {
                                 "WARN Refused a request for restricted from 203.0.113.7: " + reason),
                 this.log.entries());
         assertEquals(List.of(), this.upstream.paths());
-        assertEquals(entries, this.entries());
+        assertEquals(entries, this.cached());
     }
 
     @ParameterizedTest
@@ -181,14 +181,6 @@ class AccessTest extends RepositoryTests {
             headers.put("www-authenticate", "Basic realm=\"nucleus\"");
         }
         return headers;
-    }
-
-    private long entries() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
-            return result.next() ? result.getLong(1) : -1;
-        }
     }
 
     static String basic(final String password) {

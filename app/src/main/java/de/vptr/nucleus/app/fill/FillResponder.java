@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 
@@ -59,6 +60,8 @@ public final class FillResponder {
             String> GUARDS = Map.of("X-Content-Type-Options", "nosniff", "Content-Security-Policy",
                     "default-src 'none'; sandbox", "Content-Disposition", "attachment", "Cross-Origin-Resource-Policy",
                     "same-origin");
+    /** For the answers to which no format adds anything. */
+    private static final Dialect PLAIN = fixed(Map.of());
 
     private final CacheFills fills;
     private final FillListener listener;
@@ -85,12 +88,12 @@ public final class FillResponder {
      * is not verified yet is always sent whole. Any other method counts as a GET, so the caller must accept none.
      *
      * <p>
-     * Where there is no content to answer for, the response is an empty refusal: a 503 if there is no place for the
-     * request or no room in the store for its content; a 403 if a deny rule names the resource's path or content, also
-     * where denied stored content could not be replaced for now; a 404 if the upstream has no such content, also where
-     * it said 410; and a 502 if there is none for another reason. A stored file that fails at its first read ends
-     * without any response, since the head of a GET goes out with the first bytes. Every body goes through a buffer;
-     * zero-copy sending is not built (#68).
+     * Where there is no content to answer for, the response is a refusal, empty unless a {@link Dialect} gives it a
+     * text: a 503 if there is no place for the request or no room in the store for its content; a 403 if a deny rule
+     * names the resource's path or content, also where denied stored content could not be replaced for now; a 404 if
+     * the upstream has no such content, also where it said 410; and a 502 if there is none for another reason. A stored
+     * file that fails at its first read ends without any response, since the head of a GET goes out with the first
+     * bytes. Every body goes through a buffer; zero-copy sending is not built (#68).
      *
      * <p>
      * The caller must not have begun the response and must leave it alone afterwards. Headers it set on the response go
@@ -130,6 +133,19 @@ public final class FillResponder {
      */
     public void send(final RoutingContext context, final Grant grant, final Resource resource,
             final ContentSource source, final Map<String, String> headers) {
+        this.send(context, grant, resource, source, fixed(headers));
+    }
+
+    /**
+     * {@link #send(RoutingContext, Grant, Resource, ContentSource, Map)} in the dialect of a format. Its
+     * {@link Dialect#headers header fields} are treated as the {@code headers} there, and a refusal has the
+     * {@link Dialect#refusal text} that it gives for the status, as {@link #answer} sends it.
+     *
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done
+     */
+    public void send(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source, final Dialect dialect) {
         final var blobRequest = this.request(context, grant, resource, source);
         final var request = context.request();
         final var response = context.response();
@@ -142,11 +158,11 @@ public final class FillResponder {
             description = reader == null ? blobRequest.describe() : reader.description();
         } catch (final IOException e) {
             this.report(resource, e);
-            refuseFailed(context, e);
+            refuseFailed(context, e, dialect);
             return;
         }
         try (reader) {
-            final var answer = begin(context, grant, head, description, headers);
+            final var answer = begin(context, grant, head, description, dialect.headers(description.sha256()));
             if (reader == null || copy(reader, answer, response)) {
                 await(response.end());
             }
@@ -181,7 +197,7 @@ public final class FillResponder {
             checksum = checksum(reader, algorithm);
         } catch (final IOException e) {
             this.report(resource, e);
-            refuseFailed(context, e);
+            refuseFailed(context, e, PLAIN);
             return;
         }
         final var description =
@@ -197,9 +213,9 @@ public final class FillResponder {
      * it. The content is read for a HEAD request too.
      *
      * <p>
-     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives,
-     * and the caller does nothing more with it. A client that leaves ends the wait, as with {@link #send}. This blocks
-     * for as long as the upstream takes, so it belongs on a virtual thread.
+     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives
+     * without a dialect, and the caller does nothing more with it. A client that leaves ends the wait, as with
+     * {@link #send}. This blocks for as long as the upstream takes, so it belongs on a virtual thread.
      *
      * @param grant
      *            as for {@link #send}
@@ -223,20 +239,48 @@ public final class FillResponder {
             return Optional.of(bytes.array());
         } catch (final IOException e) {
             this.report(resource, e);
-            refuseFailed(context, e);
+            refuseFailed(context, e, PLAIN);
             return Optional.empty();
         }
     }
 
     /**
-     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
-     * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
-     * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
+     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves: with the
+     * empty refusal that {@link #send} gives too, which no cache may store. The caller must not have begun the
+     * response. This blocks until it is over, so it must not run on the event loop.
      */
     public static void refuse(final RoutingContext context, final Status status) {
+        answer(context, status, Optional.empty());
+    }
+
+    /**
+     * Answers with this status and, if there is one, with this JSON text that nucleus made itself, as
+     * {@code application/json}; no cache may store either. A HEAD gets neither the text nor its type or length. As with
+     * {@link #refuse}, the caller must not have begun the response, and this must not run on the event loop.
+     */
+    public static void answer(final RoutingContext context, final Status status, final Optional<String> json) {
         final var response = context.response();
         removeReserved(response);
-        await(response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode()).end());
+        response.putHeader(HttpHeaders.CACHE_CONTROL, NO_STORE).setStatusCode(status.getStatusCode());
+        final var body = HttpMethod.HEAD.equals(context.request().method()) ? Optional.<String>empty() : json;
+        body.ifPresent(text -> response.putHeader(HttpHeaders.CONTENT_TYPE, "application/json"));
+        // Vert.x sends a text as UTF-8 and declares its length.
+        await(body.map(response::end).orElseGet(response::end));
+    }
+
+    /** The same fields whatever the digest, and no text for a refusal. */
+    private static Dialect fixed(final Map<String, String> headers) {
+        return new Dialect() {
+            @Override
+            public Map<String, String> headers(final Optional<Digest> sha256) {
+                return Collections.unmodifiableMap(headers);
+            }
+
+            @Override
+            public Optional<String> refusal(final Status status) {
+                return Optional.empty();
+            }
+        };
     }
 
     private static String client(final Grant grant, final Resource resource) {
@@ -341,17 +385,18 @@ public final class FillResponder {
         }
     }
 
-    private static void refuseFailed(final RoutingContext context, final IOException failure) {
+    private static void refuseFailed(final RoutingContext context, final IOException failure, final Dialect dialect) {
         final var reason = failure instanceof final FillException refusal ? refusal.reason() : Reason.FAILED;
         if (reason == Reason.BUSY) {
             context.response().putHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
-        refuse(context, switch (reason) {
+        final var status = switch (reason) {
             case BUSY -> Status.SERVICE_UNAVAILABLE;
             case NOT_FOUND -> Status.NOT_FOUND;
             case DENIED -> Status.FORBIDDEN;
             case FAILED -> Status.BAD_GATEWAY;
-        });
+        };
+        answer(context, status, dialect.refusal(status));
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */

@@ -29,9 +29,8 @@ class NucleusConfigTest {
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "ab".repeat(32));
-    private static final NucleusConfig CONFIG = new NucleusConfig(
-            List.of(repository("https://npm.example.org/"), repository("https://oci.example.org:8443/ghcr.io/")),
-            List.of(), STORE, Set.of(), Optional.empty());
+    private static final NucleusConfig CONFIG = config(repository(Format.NPM, "https://npm.example.org/"),
+            repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/"));
 
     @ParameterizedTest
     @CsvSource({ "npm.example.org, true", "NPM.Example.ORG, true", "npm.example.org:443, true",
@@ -90,16 +89,63 @@ class NucleusConfigTest {
             "npm.example.org, /ab/c, https://npm.example.org/", "npm.example.org, /a/, https://npm.example.org/a/",
             "npm.example.org, /a/c, https://npm.example.org/a/",
             "npm.example.org, /a/b/c, https://npm.example.org/a/b/",
-            "oci.example.org:8443, /ghcr.io/x, https://oci.example.org:8443/ghcr.io/", "oci.example.org:8443, /x, ",
-            "oci.example.org:8443, /ghcr.io, ", "oci.example.org, /ghcr.io/x, ", "evil.example.com, /, ", "'', /, " })
+            "oci.example.org:8443, /v2/ghcr.io/x, https://oci.example.org:8443/ghcr.io/",
+            "oci.example.org:8443, /ghcr.io/x, ", "oci.example.org:8443, /v2/x, ",
+            "oci.example.org:8443, /v2/ghcr.io, ", "oci.example.org, /v2/ghcr.io/x, ", "evil.example.com, /, ",
+            "'', /, " })
     void findsRepositoryWithLongestPath(final String host, final String path, final String publicUrl) {
-        final var config = new NucleusConfig(
-                List.of(repository("https://npm.example.org/a/"), repository("https://npm.example.org/"),
-                        repository("https://npm.example.org/a/b/"),
-                        repository("https://oci.example.org:8443/ghcr.io/")),
-                List.of(), STORE, Set.of(), Optional.empty());
+        final var config = config(repository(Format.NPM, "https://npm.example.org/a/"),
+                repository(Format.NPM, "https://npm.example.org/"),
+                repository(Format.NPM, "https://npm.example.org/a/b/"),
+                repository(Format.OCI, "https://oci.example.org:8443/ghcr.io/"));
         assertEquals(Optional.ofNullable(publicUrl),
                 config.find(List.of(host), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/v2/library/alpine/manifests/3, https://oci.example.org/", "/v2/, https://oci.example.org/",
+            "/v2/ghcr.io/x, https://oci.example.org/ghcr.io/",
+            "/v2/ghcr.io/nested/x, https://oci.example.org/ghcr.io/nested/",
+            "/v2/ghcr.io/nestedx, https://oci.example.org/ghcr.io/", "/ghcr.io/x, ", "/, ", "/v2, " })
+    void findsOciRepositoryBelowV2(final String path, final String publicUrl) {
+        final var config = config(repository(Format.OCI, "https://oci.example.org/ghcr.io/"),
+                repository(Format.OCI, "https://oci.example.org/"),
+                repository(Format.OCI, "https://oci.example.org/ghcr.io/nested/"));
+        assertEquals(Optional.ofNullable(publicUrl),
+                config.find(List.of("oci.example.org"), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/v2/ghcr.io/x, https://example.org/ghcr.io/", "/v2/x, https://example.org/",
+            "/ghcr.io/x, https://example.org/" })
+    void leavesWhatIsNotBelowAnOciRepositoryToTheOthers(final String path, final String publicUrl) {
+        final var config = config(repository(Format.MAVEN, "https://example.org/"),
+                repository(Format.OCI, "https://example.org/ghcr.io/"));
+        assertEquals(Optional.of(publicUrl),
+                config.find(List.of("example.org"), path).map(repository -> repository.publicUrl().toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "oci.example.org, 2", "OCI.Example.ORG:443, 2", "oci.example.org:8443, 1", "oci.example.org., 0",
+            "npm.example.org, 0", "evil.example.com, 0" })
+    void findsTheOciRepositoriesOfOneHost(final String host, final int count) {
+        final var root = repository(Format.OCI, "https://oci.example.org/");
+        final var nested = repository(Format.OCI, "https://oci.example.org/ghcr.io/");
+        final var other = repository(Format.OCI, "https://oci.example.org:8443/");
+        final var config = config(root, repository(Format.NPM, "https://oci.example.org/npm/"), nested, other,
+                repository(Format.NPM, "https://npm.example.org/"));
+        final var expected = switch (count) {
+            case 2 -> List.of(root, nested);
+            case 1 -> List.of(other);
+            default -> List.<Repository>of();
+        };
+        assertEquals(expected, config.ociOn(List.of(host)));
+    }
+
+    @Test
+    void findsNoOciRepositoryForMissingAndRepeatedHost() {
+        assertEquals(List.of(), CONFIG.ociOn(List.of()));
+        assertEquals(List.of(), CONFIG.ociOn(List.of("oci.example.org:8443", "oci.example.org:8443")));
     }
 
     @Test
@@ -168,13 +214,17 @@ class NucleusConfigTest {
         assertEquals(List.of(), upstream.authorities());
     }
 
+    private static NucleusConfig config(final Repository... repositories) {
+        return new NucleusConfig(List.of(repositories), List.of(), STORE, Set.of(), Optional.empty());
+    }
+
     private static NucleusConfig withUi(final String host) {
         return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Set.of(),
                 Optional.of(new Ui(URI.create("https://" + host), DENIED)));
     }
 
-    private static Repository repository(final String publicUrl) {
-        return new Repository("name", Format.OCI, URI.create(publicUrl), Set.of(Repository.ANONYMOUS),
-                List.of(UPSTREAM), Optional.empty(), FRESHNESS, Set.of());
+    private static Repository repository(final Format format, final String publicUrl) {
+        return new Repository("name", format, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), List.of(UPSTREAM),
+                Optional.empty(), FRESHNESS, Set.of());
     }
 }

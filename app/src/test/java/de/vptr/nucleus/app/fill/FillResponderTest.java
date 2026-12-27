@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +42,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response.Status;
@@ -650,6 +652,102 @@ class FillResponderTest {
             assertArrayEquals(LARGE, whole.body().getBytes(StandardCharsets.ISO_8859_1));
         }
         this.assertLogged(1);
+    }
+
+    @Test
+    void dialectGetsTheDigestOfStoredContent() throws Exception {
+        final var path = this.serve(this.fills, resource(), new PausedUpstream(SMALL).resume(), digestDialect());
+        final var digest = Map.of("docker-content-digest", Digest.sha256Of(SMALL).toString());
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertVerified(SMALL, digest);
+            this.awaitHandled();
+            client.request("GET", path, "Range: bytes=10-19");
+            final var part = client.response();
+            assertEquals("HTTP/1.1 206 Partial Content", part.status());
+            assertEquals(digest.get("docker-content-digest"), part.headers().get("docker-content-digest"));
+            this.awaitHandled();
+            final var unchanged = Capture.ofContent(Map.of("etag", Capture.tag(SMALL)));
+            unchanged.putAll(digest);
+            client.request("GET", path, "If-None-Match: " + Capture.tag(SMALL));
+            final var same = client.head();
+            assertEquals("HTTP/1.1 304 Not Modified", same.status());
+            assertEquals(unchanged, same.headers());
+            this.awaitHandled();
+            client.request("HEAD", path);
+            unchanged.putAll(Map.of("accept-ranges", "bytes", "content-length", Integer.toString(SMALL.length)));
+            assertEquals(unchanged, client.head().headers());
+        }
+        this.assertLogged(0);
+    }
+
+    @Test
+    void dialectGetsNoDigestOfArrivingContent() throws Exception {
+        final var upstream = new PausedUpstream(LARGE);
+        final var digests = new LinkedBlockingQueue<Optional<Digest>>();
+        final var recording = dialect(sha256 -> {
+            digests.add(sha256);
+            return sha256.map(digest -> Map.of("Docker-Content-Digest", digest.toString())).orElse(Map.of());
+        }, status -> Optional.empty());
+        try (var client = this.connect()) {
+            client.get(this.serve(this.fills, resource(), upstream, recording));
+            client.head().assertArriving(LARGE, Map.of());
+            upstream.resume();
+            client.rest();
+        }
+        assertEquals(Optional.empty(), digests.take());
+        this.assertLogged(0);
+    }
+
+    @Test
+    void refusalHasTheTextOfTheDialect() throws Exception {
+        // Not ASCII, so that bytes and characters differ in number.
+        final var texts = dialect(sha256 -> Map.of(), status -> Optional
+                .of("{\"status\":\"é " + status.getStatusCode() + "\"}").filter(text -> status != Status.BAD_GATEWAY));
+        final var denied = resource();
+        final var denying =
+                this.denying(new DenyRules(Set.of(), Map.of(denied.key().repository(), Set.of(denied.key().path()))));
+        final var forbidden = this.serve(denying, denied, new PausedUpstream(SMALL).resume(), texts);
+        final var missing = this.serve(this.fills, resource(), () -> {
+            throw FillException.notFound("gone");
+        }, texts);
+        final var corrupt = this.serve(this.fills, resource(), Fault.CORRUPT.upstream(SMALL).resume(), texts);
+        try (var client = this.connect()) {
+            for (final var refusal : List.of(Map.entry(forbidden, "403 Forbidden"),
+                    Map.entry(missing, "404 Not Found"))) {
+                final var body = "{\"status\":\"é " + refusal.getValue().substring(0, 3) + "\"}";
+                final var bytes = body.getBytes(StandardCharsets.UTF_8);
+                final var head = "HTTP/1.1 " + refusal.getValue()
+                        + "\r\nCache-Control: no-store\r\nContent-Type: application/json\r\ncontent-length: ";
+                client.get(refusal.getKey());
+                assertEquals(head + bytes.length + Capture.BLANK_LINE + new String(bytes, StandardCharsets.ISO_8859_1),
+                        client.response().raw());
+                client.request("HEAD", refusal.getKey());
+                assertEquals("HTTP/1.1 " + refusal.getValue() + "\r\nCache-Control: no-store" + Capture.BLANK_LINE,
+                        client.head().raw());
+            }
+            // Were there a body after a HEAD, it would come before this response.
+            client.get(corrupt);
+            assertEquals(BAD_GATEWAY, client.response().raw());
+            client.request("HEAD", corrupt);
+            assertEquals(headOf(BAD_GATEWAY), client.head().raw());
+        }
+        // The denial and the corrupt content, which is fetched twice.
+        this.assertLogged(3);
+    }
+
+    @Test
+    void dialectCannotSetWhatIsNotTheCallersToSet() throws Exception {
+        final var fields = new HashMap<>(UNGUARDED);
+        fields.putAll(Map.of("etag", "\"own\"", "ACCEPT-RANGES", "none", "Content-length", "1", "content-RANGE", "x",
+                "Last-Modified", "today", "transfer-encoding", "chunked"));
+        final var path = this.serve(this.fills, resource(), new PausedUpstream(SMALL).resume(),
+                dialect(sha256 -> fields, status -> Optional.empty()));
+        try (var client = this.connect()) {
+            client.get(path);
+            client.response().assertVerified(SMALL);
+        }
+        this.assertLogged(0);
     }
 
     /** Neither an earlier filter nor the adapter wins, in whatever case it names them, and none appears twice. */
@@ -1577,6 +1675,34 @@ class FillResponderTest {
 
     private String serve(final CacheFills cache, final ContentSource upstream, final Map<String, String> headers) {
         return this.serve(cache, resource(), upstream, new FillLog(), headers);
+    }
+
+    private String serve(final CacheFills cache, final Resource resource, final ContentSource upstream,
+            final Dialect dialect) {
+        final var responder = new FillResponder(cache, new FillLog());
+        return this.handle(context -> responder.send(context, grant(resource), resource, upstream, dialect));
+    }
+
+    /** Names the digest, where there is one, and refuses without a text. */
+    private static Dialect digestDialect() {
+        return dialect(
+                sha256 -> sha256.map(digest -> Map.of("Docker-Content-Digest", digest.toString())).orElse(Map.of()),
+                status -> Optional.empty());
+    }
+
+    private static Dialect dialect(final Function<Optional<Digest>, Map<String, String>> headers,
+            final Function<Status, Optional<String>> refusal) {
+        return new Dialect() {
+            @Override
+            public Map<String, String> headers(final Optional<Digest> sha256) {
+                return headers.apply(sha256);
+            }
+
+            @Override
+            public Optional<String> refusal(final Status status) {
+                return refusal.apply(status);
+            }
+        };
     }
 
     /** Waits until the server is done with the oldest request not awaited yet. */

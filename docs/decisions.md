@@ -689,6 +689,8 @@ needs another
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 npm's package documents are exempt too, and its minimum for tarballs is fixed
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+So are the tags of OCI images
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -1046,8 +1048,9 @@ failure that takes longer than five seconds, such as a 403, a wrong digest or a
 removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
-its timeout. Stored release files and timestamped snapshot files are not asked
-for again, so a takedown does not reach them; stopping those takes a deny rule
+its timeout. Stored release files, timestamped snapshot files and images by
+digest are not asked for again, so a takedown does not reach them; stopping
+those takes a deny rule
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
 stored NVD feed is not asked for again under its date either, and is served for
 as long as its `.meta` is
@@ -1057,14 +1060,14 @@ downloads all of the content. Clients are not told that content is stale.
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
-first one is blocked. For Maven's metadata the log names that mirror's host, at
-first and then at most once an hour
+first one is blocked. For Maven's metadata and the tags of images the log names
+that mirror's host, at first and then at most once an hour
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
-A stale path on which the upstream keeps failing can win
-the one try after each pause and start the next one, which keeps the others
-stale. A clock that is set back makes copies seem younger, and those from after
-the new time count as expired, the checksum files and signatures of Maven's
-artifacts and NVD's feeds included.
+A stale path on which the upstream keeps failing can win the one try after each
+pause and start the next one, which keeps the others stale. A clock that is set
+back makes copies seem younger, and those from after the new time count as
+expired, the checksum files and signatures of Maven's artifacts and NVD's feeds
+included.
 
 A fill is charged to the client that started it
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), so one
@@ -1233,8 +1236,8 @@ were wrong, the genuine ones are then refused until the operator accepts each
 ([operations](operations.md)). Whoever reads the database can try out weak
 passwords against the hash, slowly; the log leaves the hash out. The log and the
 first-use record name the first mirror, also where another sent the file. For
-metadata, a line of its own names the host of a later mirror that sent it, at
-most once an hour (ADR-29).
+Maven's metadata and the tags of images, a line of its own names the host of a
+later mirror that sent it, at most once an hour (ADR-29).
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
@@ -2325,6 +2328,170 @@ page, and fail on a response that is cut off.
 clients against the packaged application. For this entry that was done by hand,
 with content that was whole. A wrong digest and a response that is cut off were
 tried with both against a server made for it, not through nucleus.
+
+## ADR-35: OCI images, pulled by tag and digest
+
+**Status:** Proposed
+**Date:** 2026-12-27
+
+Context: a container client asks a registry for `/v2/`, then for a manifest by
+tag or by digest, and then for what that manifest names, each by its digest
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
+fixes content; only a tag can change. Most registries answer a first request
+with a challenge for a token, and that flow is no part of this entry yet. No
+client was run against nucleus for it: what it says about clients was read or is
+understood, not tried, and the Premise names it.
+
+Decision:
+
+- **Served** are `/v2/`, manifests by tag and by digest, and blobs by digest:
+  `<name>/manifests/<tag or digest>` and `<name>/blobs/<digest>`, with names and
+  tags as the specification writes them and digests as `sha256:` or `sha512:`
+  with lower-case hex. Everything else gets a 404 without asking the upstream:
+  lists of tags, the catalogue and the referrers API.
+- **The repository's path follows `/v2/`.** The path of `publicUrl` is the start
+  of the image name, as in `oci.example.org/ghcr.io/owner/image`, so clients
+  ask below `/v2/ghcr.io/`. Repositories of other formats may share the host. A
+  `publicUrl` on top of `/v2/` on a host with an OCI repository stops the start,
+  since requests for images arrive there.
+- **The name goes to the upstream as the client sent it.** `library/` is never
+  added: on 2026-12-27 Docker Hub, asked with a token for each name, answered
+  `library/nginx` with a 200 and `nginx` with a 401.
+- **One representation.** nucleus asks for an index or an image manifest, in the
+  OCI and in the Docker form, and serves what comes, with its content type,
+  whatever the client's `Accept` names. Any other type is refused.
+- **A manifest is read whole inside the fill**, to its end and at most 1 MiB,
+  with the JSON reader of
+  [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits),
+  and is passed on byte for byte. What that reader refuses is a security event.
+  None of it is sent before it is stored, so its digest is known when the
+  response begins.
+- **A tag** is content that can change, with the repository's `ttl`, `maxStale`
+  and `whenRemoved`
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)),
+  and its entry holds the manifest. It is `UNVERIFIED`
+  ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)): what an
+  upstream sends with a body does not vouch for it
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+  While the first mirror cannot be reached, a later one decides what a tag is,
+  and the log names it. **Content by digest** is checked against the digest in
+  its path, `VERIFIED` and immutable, and records its first use
+  ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+- **`Docker-Content-Digest`** is the digest that the client asked for, or for a
+  tag the SHA-256 that nucleus computed of what it stored. The upstream's field
+  is not passed on.
+- **Refusals** of an OCI repository with 401, 403 and 404 carry the
+  specification's JSON errors. `FillResponder.send` takes the text of its own
+  refusals, and the field made from the digest, from the `Dialect` of the
+  format.
+- **A manifest that names URLs for its content** is refused: one with a member
+  `urls`, at any depth and in any case. Such a layer would be fetched from
+  elsewhere, past the cache, the deny rules
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)) and
+  the log.
+- **A manifest that embeds content** is refused too: one with a member `data`,
+  at any depth and in any case, whose value is not the string `e30=`, the Base64
+  of the empty object that artifacts without a configuration carry. By their
+  sources, containerd and crane take what a descriptor embeds there without a
+  request. An index could so carry a manifest with `urls`, or one that
+  `deniedDigests` names, and nucleus would see a string.
+- **The referrers API is not served**
+  ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
+  specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
+  instead, which is a tag like any other.
+- **`/v2/`** is for now a 200 for everyone on a host with an OCI repository. It
+  names no repository, so no access check applies to it. What it answers where a
+  repository needs a token stays open
+  ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)).
+
+Rejected:
+
+- **A tag that points to a digest**, with the manifest stored once. A tag that
+  is not stored would cost two requests instead of one, a new pointer whose
+  manifest cannot be fetched would fail where the old manifest could stand in,
+  and what it saves, the download of a manifest that did not change, a refresh
+  with a condition saves too
+  ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)).
+- **The upstream's `Docker-Content-Digest` as the check of a tag.** It arrives
+  with the body it would vouch for.
+- **A representation per `Accept`**, as for npm's metadata
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+  Two entries and two digests for one tag, for clients that nobody named. Nor a
+  404 for a client whose `Accept` leaves the stored type out: that would be
+  decided after the fill.
+- **An endpoint class of its own for `/v2/`.** It would be matched by the raw
+  path, not by the one that `PathFilter` checked.
+- **Only OCI repositories on a host with one.** Nothing needs it once the paths
+  on top of `/v2/` are refused.
+- **Passing a manifest with external URLs on**, or fetching those layers through
+  nucleus. Clients ask such a URL themselves.
+- **Decoding embedded content and checking it** like a manifest of its own, or
+  only documenting it. The first refuses fewer images, for documents within
+  documents that need limits and digest rules of their own; the second leaves a
+  way past the deny rules open that no log shows.
+- **The referrers API as content that can change.** Its answer can come in
+  pages, of which only the first would be cached. Nor an empty list: it would
+  call a signed image unsigned.
+- **Content by digest without a first use**, kept as Maven's checksum files are.
+  The digest already fixes it, but a stored blob that a digest rule names would
+  then be asked for upstream with every request, instead of being refused at
+  once.
+
+Consequences: a registry that asks for a token gives a 502 until nucleus fetches
+tokens. On 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
+served a public image to `curl` without one, and Docker Hub, `ghcr.io` and
+`public.ecr.aws` did not. `quay.io` answers 401 also for an image that it does
+not have, so clients get a 502 for it, and `whenRemoved` does not apply.
+`mcr.microsoft.com` sent the download of a blob to a host of the region, which
+an operator lists in `allowedHosts`, as the two of `registry.k8s.io` are.
+
+A client's HEAD of a tag costs the upstream nothing while the tag is fresh, and
+one GET of the manifest once it is older than `ttl`. Docker Hub counts that GET
+as a pull: on 2026-12-27, for a client without a login, a GET of a manifest took
+one of 100 an hour, and neither a HEAD nor a GET answered with a 304 took any.
+So a tag in steady use costs six pulls an hour at the default `ttl`, where the
+client's own HEAD would cost none. A longer `ttl` lowers that, which is why the
+example configuration sets an hour for Docker Hub, and a refresh with a
+condition would end it. A tag and the digest it stands for are two entries, so a
+client that asks for a tag and then for its digest makes nucleus fetch that
+manifest twice, and while the registry is down it gets a 502 for a digest that
+nobody asked for before. A manifest asked for by a digest in `deniedDigests` is
+read before it is refused, and is a 502 instead of a 403 if it would not be
+served anyway.
+
+Images of schema 1 are refused, and so is every image with a layer by URL, which
+some Windows base images are understood to have, and every image with a member
+`data` other than `e30=`. How many have one was not counted. A member named
+`urls` or `data` refuses a manifest wherever it is, also inside an annotation.
+The `mediaType` in a document is not compared with its content type; by digest,
+a wrong type stays until the entry is evicted or deleted. A manifest above 1 MiB
+is not served, though the specification expects registries to take pushes of at
+least 4 MB. A rule in `deniedPaths` for an image also covers the images whose
+names begin with it and a slash. The first-use history grows by a row for each
+name and digest, and clients choose the names: on 2026-12-27 `quay.io`,
+`mcr.microsoft.com` and `registry.k8s.io` did not answer a made-up name with a
+blob that they have, and no other registry was asked. The name follows the
+upstream's URL and `v2/` directly, so where a registry's images lie below a path
+after its own `/v2/`, clients write that path into the image name.
+
+A tag whose new manifest is refused, also one from a later mirror, gets a 502
+while the old one is still stored, as for all content that can change
+([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). A repository
+that needs a token answers a pull without one with a 401 and a Basic challenge.
+Clients are understood to ask `/v2/` first whether to send a login, and there
+nothing asks them for one yet, so some may not send it.
+
+After a refusal a client can go on to the registry itself, if it is set up with
+nucleus as a mirror: `docs/operations.md` names set-ups that are understood to
+prevent it, and a firewall as the second line. None was tried.
+
+**Premise:** docker, containerd, podman, crane and skopeo check what they get
+against the digest they asked for, treat a response that is cut off as failed,
+and accept all four media types whatever they asked for.
+**Guard:** watcher: none was run against nucleus; run each by hand before the
+README names it as supported, until
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
+gate.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 
