@@ -1939,7 +1939,8 @@ Context: whether a client treats a cut-off response as a failed download
 was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
-clients of every format. This entry settles the harness and Maven.
+clients of every format. This entry settles the harness, Maven and
+dependency-check.
 
 Decision:
 
@@ -1960,6 +1961,10 @@ Decision:
   needs no plugin, so nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
   candidate.
+- dependency-check 13.1.0 updates its database from NVD feeds that the tests
+  generate
+  ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). What it
+  imported is read from that database.
 
 Rejected:
 
@@ -1986,10 +1991,14 @@ tested below the client only: a Maven build cannot prove that two requests
 overlapped or trigger an eviction reliably, and one that is killed is only a
 closed connection. Stale responses do not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-Token challenges of an upstream wait for
+dependency-check runs with `--updateonly`, and with its version check, hosted
+suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each
+of these would go to the internet. No scan is run. It does not retry a download
+that was cut off, and a later update fetches it again. Token challenges of an
+upstream wait for
 [#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
 does not run these tests, so only CI stops a regression that they alone find.
-Nothing proposes newer Maven images, the gap that
+Nothing proposes newer Maven or dependency-check images, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28.
 

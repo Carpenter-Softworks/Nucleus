@@ -14,9 +14,6 @@ import org.testcontainers.utility.DockerImageName;
 /** One Maven version, in a container that stays up. Each build has a local repository of its own. */
 final class MavenClient {
 
-    /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
-    static final String USER = "e2e-reader";
-
     private final GenericContainer<?> container;
     private final String service;
 
@@ -43,7 +40,7 @@ final class MavenClient {
                     <username>%s</username>
                     <password>${env.NUCLEUS_TOKEN}</password>
                   </server>
-                </servers>""".formatted(USER) : "";
+                </servers>""".formatted(Nucleus.USER) : "";
         this.container.copyFileToContainer(Transferable.of("""
                 <settings>
                   <mirrors>

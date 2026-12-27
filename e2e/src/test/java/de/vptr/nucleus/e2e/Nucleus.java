@@ -1,13 +1,18 @@
 package de.vptr.nucleus.e2e;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -18,11 +23,23 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
- * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only.
+ * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
+ * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}.
  */
 final class Nucleus {
 
     static final String RESTRICTED = "restricted";
+
+    static final String NVD_RESTRICTED = "nvd-restricted";
+
+    /**
+     * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
+     * and repositories with one upstream share what is cached.
+     */
+    static final String NVD_RESTRICTED_FILES = NVD_RESTRICTED + "/";
+
+    /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
+    static final String USER = "e2e-reader";
 
     private static final String STORE = "/var/lib/nucleus";
 
@@ -59,7 +76,12 @@ final class Nucleus {
         Containers.start(this.application);
     }
 
-    /** Returns the token that reads {@link #RESTRICTED}. */
+    /** Returns the name of the NVD repository whose upstream behaves this way. */
+    static String nvd(final Behaviour behaviour) {
+        return "nvd-" + behaviour.segment();
+    }
+
+    /** Returns the token that reads {@link #RESTRICTED} and {@link #NVD_RESTRICTED}. */
     String token() {
         return this.token;
     }
@@ -67,6 +89,54 @@ final class Nucleus {
     /** Returns the output of nucleus so far, its access log included. */
     String log() {
         return this.application.getLogs();
+    }
+
+    /**
+     * Returns nucleus's log once it holds each text, or as it is after five seconds: a line can follow the response.
+     */
+    String logWith(final String... texts) throws InterruptedException {
+        final var deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        var log = this.log();
+        while (!Stream.of(texts).allMatch(log::contains) && System.nanoTime() < deadline) {
+            Thread.sleep(Duration.ofMillis(100));
+            log = this.log();
+        }
+        return log;
+    }
+
+    /**
+     * Asserts that nucleus refused a file after it had begun to answer with 200: a line that starts with the event and
+     * names the cached path, and no other status in the access log. The label names the client in a failure.
+     */
+    void assertCutOff(final String label, final String repository, final String file, final String cachedPath,
+            final String event) throws InterruptedException {
+        final var path = "path=" + cachedPath + "]";
+        final var key = "ResourceKey[repository=" + repository + ",";
+        final var request = "\"GET /" + repository + "/" + file + " HTTP/1.1\" ";
+        final var lines = this.logWith(path, request).lines().filter(line -> line.contains(file)).toList();
+        assertTrue(lines.stream().anyMatch(line -> line.contains(event) && line.contains(key) && line.contains(path)),
+                label + ": " + lines);
+        final var answers = lines.stream().filter(line -> line.contains(request)).toList();
+        assertFalse(answers.isEmpty(), label + ": " + lines);
+        assertTrue(answers.stream().allMatch(line -> line.contains(request + "200 ")), label + ": " + answers);
+    }
+
+    /**
+     * Asserts that the log holds neither the token, nor its SHA-256, nor the Basic login, nor the user name. The
+     * download is the request that carried the token, as repository and file: without its line, the log was read too
+     * early. The label names the client in a failure.
+     */
+    void assertHidesToken(final String label, final String download) throws InterruptedException {
+        final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
+        final var log = this.logWith(line);
+        assertTrue(log.contains(line), label + ": " + line);
+        final var sha256 = Library.checksum("SHA-256", this.token.getBytes(StandardCharsets.US_ASCII));
+        final var login =
+                Base64.getEncoder().encodeToString((USER + ":" + this.token).getBytes(StandardCharsets.US_ASCII));
+        assertFalse(log.contains(this.token), label + ": the token was found");
+        assertFalse(log.contains(sha256), label + ": the SHA-256 of the token was found");
+        assertFalse(log.contains(login), label + ": the Basic login was found");
+        assertFalse(log.contains(USER), label + ": the user name was found");
     }
 
     private static String configuration(final String upstreamAddress, final String token) {
@@ -82,25 +152,31 @@ final class Nucleus {
                 """.formatted(STORE, Library.checksum("SHA-256", token.getBytes(StandardCharsets.US_ASCII)),
                 LocalDate.now(ZoneOffset.UTC).plusWeeks(1)));
         for (final var behaviour : Behaviour.values()) {
-            yaml.append(repository(behaviour.segment(), behaviour, "anonymous", upstreamAddress));
+            final var path = behaviour.segment() + "/";
+            yaml.append(repository(behaviour.segment(), "maven", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
         }
-        return yaml.append(repository(RESTRICTED, Behaviour.PLAIN, "ci", upstreamAddress)).toString();
+        final var plain = Behaviour.PLAIN.segment() + "/";
+        yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
+        yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
+                upstreamAddress));
+        return yaml.toString();
     }
 
-    private static String repository(final String name, final Behaviour behaviour, final String access,
-            final String upstreamAddress) {
+    private static String repository(final String name, final String format, final Behaviour behaviour,
+            final String path, final String access, final String upstreamAddress) {
         final var allowedHosts = behaviour == Behaviour.MOVED
                 ? "        allowedHosts: ['files:%d']%n".formatted(UpstreamServer.PORT) : "";
         return """
                   %1$s:
-                    format: maven
+                    format: %7$s
                     publicUrl: https://nucleus:8080/%1$s/
                     access: [%2$s]
                     upstreams:
-                      - url: https://upstream:%3$d/%4$s/
+                      - url: https://upstream:%3$d/%4$s
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
-                """.formatted(name, access, UpstreamServer.PORT, behaviour.segment(), upstreamAddress, CERTIFICATES)
+                """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format)
                 + allowedHosts;
     }
 }
