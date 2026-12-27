@@ -62,4 +62,31 @@ final class P2Documents {
         return "<?xml version='1.0' encoding='UTF-8'?><repository><artifacts>" + String.join("", listed)
                 + "</artifacts></repository>";
     }
+
+    /**
+     * Puts the document of this name, such as {@code content}, on a p2 mirror, packed as a JAR or as plain XML.
+     *
+     * @param directory
+     *            of the mirror and below it, such as {@code p2/} or {@code p2/nested/}
+     */
+    static void publishDocument(final RepositoryUpstream upstream, final String directory, final String name,
+            final boolean packed, final String document) {
+        if (packed) {
+            upstream.publish("/" + directory + name + ".jar", jar(name + ".xml", document), "application/java-archive");
+        } else {
+            upstream.publish("/" + directory + name + ".xml", document.getBytes(StandardCharsets.UTF_8), "text/xml");
+        }
+    }
+
+    /**
+     * Puts an artifact on a p2 mirror, and in its directory the packed artifacts document that lists it alone.
+     *
+     * @param directory
+     *            as for {@link #publishDocument}
+     */
+    static void publishBundle(final RepositoryUpstream upstream, final String directory, final String file,
+            final byte[] content) {
+        upstream.publish("/" + directory + file, content);
+        publishDocument(upstream, directory, "artifacts", true, artifacts(listed(file, content)));
+    }
 }

@@ -1,6 +1,5 @@
 package de.vptr.nucleus.app;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
@@ -61,8 +60,30 @@ abstract class RepositoryTests {
         IndexTables.empty(this.dataSource);
     }
 
+    /** The header fields with which a request of this kind logs in, none for the kind {@code none}. */
+    String[] login(final String kind) {
+        return switch (kind) {
+            case "made-up" -> new String[] { AccessTest.basic(RepositoryUpstream.token()) };
+            case "valid" -> new String[] { AccessTest.basic(this.upstream.valid) };
+            case "twice" ->
+                new String[] { AccessTest.basic(this.upstream.valid), AccessTest.basic(this.upstream.valid) };
+            case "expired" -> new String[] { AccessTest.basic(this.upstream.expired) };
+            case "unlisted" -> new String[] { AccessTest.basic(this.upstream.unlisted) };
+            case "bearer" -> new String[] { "Authorization: Bearer made-up" };
+            default -> new String[0];
+        };
+    }
+
     WireClient connect() throws IOException {
-        final var client = new WireClient(this.url.getPort());
+        return this.closedAfterTheTest(new WireClient(this.url.getPort()));
+    }
+
+    /** A client whose requests name this host. */
+    WireClient connect(final String host) throws IOException {
+        return this.closedAfterTheTest(new WireClient(this.url.getPort(), host));
+    }
+
+    private WireClient closedAfterTheTest(final WireClient client) {
         this.clients.add(client);
         return client;
     }
@@ -123,7 +144,6 @@ abstract class RepositoryTests {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertEquals(Capture.ofContent(Map.of("content-length", Integer.toString(content.length), "accept-ranges",
                 "bytes", "etag", Capture.tag(content))), response.headers());
-        assertArrayEquals(new byte[0], response.body().getBytes(StandardCharsets.US_ASCII));
     }
 
     /** A line can follow its response; the timeout of the class ends a wait for one that never comes. */

@@ -70,13 +70,15 @@ would let a stale copy stand in. A format's bean closes its clients in
 
 Adapters answer requests for content through `FillResponder`, which adds the
 headers against active content (ADR-25). `AccessBoundaryTest` checks this for
-cached content only. `Answer` in `core` decides ranges, conditions and HEAD, and
-it alone sets the header fields in `Answer.HEADERS`. Content that is not
-verified yet is always sent whole; a GET of it gets an `ETag` that matches
-nothing later (ADR-20). An adapter passes on the upstream's content type, or
-sets its own where the format defines one, and no other upstream header. It
-treats every upstream status but 200 as no content, a 206 included. Closing the
-body it hands over must not read the rest.
+cached content only. A header field made from the content's digest, and the body
+of a refusal that `FillResponder.send` gives, come from the `Dialect` given to
+it: an adapter never hashes content for a header (ADR-35). `Answer` in `core`
+decides ranges, conditions and HEAD, and it alone sets the header fields in
+`Answer.HEADERS`. Content that is not verified yet is always sent whole; a GET
+of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes on
+the upstream's content type, or sets its own where the format defines one, and
+no other upstream header. It treats every upstream status but 200 as no content,
+a 206 included. Closing the body it hands over must not read the rest.
 
 An adapter maps every spelling of a resource that a client can send to one
 canonical path, percent-decoded and without a leading slash: deny rules and the
@@ -134,7 +136,12 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path, or hands the request to the UI; a new format is added there.
+and path, or hands the request to the UI; a new format is added there. Clients
+ask for a repository under `Repository.requestPath`, for OCI `/v2` and then the
+path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself and asks
+`AccessCheck.admits`, which asks for a login if any OCI repository on the host
+needs a token. It gives no `Grant`, since that answer names no repository
+(ADR-35).
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
@@ -172,10 +179,11 @@ defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
 the packaged application. An extension can bring a route of its own, which
 nothing checks: look for one before you add an extension.
 
-A mirror's line says only what a request showed: that an answer began, a refused
-login or a missing file included, or that the request failed before, for
-whatever reason. What goes wrong with a body later is not in it. A text shown
-from an exception names hosts and nothing else of a URL, and is cut.
+A mirror's line says only what a request showed: that an answer began (a refused
+login or a missing file included, a refusal by a registry's token service not),
+or that the request failed before, for whatever reason. What goes wrong with a
+body later is not in it. A text shown from an exception names hosts and nothing
+else of a URL, and is cut.
 
 ## Upstream fetches
 
@@ -185,7 +193,9 @@ checks this yet. An adapter asks through `Mirrors`, which goes on to the next
 mirror only after an `UpstreamUnavailableException`, and whose identity, made
 from the first mirror alone, is the upstream in every cache key (ADR-25).
 Exception messages name hosts, never a path, a query, a header or the HTTP
-library's own text.
+library's own text. An adapter whose registry asks for a Bearer token uses
+`Mirror.getForScope` and names the least scope itself, never the challenge's. A
+token service's status never becomes a `FillException`.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
@@ -219,18 +229,20 @@ with `JsonObjects`. HTML is only written, with `HtmlWriter`, and never read; it
 is held in memory and has a limit of its own. An archive whose content was read
 is never passed on, since a client can find entries in it that the reader did
 not see: read the one entry with `UnpackedEntry` and pack it anew with
-`PackedEntry`. Maven's metadata is read only to see that it is whole. Use
-nothing from a document or an archive until its end was reached without an
-exception. `Parsers.xml` returns only after the end of the document and refuses
-one only with a `RefusedDocumentException`, which names the reason and is logged
-as a security event. The parser of `Parsers.json` refuses with the same
-exception, at the call that runs into it. Both pass an exception of the stream
-on as it is. Look at the token before asking it for a value: `getIntValue` and
-its siblings refuse a token of another type, and a number too large for theirs,
-as JSON that is not well-formed, and `getValueAs…` gives a fallback without a
-word. The libraries' own exceptions can quote the document, those of Jackson's
-writer, Jackson's unchecked ones and those of the JDK's ZIP reader included:
-never log their messages or pass them on.
+`PackedEntry`. Maven's metadata is read only to see that it is whole, and an
+image's manifest also to see that it has no member `urls` and no member `data`
+other than the empty object: a client would use both past the cache. Use nothing
+from a document or an archive until its end was reached without an exception.
+`Parsers.xml` returns only after the end of the document and refuses one only
+with a `RefusedDocumentException`, which names the reason and is logged as a
+security event. The parser of `Parsers.json` refuses with the same exception, at
+the call that runs into it. Both pass an exception of the stream on as it is.
+Look at the token before asking it for a value: `getIntValue` and its siblings
+refuse a token of another type, and a number too large for theirs, as JSON that
+is not well-formed, and `getValueAs…` gives a fallback without a word. The
+libraries' own exceptions can quote the document, those of Jackson's writer,
+Jackson's unchecked ones and those of the JDK's ZIP reader included: never log
+their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter`, or with
 `RewrittenXml` for XML, while the fill reads it, without a declared length and

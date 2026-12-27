@@ -37,7 +37,7 @@ final class TargetRules {
     }
 
     /** The {@code host:port} of a URL with a host, as it is compared and shown. */
-    private static String hostAndPort(final URI url) {
+    static String hostAndPort(final URI url) {
         return url.getHost().toLowerCase(Locale.ROOT) + ":" + (url.getPort() < 0 ? HTTPS_PORT : url.getPort());
     }
 

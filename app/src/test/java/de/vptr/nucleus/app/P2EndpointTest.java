@@ -3,6 +3,8 @@ package de.vptr.nucleus.app;
 import static de.vptr.nucleus.app.P2Documents.artifacts;
 import static de.vptr.nucleus.app.P2Documents.bundle;
 import static de.vptr.nucleus.app.P2Documents.listed;
+import static de.vptr.nucleus.app.P2Documents.publishBundle;
+import static de.vptr.nucleus.app.P2Documents.publishDocument;
 import static de.vptr.nucleus.app.P2Documents.unpacked;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
@@ -44,7 +46,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void fetchesDocumentAndArtifactOnce() throws IOException {
         final var file = plugin();
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var client = this.connect();
         client.request("GET", "/p2/" + file);
         client.response().assertComplete(CONTENT);
@@ -61,7 +63,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void servesStoredArtifactWithoutItsDocumentAndUpstream() throws IOException, SQLException {
         final var file = plugin();
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var client = this.connect();
         client.request("GET", "/p2/" + file);
         client.response().assertComplete(CONTENT);
@@ -81,7 +83,7 @@ class P2EndpointTest extends RepositoryTests {
     void asksForNoArtifactThatTheDocumentDoesNotList() throws IOException {
         final var file = plugin();
         this.upstream.publish("/p2/" + file, CONTENT);
-        this.upstream.publishDocument("p2/", "artifacts", true, artifacts(listed(plugin(), CONTENT)));
+        publishDocument(this.upstream, "p2/", "artifacts", true, artifacts(listed(plugin(), CONTENT)));
 
         this.assertRefused("HTTP/1.1 404 Not Found", "/p2/" + file);
         assertEquals(List.of(DOCUMENT), this.upstream.paths());
@@ -99,7 +101,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void refusesWrongArtifact() throws IOException {
         final var file = plugin();
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var wrong = CONTENT.clone();
         wrong[0]++;
         this.upstream.publish("/p2/" + file, wrong);
@@ -113,8 +115,8 @@ class P2EndpointTest extends RepositoryTests {
     void breaksOffLargeWrongArtifact() throws IOException {
         final var file = plugin();
         final var content = randomBytes(200 * 1024);
-        this.upstream.publishDocument("p2/", "artifacts", true, artifacts(listed(file, CONTENT)));
-        final var release = this.upstream.holdLastByte("/p2/" + file, content);
+        publishDocument(this.upstream, "p2/", "artifacts", true, artifacts(listed(file, CONTENT)));
+        final var release = this.upstream.publishHeldBack("/p2/" + file, content);
         final var client = this.connect();
         try {
             client.request("GET", "/p2/" + file);
@@ -133,7 +135,7 @@ class P2EndpointTest extends RepositoryTests {
     void refusesArtifactWithoutChecksum() throws IOException {
         final var file = plugin();
         this.upstream.publish("/p2/" + file, CONTENT);
-        this.upstream.publishDocument("p2/", "artifacts", true, artifacts(listed(file)));
+        publishDocument(this.upstream, "p2/", "artifacts", true, artifacts(listed(file)));
 
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/p2/" + file);
     }
@@ -142,8 +144,8 @@ class P2EndpointTest extends RepositoryTests {
     void servesTheSameArtifactOfEachDirectory() throws IOException {
         final var file = plugin();
         final var other = randomBytes(512);
-        this.upstream.publishBundle("p2/a/", file, CONTENT);
-        this.upstream.publishBundle("p2/b/c/", file, other);
+        publishBundle(this.upstream, "p2/a/", file, CONTENT);
+        publishBundle(this.upstream, "p2/b/c/", file, other);
         final var client = this.connect();
         client.request("GET", "/p2/a/" + file);
         client.response().assertComplete(CONTENT);
@@ -157,7 +159,7 @@ class P2EndpointTest extends RepositoryTests {
     @ValueSource(strings = { "plugins/%s_1.0.0.jar", "features/%s_1.0.0.jar", "binary/%s_1.0.0" })
     void servesEachKindOfArtifact(final String kind) throws IOException {
         final var file = kind.formatted(bundle());
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var client = this.connect();
         client.request("GET", "/p2/" + file);
         client.response().assertComplete(CONTENT);
@@ -166,7 +168,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void answersRangeAndCondition() throws IOException {
         final var file = plugin();
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var client = this.connect();
         client.request("GET", "/p2/" + file);
         client.response().assertComplete(CONTENT);
@@ -205,7 +207,7 @@ class P2EndpointTest extends RepositoryTests {
     void leadsTheChildrenOfCompositeToNucleus() throws IOException {
         final var host = bundle() + ".example";
         final var absolute = this.upstream.mirror("p2") + "two";
-        this.upstream.publishDocument("p2/composite/", "compositeContent", true,
+        publishDocument(this.upstream, "p2/composite/", "compositeContent", true,
                 "<repository><references><repository uri='https://%s/p2'/></references><children>".formatted(host)
                         + "<child location='one'/><child location='%s'/><child location='https://%s/p2'/>"
                                 .formatted(absolute, host)
@@ -225,7 +227,7 @@ class P2EndpointTest extends RepositoryTests {
 
     @Test
     void takesPlainDocumentOfUpstream() throws IOException {
-        this.upstream.publishDocument("p2/plain/", "content", false, "<repository name='plain'/>");
+        publishDocument(this.upstream, "p2/plain/", "content", false, "<repository name='plain'/>");
         final var client = this.connect();
         client.request("GET", "/p2/plain/content.jar");
         final var document = unpacked(client.response().body());
@@ -257,9 +259,9 @@ class P2EndpointTest extends RepositoryTests {
             "/p2/plugins/org.example.denied_1.0.0.jar?a=b", "/p2/second/plugins/org.example.denied_1.0.0.jar",
             "/p2/@second%2fplugins/org.example.denied_1.0.0.jar" })
     void refusesDeniedArtifactAndAsksNoUpstream(final String path) throws IOException {
-        this.upstream.publishBundle("p2/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
-        this.upstream.publishBundle("p2/second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
-        this.upstream.publishBundle("p2/@second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
+        publishBundle(this.upstream, "p2/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
+        publishBundle(this.upstream, "p2/second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
+        publishBundle(this.upstream, "p2/@second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
 
         this.assertDenied(path);
     }
@@ -270,15 +272,15 @@ class P2EndpointTest extends RepositoryTests {
         final var id = bundle();
         final var stored = "plugins/" + id + "_1.0.0.jar";
         final var missing = plugin();
-        this.upstream.publishBundle("p2/denied-directory/", missing, CONTENT);
-        this.upstream.publishDocument("p2/denied-directory/", "content", true, "<repository/>");
+        publishBundle(this.upstream, "p2/denied-directory/", missing, CONTENT);
+        publishDocument(this.upstream, "p2/denied-directory/", "content", true, "<repository/>");
         this.upstream.publish("/p2/denied-directory/p2.index", "version=1\n".getBytes(US_ASCII));
 
         this.assertDenied("/p2/denied-directory/content.jar");
         this.assertDenied("/p2/denied-directory/p2.index");
         this.assertDenied("/p2/denied-directory/" + missing);
 
-        this.upstream.publishBundle("p2/", stored, CONTENT);
+        publishBundle(this.upstream, "p2/", stored, CONTENT);
         final var client = this.connect();
         client.request("GET", "/p2/" + stored);
         client.response().assertComplete(CONTENT);
@@ -299,7 +301,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void answersHeadOfArtifactThatIsNotStored() throws IOException {
         final var file = plugin();
-        this.upstream.publishBundle("p2/", file, CONTENT);
+        publishBundle(this.upstream, "p2/", file, CONTENT);
         final var client = this.connect();
         client.request("HEAD", "/p2/" + file);
         assertHeadOf(CONTENT, client.head());
@@ -312,7 +314,7 @@ class P2EndpointTest extends RepositoryTests {
     @Test
     void asksForTokenBeforeAnythingIsLookedUp() throws IOException {
         final var file = plugin();
-        this.upstream.publishBundle("p2-restricted/", file, CONTENT);
+        publishBundle(this.upstream, "p2-restricted/", file, CONTENT);
         this.assertUnauthorized("/p2-restricted/" + file);
         assertEquals(List.of(), this.upstream.paths());
 

@@ -15,8 +15,8 @@ import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 
 /**
- * Decides whether a request may read a repository. A token is sent as the password of HTTP Basic; the user name is
- * ignored.
+ * Decides whether a request may read a repository, or pass the {@code /v2/} of a registry. A token is sent as the
+ * password of HTTP Basic; the user name is ignored.
  */
 public final class AccessRules {
 
@@ -49,14 +49,31 @@ public final class AccessRules {
      *            the client's network address, whom to charge for a download from an anonymous repository
      */
     public Access check(final Repository repository, final List<String> authorization, final String address) {
-        if (repository.isAnonymous()) {
-            return new Grant(repository.name(), address, false);
-        }
+        return repository.isAnonymous() ? new Grant(repository.name(), address, false)
+                : this.checkLogin(repository, authorization);
+    }
+
+    /** As {@link #check}, for a repository that is not anonymous. */
+    private Access checkLogin(final Repository repository, final List<String> authorization) {
         if (authorization.isEmpty()) {
             return NO_LOGIN;
         }
         final var password = authorization.size() == 1 ? password(authorization.getFirst()) : Optional.<String>empty();
         return password.<Access>map(value -> this.judge(repository, value)).orElse(MALFORMED);
+    }
+
+    /**
+     * Checks a request for the {@code /v2/} of a host with these repositories. It names no repository, and a container
+     * client is understood to decide by its answer whether to send a login. So it asks for one if any of them needs a
+     * token, and a token that opens one of those is enough. It gives no {@link Grant}: nothing is read with it.
+     *
+     * @return the refusal, empty if the request is let through
+     */
+    public Optional<Refusal> checkHost(final List<Repository> repositories, final List<String> authorization) {
+        final var answers = repositories.stream().filter(repository -> !repository.isAnonymous())
+                .map(repository -> this.checkLogin(repository, authorization)).toList();
+        return answers.stream().anyMatch(Grant.class::isInstance) ? Optional.empty()
+                : answers.stream().map(Refusal.class::cast).findFirst();
     }
 
     private Access judge(final Repository repository, final String password) {

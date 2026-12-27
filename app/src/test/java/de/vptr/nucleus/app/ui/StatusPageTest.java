@@ -32,7 +32,6 @@ class StatusPageTest {
     @Test
     void listsRepositoriesAndMirrorsInConfiguredOrder() {
         final var config = config(repository("zulu", Format.MAVEN, Set.of("ci"), Optional.of(200L << 30)),
-                repository("images", Format.OCI, Set.of(Repository.ANONYMOUS), Optional.empty()),
                 repository("alpha", Format.NPM, Set.of(Repository.ANONYMOUS), Optional.empty()));
         final var failure = Optional.of(new MirrorHealth.Failure(FAILED, "no answer from a.example.net"));
         final var health =
@@ -49,8 +48,6 @@ class StatusPageTest {
         assertEquals(List.of(
                 new StatusPage.RepositoryRow("zulu", "maven", "https://zulu.example.org/", "needs a token", "200 GiB",
                         "10 minutes", "1 day"),
-                new StatusPage.RepositoryRow("images", "oci, not served yet", "https://images.example.org/",
-                        "anonymous", "none of its own", "10 minutes", "1 day"),
                 new StatusPage.RepositoryRow("alpha", "npm", "https://alpha.example.org/", "anonymous",
                         "none of its own", "10 minutes", "1 day")),
                 page.repositories());

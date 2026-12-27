@@ -176,7 +176,7 @@ class NvdEndpointTest extends RepositoryTests {
         final var packed = gzip(json);
         final var path = "/nvd/nvdcve-2.0-2012.json.gz";
         this.upstream.publishFeed("2012", meta(packed.length, JSON), packed);
-        final var release = this.upstream.holdLastByte(path, packed);
+        final var release = this.upstream.publishHeldBack(path, packed);
         final var client = this.connect();
         try {
             client.request("GET", path);

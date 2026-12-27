@@ -17,8 +17,9 @@ npm registries to npm and pnpm, without `npm audit`: name the repository's
 `publicUrl` as `registry`, and see
 [operations](docs/operations.md#npm-and-pnpm). It serves the projects of PyPI
 indexes to pip and uv. It serves NVD's yearly and modified data feeds with their
-`.meta` files, and Eclipse p2 repositories. OCI repositories can be configured
-but are not served yet.
+`.meta` files, and Eclipse p2 repositories. It serves container images by tag
+and digest, and fetches the token that a registry asks for; no container client
+was tried yet ([operations](docs/operations.md#container-images)).
 
 For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -148,6 +150,46 @@ class AccessRulesTest {
     @Test
     void forbidsTokenThatIsNotListed() {
         assertRefused(403, "token unlisted is not listed in access", check(RESTRICTED, basic(UNLISTED)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("hostsThatLetIn")
+    void letsIntoTheVersionCheckOfHost(final List<Repository> repositories, final List<String> authorization) {
+        assertEquals(Optional.empty(), rules(ON_LAST_DAY).checkHost(repositories, authorization));
+    }
+
+    static Stream<Arguments> hostsThatLetIn() {
+        final var open = repository("open", Repository.ANONYMOUS);
+        final var other = repository("other", "unlisted");
+        final List<String> none = List.of();
+        return Stream.of(arguments(List.of(), none), arguments(List.of(open), none),
+                arguments(List.of(open, open), List.of(basic(token()))), arguments(List.of(open), List.of("a", "b")),
+                arguments(List.of(open, RESTRICTED), List.of(basic(TOKEN))),
+                arguments(List.of(RESTRICTED), List.of(basic(TOKEN))),
+                arguments(List.of(RESTRICTED, other), List.of(basic(TOKEN))),
+                arguments(List.of(RESTRICTED, other), List.of(basic(UNLISTED))));
+    }
+
+    /** An open repository beside the restricted one changes nothing, though everyone may read it. */
+    @ParameterizedTest
+    @MethodSource("refusedLogins")
+    void refusesTheVersionCheckOfHost(final List<String> authorization, final Instant now, final Refusal refusal) {
+        final var open = repository("open", Repository.ANONYMOUS);
+        for (final var repositories : List.of(List.of(RESTRICTED), List.of(open, RESTRICTED),
+                List.of(RESTRICTED, open))) {
+            assertEquals(Optional.of(refusal), rules(now).checkHost(repositories, authorization));
+        }
+    }
+
+    static Stream<Arguments> refusedLogins() {
+        return Stream.of(arguments(List.of(), ON_LAST_DAY, new Refusal(401, Optional.empty())),
+                arguments(List.of("Basic"), ON_LAST_DAY,
+                        new Refusal(401, Optional.of("the Authorization header is not one Basic login"))),
+                arguments(List.of(basic(token())), ON_LAST_DAY, new Refusal(401, Optional.of("unknown password"))),
+                arguments(List.of(basic(TOKEN)), ON_LAST_DAY.plusSeconds(1),
+                        new Refusal(401, Optional.of("token ci has expired"))),
+                arguments(List.of(basic(UNLISTED)), ON_LAST_DAY,
+                        new Refusal(403, Optional.of("token unlisted is not listed in access"))));
     }
 
     /** The reasons are compared as a whole, so none holds anything that was sent. */

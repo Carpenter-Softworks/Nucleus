@@ -46,8 +46,9 @@ class MetadataEditsTest {
 
     /** A p2 repository with one upstream, which is all that the edits can tell apart. */
     private static Repository repository(final String name, final String publicUrl, final String upstream) {
-        final var mirrors =
-                List.of(new Upstream(URI.create(upstream), Optional.empty(), Set.of(), Set.of(), List.of(), List.of()));
+        final var url = URI.create(upstream);
+        final var mirrors = List.of(
+                new Upstream(url, Optional.empty(), Set.of(), Set.of(), List.of(), List.of(), url.getRawAuthority()));
         return new Repository(name, Format.P2, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), mirrors,
                 Optional.empty(), new Freshness(Duration.ofMinutes(1), Duration.ofDays(1), true), Set.of());
     }

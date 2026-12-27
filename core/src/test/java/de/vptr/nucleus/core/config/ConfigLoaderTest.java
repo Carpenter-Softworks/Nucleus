@@ -89,11 +89,14 @@ class ConfigLoaderTest {
     private static final String PUBLIC_URL = "https://npm.example.org/";
     private static final String UPSTREAM_URL = "https://registry.npmjs.org/";
     private static final String PASSWORD = "{env: TOKEN}";
+    /** The password with the key that follows it, on line 10. */
+    private static final String DECLARED = PASSWORD + "\n          readsOnlyPublic: true";
 
     private static final String BAD_FORMAT = ":3: repositories.npm.format: ";
     private static final String BAD_PUBLIC_URL = ":4: repositories.npm.publicUrl: ";
     private static final String BAD_PASSWORD = ":9: repositories.npm.upstreams[0].credentials.password";
     private static final String BAD_USERNAME = ":8: repositories.npm.upstreams[0].credentials.username: ";
+    private static final String UNDER_REGISTRY = "must not begin with /v2/, where the OCI registry of this host is";
     private static final String NOT_PLAIN_KEY =
             "has a key that is not a plain name: letters, digits and hyphens, starting with a letter or digit";
     private static final String BAD_TAG = "must not be null, carry a tag or use ${…}";
@@ -104,6 +107,7 @@ class ConfigLoaderTest {
             "must be an https URL with a valid host, without a final dot, and a valid port";
     private static final String BAD_HOST = ":7: repositories.npm.upstreams[0].allowedHosts[0]: "
             + "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    private static final String BAD_TOKEN_HOST = BAD_HOST.replace("allowedHosts[0]", "tokenHost");
     private static final String PATHS_KEY = ":7: repositories.npm.upstreams[0].credentialPaths: ";
     private static final String BAD_CREDENTIAL_PATH = ":7: repositories.npm.upstreams[0].credentialPaths[0]: "
             + "must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash, without an "
@@ -125,6 +129,9 @@ class ConfigLoaderTest {
     private static final String BAD_DIRECTORY = ":12: store.directory: ";
     private static final String BAD_QUOTA = ":13: store.quota: ";
     private static final String BAD_ACCESS = ":10: repositories.npm.access";
+    private static final String LOGIN_OPENED =
+            ": must not be anonymous, since an upstream has credentials without readsOnlyPublic: anyone could read what"
+                    + " that login can";
     private static final String BAD_SHA256 = ":16: tokens.ci.sha256: must be a SHA-256 as 64 hex digits";
     private static final String BAD_DATE = ":17: tokens.ci.expires: must be a date as YYYY-MM-DD";
     private static final String BAD_DURATION =
@@ -147,6 +154,7 @@ class ConfigLoaderTest {
             """;
     private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    private static final Path EXAMPLE = Path.of("../docs/nucleus.example.yaml");
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
 
@@ -235,6 +243,27 @@ class ConfigLoaderTest {
                             upstreams: [{url: https://registry.npmjs.org/}]
                             access: [ci]
                         """ + TOKENS, ":13: repositories.copy.publicUrl: same URL as repository \"npm\""),
+
+                // Paths of the OCI registry
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/"),
+                                repository("second", "oci", "https://O.example.org:443/v2")),
+                        ":18: repositories.second.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/v2/x/"),
+                                repository("second", "oci", "https://o.example.org/")),
+                        ":13: repositories.first.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "oci", "https://o.example.org/ghcr.io/"),
+                                repository("second", "maven", "https://o.example.org/v2/maven/")),
+                        ":18: repositories.second.publicUrl: " + UNDER_REGISTRY),
+                arguments(
+                        withRepositories(repository("first", "maven", "https://o.example.org/v2/"),
+                                repository("second", "oci", "https://o.example.org/ghcr.io/")),
+                        ":13: repositories.first.publicUrl: " + UNDER_REGISTRY),
+                arguments(with(PUBLIC_URL, "https://npm.example.org/v2/").replace(FORMAT, "format: oci"),
+                        BAD_PUBLIC_URL + UNDER_REGISTRY),
+
                 arguments(REPOSITORIES + "      - url: https://registry.npmjs.org\n",
                         ":10: repositories.npm.upstreams[1].url: listed twice"),
                 arguments(with(UPSTREAM_URL, "http://registry.npmjs.org/"),
@@ -267,6 +296,14 @@ class ConfigLoaderTest {
                 arguments(withHost("files example.org"), BAD_HOST), arguments(withHost("files.example.org "), BAD_HOST),
                 arguments(withHost("files.example.org?a=b"), BAD_HOST),
                 arguments(withHost("files_1.example.org"), BAD_HOST), arguments(withHost("[fe80::1%25eth0]"), BAD_HOST),
+
+                // The host of the token service
+                arguments(withKey("tokenHost: https://auth.example.org"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: auth.example.org/token"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: bob@auth.example.org"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: auth.example.org:0"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: [auth.example.org]"),
+                        ":7: repositories.npm.upstreams[0].tokenHost: must be a single value"),
 
                 // Paths for the login
                 arguments(withKey("credentialPaths: /files/"), PATHS_KEY + "must be a list"),
@@ -391,16 +428,21 @@ class ConfigLoaderTest {
                 arguments(with("[ci]", "[ci, other]"), BAD_ACCESS + "[1]: must be anonymous or the name of a token"),
                 arguments(with("[ci]", "[ci, ci]"), BAD_ACCESS + "[1]: listed twice"),
                 arguments(with("[ci]", "[ci, anonymous]"), BAD_ACCESS + ": must name anonymous alone or only tokens"),
-                arguments(with("[ci]", "[anonymous]"),
-                        BAD_ACCESS
-                                + ": must not be anonymous, since an upstream has credentials: anyone could read what "
-                                + "that login can"),
+                arguments(with("[ci]", "[anonymous]"), BAD_ACCESS + LOGIN_OPENED),
+                arguments(with("[ci]", "[anonymous]").replace(PASSWORD, DECLARED.replace("true", "false")),
+                        ":11: repositories.npm.access" + LOGIN_OPENED),
                 // The login of a second mirror counts as much
                 arguments(
                         with("[ci]", "[anonymous]").replace("- url: " + UPSTREAM_URL,
                                 "- url: https://mirror.example.org/\n      - url: " + UPSTREAM_URL),
-                        ":11: repositories.npm.access: must not be anonymous, since an upstream has credentials: anyone"
-                                + " could read what that login can"));
+                        ":11: repositories.npm.access" + LOGIN_OPENED),
+                // One login that declares it does not speak for the other
+                arguments(with("[ci]", "[anonymous]").replace(PASSWORD,
+                        DECLARED + "\n      - url: https://mirror.example.org/\n        credentials: {username: bob, "
+                                + "password: " + PASSWORD + "}"),
+                        ":13: repositories.npm.access" + LOGIN_OPENED),
+                arguments(with(PASSWORD, DECLARED.replace("true", "yes")),
+                        ":10: repositories.npm.upstreams[0].credentials.readsOnlyPublic: must be true or false"));
     }
 
     @ParameterizedTest
@@ -447,6 +489,14 @@ class ConfigLoaderTest {
         final var config = this.load(yaml);
         assertEquals(List.of(), config.tokens());
         assertTrue(config.repositories().getFirst().isAnonymous());
+    }
+
+    @Test
+    void opensRepositoryToAllWithLoginThatReadsOnlyPublic() throws IOException {
+        final var config = this.load(with("[ci]", "[anonymous]").replace(PASSWORD, DECLARED));
+        assertTrue(config.repositories().getFirst().isAnonymous());
+        assertTrue(upstreamOf(config).credentials().orElseThrow().readsOnlyPublic());
+        assertFalse(upstreamOf(this.load(VALID)).credentials().orElseThrow().readsOnlyPublic());
     }
 
     @Test
@@ -644,6 +694,17 @@ class ConfigLoaderTest {
         assertEquals(stored, repository.publicUrl().toString());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "https://m.example.org/v2/, https://o.example.org/",
+            "https://o.example.org:8443/v2/, https://o.example.org/",
+            "https://o.example.org/v2x/, https://o.example.org/", "https://o.example.org/a/v2/, https://o.example.org/",
+            "https://o.example.org/v2/, https://o.example.org:8443/" })
+    void allowsPathsThatNoOciRegistryTakes(final String url, final String registry) throws IOException {
+        final var config =
+                this.load(withRepositories(repository("first", "maven", url), repository("second", "oci", registry)));
+        assertEquals(url, config.repositories().get(1).publicUrl().toString());
+    }
+
     @Test
     void takesLabelAsLongAsDnsDoes() throws IOException {
         final var host = "a".repeat(63) + ".example.org";
@@ -727,12 +788,16 @@ class ConfigLoaderTest {
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
         final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
                 "[hunter2:x]", "[[hunter2]]").map(value -> withKey("allowedHosts: " + value));
+        final var tokenHosts = Stream.of("https://hunter2", "hunter2/x", "'hunter2 x'", "bob@hunter2", "[hunter2]")
+                .map(value -> withKey("tokenHost: " + value));
         final var paths = Stream.of("hunter2", "[hunter2]", "['/hunter2 x']", "[/hunter2?]", "[/a/../hunter2]",
                 "[[/hunter2]]", "{hunter2: x}").map(value -> withKey("credentialPaths: " + value));
         final var ranges = Stream.of("hunter2", "[hunter2]", "[hunter2/8]", "[10.0.0.0/hunter2]", "[[hunter2]]")
                 .map(value -> withKey("privateAddresses: " + value));
         final var authorities = Stream.of("hunter2", "/hunter2", "\"/hunter2\\0\"", "[hunter2]")
                 .map(value -> withKey("caFile: " + value));
+        final var declarations =
+                Stream.of("hunter2", "[hunter2]").map(value -> with(PASSWORD, DECLARED.replace("true", value)));
         final var store = Stream.of(with(DIRECTORY, "hunter2"), with(DIRECTORY, "\"/hunter2\\0\""),
                 with(QUOTA, "hunter2"), with(QUOTA, "hunter2 GiB"), with("quota:", "hunter2:"));
         final var tokens = Stream.of(with(HASH, "nucleus_hunter2"), with(HASH, "hunter2"), with(LAST_DAY, "hunter2"),
@@ -751,9 +816,9 @@ class ConfigLoaderTest {
                 withUi(HASH, "hunter2"), withUi(HASH, "nucleus_ui_hunter2"),
                 withUi(UI_HOST, "hunter2").replace(PUBLIC_URL, "https://hunter2/"));
         return Stream
-                .of(ui, tokens, denied, hosts, paths, ranges, authorities,
-                        passwords.map(password -> with(PASSWORD, password)), credentials, store, freshness,
-                        urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                .of(ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+                        passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
+                        freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 
@@ -807,6 +872,8 @@ class ConfigLoaderTest {
     @CsvSource({ "https://pypi.org/, files.pythonhosted.org", "https://PyPI.org:443/, files.pythonhosted.org",
             "https://registry-1.docker.io/, production.cloudfront.docker.com",
             "https://ghcr.io/, pkg-containers.githubusercontent.com",
+            "https://public.ecr.aws/, d2glxqk2uabbnd.cloudfront.net",
+            "https://registry.gitlab.com/, cdn.registry.gitlab-static.net",
             "https://quay.io/, cdn.quay.io cdn01.quay.io cdn02.quay.io cdn03.quay.io cdn04.quay.io cdn05.quay.io "
                     + "cdn06.quay.io",
             "https://plugins.gradle.org/m2/, plugins-artifacts.gradle.org repo.maven.apache.org",
@@ -821,6 +888,27 @@ class ConfigLoaderTest {
     void listReplacesTheKnownHosts() throws IOException {
         final var yaml = with(UPSTREAM_URL, "https://pypi.org/\n        allowedHosts: [files.example.org]");
         assertEquals(Set.of("files.example.org"), upstreamOf(this.load(yaml)).allowedHosts());
+    }
+
+    /** The host of the URL, unless the registry is known to use another or the key names one. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            https://registry.example.org/          | ''                        | registry.example.org
+            https://Registry.Example.org:443/a/    | ''                        | registry.example.org
+            https://registry.example.org:8443/     | ''                        | registry.example.org:8443
+            https://[2001:DB8::1]/                 | ''                        | [2001:db8::1]
+            https://registry-1.docker.io/          | ''                        | auth.docker.io
+            https://Registry-1.Docker.io:443/      | ''                        | auth.docker.io
+            https://registry-1.docker.io.example/  | ''                        | registry-1.docker.io.example
+            https://registry-1.docker.io/          | registry-1.docker.io      | registry-1.docker.io
+            https://registry.gitlab.com/           | ''                        | gitlab.com
+            https://registry.example.org/          | Auth.Example.org:443      | auth.example.org
+            https://registry.example.org/          | auth.example.org:5001     | auth.example.org:5001
+            """)
+    void namesTheHostOfTheTokenService(final String url, final String key, final String tokenHost) throws IOException {
+        final var more = key.isEmpty() ? "" : "\n        tokenHost: " + key;
+
+        assertEquals(tokenHost, upstreamOf(this.load(with(UPSTREAM_URL, url + more))).tokenHost());
     }
 
     @Test
@@ -869,8 +957,7 @@ class ConfigLoaderTest {
 
     @Test
     void loadsExample() {
-        final var config = ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"),
-                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter2"));
+        final var config = ConfigLoader.load(EXAMPLE, Map.of("NPM_INTERNAL_TOKEN", "hunter2"));
         assertEquals(List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "p2",
                 "internal"), config.repositories().stream().map(Repository::name).toList());
         final var maven = config.repositories().getFirst();
@@ -878,9 +965,8 @@ class ConfigLoaderTest {
         assertEquals(List.of("https://repo.maven.apache.org/maven2/", "https://maven-mirror.example.net/maven2/"),
                 maven.upstreams().stream().map(upstream -> upstream.url().toString()).toList());
         assertTrue(maven.upstreams().getFirst().credentials().isEmpty());
-        final var login = config.repositories().get(4).upstreams().getFirst().credentials().orElseThrow();
-        assertEquals("example-user", login.username());
-        assertEquals("hunter2", login.password().reveal());
+        assertTrue(config.repositories().get(4).upstreams().getFirst().credentials().isEmpty());
+        assertEquals("auth.docker.io", config.repositories().get(4).upstreams().getFirst().tokenHost());
         assertEquals(Set.of("/api/v4/projects/42/packages/npm/", "/api/v4/projects/43/packages/npm/"),
                 config.repositories().get(2).upstreams().getFirst().credentialPaths());
         final var nvd = config.repositories().get(8);
@@ -903,18 +989,54 @@ class ConfigLoaderTest {
                         new Ui(URI.create("https://" + UI_HOST), new Digest(DigestAlgorithm.SHA256, "0".repeat(64)))),
                 config.ui());
         assertEquals(
-                List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous",
+                List.of("anonymous", "anonymous", "ci", "anonymous", "anonymous", "anonymous", "anonymous", "anonymous",
                         "anonymous", "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
         assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());
+        assertEquals(new Freshness(Duration.ofHours(1), Duration.ofDays(7), false),
+                config.repositories().get(4).freshness());
+        assertEquals(Set.of("example-org/compromised-image", "example-org/example-image/manifests/1.4.2"),
+                config.repositories().get(6).deniedPaths());
         assertEquals(Set.of(
                 new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
                 config.deniedDigests());
     }
 
+    /** The login that the example has only as a comment, with the "# " taken out as the comment says. */
+    @Test
+    void loadsTheExampleWithItsLoginForDockerHub() throws IOException {
+        final var yaml = Files.readString(EXAMPLE)
+                .replaceAll("(?m)^( {8})# (credentials:$| {2}(?:username|password|readsOnlyPublic): .*$)", "$1$2");
+        final var config = ConfigLoader.load(Files.writeString(this.file, yaml),
+                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter3"));
+
+        final var dockerHub = config.repositories().get(4);
+        final var login = dockerHub.upstreams().getFirst().credentials().orElseThrow();
+        assertEquals("example-user", login.username());
+        assertEquals("hunter2", login.password().reveal());
+        assertTrue(login.readsOnlyPublic());
+        assertEquals(Set.of("anonymous"), dockerHub.access());
+    }
+
     private static AccessToken token(final String name, final String hash, final String expires) {
         return new AccessToken(name, new Digest(DigestAlgorithm.SHA256, hash), LocalDate.parse(expires));
+    }
+
+    /** A repository of five lines, the third of which is its public URL. */
+    private static String repository(final String name, final String format, final String publicUrl) {
+        return """
+                  %s:
+                    format: %s
+                    publicUrl: %s
+                    upstreams: [{url: https://upstream.example.net/}]
+                    access: [ci]
+                """.formatted(name, format, publicUrl);
+    }
+
+    /** {@link #VALID} with further repositories, the first of which begins on line 11. */
+    private static String withRepositories(final String first, final String second) {
+        return REPOSITORIES + ACCESS + first + second + STORE + TOKENS;
     }
 
     private static String with(final String target, final String replacement) {

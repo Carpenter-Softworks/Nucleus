@@ -5,7 +5,8 @@ import java.util.Optional;
 
 /**
  * What the requests of clients showed of one mirror since the start. Nothing asks a mirror for this. A request counts
- * once the mirror's answer began or the request failed, so what goes wrong with a body is not noticed here.
+ * once the mirror's answer began or the request failed, so what goes wrong with a body is not noticed here. A token
+ * that a registry asked for belongs to the request: if none comes, for whatever reason, the request failed.
  *
  * @param host
  *            as {@link Mirrors.Mirror#host}

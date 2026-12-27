@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -38,7 +37,7 @@ class AccessTest extends RepositoryTests {
     private static final String RANGE = "Range: bytes=10-19";
     private static final String UNCHANGED = "If-None-Match: " + Capture.tag(CONTENT);
     /** So that the log line names an address that does not depend on the machine. */
-    private static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
+    static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
 
     @Test
     void servesWithToken() throws IOException {
@@ -63,7 +62,7 @@ class AccessTest extends RepositoryTests {
 
     /** Whether the file is cached, exists, is missing, denied or none that nucleus serves makes no difference. */
     @ParameterizedTest
-    @CsvSource({ "none, 401 Unauthorized,", "wrong, 401 Unauthorized, unknown password",
+    @CsvSource({ "none, 401 Unauthorized,", "made-up, 401 Unauthorized, unknown password",
             "twice, 401 Unauthorized, the Authorization header is not one Basic login",
             "expired, 401 Unauthorized, token expired has expired",
             "unlisted, 403 Forbidden, token unlisted is not listed in access" })
@@ -77,8 +76,8 @@ class AccessTest extends RepositoryTests {
         final var files = List.of(cached, this.upstream.publishArtifact("restricted", CONTENT), artifact(),
                 "com/example/denied/1.0/denied-1.0.jar", "com/example/a/maven-metadata.xml", "");
         this.upstream.forgetRequests();
-        final var entries = this.entries();
-        final var fields = Stream.concat(Stream.of(FORWARDED), this.login(token).stream()).toList();
+        final var entries = this.cached();
+        final var fields = Stream.concat(Stream.of(FORWARDED), Stream.of(this.login(token))).toList();
         final var headers = refusal(status);
         // As for every empty answer, a HEAD gets no length.
         final var headOnly = new HashMap<>(headers);
@@ -105,7 +104,7 @@ class AccessTest extends RepositoryTests {
                                 "WARN Refused a request for restricted from 203.0.113.7: " + reason),
                 this.log.entries());
         assertEquals(List.of(), this.upstream.paths());
-        assertEquals(entries, this.entries());
+        assertEquals(entries, this.cached());
     }
 
     @ParameterizedTest
@@ -164,31 +163,12 @@ class AccessTest extends RepositoryTests {
         return new Capture(response.raw().replaceFirst("(?i)cache-control: private\r\n", ""));
     }
 
-    /** The header field or fields with which a request of this kind logs in, if it does. */
-    private Optional<String> login(final String kind) {
-        return Optional.ofNullable(switch (kind) {
-            case "wrong" -> basic(RepositoryUpstream.token());
-            case "twice" -> basic(this.upstream.valid) + "\r\n" + basic(this.upstream.valid);
-            case "expired" -> basic(this.upstream.expired);
-            case "unlisted" -> basic(this.upstream.unlisted);
-            default -> null;
-        });
-    }
-
     private static Map<String, String> refusal(final String status) {
         final var headers = new HashMap<>(REFUSED);
         if (status.startsWith("401")) {
             headers.put("www-authenticate", "Basic realm=\"nucleus\"");
         }
         return headers;
-    }
-
-    private long entries() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
-            return result.next() ? result.getLong(1) : -1;
-        }
     }
 
     static String basic(final String password) {

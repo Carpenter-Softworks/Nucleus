@@ -114,6 +114,14 @@ record YamlNode(Path file, String path, int line, Node node) {
         return this.require(ScalarNode.class, "must be a single value").getValue();
     }
 
+    boolean trueOrFalse() {
+        return switch (this.text()) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw this.error("must be true or false");
+        };
+    }
+
     ConfigException error(final String problem) {
         return this.errorAt(this.line, problem);
     }

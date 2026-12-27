@@ -3,6 +3,7 @@ package de.vptr.nucleus.app.ui;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -23,10 +24,10 @@ record StatusPage(String since, String running, String limit, String quota, Stri
     }
 
     /**
-     * The page for this configuration. A repository that {@code health} does not name is not served.
+     * The page for this configuration.
      *
      * @param health
-     *            the health of the mirrors of each repository that is served, by its name
+     *            the health of the mirrors of each repository, by its name
      * @param since
      *            when the JVM started
      * @param running
@@ -34,10 +35,9 @@ record StatusPage(String since, String running, String limit, String quota, Stri
      */
     static StatusPage of(final NucleusConfig config, final Map<String, List<MirrorHealth>> health, final Instant since,
             final int running, final int limit, final Recovered recovered) {
-        final var repositories = config.repositories().stream()
-                .map(repository -> row(repository, health.containsKey(repository.name()))).toList();
+        final var repositories = config.repositories().stream().map(StatusPage::row).toList();
         final var mirrors = config.repositories().stream()
-                .flatMap(repository -> rows(repository.name(), health.getOrDefault(repository.name(), List.of())))
+                .flatMap(repository -> rows(repository.name(), Objects.requireNonNull(health.get(repository.name()))))
                 .toList();
         return new StatusPage(Display.time(since), Integer.toString(running), Integer.toString(limit),
                 Display.size(config.store().quota()), recovery(recovered), repositories, mirrors);
@@ -54,10 +54,9 @@ record StatusPage(String since, String running, String limit, String quota, Stri
                 mirrors.size() == 1 ? "" : " (" + (index + 1) + " of " + mirrors.size() + ")"));
     }
 
-    private static RepositoryRow row(final Repository repository, final boolean served) {
-        final var format = repository.format().toString();
-        return new RepositoryRow(repository.name(), served ? format : format + ", not served yet",
-                repository.publicUrl().toString(), repository.isAnonymous() ? "anonymous" : "needs a token",
+    private static RepositoryRow row(final Repository repository) {
+        return new RepositoryRow(repository.name(), repository.format().toString(), repository.publicUrl().toString(),
+                repository.isAnonymous() ? "anonymous" : "needs a token",
                 repository.quota().map(Display::size).orElse("none of its own"),
                 Display.duration(repository.freshness().ttl()), Display.duration(repository.freshness().maxStale()));
     }

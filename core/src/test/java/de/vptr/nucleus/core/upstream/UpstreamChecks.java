@@ -45,8 +45,8 @@ public final class UpstreamChecks {
     public static Upstream withLogin(final TestUpstream server, final String path, final Set<String> credentialPaths,
             final Set<String> allowedHosts) {
         final var plain = TestUpstream.upstream(server.url("localhost", path));
-        return new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"))), credentialPaths,
-                allowedHosts, plain.privateAddresses(), plain.authorities());
+        return new Upstream(plain.url(), Optional.of(new Credentials("user", new Secret("password"), false)),
+                credentialPaths, allowedHosts, plain.privateAddresses(), plain.authorities(), plain.tokenHost());
     }
 
     /** The first request carried a login, and the last one asked for this path, with the login or without. */

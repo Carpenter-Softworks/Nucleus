@@ -57,7 +57,8 @@ public final class ConfigLoader {
         final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
-        root.get("repositories").mapping().forEach((name, node) -> {
+        final var nodes = root.get("repositories").mapping();
+        nodes.forEach((name, node) -> {
             final var repository = repository(name, node, tokenNames, environment);
             final var owner = owners.putIfAbsent(repository.publicUrl(), name);
             if (owner != null) {
@@ -65,6 +66,7 @@ public final class ConfigLoader {
             }
             repositories.add(repository);
         });
+        RegistryPaths.check(repositories, nodes);
         return new NucleusConfig(repositories, tokens, store(root.get("store")),
                 DeniedContent.digests(root.find("deniedDigests")), root.find("ui").map(node -> ui(node, repositories)));
     }
@@ -148,7 +150,7 @@ public final class ConfigLoader {
     }
 
     private static Upstream upstream(final YamlNode node, final Map<String, String> environment) {
-        node.only("url", "credentials", "credentialPaths", "allowedHosts", "privateAddresses", "caFile");
+        node.only("url", "credentials", "credentialPaths", "allowedHosts", "privateAddresses", "caFile", "tokenHost");
         final var url = url(node.get("url"));
         return new Upstream(url, node.find("credentials").map(found -> credentials(found, environment)),
                 CredentialPaths.of(node),
@@ -158,11 +160,11 @@ public final class ConfigLoader {
                 node.find("privateAddresses")
                         .map(ranges -> ranges.list().stream().map(ConfigLoader::privateRange).toList())
                         .orElse(List.of()),
-                node.find("caFile").map(ConfigLoader::authorities).orElse(List.of()));
+                node.find("caFile").map(ConfigLoader::authorities).orElse(List.of()), TokenHosts.of(node, url));
     }
 
     /** A {@code host} or {@code host:port} in lower case, without {@code :443}. */
-    private static String allowedHost(final YamlNode node) {
+    static String allowedHost(final YamlNode node) {
         final var text = node.text();
         try {
             final var url = new URI("https://" + text);
@@ -210,8 +212,9 @@ public final class ConfigLoader {
     }
 
     private static Credentials credentials(final YamlNode node, final Map<String, String> environment) {
-        node.only("username", "password");
-        return new Credentials(username(node.get("username")), password(node.get("password"), environment));
+        node.only("username", "password", "readsOnlyPublic");
+        return new Credentials(username(node.get("username")), password(node.get("password"), environment),
+                node.find("readsOnlyPublic").map(YamlNode::trueOrFalse).orElse(false));
     }
 
     private static String username(final YamlNode node) {

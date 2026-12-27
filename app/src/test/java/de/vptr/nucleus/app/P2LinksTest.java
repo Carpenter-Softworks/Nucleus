@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import static de.vptr.nucleus.app.P2Documents.publishDocument;
 import static de.vptr.nucleus.app.P2Documents.unpacked;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +28,7 @@ class P2LinksTest extends RepositoryLinkRequests {
     @ParameterizedTest
     @MethodSource("forgedHeaders")
     void forwardingHeadersChangeNoLocation(final String forged) throws IOException {
-        this.upstream.publishDocument("p2/", "compositeContent", true,
+        publishDocument(this.upstream, "p2/", "compositeContent", true,
                 "<repository><children><child location='a'/></children></repository>");
         // The first request for the document, so it is the one that rewrites it.
         final var response = this.getTarget("/p2/compositeContent.jar", ACCEPTED_HOST, forged);

@@ -53,7 +53,7 @@ public final class TestFills {
                 }, Thread::startVirtualThread);
     }
 
-    /** All of the content, whose length is known by the time it can be read. */
+    /** All of the content as UTF-8 text. Its length is known by the time it can be read. */
     public static String content(final CacheFills fills, final Resource resource, final ContentSource source)
             throws IOException {
         try (var request = fills.request(resource, "client", source); var reader = request.open()) {

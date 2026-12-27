@@ -33,7 +33,8 @@ import de.vptr.nucleus.core.config.Upstream;
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamRedirectTest {
 
-    private static final Optional<Credentials> LOGIN = Optional.of(new Credentials("user", new Secret("pässword")));
+    private static final Optional<Credentials> LOGIN =
+            Optional.of(new Credentials("user", new Secret("pässword"), false));
     /** {@code user:pässword} in UTF-8. */
     private static final String AUTHORIZATION = "Authorization: Basic dXNlcjpww6Rzc3dvcmQ=\r\n";
 
@@ -113,7 +114,7 @@ class UpstreamRedirectTest {
     @ValueSource(strings = { "https://cdn.test/", "HTTPS://CDN.Test:443/", "https://up.test/" })
     void admitsHostInAnyCase(final String url) throws IOException, GeneralSecurityException {
         final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of(),
-                Set.of("cdn.test"), List.of(), List.of());
+                Set.of("cdn.test"), List.of(), List.of(), "up.test");
         try (var client = new UpstreamClient(upstream, IGNORE, host -> {
             throw new UnknownHostException(host);
         }, LONG)) {
@@ -181,7 +182,7 @@ class UpstreamRedirectTest {
                         TestUpstream.redirect(302, cdn.url(target, "/").toString()));
                 var client = TestUpstream.clientOf(
                         new Upstream(origin.url("up.test", "/"), LOGIN, Set.of(), Set.of(target + ":" + cdn.port()),
-                                TestUpstream.loopback(), List.of(TestUpstream.certificate())));
+                                TestUpstream.loopback(), List.of(TestUpstream.certificate()), "up.test"));
                 var answer = client.get(origin.url("up.test", "/file"), "*/*", 100)) {
             assertEquals("content", text(answer));
             assertFalse(answer.fromOrigin());

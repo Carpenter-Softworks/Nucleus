@@ -140,7 +140,7 @@ public record Capture(String raw) {
      * Checks that every client can tell that this content is not complete. That the connection was closed after it is
      * for the one who made the capture to see.
      */
-    void assertCutOff() {
+    public void assertCutOff() {
         assertTrue(this.raw.startsWith("HTTP/1.1 200 "), "status");
         this.assertUnfinished();
     }
