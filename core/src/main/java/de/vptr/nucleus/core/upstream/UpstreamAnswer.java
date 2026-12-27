@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.upstream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -23,9 +24,12 @@ import java.util.regex.Pattern;
  *            thread ended the read
  * @param fromOrigin
  *            whether the upstream's own host sent it, without a request elsewhere on the way
+ * @param url
+ *            of the request that this answer came from, after every redirect: what a relative link in the body is
+ *            resolved against. It can hold a signed query, so it goes into no message and no log
  */
 public record UpstreamAnswer(int status, Map<String, String> headers, OptionalLong length, InputStream body,
-        boolean fromOrigin) implements Closeable {
+        boolean fromOrigin, URI url) implements Closeable {
 
     private static final Pattern IDENTITY = Pattern.compile("identity", Pattern.CASE_INSENSITIVE);
 

@@ -185,6 +185,7 @@ class UpstreamRedirectTest {
                 var answer = client.get(origin.url("up.test", "/file"), "*/*", 100)) {
             assertEquals("content", text(answer));
             assertFalse(answer.fromOrigin());
+            assertEquals(cdn.url(target, "/"), answer.url());
 
             assertEquals(2, origin.requests().size());
             assertTrue(origin.requests().stream().allMatch(head -> head.contains(AUTHORIZATION)));
@@ -227,6 +228,7 @@ class UpstreamRedirectTest {
                 var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, LOGIN));
                 var answer = client.get(server.url("up.test", "/file"), "*/*", 100)) {
             assertTrue(answer.fromOrigin());
+            assertEquals(server.url("up.test", "/moved"), answer.url());
         }
     }
 
