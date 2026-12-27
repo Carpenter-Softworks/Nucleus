@@ -311,7 +311,7 @@ Consequences: framework wiring, REST endpoints and database access live in
 ## ADR-10: The threading model, blocking code on virtual threads
 
 **Status:** Accepted
-**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25)
+**Date:** 2026-10-24 (more uses of `RoutingContext`: 2026-12-25, 2026-12-27)
 
 Context: the core mechanism is one upstream download that fills the cache
 while several clients read the growing file, each at its own pace, and the
@@ -329,7 +329,8 @@ virtual thread and awaited. Of vertx-web, code may take a `RoutingContext`,
 because only its `addEndHandler` tells beside other users of the response that
 it is over, which is how a client that left is noticed. A filter may also pass
 the request path it checked to the endpoint in it, and the endpoint may read the
-client's address from it. Code defines no routes.
+client's address from it, and for the web UI's listing the query parameter
+`after`. Code defines no routes.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -1308,7 +1309,7 @@ Rejected:
 - **A request filter.** It sees REST requests only, and an endpoint could still
   use the cache without it.
 - **OIDC or local accounts.** They bring sessions and a write endpoint for a UI
-  that only shows status.
+  that only reads.
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
 every client need a token. Whether a login that reads only public content may be
@@ -2167,9 +2168,9 @@ Decision:
   header, and the example's catch-all refuses a malformed `Host`. nucleus holds
   the proof's SHA-256 alone and compares as it does for tokens. A GET or HEAD
   for the UI's host without exactly one valid proof gets a 403 and a line in the
-  log, which never holds the value. A path or a method that every host refuses
-  is refused before that, as on every host. By their form, a token is never
-  taken for a proof, nor a proof for a token.
+  log, which never holds the value. A path, a query or a method that every host
+  refuses is refused before that, as on every host. By their form, a token is
+  never taken for a proof, nor a proof for a token.
 - **Every page and the stylesheet** are answered by the one REST endpoint, which
   hands a request for the UI's host on before it looks for a repository. Nothing
   is a static resource and no code defines a route: both would skip the checks
@@ -2179,10 +2180,12 @@ Decision:
   repository, those that need a token included: paths, sizes, digests, levels
   and times. It never sends cached content and never links to it. An entry that
   a deny rule covers is shown and marked. The stored identity of an upstream is
-  never shown. The first version shows the configuration and the mirrors; what
-  it says here of the index, of deny rules and of listings is not built yet.
-- **SQL** stays in `app.store`, which a test checks. The UI reads through an
-  interface that applies the deny rules.
+  never shown.
+- **SQL** stays in `app.store`, which a test checks. The UI reads through
+  `Catalog`, which marks what a deny rule covers.
+- **Reads of the index** are bounded, so that showing it does not take the
+  database from downloads: ten seconds for each statement and two at once. A
+  third fails at once, and the page is then a 503.
 - **Pages have no script.** Their policy allows nothing but the UI's own
   stylesheet: `default-src 'none'; style-src 'self'; base-uri 'none';
   form-action 'none'; frame-ancestors 'none'`.
@@ -2216,21 +2219,28 @@ Rejected:
 - **A read-only database role for the UI.** It needs a role, a password and a
   second pool, where nucleus is the database's superuser
   ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)).
+- **An index for the listing,** on
+  `(repository, upstream, path COLLATE "C")`. With a million entries in one
+  repository, the first level took 1.4 to 3.3 seconds with and without it, since
+  it reads every entry. Only a deep level gained, from 49 ms to under 1 ms, and
+  every publication would pay for it.
 - **Asking upstreams for their health.** It would spend the operator's login and
   the upstream's rate limit on requests that no client made.
 - **Store usage from the store's own counters.** They are behind a lock that an
   eviction can hold for minutes.
 
-Consequences: whoever passes the login learns the names of everything cached,
-also in repositories that need a token, and so does whoever gets the proof and
-reaches nucleus past the login, through a site that passes the header on or from
-the proxy's network. Neither gets a byte. Caddy sets no limit on guesses at the
-login, so the password is a random one, and each guess costs the proxy CPU time.
-A proof is replaced at both ends, with a restart of both. Health is lost at a
-restart, says nothing about a mirror that nobody asked, and counts a 404 and a
-refused login as answers. A listing reads the rows of one repository.
-`quarkus-qute` brings one more build extension that devkit's checksums do not
-cover
+Consequences: whoever passes the login learns the paths, sizes and digests of
+everything cached, also in repositories that need a token, and so does whoever
+gets the proof and reaches nucleus past the login, through a site that passes
+the header on or from the proxy's network. Neither gets a byte. Caddy sets no
+limit on guesses at the login, so the password is a random one, and each guess
+costs the proxy CPU time. A proof is replaced at both ends, with a restart of
+both. Health is lost at a restart, says nothing about a mirror that nobody
+asked, and counts a 404 and a refused login as answers. A listing reads the rows
+of one repository, and the page about the cache reads those of all. Another site
+can make the browser of somebody who is logged in run such a read; it gets
+nothing back, and the limits above bound what it costs. `quarkus-qute` brings
+one more build extension that devkit's checksums do not cover
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends

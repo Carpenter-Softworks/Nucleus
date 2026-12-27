@@ -67,8 +67,9 @@ tokens:
     expires: 2027-12-31
 
 # Optional: the web UI, read-only. Without this section there is none. Everyone
-# who passes the proxy's login sees how every repository is set up, those that
-# need a token included.
+# who passes the proxy's login sees how every repository is set up and the
+# paths, sizes and digests of everything cached, repositories that need a token
+# included.
 ui:
   # Where the UI is reached: a host, or host:port unless the port is 443. No
   # publicUrl may have its host name, whatever the port.

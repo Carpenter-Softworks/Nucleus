@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,6 +23,21 @@ class DisplayTest {
             "1099511627776, 1 TiB", "2251799813685248, 2048 TiB" })
     void writesSize(final long bytes, final String written) {
         assertEquals(written, Display.size(bytes));
+    }
+
+    /** 1023.99 KiB stays below 1024, and the largest unit is TiB. */
+    @ParameterizedTest
+    @CsvSource({ "0, 0 bytes", "1, 1 byte", "1023, 1023 bytes", "1024, 1.0 KiB", "1126, 1.0 KiB", "1127, 1.1 KiB",
+            "1048575, 1023.9 KiB", "1048576, 1.0 MiB", "1181116007, 1.1 GiB", "1099511627775, 1023.9 GiB",
+            "1099511627776, 1.0 TiB", "2251799813685248, 2048.0 TiB", "9223372036854775807, 8388607.9 TiB" })
+    void writesStoredAmount(final long bytes, final String written) {
+        assertEquals(written, Display.amount(bytes));
+    }
+
+    @Test
+    void writesDenialByItsRule() {
+        assertEquals("", Display.denial(Optional.empty()));
+        assertEquals("denied by g/a", Display.denial(Optional.of("g/a")));
     }
 
     @ParameterizedTest

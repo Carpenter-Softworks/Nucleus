@@ -1,0 +1,97 @@
+{@de.vptr.nucleus.app.ui.CachePage page}
+{#include layout}
+{#title}nucleus: cache{/title}
+<p>Store: {page.stored} of at most {page.quota}</p>
+<section>
+<h2 id="repositories">Repositories</h2>
+<div class="scroll" role="region" aria-labelledby="repositories" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">Repository</th>
+<th scope="col">Entries</th>
+<th scope="col">Size</th>
+<th scope="col">Latest fetch</th>
+<th scope="col">Of an earlier upstream</th>
+</tr>
+</thead>
+<tbody>
+{#for repository in page.repositories}
+<tr>
+<th scope="row">{#if repository.link}<a href="{repository.link}">{repository.name}</a>{#else}{repository.name}{/if}</th>
+<td>{repository.entries}</td>
+<td class="nowrap">{repository.size}</td>
+<td class="nowrap">{repository.latestFetch}</td>
+<td>{repository.earlier}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+</div>
+</section>
+{#if page.unconfigured}
+<section>
+<h2 id="unconfigured">Repositories that are not configured</h2>
+<p>What is left of them is no longer served and goes when room is needed.</p>
+<div class="scroll" role="region" aria-labelledby="unconfigured" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">Repository</th>
+<th scope="col">Entries</th>
+<th scope="col">Size</th>
+<th scope="col">Latest fetch</th>
+</tr>
+</thead>
+<tbody>
+{#for repository in page.unconfigured}
+<tr>
+<th scope="row">{repository.name}</th>
+<td>{repository.entries}</td>
+<td class="nowrap">{repository.size}</td>
+<td class="nowrap">{repository.latestFetch}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+</div>
+</section>
+{/if}
+{#if page.feeds || page.withoutFeeds}
+<section>
+<h2 id="feeds">NVD data feeds</h2>
+{#if page.feeds}
+<div class="scroll" role="region" aria-labelledby="feeds" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">Repository</th>
+<th scope="col">Feed</th>
+<th scope="col">Date of the newest stored copy</th>
+<th scope="col">Copy fetched</th>
+<th scope="col">.meta fetched</th>
+<th scope="col">Denied</th>
+</tr>
+</thead>
+<tbody>
+{#for feed in page.feeds}
+<tr>
+<th scope="row">{feed.repository}</th>
+<td class="nowrap">{feed.feed}</td>
+<td class="nowrap">{feed.date}</td>
+<td class="nowrap">{feed.fetched}</td>
+<td class="nowrap">{feed.metaFetched}</td>
+<td class="denied">{feed.denied}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+</div>
+<p>nucleus fetches a feed only when a client asks for it, so an old time can mean that nobody asked.</p>
+{/if}
+{#for name in page.withoutFeeds}
+<p>No feed of {name} is stored for its current upstream.</p>
+{/for}
+</section>
+{/if}
+{/include}

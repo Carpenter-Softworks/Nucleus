@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /** How the UI writes values. */
@@ -34,6 +35,25 @@ final class Display {
             }
         }
         return bytes + (bytes == 1 ? " byte" : " bytes");
+    }
+
+    /**
+     * A stored amount: in the largest unit up to TiB that is at most the amount, with one decimal that is rounded down,
+     * below 1 KiB in bytes.
+     */
+    static String amount(final long bytes) {
+        for (var power = SIZE_UNITS.size(); power > 0; power--) {
+            final var unit = 1L << (10 * power);
+            if (bytes >= unit) {
+                return bytes / unit + "." + bytes % unit * 10 / unit + " " + SIZE_UNITS.get(power - 1);
+            }
+        }
+        return size(bytes);
+    }
+
+    /** What marks content that a deny rule covers; empty if none does. */
+    static String denial(final Optional<String> rule) {
+        return rule.map(covering -> "denied by " + covering).orElse("");
     }
 
     /** In the largest unit up to days that divides the whole seconds evenly; zero is in seconds. */

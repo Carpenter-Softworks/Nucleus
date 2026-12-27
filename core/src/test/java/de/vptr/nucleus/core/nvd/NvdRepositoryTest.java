@@ -146,6 +146,7 @@ class NvdRepositoryTest {
             final var feed = repository.feed(FEED, asked(DATE));
             assertEquals("nvd", feed.key().repository());
             assertEquals(meta.key().upstream(), feed.key().upstream());
+            assertEquals(meta.key().upstream(), repository.upstream());
             assertEquals("nvdcve-2.0-2024.json.gz/2026-12-25T08:02:30Z", feed.key().path());
             assertEquals(Freshness.UNTIL_EVICTED, feed.freshness());
             assertEquals(Verification.UNVERIFIED, feed.minimum());

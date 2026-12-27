@@ -31,6 +31,11 @@ h1 {
     font-size: 1.4rem;
 }
 
+nav {
+    display: flex;
+    gap: 1.25rem;
+}
+
 h2 {
     margin: 1.5rem 0 0.5rem;
     font-size: 1.15rem;
@@ -63,9 +68,23 @@ thead th {
     overflow-wrap: normal;
 }
 
-/* A time, which is short and must not break inside its date. */
+/* A short value that must not break inside. */
 .nowrap {
     white-space: nowrap;
+}
+
+/* The rule can be a digest: beside cells that must not break, a narrow page would squeeze it to a letter a line. */
+.denied {
+    min-width: 16rem;
+}
+
+.digest {
+    font-family: ui-monospace, monospace;
+}
+
+/* Nine columns, of which four can hold long texts, need more room than a page has: their region scrolls. */
+.listing {
+    min-width: 100rem;
 }
 
 /* Without a floor, cells that may break anywhere get squeezed to a few letters each instead of scrolling. */

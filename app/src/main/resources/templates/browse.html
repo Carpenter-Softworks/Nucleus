@@ -1,0 +1,46 @@
+{@de.vptr.nucleus.app.ui.BrowsePage page}
+{#include layout}
+{#title}nucleus: {page.repository}/{page.prefix}{/title}
+<section>
+<h2 id="listing">Cached under {page.repository}/{page.prefix}</h2>
+<p><a href="{page.up}">Level above</a></p>
+{#if page.start}
+<p><a href="{page.start}">Start of the listing</a></p>
+{/if}
+<div class="scroll" role="region" aria-labelledby="listing" tabindex="0">
+<table class="listing">
+<thead>
+<tr>
+<th scope="col">Name</th>
+<th scope="col">Denied</th>
+<th scope="col">Entries</th>
+<th scope="col">Size</th>
+<th scope="col">Latest fetch</th>
+<th scope="col">Verification</th>
+<th scope="col">Content type</th>
+<th scope="col">SHA-256</th>
+<th scope="col">Last used</th>
+</tr>
+</thead>
+<tbody>
+{#for row in page.rows}
+<tr>
+<th scope="row">{#if row.link}<a href="{row.link}">{row.name}</a>{#else}{row.name}{/if}</th>
+<td>{row.denied}</td>
+<td>{row.entries}</td>
+<td class="nowrap">{row.size}</td>
+<td class="nowrap">{row.latestFetch}</td>
+<td>{row.verification}</td>
+<td>{row.contentType}</td>
+<td class="digest">{row.sha256}</td>
+<td class="nowrap">{row.lastUsed}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+</div>
+{#if page.next}
+<p><a href="{page.next}">Next page</a></p>
+{/if}
+</section>
+{/include}

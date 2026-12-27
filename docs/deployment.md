@@ -205,11 +205,12 @@ same, with `image=$(docker compose images -q postgres)`.
 
 nucleus has a read-only web UI, which is off until you turn it on. It answers on
 a host name of its own, where the proxy asks for a login.
-[Reading the web UI](operations.md#reading-the-web-ui) explains its page.
+[Reading the web UI](operations.md#reading-the-web-ui) explains its pages.
 
-Everyone who passes the login sees the same: how every repository is set up and
-what its mirrors last answered, also for repositories that need a token. Nobody
-gets a byte of a cached file through the UI, and a token never opens it.
+Everyone who passes the login sees the same: how every repository is set up,
+what its mirrors last answered and the paths, sizes and digests of everything
+cached, also for repositories that need a token. Nobody gets a byte of a cached
+file through the UI, and a token never opens it.
 
 The proxy shows nucleus that it asked for the login by sending a secret, the
 proof, in the header `Nucleus-UI-Proof`. Without it, nucleus could not tell a
@@ -332,7 +333,8 @@ hash of the password are for Caddy alone. Whatever the proxy, it has to:
   for that host, so a site without a login could pass it on. The same goes for a
   login that you put in front of a repository.
 - Remove `Authorization` on the UI's host, which holds the login's password.
-- Pass the path unchanged, without a prefix: the UI is at the root of its host.
+- Pass the path and the query unchanged, without a prefix: the UI is at the root
+  of its host.
 
 Everything else is as for the repositories, at the top of
 [nucleus.example.yaml](nucleus.example.yaml). Then run the
@@ -452,9 +454,9 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
     `wget` reports the 403. The log line has the address that `hostname -i`
     printed, and not the value.
 12. Open `https://` and the UI's host in a browser that trusts the certificate,
-    with the console of its developer tools open, and log in. The console
-    reports no violation of the page's Content Security Policy, except perhaps
-    for `/favicon.ico`, which some browsers ask for by themselves.
+    with the console of its developer tools open, log in and follow `Cache`. The
+    console reports no violation of the page's Content Security Policy, except
+    perhaps for `/favicon.ico`, which some browsers ask for by themselves.
 
 The checks do not cover every setting. Read a change to the Caddyfile, to
 `ui.caddy` or to `compose.yaml` closely. No check would notice every site

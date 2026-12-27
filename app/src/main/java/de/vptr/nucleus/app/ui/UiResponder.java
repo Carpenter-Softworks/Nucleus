@@ -51,6 +51,11 @@ final class UiResponder {
         write(context, status, "text/plain;charset=UTF-8", text.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** For a path that names no page, or a listing without content. */
+    void notFound(final RoutingContext context) {
+        this.text(context, Status.NOT_FOUND, "nucleus has no such page.");
+    }
+
     private static void write(final RoutingContext context, final Status status, final String type, final byte[] body) {
         final var response = context.response();
         GUARDS.forEach(response::putHeader);
