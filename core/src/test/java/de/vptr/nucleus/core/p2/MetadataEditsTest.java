@@ -3,7 +3,6 @@ package de.vptr.nucleus.core.p2;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
@@ -124,7 +123,7 @@ class MetadataEditsTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "p2.mirrorsURL", "p2.mirrorsBaseURL", "p2.statsURI", "artifact.reference",
-            " &#9;p2.statsURI&#10; " })
+            "p2.blobstore.name", " &#9;p2.statsURI&#10; " })
     void leavesOutPropertyWithoutReport(final String name) throws IOException {
         this.assertRewritten(inRoot("<after/>"),
                 inRoot("<property name='" + name + "' value='x'><inside/></property><after/>"));
@@ -156,7 +155,9 @@ class MetadataEditsTest {
             "output='https://host.example.com/${id}_${version}.jar', to host.example.com",
             "output='https://host${id}.example.com/a', that names no host",
             "output='file:/a/${id}', that names no host", "output='mvn:group/${id}', that names no host",
-            "output='', that names no host", "filter='f', that names no host" })
+            "output='', that names no host", "filter='f', that names no host",
+            "output='plugins/a_${version}.jar', that names no host", "output='/plugins/a', that names no host",
+            "output='//host.example.com/a', to host.example.com" })
     void leavesOutOtherMappingRule(final String attribute, final String report) throws IOException {
         this.assertRewritten(inRoot("<after/>"), inRoot("<rule " + attribute + "><inside/></rule><after/>"));
         assertEquals(List.of("a mapping rule " + report), this.reports);
@@ -208,12 +209,12 @@ class MetadataEditsTest {
     }
 
     @Test
-    void returnsSameMapWhereNothingChanges() throws IOException {
+    void returnsEqualMapWhereNothingChanges() throws IOException {
         final var attributes = Collections.unmodifiableMap(Map.of("name", "n", "output", "${repoUrl}/a"));
         for (final var name : List.of("child", "repository", "property", "rule", "unit")) {
-            assertSame(attributes, this.edits.edit(name, 2, attributes).orElseThrow());
+            assertEquals(attributes, this.edits.edit(name, 2, attributes).orElseThrow());
         }
-        assertSame(attributes, this.edits.edit("repository", 1, attributes).orElseThrow());
+        assertEquals(attributes, this.edits.edit("repository", 1, attributes).orElseThrow());
     }
 
     @Test

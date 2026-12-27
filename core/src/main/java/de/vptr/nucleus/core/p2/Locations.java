@@ -12,8 +12,16 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.http.RequestPath;
 
-/** Where the locations that a p2 document names are found through nucleus. */
-public final class Locations {
+/**
+ * Where the locations that a p2 document names are found through nucleus.
+ *
+ * <p>
+ * The repository's own upstreams come first, then those of the other p2 repositories in the order of the configuration.
+ * An address counts as not covered, although its host is configured, if it has another scheme than http or https,
+ * another port, a query, a fragment or user info, or if what follows the upstream's path is too long for
+ * {@link RequestPath}, or has a segment {@code -} or an empty one, a semicolon or a character that needs an escape.
+ */
+final class Locations {
 
     private static final Pattern SCHEME = Pattern.compile("(?i)http(s)?+");
 
@@ -70,7 +78,7 @@ public final class Locations {
      * @param all
      *            the configured repositories, of any format, own included
      */
-    public Locations(final Repository own, final List<Repository> all) {
+    Locations(final Repository own, final List<Repository> all) {
         this.publicUrl = own.publicUrl();
         this.base = own.upstreams().getFirst().url();
         this.roots = Stream.concat(Stream.of(own), all.stream().filter(other -> other.format() == Format.P2))
@@ -86,18 +94,18 @@ public final class Locations {
      * @param directory
      *            of the document that names it, below the repository; empty for the root, else ending in a slash
      */
-    public Optional<String> of(final String directory, final String location) {
+    Optional<String> of(final String directory, final String location) {
         return this.resolve(directory, location).flatMap(Place::of).flatMap(place -> this.roots.stream()
-                .filter(root -> root.covers(place)).findFirst().flatMap(root -> root.address(place)));
+                .filter(root -> root.covers(place)).flatMap(root -> root.address(place).stream()).findFirst());
     }
 
     /** An address below own's publicUrl that nucleus answers with a 404 and that names the location's host. */
-    public String outside(final String directory, final String location) {
+    String outside(final String directory, final String location) {
         return this.publicUrl + "-/outside/" + this.host(directory, location).orElse("no-host") + "/";
     }
 
     /** The host that the location names, for the log; empty if it names none. */
-    public Optional<String> host(final String directory, final String location) {
+    Optional<String> host(final String directory, final String location) {
         return this.resolve(directory, location).map(URI::getHost).map(host -> host.toLowerCase(Locale.ROOT))
                 .filter(host -> HOST.matcher(host).matches());
     }

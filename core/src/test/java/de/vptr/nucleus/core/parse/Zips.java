@@ -53,7 +53,7 @@ public final class Zips {
     }
 
     /** Changes the checksum that follows an entry's data. Entries count from 0. */
-    static byte[] wrongChecksum(final byte[] zip, final int entry) {
+    public static byte[] wrongChecksum(final byte[] zip, final int entry) {
         zip[nth(zip, "PK\7\10", entry) + 4]++;
         return zip;
     }

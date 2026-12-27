@@ -371,7 +371,7 @@ class CacheFillsTest {
     }
 
     @Test
-    void contentThatIsNoLongerCurrentIsNotStored() throws Exception {
+    void contentThatIsNoLongerCurrentIsNotOfferedAsStored() throws Exception {
         final var cache = new TestCache(this.root);
         Stored.store(cache, Stored.INDEX, Duration.ZERO);
         assertTrue(cache.fills().stored(Stored.INDEX).isPresent());
@@ -416,7 +416,7 @@ class CacheFillsTest {
     }
 
     @Test
-    void deniedCopyOfContentThatCanChangeIsNotStored() throws Exception {
+    void deniedCopyOfContentThatCanChangeIsNotOfferedAsStored() throws Exception {
         final var cache = new TestCache(this.root);
         Stored.store(cache, Stored.INDEX, Duration.ZERO);
         final var denying = cache.restartedWith(new DenyRules(Set.of(Contents.sha256(Stored.OLD)), Map.of()));

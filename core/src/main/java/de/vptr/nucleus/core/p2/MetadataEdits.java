@@ -1,7 +1,6 @@
 package de.vptr.nucleus.core.p2;
 
 import java.io.IOException;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,7 +16,7 @@ final class MetadataEdits implements RewrittenXml.Edits {
     private static final Set<String> REFERENCE = Set.of("uri", "url");
     /** The properties that send a client to another server. */
     private static final Set<String> PROPERTIES =
-            Set.of("p2.mirrorsURL", "p2.mirrorsBaseURL", "p2.statsURI", "artifact.reference");
+            Set.of("p2.mirrorsURL", "p2.mirrorsBaseURL", "p2.statsURI", "artifact.reference", "p2.blobstore.name");
     private static final String OWN_OUTPUT = "${repoUrl}/";
     /** A document can name any number of hosts, and each would be a line in the log and an entry here. */
     private static final int MAX_REPORTED = 20;
@@ -65,9 +64,6 @@ final class MetadataEdits implements RewrittenXml.Edits {
     }
 
     private Map<String, String> child(final Map<String, String> attributes) {
-        if (!attributes.containsKey("location")) {
-            return attributes;
-        }
         final var edited = new LinkedHashMap<>(attributes);
         edited.computeIfPresent("location", (_, location) -> this.locations.of(this.directory, location)
                 .orElseGet(() -> this.locations.outside(this.directory, location)));
@@ -75,9 +71,6 @@ final class MetadataEdits implements RewrittenXml.Edits {
     }
 
     private Optional<Map<String, String>> reference(final Map<String, String> attributes) {
-        if (Collections.disjoint(attributes.keySet(), REFERENCE)) {
-            return Optional.of(attributes);
-        }
         final var edited = new LinkedHashMap<>(attributes);
         for (final var attribute : edited.entrySet()) {
             if (REFERENCE.contains(attribute.getKey())) {
@@ -100,8 +93,9 @@ final class MetadataEdits implements RewrittenXml.Edits {
         // An output can hold variables, which no URI may: the host is read from what stands before the first.
         final var variable = output.indexOf('$');
         final var fixed = variable < 0 ? output : output.substring(0, output.lastIndexOf('/', variable) + 1);
-        // Nothing would resolve to the upstream's own host, which the rule does not name.
-        this.report("a mapping rule", fixed.isEmpty() ? Optional.empty() : this.locations.host(this.directory, fixed));
+        // Only an output with // names a host. Any other would resolve to the upstream's own, which it does not name.
+        this.report("a mapping rule",
+                fixed.contains("//") ? this.locations.host(this.directory, fixed) : Optional.empty());
         return Optional.empty();
     }
 

@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.p2;
 
+import java.io.BufferedInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.zip.ZipException;
 
 import de.vptr.nucleus.core.config.Repository;
@@ -46,6 +48,15 @@ public final class P2Repository extends Adapter {
 
     /** The most an index may hold: a few lines. */
     private static final int MAX_INDEX = 64 * 1024;
+
+    /** How many look-ups in artifacts documents run at once. */
+    static final int LOOKUPS = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+    /**
+     * A look-up parses a whole document, up to about 50 ms of CPU for a large one, on a request's virtual thread.
+     * Without a bound, some dozens of them at once keep every carrier thread busy, and no other request gets a turn. It
+     * is one for all repositories, since they share the processors.
+     */
+    private static final Semaphore PLACES = new Semaphore(LOOKUPS, true);
 
     private final Locations locations;
     private final LeftOutListener leftOut;
@@ -93,21 +104,27 @@ public final class P2Repository extends Adapter {
      * advertised without a digest, which the store refuses for {@link #resource}.
      */
     public ContentSource source(final P2File.Artifact artifact, final ListedArtifact listed) {
-        return () -> this.ask(mirror -> {
-            // Before the download, so that one that cannot be read costs none.
-            final var digests = listed.digests(mirror.host());
-            return passedOn(mirror, artifact.upstreamPath(), this.largestFile(), digests, Optional.empty());
-        });
+        return () -> {
+            // An unreadable one is the stored document's fault, so no mirror is asked.
+            final var digests = listed.digests();
+            return this.ask(
+                    mirror -> passedOn(mirror, artifact.upstreamPath(), this.largestFile(), digests, Optional.empty()));
+        };
     }
 
     /**
      * What the stored artifacts document of the artifact's directory says about it; empty if it does not list it. Reads
-     * the stream to its end and closes it.
+     * the stream to its end and closes it. Waits while too many others run.
      */
     public Optional<ListedArtifact> listed(final P2File.Artifact artifact, final InputStream artifactsJar)
             throws IOException {
-        try (var document = new UnpackedEntry(artifactsJar, artifact.listing().entry())) {
+        PLACES.acquireUninterruptibly();
+        // Buffered, since the ZIP reader asks for only 512 bytes at a time.
+        try (var document = unpacked("The stored artifacts document", new BufferedInputStream(artifactsJar),
+                artifact.listing().entry())) {
             return Parsers.xml(document, reader -> ListedArtifact.find(reader, artifact));
+        } finally {
+            PLACES.release();
         }
     }
 
@@ -158,8 +175,13 @@ public final class P2Repository extends Adapter {
         return answer.status() == 404 || answer.status() == 410;
     }
 
-    /** The entry of the mirror's JAR. What the JDK says of a damaged archive can quote it, so it is not passed on. */
-    private static InputStream unpacked(final String host, final InputStream jar, final String entry) {
+    /**
+     * The entry of a JAR. What the JDK says of a damaged archive can quote it, so it is not passed on.
+     *
+     * @param damaged
+     *            what the message names if the archive is damaged
+     */
+    private static InputStream unpacked(final String damaged, final InputStream jar, final String entry) {
         return new FilterInputStream(new UnpackedEntry(jar, entry)) {
             @Override
             @SuppressWarnings("PMD.PreserveStackTrace") // its text can quote the archive
@@ -167,7 +189,7 @@ public final class P2Repository extends Adapter {
                 try {
                     return super.read(buffer, offset, length);
                 } catch (final ZipException e) {
-                    throw new IOException(host + ": a damaged archive");
+                    throw new IOException(damaged + ": a damaged archive");
                 }
             }
         };

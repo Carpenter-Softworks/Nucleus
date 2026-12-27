@@ -61,7 +61,7 @@ class ListedArtifactTest {
                     </repository>
                     """.formatted(kind.classifier(), HEX512, HEX256);
             assertEquals(Set.of(DIGEST256, new Digest(DigestAlgorithm.SHA512, HEX512)),
-                    parse(document, artifact).orElseThrow().digests("h"));
+                    parse(document, artifact).orElseThrow().digests());
         }
     }
 
@@ -87,7 +87,8 @@ class ListedArtifactTest {
     @ParameterizedTest
     @ValueSource(strings = { "<processing size='1'><step id='s' required='true'/></processing>",
             "<properties><property name='format' value='packed'/></properties>",
-            "<properties><property name=' format ' value=''/></properties>" })
+            "<properties><property name=' format ' value=' packed '/></properties>",
+            "<properties><property name='format' value='zip'/><property name='format' value='packed'/></properties>" })
     void passesOverPackedFiles(final String content) throws IOException {
         final var packed = artifact(content + properties(SHA1, HEX1));
         assertEquals(Optional.empty(), find(packed));
@@ -97,9 +98,18 @@ class ListedArtifactTest {
     @ParameterizedTest
     @ValueSource(strings = { "<processing size='0'/>", "<processing></processing>", "<step/>",
             "<processing><other><step/></other></processing>", "<other><step/></other>",
-            "<repositoryProperties><property name='format' value='packed'/></repositoryProperties>" })
+            "<repositoryProperties><property name='format' value='packed'/></repositoryProperties>",
+            "<properties><property name='format' value=''/></properties>",
+            "<properties><property name='format' value='zip'/></properties>",
+            "<properties><property name='format' value='Packed'/></properties>",
+            "<properties><property name='format' value='packed'/><property name='format' value='zip'/></properties>" })
     void countsUnpackedFiles(final String content) throws IOException {
         assertEquals(found(SHA256, HEX256), find(artifact(content + properties(SHA256, HEX256))));
+    }
+
+    @Test
+    void keepsNoOtherProperty() throws IOException {
+        assertEquals(found(SHA256, HEX256), find(artifact(properties("download.size", "1", SHA256, HEX256))));
     }
 
     @Test
@@ -159,7 +169,7 @@ class ListedArtifactTest {
     void namesNoDigest() throws IOException {
         assertEquals(Set.of(), digests("download.size", "1", "artifact.checksum.sha-256", HEX256,
                 "download.checksum.SHA-256", HEX256, "download.checksum.sha-384", "0".repeat(96)));
-        assertEquals(Set.of(), find(artifact("")).orElseThrow().digests("h"));
+        assertEquals(Set.of(), find(artifact("")).orElseThrow().digests());
     }
 
     @ParameterizedTest
@@ -167,15 +177,15 @@ class ListedArtifactTest {
     void refusesUnreadableValues(final String name) throws IOException {
         for (final var value : new String[] { "", "secret", "ab", "g".repeat(64), "a".repeat(63) }) {
             final var listed = find(artifact(properties(name, value))).orElseThrow();
-            final var refusal = assertThrows(UntrustedContentException.class, () -> listed.digests("h"), value);
-            assertEquals("h: an unreadable digest", refusal.getMessage());
+            final var refusal = assertThrows(UntrustedContentException.class, () -> listed.digests(), value);
+            assertEquals("The artifacts document names an unreadable digest", refusal.getMessage());
         }
     }
 
     @Test
     void refusesUnreadableValueBesideReadableOne() throws IOException {
         final var listed = find(artifact(properties(SHA256, HEX256, SHA512, HEX256))).orElseThrow();
-        assertThrows(UntrustedContentException.class, () -> listed.digests("h"));
+        assertThrows(UntrustedContentException.class, () -> listed.digests());
     }
 
     @ParameterizedTest
@@ -186,7 +196,7 @@ class ListedArtifactTest {
     }
 
     private static Set<Digest> digests(final String... namesAndValues) throws IOException {
-        return find(artifact(properties(namesAndValues))).orElseThrow().digests("h");
+        return find(artifact(properties(namesAndValues))).orElseThrow().digests();
     }
 
     private static Optional<ListedArtifact> found(final String name, final String value) {

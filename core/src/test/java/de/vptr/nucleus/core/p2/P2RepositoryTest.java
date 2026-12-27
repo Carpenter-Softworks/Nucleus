@@ -8,14 +8,13 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -30,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -43,12 +43,14 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.parse.UnpackedEntry;
 import de.vptr.nucleus.core.parse.Zips;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
+import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
@@ -91,6 +93,11 @@ class P2RepositoryTest {
 
     static String jar(final String document) throws IOException {
         return jar(COMPOSITE.entry(), document);
+    }
+
+    /** A JAR whose one entry does not have the checksum that follows it. */
+    static byte[] damaged(final String entry, final String document) throws IOException {
+        return Zips.wrongChecksum(Zips.zip(List.of(Map.entry(entry, document))), 0);
     }
 
     /** What an artifacts document says of {@link #ARTIFACT}, with these names and values of checksums. */
@@ -320,14 +327,14 @@ class P2RepositoryTest {
     }
 
     @Test
-    void refusesUnreadableChecksumBeforeTheDownload() throws Exception {
-        try (var server = serving(Map.of(ARTIFACT_PATH, file(CONTENT))); var repository = repository(server)) {
+    void refusesUnreadableChecksumBeforeAnyMirrorIsAsked() throws Exception {
+        try (var server = serving(Map.of()); var repository = repository(server, "/one/", "/two/")) {
             final var listed = listed(repository, "sha-256", "secret");
 
             final var failure =
                     assertThrows(UntrustedContentException.class, () -> repository.source(ARTIFACT, listed).fetch());
 
-            assertEquals("localhost:" + server.port() + ": an unreadable digest", failure.getMessage());
+            assertEquals("The artifacts document names an unreadable digest", failure.getMessage());
             assertEquals(List.of(), server.requests());
         }
     }
@@ -404,10 +411,9 @@ class P2RepositoryTest {
 
     @Test
     void refusesDamagedJarWithoutQuotingIt() throws Exception {
-        final var jar = jar(DOCUMENT).toCharArray();
-        // The first byte of the checksum that follows the entry's data.
-        jar[new String(jar).indexOf("PK\u0007\u0008") + 4]++;
-        try (var server = serving(Map.of(JAR_PATH, file(new String(jar)))); var repository = repository(server)) {
+        final var jar = damaged(COMPOSITE.entry(), DOCUMENT);
+        try (var server = serving(Map.of(JAR_PATH, file(new String(jar, ISO_8859_1))));
+                var repository = repository(server)) {
             assertEquals("localhost:" + server.port() + ": a damaged archive",
                     failsToRead(IOException.class, repository).getMessage());
         }
@@ -438,6 +444,38 @@ class P2RepositoryTest {
     void passesUnavailableMirrorsOnUnwrapped() throws Exception {
         try (var server = serving(Map.of(JAR_PATH, status(503))); var repository = repository(server)) {
             assertThrows(UpstreamUnavailableException.class, () -> repository.source(COMPOSITE).fetch());
+        }
+    }
+
+    @Test
+    void takesMirrorThatCannotGiveTheXmlForUnavailable() throws Exception {
+        final var files = Map.of("/one" + JAR_PATH, status(404), "/one" + XML_PATH, status(503), "/two" + JAR_PATH,
+                file(jar(DOCUMENT)));
+        try (var server = serving(files);
+                var both = repository(server, "/one/", "/two/");
+                var one = repository(server, "/one/")) {
+            try (var response = both.source(COMPOSITE).fetch()) {
+                assertEquals(REWRITTEN, unpacked(response, COMPOSITE));
+            }
+            assertEquals(List.of("/one" + JAR_PATH, "/one" + XML_PATH, "/two" + JAR_PATH), paths(server));
+            assertThrows(UpstreamUnavailableException.class, () -> one.source(COMPOSITE).fetch());
+        }
+    }
+
+    /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */
+    @ParameterizedTest
+    @CsvSource({ "404, 2", "503, 6" })
+    void remembersOnlyWhatTheFirstMirrorLacks(final int first, final int requests, @TempDir final Path root)
+            throws Exception {
+        final var fills = TestFills.open(root);
+        try (var server = serving(Map.of("/one" + JAR_PATH, status(first)));
+                var repository = repository(server, "/one/", "/two/")) {
+            for (var i = 0; i < 2; i++) {
+                final var refusal =
+                        TestFills.refusal(fills, repository.resource(COMPOSITE), repository.source(COMPOSITE));
+                assertEquals(FillException.Reason.NOT_FOUND, refusal.reason());
+            }
+            assertEquals(requests, server.requests().size());
         }
     }
 
@@ -514,40 +552,35 @@ class P2RepositoryTest {
         }
     }
 
-    @Test
-    void findsTheArtifactInTheStoredDocument() throws Exception {
-        try (var server = serving(Map.of()); var repository = repository(server)) {
-            final var stored = jar("artifacts.xml", listing("sha-256", "a")).getBytes(ISO_8859_1);
-            final var other = new P2File.Artifact(P2File.Artifact.Kind.PLUGIN, "a.c", "1.2.3", "nested/");
+    /** An interrupt is nucleus ending the download, so it must not look like a failure that a stale copy covers. */
+    @ParameterizedTest
+    @ValueSource(strings = { "index", "jar", "xml", "artifact" })
+    void interruptEndsReadAsItself(final String kind) throws Exception {
+        final var start = switch (kind) {
+            case "jar" -> jar(DOCUMENT).substring(0, 45);
+            case "xml" -> "<repository>";
+            default -> "x";
+        };
+        try (var server = TestUpstream.byHead((head, out) -> TestUpstream.send(out,
+                "xml".equals(kind) && JAR_PATH.equals(requested(head)) ? status(404)
+                        : TestUpstream.response(200, start, "Content-Length: 1000")));
+                var repository = repository(server)) {
+            final var listed = listed(repository);
+            final var source = switch (kind) {
+                case "index" -> repository.source(INDEX);
+                case "artifact" -> repository.source(ARTIFACT, listed);
+                default -> repository.source(COMPOSITE);
+            };
+            final var fetched = new CountDownLatch(1);
+            final var read = new InterruptedRead(() -> {
+                try (var response = source.fetch()) {
+                    fetched.countDown();
+                    response.body().readAllBytes();
+                }
+            });
 
-            assertEquals(Optional.of(new ListedArtifact(Map.of("download.checksum.sha-256", "a"))),
-                    repository.listed(ARTIFACT, new ByteArrayInputStream(stored)));
-            assertEquals(Optional.empty(), repository.listed(other, new ByteArrayInputStream(stored)));
-        }
-    }
-
-    @Test
-    void passesOnWhatTheStoredDocumentThrowsAndClosesIt() throws Exception {
-        final var broken = new BrokenBodyException("stalled");
-        final var closed = new CountDownLatch(1);
-        try (var server = serving(Map.of()); var repository = repository(server); var stored = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw broken;
-            }
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                throw broken;
-            }
-
-            @Override
-            public void close() {
-                closed.countDown();
-            }
-        }) {
-            assertSame(broken, assertThrows(BrokenBodyException.class, () -> repository.listed(ARTIFACT, stored)));
-            assertEquals(0, closed.getCount());
+            assertTrue(fetched.await(10, TimeUnit.SECONDS));
+            read.interrupt();
         }
     }
 }

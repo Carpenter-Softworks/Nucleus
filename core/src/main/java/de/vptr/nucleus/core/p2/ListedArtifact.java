@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -19,12 +20,12 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
  * What an artifacts document says about one artifact: the checksums it names, not checked.
  *
  * <p>
- * It is read as p2 reads it: values are trimmed, and of two equal names of a property the later wins.
+ * Values are trimmed, and of two equal names of a property the later wins.
  *
- * @param properties
- *            of the artifact, by name
+ * @param checksums
+ *            of the artifact, by the name of their property
  */
-public record ListedArtifact(Map<String, String> properties) {
+public record ListedArtifact(Map<String, String> checksums) {
 
     /** The checksums by name, the preferred first. All that the first group with any of them names count. */
     private static final List<Map<String, DigestAlgorithm>> PREFERENCE = List.of(
@@ -33,9 +34,14 @@ public record ListedArtifact(Map<String, String> properties) {
             Map.of("download.checksum.sha-1", DigestAlgorithm.SHA1),
             Map.of("download.checksum.md5", DigestAlgorithm.MD5), Map.of("download.md5", DigestAlgorithm.MD5));
 
-    /** Copies the properties. */
+    /** The properties that are kept: a document can name any number of others. */
+    private static final Set<String> KEPT =
+            Stream.concat(PREFERENCE.stream().flatMap(group -> group.keySet().stream()), Stream.of("format"))
+                    .collect(Collectors.toUnmodifiableSet());
+
+    /** Copies the checksums. */
     public ListedArtifact {
-        properties = Map.copyOf(properties);
+        checksums = Map.copyOf(checksums);
     }
 
     /** Empty if the document does not list the artifact as a file to be served as it is. */
@@ -54,18 +60,13 @@ public record ListedArtifact(Map<String, String> properties) {
         return Optional.empty();
     }
 
-    /**
-     * The digests that the content has to match; empty if the document names none.
-     *
-     * @param host
-     *            of the mirror that is asked, for the message
-     */
+    /** The digests that the content has to match; empty if the document names none. */
     @SuppressWarnings("PMD.PreserveStackTrace") // its text can quote the document
-    Set<Digest> digests(final String host) throws UntrustedContentException {
+    Set<Digest> digests() throws UntrustedContentException {
         try {
             for (final var group : PREFERENCE) {
                 final var digests = group.entrySet().stream()
-                        .flatMap(named -> Optional.ofNullable(this.properties.get(named.getKey()))
+                        .flatMap(named -> Optional.ofNullable(this.checksums.get(named.getKey()))
                                 .map(hex -> new Digest(named.getValue(), hex)).stream())
                         .collect(Collectors.toUnmodifiableSet());
                 if (!digests.isEmpty()) {
@@ -74,7 +75,7 @@ public record ListedArtifact(Map<String, String> properties) {
             }
             return Set.of();
         } catch (final IllegalArgumentException e) {
-            throw new UntrustedContentException(host + ": an unreadable digest");
+            throw new UntrustedContentException("The artifacts document names an unreadable digest");
         }
     }
 
@@ -98,7 +99,7 @@ public record ListedArtifact(Map<String, String> properties) {
                 }
             }
         }
-        return packed || properties.containsKey("format") ? Optional.empty()
+        return packed || "packed".equals(properties.remove("format")) ? Optional.empty()
                 : Optional.of(new ListedArtifact(properties));
     }
 
@@ -108,7 +109,8 @@ public record ListedArtifact(Map<String, String> properties) {
         final var element = document.getLocalName();
         if ("properties".equals(child) && "property".equals(element)) {
             final var value = attribute(document, "value");
-            attribute(document, "name").ifPresent(name -> value.ifPresent(v -> properties.put(name, v)));
+            attribute(document, "name").filter(KEPT::contains)
+                    .ifPresent(name -> value.ifPresent(v -> properties.put(name, v)));
         }
         return "processing".equals(child) && "step".equals(element);
     }

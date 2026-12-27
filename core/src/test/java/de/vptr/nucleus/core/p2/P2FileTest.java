@@ -106,7 +106,7 @@ class P2FileTest {
             "plugins/-a_1.0.0.jar", "plugins/a b_1.0.0.jar", "plugins/a~_1.0.0.jar", "plugins/a-1.0.0.jar",
             "plugins/a_1.0.jar", "plugins/a_1.0.0..jar", "plugins/a_1.0.0.a.b.jar", "plugins/a_1.0.0.0.0.jar",
             "plugins/a_1.0.0-rc.jar", "plugins/a_v1.0.0.jar", "plugins/a_1..0.jar", "plugins/a_1.0.0.a+b.jar" })
-    void neither(final String path) {
+    void namesNoFile(final String path) {
         assertEquals(Optional.empty(), P2File.of(path));
     }
 

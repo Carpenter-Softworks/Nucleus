@@ -5,7 +5,6 @@ import static de.vptr.nucleus.core.p2.P2RepositoryTest.ARTIFACT_PATH;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.COMPOSITE;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.CONTENT;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.DOCUMENT;
-import static de.vptr.nucleus.core.p2.P2RepositoryTest.INDEX;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.JAR_PATH;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.XML_PATH;
 import static de.vptr.nucleus.core.p2.P2RepositoryTest.hex;
@@ -32,8 +31,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -54,7 +51,6 @@ import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
-import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 
 /** What becomes of the files of a p2 repository in the store. */
@@ -148,8 +144,8 @@ class P2FillTest {
 
     @ParameterizedTest
     @CsvSource({ "true, false", "false, true", "false, false" })
-    void refusesArtifactThatMissesOneChecksum(final boolean sha256, final boolean sha512, @TempDir final Path root)
-            throws Exception {
+    void refusesArtifactThatDoesNotMatchBothChecksums(final boolean sha256, final boolean sha512,
+            @TempDir final Path root) throws Exception {
         final var index = new InMemoryCacheIndex();
         final var fills = TestFills.open(root, index);
         try (var server = serving(Map.of(ARTIFACT_PATH, file(CONTENT))); var repository = repository(server)) {
@@ -195,38 +191,6 @@ class P2FillTest {
 
             assertInstanceOf(UntrustedContentException.class, refusal.getCause());
             assertEquals(Map.of(), index.contents(Optional.empty()));
-        }
-    }
-
-    /** An interrupt is nucleus ending the download, so it must not look like a failure that a stale copy covers. */
-    @ParameterizedTest
-    @ValueSource(strings = { "index", "jar", "xml", "artifact" })
-    void interruptEndsReadAsItself(final String kind) throws Exception {
-        final var start = switch (kind) {
-            case "jar" -> jar(DOCUMENT).substring(0, 45);
-            case "xml" -> "<repository>";
-            default -> "x";
-        };
-        try (var server = TestUpstream.byHead((head, out) -> TestUpstream.send(out,
-                "xml".equals(kind) && JAR_PATH.equals(requested(head)) ? status(404)
-                        : TestUpstream.response(200, start, "Content-Length: 1000")));
-                var repository = repository(server)) {
-            final var listed = listed(repository);
-            final var source = switch (kind) {
-                case "index" -> repository.source(INDEX);
-                case "artifact" -> repository.source(ARTIFACT, listed);
-                default -> repository.source(COMPOSITE);
-            };
-            final var fetched = new CountDownLatch(1);
-            final var read = new InterruptedRead(() -> {
-                try (var response = source.fetch()) {
-                    fetched.countDown();
-                    response.body().readAllBytes();
-                }
-            });
-
-            assertTrue(fetched.await(10, TimeUnit.SECONDS));
-            read.interrupt();
         }
     }
 

@@ -27,13 +27,17 @@ class LocationsTest {
     private static final Repository OWN_REPOSITORY = repository("own", Format.P2, OWN,
             "https://download.example.org/releases/latest/", "https://second.example.net/pub/");
 
-    private static final Locations LOCATIONS = new Locations(OWN_REPOSITORY,
-            List.of(repository("npm", Format.NPM, "https://cache.example.org/npm/", "https://npm.example.com/",
-                    "https://download.example.org/releases/"),
-                    repository("other", Format.P2, OTHER, "https://download.example.org/releases/",
-                            "https://tools.example.com:8443/", "https://escape.example.org/a%20b/"),
-                    OWN_REPOSITORY, repository("third", Format.P2, "https://cache.example.org/third/",
-                            "https://download.example.org/", "https://tools.example.com:8443/")));
+    private static final Locations LOCATIONS =
+            new Locations(OWN_REPOSITORY,
+                    List.of(repository("npm", Format.NPM, "https://cache.example.org/npm/", "https://npm.example.com/",
+                            "https://download.example.org/releases/"),
+                            repository("other", Format.P2, OTHER, "https://download.example.org/releases/",
+                                    "https://tools.example.com:8443/", "https://escape.example.org/a%20b/"),
+                            OWN_REPOSITORY,
+                            repository("dash", Format.P2, "https://cache.example.org/dash/",
+                                    "https://download.example.org/releases/latest/d/-/"),
+                            repository("third", Format.P2, "https://cache.example.org/third/",
+                                    "https://download.example.org/", "https://tools.example.com:8443/")));
 
     private static Repository repository(final String name, final Format format, final String publicUrl,
             final String... upstreams) {
@@ -77,6 +81,12 @@ class LocationsTest {
     void findsLocationBelowAnotherP2Repository(final String directory, final String location, final String name,
             final String path) {
         assertEquals(Optional.of("https://cache.example.org/" + name + "/" + path), LOCATIONS.of(directory, location));
+    }
+
+    /** Own's upstream covers it too, but the segment - is nucleus's own below own's publicUrl. */
+    @Test
+    void goesOnToTheNextUpstreamThatCanExpressTheLocation() {
+        assertEquals(Optional.of("https://cache.example.org/dash/b/"), LOCATIONS.of("", "d/-/b"));
     }
 
     @ParameterizedTest
