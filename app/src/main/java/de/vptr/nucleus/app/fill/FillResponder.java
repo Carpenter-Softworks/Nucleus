@@ -355,7 +355,7 @@ public final class FillResponder {
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */
-    private static boolean await(final Future<Void> operation) {
+    public static boolean await(final Future<Void> operation) {
         return operation.toCompletionStage().handle((nothing, failure) -> failure == null).toCompletableFuture().join();
     }
 }

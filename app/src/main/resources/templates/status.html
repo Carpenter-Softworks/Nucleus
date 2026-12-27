@@ -1,0 +1,57 @@
+{@de.vptr.nucleus.app.ui.StatusPage page}
+{#include layout}
+<h1>nucleus</h1>
+<p>Running since {page.since}</p>
+<p>Downloads from upstreams: {page.running} running, at most {page.limit} at once</p>
+<p>Store: at most {page.quota}</p>
+<p>{page.recovery}</p>
+<h2>Repositories</h2>
+<table>
+<thead>
+<tr>
+<th scope="col">Repository</th>
+<th scope="col">Format</th>
+<th scope="col">Address</th>
+<th scope="col">Readers</th>
+<th scope="col">Quota</th>
+<th scope="col">Fresh for</th>
+<th scope="col">Stale for at most</th>
+</tr>
+</thead>
+<tbody>
+{#for repository in page.repositories}
+<tr>
+<th scope="row">{repository.name}</th>
+<td>{repository.format}</td>
+<td>{repository.address}</td>
+<td>{repository.readers}</td>
+<td>{repository.quota}</td>
+<td>{repository.ttl}</td>
+<td>{repository.maxStale}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+<h2>Mirrors</h2>
+<table>
+<thead>
+<tr>
+<th scope="col">Repository</th>
+<th scope="col">Mirror</th>
+<th scope="col">Last answer</th>
+<th scope="col">Last failure</th>
+</tr>
+</thead>
+<tbody>
+{#for mirror in page.mirrors}
+<tr>
+<th scope="row">{mirror.repository}</th>
+<td>{mirror.host}</td>
+<td>{mirror.lastAnswer}</td>
+<td>{mirror.lastFailure}</td>
+</tr>
+{/for}
+</tbody>
+</table>
+<p>nucleus asks an upstream only when a client asks nucleus. A later mirror is asked only after the one before it failed. A 404 counts as an answer. A download that broke off is not noticed here.</p>
+{/include}

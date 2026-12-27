@@ -13,6 +13,7 @@ import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
+import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
@@ -25,6 +26,10 @@ import io.vertx.ext.web.RoutingContext;
  * Serves the content of the Maven, npm and NVD repositories, which the {@code Host} header and the path name; other
  * formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is computed from the
  * stored metadata. A GET method, which Quarkus REST calls for HEAD too.
+ *
+ * <p>
+ * It is also the one endpoint of the web UI: a request for the UI's host goes to {@link UiPages} before any repository
+ * is looked for (ADR-37).
  */
 @Path("")
 public class RepositoryEndpoint {
@@ -38,22 +43,25 @@ public class RepositoryEndpoint {
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
     private final FillResponder responder;
+    private final UiPages ui;
 
     /** Serves the repositories of the configuration. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final FillResponder responder) {
+            final NvdRepositories nvdRepositories, final FillResponder responder, final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
         this.responder = responder;
+        this.ui = ui;
     }
 
     /**
      * Sends the file, or the checksum that it stands for, or an empty 404 if the request names none that nucleus
-     * serves. A request that may not read the repository it names is refused before the file is looked at.
+     * serves. A request that may not read the repository it names is refused before the file is looked at. A request
+     * for the UI's host gets what {@link UiPages} answers.
      */
     // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET
@@ -63,7 +71,12 @@ public class RepositoryEndpoint {
         final var path = PathFilter.path(context);
         // Not host(), which would let a client with a made-up address choose whose share it uses.
         final var address = Objects.requireNonNullElse(context.request().remoteAddress().hostAddress(), "unknown");
-        this.config.find(headers.getRequestHeader(HttpHeaders.HOST), path).ifPresentOrElse(
+        final var host = headers.getRequestHeader(HttpHeaders.HOST);
+        if (this.config.isUi(host)) {
+            this.ui.answer(context, headers, path, address);
+            return;
+        }
+        this.config.find(host, path).ifPresentOrElse(
                 repository -> this.access.check(context, headers, repository, address)
                         .ifPresent(grant -> this.send(headers, context, grant, repository, path)),
                 () -> FillResponder.refuse(context, Status.NOT_FOUND));

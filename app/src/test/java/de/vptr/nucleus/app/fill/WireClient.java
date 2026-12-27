@@ -33,9 +33,19 @@ public final class WireClient implements Closeable {
         this.write(message(method, path, fields));
     }
 
+    /** As {@link #request}, for another host. */
+    public void requestOf(final String host, final String method, final String path, final String... fields)
+            throws IOException {
+        this.write(messageOf(host, method, path, fields));
+    }
+
     /** The host is that of the {@code publicUrl} in the test configuration, since {@code HostFilter} refuses others. */
     private static String message(final String method, final String path, final String... fields) {
-        return "%s %s HTTP/1.1\r\nHost: npm.example.org\r\n%s\r\n".formatted(method, path,
+        return messageOf("npm.example.org", method, path, fields);
+    }
+
+    private static String messageOf(final String host, final String method, final String path, final String... fields) {
+        return "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\n".formatted(method, path, host,
                 Stream.of(fields).map(field -> field + "\r\n").collect(Collectors.joining()));
     }
 
