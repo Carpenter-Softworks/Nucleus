@@ -1896,11 +1896,9 @@ Rejected:
 - **Reading optional header fields.** None of the 26 feeds has one: the first
   ten bytes of each were read on 2026-12-26. A header with one is refused as not
   read, not as damage.
-- **An ordinary failure for a GZIP that is refused.** Every refusal of the
-  `parse` package is a security event
-  ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
-  The price: a mirror that packs the feeds itself with `gzip` causes one for
-  each download, since `gzip` writes the file's name into the header.
+- **An ordinary failure for a GZIP that is refused.**
+  [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)
+  wants a refusal of the `parse` package logged as a security event.
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
@@ -1922,7 +1920,9 @@ mirror that differs at the stored date, not a mirror that lies, which can name a
 newer date.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
-release. A request for a denied feed still reads its `.meta` first: a rule on
+release. A mirror that packs the feeds itself can cause a security event with
+each download, since `gzip` writes the name of a file that it packs into the
+header. A request for a denied feed still reads its `.meta` first: a rule on
 the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
 gets that failure and not the 403. A stored feed that only its digest denies is
 downloaded again for every request, like a stored index
