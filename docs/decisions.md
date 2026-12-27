@@ -1322,7 +1322,8 @@ only some repositories need a token is for the OCI adapter to settle
 ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). nucleus
 cannot tell whether the proxy asked for a login: where a server block without
 one takes requests for any host, a client can send the UI's `Host` and any
-header through it. So #20 has to find a proof that a client cannot send.
+header through it. So the proxy proves it with a value that a client cannot know
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 nucleus refuses `anonymous` only beside `credentials`. An upstream with
 `privateAddresses` can be a public one, and a secret in the path of a URL looks
@@ -1350,10 +1351,12 @@ not notice when either is misconfigured.
 Decision: nucleus works behind any TLS proxy that alone reaches its port,
 overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
 passes `Host` and `Authorization` on, waits for an answer as long as nucleus
-takes, and neither caches, compresses nor cuts ranges. With one of those three
-headers, Quarkus replaces the port in `Host`: a wrong port was accepted, and a
-`publicUrl` with a port of its own refused. Those that Traefik sets do no harm,
-since they name the port in `Host`.
+takes, and neither caches, compresses nor cuts ranges. On the UI's site alone it
+asks for a login and removes `Authorization`
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)). With one of
+those three headers, Quarkus replaces the port in `Host`: a wrong port was
+accepted, and a `publicUrl` with a port of its own refused. Those that Traefik
+sets do no harm, since they name the port in `Host`.
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
@@ -2056,3 +2059,93 @@ hangs, Docker kills the process, which is safe like a crash.
 entries.
 **Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
 the lock into `BlobStore`.
+
+## ADR-37: The web UI, behind a login that the proxy proves
+
+**Status:** Proposed
+**Date:** 2026-12-27
+
+Context: the UI
+([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) has a host of
+its own, and the TLS proxy asks for the login there
+([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
+nucleus knows that host only from `Host`. A server block without a login that
+takes requests for any host, as the catch-all of the example does, passes on the
+UI's `Host` and any header that a client sends. No identity reaches nucleus, so
+everyone who passes the login sees the same.
+
+Decision:
+
+- **The UI** is the section `ui` of the configuration file: `host`, which no
+  `publicUrl` may use, whatever its port, and `proofSha256`. Without the section
+  there is no UI, and its host gets a 421 like any unknown one.
+- **The proof** is a random value, `nucleus_ui_` and 64 hex digits. The proxy
+  sends it in the header `Nucleus-UI-Proof`, only from the site that asks for
+  the login, and removes `Authorization` there. nucleus holds its SHA-256 alone
+  and compares as it does for tokens. A request for the UI's host without
+  exactly one valid proof gets a 403 and a line in the log, which never holds
+  the value. By their form, a token is never taken for a proof, nor a proof for
+  a token.
+- **Every page and the stylesheet** are answered by the one REST endpoint, which
+  hands a request for the UI's host on before it looks for a repository. Nothing
+  is a static resource and no code defines a route: both would skip the checks
+  of `Host` and of the path. One test bans routes, and another looks for static
+  resources in the packaged application.
+- **The UI shows** what the configuration and the index hold of every
+  repository, those that need a token included: paths, sizes, digests, levels
+  and times. It never sends cached content and never links to it. An entry that
+  a deny rule covers is shown and marked. The stored identity of an upstream is
+  never shown.
+- **SQL** stays in `app.store`, which a test checks. The UI reads through an
+  interface that applies the deny rules.
+- **Pages have no script.** Their policy allows nothing but the UI's own
+  stylesheet: `default-src 'none'; style-src 'self'; base-uri 'none';
+  form-action 'none'; frame-ancestors 'none'`.
+- **Upstream health** is what the requests of clients showed: when a mirror last
+  answered, and when and how it last failed. It is kept in memory.
+
+Rejected:
+
+- **The presence of a header.** A client can send it through a block without a
+  login.
+- **A listener of its own.** Quarkus has one plain port. Its TLS port needs
+  certificates between the proxy and nucleus
+  ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
+  A domain socket needs a volume that the proxy shares, loses the client's
+  address, and needs code that reads the local address
+  ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
+- **The proof itself in nucleus,** from an environment variable or a file. One
+  value would do for both ends, but nucleus and its backups would hold a secret.
+- **A resource class of its own.** Paths are not per host, so its `browse` would
+  take a package of that name on every repository's host.
+- **Static resources.** They skip the checks of `Host` and of the path on every
+  host.
+- **Totals only for repositories that need a token.** The UI would be blind
+  where nothing else shows what is cached.
+- **Sending cached content, or linking to it.** Sending would turn the login
+  into access to a repository, can start a fill, and puts cached content into
+  the UI's origin
+  ([ADR-7](#adr-7-qute-and-vanilla-javascript-instead-of-vaadin)). A link needs
+  the client's URL, which only Maven's cache path is.
+- **A script.** No page needs one. The first that does adds `script-src 'self'`.
+- **A read-only database role for the UI.** It needs a role, a password and a
+  second pool, where nucleus is the database's superuser
+  ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)).
+- **Asking upstreams for their health.** It would spend the operator's login and
+  the upstream's rate limit on requests that no client made.
+- **Store usage from the store's own counters.** They are behind a lock that an
+  eviction can hold for minutes.
+
+Consequences: whoever passes the login learns the names of everything cached,
+also in repositories that need a token, and so does whoever gets the proof and
+reaches a block without a login. Neither gets a byte. A proof is replaced at
+both ends, with a restart of both. Health is lost at a restart, says nothing
+about a mirror that nobody asked, and counts a 404 as an answer. A listing reads
+the rows of one repository. `quarkus-qute` brings one more build extension that
+devkit's checksums do not cover
+([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+
+**Premise:** only the proxy and the operator know the proof, and the proxy sends
+it only from a site that asks for a login.
+**Guard:** watcher: the checks of the UI in `docs/deployment.md`, run after
+every change in `deploy/` or to the proxy's sites, and after every devkit bump.
