@@ -91,6 +91,13 @@ denied version. Checksum files of content that can change are never cached:
 Maven's metadata passes on no SHA-256, and none of it is sent before it is
 stored.
 
+Where `Accept` chooses between representations, the adapter chooses, and the
+representation is the last segment of the canonical path, after a segment `-`
+(`lodash/-/full`): each has its own entry, and one entry in `deniedPaths` covers
+all. The client's `Accept` never goes upstream. Such a resource is sent with
+`Vary: Accept` through the `headers` of `FillResponder.send`; tests check it on
+a 200, a 206 and a 304 of each representation (ADR-30).
+
 ## Configuration
 
 nucleus reads its own settings from one file, named by `nucleus.config.file`;
@@ -108,8 +115,10 @@ the request; redirects need an absolute URL, because JAX-RS resolves a relative
 one against the request.
 
 `PathFilter` checks every request path before Quarkus REST matches it, and
-endpoints take the path from it. `RepositoryEndpoint` finds the repository by
-host and path; a new format is added there.
+endpoints take the path from it. An encoded slash in a request path is refused,
+except the one directly after a scope (`@scope%2fname`), which `RequestPath`
+decodes for every repository. `RepositoryEndpoint` finds the repository by host
+and path; a new format is added there.
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
@@ -147,7 +156,11 @@ status. It names a later mirror that sent content which can change in
 `UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
 `fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
 bytes: the fill cannot give such a read up, and a body of that size gets a
-minute.
+minute. A fill takes everything of one resource from one mirror; a link in that
+mirror's document is fetched with `Mirror.get`, under the client's rules for the
+address, and with the login only if the mirror's own host sent that document
+(`UpstreamAnswer.fromOrigin`) and the link lies below the mirror's URL or one of
+its `credentialPaths` (ADR-30).
 
 ## Parsing
 
@@ -163,6 +176,13 @@ document or an archive until its end was reached without an exception.
 with a `RefusedDocumentException`, which names the reason and is logged as a
 security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
 quote the document: never log their messages or pass them on.
+
+A rewritten document is written with `Parsers.jsonWriter` while the fill reads
+it, without a declared length and without the upstream's digests, and it fails
+before it gives out more than the repository's largest file. Rewrite by the
+place in the document, at every occurrence, since clients take the last of two
+equal names. Links in it are built from `publicUrl`; `docs/operations.md` says
+what to do when that changes.
 
 ## Deployment
 

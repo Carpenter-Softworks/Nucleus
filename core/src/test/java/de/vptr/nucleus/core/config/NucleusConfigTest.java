@@ -23,8 +23,8 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
 class NucleusConfigTest {
 
-    private static final Upstream UPSTREAM =
-            new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Upstream UPSTREAM = new Upstream(URI.create("https://upstream.example.net/"), Optional.empty(),
+            Set.of(), Set.of(), List.of(), List.of());
     private static final Freshness FRESHNESS = new Freshness(Duration.ZERO, Duration.ZERO, false);
     private static final Store STORE = new Store(Path.of("/var/lib/nucleus"), 1);
     private static final Digest DENIED = new Digest(DigestAlgorithm.SHA256, "ab".repeat(32));
@@ -114,13 +114,16 @@ class NucleusConfigTest {
 
     @Test
     void upstreamKeepsItsOwnCollections() {
+        final var paths = new HashSet<>(Set.of("/files/"));
         final var hosts = new HashSet<>(Set.of("files.example.org"));
         final var ranges = new ArrayList<>(List.of(AddressRange.parse("10.0.0.0/8")));
         final var authorities = new ArrayList<X509Certificate>();
-        final var upstream = new Upstream(UPSTREAM.url(), Optional.empty(), hosts, ranges, authorities);
+        final var upstream = new Upstream(UPSTREAM.url(), Optional.empty(), paths, hosts, ranges, authorities);
+        paths.clear();
         hosts.clear();
         ranges.clear();
         authorities.add(null);
+        assertEquals(Set.of("/files/"), upstream.credentialPaths());
         assertEquals(Set.of("files.example.org"), upstream.allowedHosts());
         assertEquals(List.of(AddressRange.parse("10.0.0.0/8")), upstream.privateAddresses());
         assertEquals(List.of(), upstream.authorities());

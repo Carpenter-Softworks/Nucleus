@@ -49,8 +49,8 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
 class FillLogTest {
 
     private static final ResourceKey KEY = new ResourceKey("releases", "https://upstream.example", "a/b.jar");
-    private static final Upstream UPSTREAM =
-            new Upstream(URI.create("https://upstream.example/"), Optional.empty(), Set.of(), List.of(), List.of());
+    private static final Upstream UPSTREAM = new Upstream(URI.create("https://upstream.example/"), Optional.empty(),
+            Set.of(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
     private static final String LATER = "WARN Later mirror answered, its content can be older: ";
     private static final String END =

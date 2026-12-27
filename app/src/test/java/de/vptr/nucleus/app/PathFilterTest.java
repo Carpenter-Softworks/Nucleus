@@ -20,8 +20,9 @@ class PathFilterTest extends LinkRequests {
             + "semicolon, no character that needs an escape, and at most 1000 characters.";
 
     @ParameterizedTest
-    @ValueSource(strings = { "/x/../link", "/li%2Fnk", "//link", "/./link", "/%2e/link", "/link;x", "/link%3Bx",
-            "/link%00", "/link%C3%A9", "/link%252e", "/x/%2e%2e/link", "http://npm.example.org/x/../link" })
+    @ValueSource(strings = { "/x/../link", "/li%2Fnk", "/stored/a%2fb", "//link", "/./link", "/%2e/link", "/link;x",
+            "/link%3Bx", "/link%00", "/link%C3%A9", "/link%252e", "/x/%2e%2e/link",
+            "http://npm.example.org/x/../link" })
     void refusesUnclearPath(final String target) throws IOException {
         final var response = this.getTarget(target, ACCEPTED_HOST);
         assertTrue(response.startsWith("HTTP/1.1 400 "), response);
@@ -51,7 +52,9 @@ class PathFilterTest extends LinkRequests {
     }
 
     @ParameterizedTest
-    @CsvSource({ "/stored/a, /stored/a", "/stored/a%41/, /stored/aA/", "/st%6Fred/%40s?q=1, /stored/@s" })
+    @CsvSource({ "/stored/a, /stored/a", "/stored/a%41/, /stored/aA/", "/st%6Fred/%40s?q=1, /stored/@s",
+            "/stored/@scope%2fname, /stored/@scope/name", "/stored/@scope%2Fname, /stored/@scope/name",
+            "/stored/%40scope%2fname, /stored/@scope/name", "/stored/%40scope%2Fname, /stored/@scope/name" })
     void resourceGetsTheStoredPath(final String target, final String body) throws IOException {
         final var response = this.getTarget(target, ACCEPTED_HOST);
         assertTrue(response.startsWith("HTTP/1.1 200 ") && response.endsWith("\r\n\r\n" + body), response);

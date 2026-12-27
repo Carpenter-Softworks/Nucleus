@@ -48,7 +48,7 @@ class UpstreamFailureTest {
 
     /** The upstream of this server, which may also send to {@code other.test}, a name its certificate is not for. */
     private static Upstream otherAllowed(final TestUpstream server) {
-        return new Upstream(server.url(), Optional.empty(), Set.of("other.test:" + server.port()),
+        return new Upstream(server.url(), Optional.empty(), Set.of(), Set.of("other.test:" + server.port()),
                 TestUpstream.loopback(), List.of(TestUpstream.certificate()));
     }
 
@@ -109,7 +109,7 @@ class UpstreamFailureTest {
     @ValueSource(strings = { "up.test", "xn--bcher-kva.test" })
     void reportsCertificateOfUnknownCa(final String host) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.ok(""));
-                var client = this.client(new Upstream(server.url(host, "/"), Optional.empty(), Set.of(),
+                var client = this.client(new Upstream(server.url(host, "/"), Optional.empty(), Set.of(), Set.of(),
                         TestUpstream.loopback(), List.of()), LOOPBACK, LONG)) {
             assertFails(UpstreamUnavailableException.class, host + ":" + server.port() + ": SSLHandshakeException",
                     client, server.url(host, "/"));

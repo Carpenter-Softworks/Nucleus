@@ -17,7 +17,7 @@ import de.vptr.nucleus.core.config.Upstream;
 class UpstreamIdentityTest {
 
     private static Upstream mirror(final String url) {
-        return new Upstream(URI.create(url), Optional.empty(), Set.of(), List.of(), List.of());
+        return new Upstream(URI.create(url), Optional.empty(), Set.of(), Set.of(), List.of(), List.of());
     }
 
     /**
@@ -47,5 +47,15 @@ class UpstreamIdentityTest {
         assertEquals(upstreams.size(), Set.copyOf(identities).size());
         assertTrue(identities.stream().allMatch(text -> text.matches("a\\.example#[0-9a-f]{32}")),
                 identities::toString);
+    }
+
+    /** Whatever else an upstream holds stays out, so that a change to it does not empty the cache. */
+    @Test
+    void changesWithNothingElse() throws GeneralSecurityException {
+        final var plain = TestUpstream.loggingIn("https://a.example/path/", "reader", "secret");
+        final var full = new Upstream(plain.url(), plain.credentials(), Set.of("/files/"), Set.of("cdn.example"),
+                TestUpstream.loopback(), List.of(TestUpstream.certificate()));
+
+        assertEquals(UpstreamIdentity.of(plain), UpstreamIdentity.of(full));
     }
 }

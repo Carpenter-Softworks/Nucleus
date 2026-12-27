@@ -2,13 +2,13 @@ package de.vptr.nucleus.core.maven;
 
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.METADATA;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.assertFails;
-import static de.vptr.nucleus.core.maven.MavenRepositoryTest.file;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.hex;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.paths;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.repository;
-import static de.vptr.nucleus.core.maven.MavenRepositoryTest.serving;
-import static de.vptr.nucleus.core.maven.MavenRepositoryTest.status;
 import static de.vptr.nucleus.core.maven.MavenRepositoryTest.text;
+import static de.vptr.nucleus.core.upstream.TestUpstream.file;
+import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;

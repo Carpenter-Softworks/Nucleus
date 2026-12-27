@@ -4,6 +4,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
 import static de.vptr.nucleus.core.upstream.TestUpstream.LONG;
 import static de.vptr.nucleus.core.upstream.TestUpstream.assertContent;
 import static de.vptr.nucleus.core.upstream.TestUpstream.assertFails;
+import static de.vptr.nucleus.core.upstream.TestUpstream.text;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -111,8 +112,8 @@ class UpstreamRedirectTest {
     @ParameterizedTest
     @ValueSource(strings = { "https://cdn.test/", "HTTPS://CDN.Test:443/", "https://up.test/" })
     void admitsHostInAnyCase(final String url) throws IOException, GeneralSecurityException {
-        final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of("cdn.test"),
-                List.of(), List.of());
+        final var upstream = new Upstream(URI.create("https://up.test/"), Optional.empty(), Set.of(),
+                Set.of("cdn.test"), List.of(), List.of());
         try (var client = new UpstreamClient(upstream, IGNORE, host -> {
             throw new UnknownHostException(host);
         }, LONG)) {
@@ -178,10 +179,12 @@ class UpstreamRedirectTest {
         try (var cdn = TestUpstream.answering(TestUpstream.ok("content"));
                 var origin = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"),
                         TestUpstream.redirect(302, cdn.url(target, "/").toString()));
-                var client = TestUpstream
-                        .clientOf(new Upstream(origin.url("up.test", "/"), LOGIN, Set.of(target + ":" + cdn.port()),
-                                TestUpstream.loopback(), List.of(TestUpstream.certificate())))) {
-            assertContent(client, origin.url("up.test", "/file"));
+                var client = TestUpstream.clientOf(
+                        new Upstream(origin.url("up.test", "/"), LOGIN, Set.of(), Set.of(target + ":" + cdn.port()),
+                                TestUpstream.loopback(), List.of(TestUpstream.certificate())));
+                var answer = client.get(origin.url("up.test", "/file"), "*/*", 100)) {
+            assertEquals("content", text(answer));
+            assertFalse(answer.fromOrigin());
 
             assertEquals(2, origin.requests().size());
             assertTrue(origin.requests().stream().allMatch(head -> head.contains(AUTHORIZATION)));
@@ -200,13 +203,53 @@ class UpstreamRedirectTest {
                 var client = TestUpstream.clientOf(TestUpstream.upstream(origin, cdn, LOGIN))) {
             back.add(origin.url("up.test", "/private"));
 
-            assertContent(client, origin.url("up.test", "/file"));
+            try (var answer = client.get(origin.url("up.test", "/file"), "*/*", 100)) {
+                assertEquals("content", text(answer));
+                assertFalse(answer.fromOrigin());
+            }
             // The next call starts afresh.
-            assertContent(client, origin.url("up.test", "/next"));
+            try (var answer = client.get(origin.url("up.test", "/next"), "*/*", 100)) {
+                assertEquals("content", text(answer));
+                assertTrue(answer.fromOrigin());
+            }
 
             assertEquals(List.of(true, false, true),
                     origin.requests().stream().map(head -> head.contains(AUTHORIZATION)).toList());
             assertFalse(cdn.requests().getFirst().contains("Authorization"));
+        }
+    }
+
+    /** A redirect that stays at the origin leaves the answer the origin's, also one without a body. */
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 404 })
+    void saysThatTheOriginSentTheAnswer(final int status) throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"), TestUpstream.status(status));
+                var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, LOGIN));
+                var answer = client.get(server.url("up.test", "/file"), "*/*", 100)) {
+            assertTrue(answer.fromOrigin());
+        }
+    }
+
+    @Test
+    void leavesTheLoginOutIfAsked() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.ok("content"));
+                var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, LOGIN));
+                var answer = client.getWithoutLogin(server.url("up.test", "/file"), "*/*", 100)) {
+            assertEquals("content", text(answer));
+            assertTrue(answer.fromOrigin());
+            assertFalse(server.requests().getFirst().contains("Authorization"));
+        }
+    }
+
+    /** A redirect within the origin does not bring the login back. */
+    @Test
+    void leavesTheLoginOutAfterRedirectToo() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, "/moved"), TestUpstream.ok("content"));
+                var client = TestUpstream.clientOf(TestUpstream.upstream(server, server, LOGIN));
+                var answer = client.getWithoutLogin(server.url("up.test", "/file"), "*/*", 100)) {
+            assertEquals("content", text(answer));
+            assertEquals(2, server.requests().size());
+            assertTrue(server.requests().stream().noneMatch(head -> head.contains("Authorization")));
         }
     }
 
