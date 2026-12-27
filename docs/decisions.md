@@ -1466,6 +1466,10 @@ Rejected:
   still come later.
 - **A limit that each caller passes.** An adapter could forget it or choose it
   too high.
+- **Converting Jackson's exceptions in each caller.** An adapter could forget
+  it.
+- **Converting them in the fill.** What the `parse` package promises would
+  depend on `fill`, and an adapter could not catch the refusal itself.
 - **SAX or DOM.** SAX calls back instead of being read from, and DOM holds the
   whole document in memory.
 - **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
@@ -1495,12 +1499,26 @@ Its text names the reason, a limit where one was passed, and never quotes the
 document. For limits that the JDK's XML reader checks, only the code in its
 message is read, since the text around it quotes the document and is in the
 language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. Jackson's own
-limits get their names with the first adapter that reads JSON
-([#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16)). For bytes
+libraries, a `ZipException` of the JDK's ZIP reader included. For bytes
 that are invalid in a document's encoding the JDK also writes a line to stderr,
 which an `XMLReporter` does not stop; it names the byte and quotes no text. An
 upstream can cause one with each `maven-metadata.xml` that is fetched.
+
+For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
+passed limit of Jackson's, JSON that is not well-formed and bytes that are not
+valid UTF-8 leave it as a `RefusedDocumentException`, and every other
+`IOException` leaves it as it is, an exception of the stream among them. A limit
+that nucleus sets is named, though a number that is longer than a string may be
+can be refused as such a string. Only the name of Jackson's limit is read from
+its message, at its own place, in whatever digits the machine's language writes
+the counts before it. `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed,
+although the document may be fine, so a caller looks at the token first.
+Jackson's unchecked exceptions are not converted, and neither are those of a
+method that a later `JsonParserDelegate` declares; the log still withholds their
+messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
+fails for such a method.
+
 Metadata compressed with XZ has no reader yet
 ([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)); GZIP has
 one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
@@ -1768,8 +1786,13 @@ versions are still served. None of 34,895 versions in 66 documents was outside
 it, and none of the 472 packages whose documents the run by hand fetched was
 refused. A name in a document that holds half of a surrogate pair fails the
 document too, since the JSON library refuses it (jackson-core 2.21.10). A
-refused document is not marked as a security event yet
-([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+document that the `parse` package refuses is logged as a security event that
+names the reason
+([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+Ordinary failures are, among others, an answer that is empty, starts with
+another JSON value than an object or has a second value after it, a link to a
+version outside the grammar, and a document that is larger than allowed, as it
+comes or rewritten.
 
 The rewrite keeps a client at nucleus only while the upstream means well. A
 package can name a dependency by a URL or a git repository, which a client

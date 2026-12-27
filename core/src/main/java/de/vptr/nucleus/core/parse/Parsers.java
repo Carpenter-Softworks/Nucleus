@@ -30,8 +30,9 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
  * without an exception. {@link #xml(byte[], Reading)} sees to that itself.
  *
  * <p>
- * The text of a {@link RefusedDocumentException} is fixed and may be logged. The messages of the libraries' exceptions
- * can quote the document: do not log them or pass them on.
+ * A document that is refused ends in a {@link RefusedDocumentException}, from {@link #xml(byte[], Reading)} and from
+ * the parser of {@link #json} alike. The exception's text is fixed and may be logged. The messages of the libraries'
+ * own exceptions can quote the document: do not log them or pass them on.
  */
 public final class Parsers {
 
@@ -176,14 +177,25 @@ public final class Parsers {
      * equal names, so the caller has to decide: Jackson's own check would keep every name of an object. Closing the
      * parser closes the stream.
      *
+     * <p>
+     * A document that exceeds a limit, is not well-formed or is not valid UTF-8 ends in a
+     * {@link RefusedDocumentException} from whichever of the parser's methods runs into it. An exception of the stream
+     * leaves as it is.
+     *
+     * <p>
+     * {@link JsonParser#getIntValue()} and its siblings refuse a token of another type, and a number too large for
+     * theirs, as "JSON that is not well-formed" although the document may be fine, so look at the token first. The
+     * {@code getValueAs…} methods give a fallback instead. Jackson's unchecked exceptions are not converted.
+     * {@code delegate()} gives the parser below, which converts nothing.
+     *
      * @throws IOException
-     *             from here or from the parser, for a document that exceeds a limit or cannot be read
+     *             from here or from the parser, for a document that is refused or a stream that fails
      */
     public static JsonParser json(final InputStream content) throws IOException {
         // Jackson, decoding itself without its name cache, would replace invalid UTF-8; this decoder refuses it. Read
         // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
-        return JSON.createParser(
-                new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES, "A document"), UTF_8.newDecoder()));
+        return new RefusingParser(JSON.createParser(
+                new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES, "A document"), UTF_8.newDecoder())));
     }
 
     /**

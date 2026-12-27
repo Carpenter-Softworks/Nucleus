@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 class RewrittenMetadataTest {
 
@@ -76,9 +77,12 @@ class RewrittenMetadataTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "[]", "[{}]", "\"a\"", "1", "", "  ", "{}{}", "{} 1", "{}[]" })
+    @ValueSource(strings = { "[]", "[{}]", "\"a\"", "1", "", "  ", "[secret", "\"secret", "{}{}", "{} 1", "{}[]",
+            "{}[secret", "{}\"secret" })
     void refusesAllButOneObject(final String document) {
         final var refusal = assertThrows(IOException.class, () -> rewritten(document));
+        // Not a document that the parser refuses, so no security event.
+        assertEquals(IOException.class, refusal.getClass(), refusal::toString);
         assertTrue(String.valueOf(refusal.getMessage()).contains("document"), refusal::toString);
     }
 
@@ -91,7 +95,8 @@ class RewrittenMetadataTest {
     @ValueSource(strings = { "{", "{\"a\":1", "{\"a\":\"b", "{\"versions\":{\"1\":{\"dist\":{\"tarball\":",
             "{\"versions\":{\"1\":{\"dist\":{\"tarball\":{\"a\":", "{} x" })
     void failsOnTruncatedDocument(final String document) {
-        assertThrows(IOException.class, () -> rewritten(document));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten(document));
+        assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
     @Test
@@ -178,7 +183,8 @@ class RewrittenMetadataTest {
      */
     @Test
     void refusesUnpairedSurrogateInName() {
-        assertThrows(IOException.class, () -> rewritten("{\"\\ud800\":1}"));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten("{\"\\ud800\":1}"));
+        assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
     @Test

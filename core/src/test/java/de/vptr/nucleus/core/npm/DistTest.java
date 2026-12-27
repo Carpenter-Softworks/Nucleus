@@ -8,11 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 class DistTest {
 
@@ -90,11 +94,24 @@ class DistTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "[]", "\"a\"", "{}{}", "{} 1", "{", "{\"version\":\"1\",\"dist\":{}",
-            "{\"versions\":{\"1\":{\"dist\":{", "{\"a\":[" })
-    void refusesAllButOneWholeObject(final String document) {
-        assertThrows(IOException.class, () -> ofVersion(document));
-        assertThrows(IOException.class, () -> ofPackage(document));
+    @ValueSource(
+            strings = { "", "  ", "[]", "\"a\"", "[secret", "\"secret", "{}{}", "{} 1", "{}[secret", "{}\"secret" })
+    void refusesAllButOneObject(final String document) {
+        for (final Executable reading : List.<Executable>of(() -> ofVersion(document), () -> ofPackage(document))) {
+            // npm's own refusal, of which the parser knows nothing: no document that it refuses, so no security event.
+            final var refusal = assertThrows(IOException.class, reading);
+            assertEquals(IOException.class, refusal.getClass(), refusal::toString);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = { "{} x", "{", "{\"version\":\"1\",\"dist\":{}", "{\"versions\":{\"1\":{\"dist\":{", "{\"a\":[" })
+    void namesWhatTheParserRefuses(final String document) {
+        for (final Executable reading : List.<Executable>of(() -> ofVersion(document), () -> ofPackage(document))) {
+            final var refusal = assertThrows(RefusedDocumentException.class, reading);
+            assertEquals("JSON that is not well-formed", refusal.getMessage());
+        }
     }
 
     @Test

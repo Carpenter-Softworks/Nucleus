@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.InterruptedRead;
@@ -302,8 +303,9 @@ class NpmRepositoryTest {
     void failsAtDocumentThatIsNoJson() throws Exception {
         try (var server = serving(Map.of(SINGLE, file("{<"), LISTING, file("{}")));
                 var repository = repository(server)) {
-            assertThrows(IOException.class, () -> repository.source(TARBALL).fetch());
+            final var refusal = assertThrows(RefusedDocumentException.class, () -> repository.source(TARBALL).fetch());
 
+            assertEquals("JSON that is not well-formed", refusal.getMessage());
             assertEquals(List.of(SINGLE), paths(server));
         }
     }
@@ -594,8 +596,10 @@ class NpmRepositoryTest {
      */
     @ParameterizedTest
     @CsvSource({ "document, /pkg, gzip, Content-Encoding", "version, /pkg/1.0.0, gzip, status 404",
-            "version, /pkg/1.0.0, identity, JsonParseException", "listing, /pkg, gzip, Content-Encoding",
-            "listing, /pkg, identity, JsonParseException", "tarball, /files/pkg-1.0.0.tgz, gzip, Content-Encoding" })
+            "version, /pkg/1.0.0, identity, RefusedDocumentException: JSON that is not well-formed",
+            "listing, /pkg, gzip, Content-Encoding",
+            "listing, /pkg, identity, RefusedDocumentException: JSON that is not well-formed",
+            "tarball, /files/pkg-1.0.0.tgz, gzip, Content-Encoding" })
     void closesTheAnswerThatItRefuses(final String kind, final String trickled, final String encoding,
             final String reason) throws Exception {
         final var gone = new CountDownLatch(1);
@@ -620,9 +624,9 @@ class NpmRepositoryTest {
             final var refusal = assertThrows(IOException.class,
                     () -> repository.source("document".equals(kind) ? FULL : TARBALL).fetch());
 
-            // Of what is no JSON only the parser's exception is pinned, by its class: its message can quote the
-            // document.
-            assertTrue(refusal.toString().contains(reason), refusal.getClass().getName());
+            // Nothing may follow the reason of a refused document, such as a quote of it.
+            assertTrue(reason.startsWith("RefusedDocumentException") ? refusal.toString().endsWith(reason)
+                    : refusal.toString().contains(reason), refusal::toString);
 
             assertTrue(gone.await(10, TimeUnit.SECONDS), "the connection is still open");
         }

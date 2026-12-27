@@ -206,6 +206,21 @@ class NpmEndpointTest extends RepositoryTests {
         final var name = packageName();
         this.upstream.publish("/npm/" + name, "<html></html>".getBytes(StandardCharsets.US_ASCII), FULL);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
+        // Awaited, so that no later test's capture takes it. Nothing may stand between the reason and the resource.
+        this.awaitLine("WARN Security event, no content: RefusedDocumentException: JSON that is not well-formed"
+                + "; for ResourceKey[");
+        assertEquals(List.of(), this.cached());
+    }
+
+    /** A name is beyond what a parser reads, and nothing of the document is stored or served. */
+    @Test
+    void refusesDocumentBeyondLimit() throws IOException, SQLException {
+        final var name = packageName();
+        final var document = "{\"" + "a".repeat(10_001) + "\":0}";
+        this.upstream.publish("/npm/" + name, document.getBytes(StandardCharsets.US_ASCII), FULL);
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
+        this.awaitLine("WARN Security event, no content: RefusedDocumentException: "
+                + "A name longer than the 10000 characters allowed; for ResourceKey[");
         assertEquals(List.of(), this.cached());
     }
 
