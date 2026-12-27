@@ -21,7 +21,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
-import de.vptr.nucleus.app.fill.LogCapture;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -109,8 +108,7 @@ class NvdEndpointTest extends RepositoryTests {
         assertEquals(List.of(META_PATH, META_PATH, FEED_PATH), this.upstream.paths());
         this.awaitLine("WARN Security event");
         this.upstream.forgetRequests();
-        this.log.close();
-        this.log = new LogCapture();
+        this.log.entries().clear();
 
         this.assertRefused("HTTP/1.1 502 Bad Gateway", FEED_PATH);
         assertEquals(List.of(META_PATH, FEED_PATH), this.upstream.paths());

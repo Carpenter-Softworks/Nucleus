@@ -1921,8 +1921,8 @@ newer date.
 
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
 release. A mirror that packs the feeds itself can cause a security event with
-each download, since `gzip` writes the name of a file that it packs into the
-header. A request for a denied feed still reads its `.meta` first: a rule on
+each download, since `gzip` writes into the header the name of the file it
+packs. A request for a denied feed still reads its `.meta` first: a rule on
 the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
 gets that failure and not the 403. A stored feed that only its digest denies is
 downloaded again for every request, like a stored index
