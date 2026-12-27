@@ -1,0 +1,68 @@
+package de.vptr.nucleus.core.fill;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+
+import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.Mirrors;
+import de.vptr.nucleus.core.upstream.RefusalListener;
+
+/**
+ * What the adapter of every format holds of its repository: the mirrors that it asks, what their content is cached
+ * under, and the repository's limits. Closing it closes the mirrors' clients.
+ */
+public abstract class Adapter implements Closeable {
+
+    private final String name;
+    private final Freshness freshness;
+    private final long largestFile;
+    private final Mirrors mirrors;
+
+    /**
+     * Takes about 0.1 s, see {@link Mirrors}.
+     *
+     * @param largestFile
+     *            the most bytes a file of the repository may hold
+     * @param bodyTime
+     *            as for {@link Mirrors}
+     */
+    protected Adapter(final Repository repository, final long largestFile, final RefusalListener listener,
+            final Duration bodyTime) throws GeneralSecurityException, IOException {
+        // Before super(): a failure here leaves no half-built object behind for a finalizer.
+        this.name = repository.name();
+        this.freshness = repository.freshness();
+        this.largestFile = largestFile;
+        this.mirrors = new Mirrors(repository.upstreams(), listener, bodyTime);
+        super();
+    }
+
+    /** What the content at this canonical path is cached under. */
+    protected final ResourceKey key(final String path) {
+        return new ResourceKey(this.name, this.mirrors.identity(), path);
+    }
+
+    /** How long content of the repository that can change is served without asking again. */
+    protected final Freshness freshness() {
+        return this.freshness;
+    }
+
+    /** The most bytes a file of the repository may hold. */
+    protected final long largestFile() {
+        return this.largestFile;
+    }
+
+    /** Puts the question to the mirrors in order, as {@link Mirrors#ask} does. */
+    protected final <T> T ask(final Mirrors.Question<T> question) throws IOException {
+        return this.mirrors.ask(question);
+    }
+
+    /** Closes every mirror's client, with the answers that are still open. */
+    @Override
+    public final void close() throws IOException {
+        this.mirrors.close();
+    }
+}

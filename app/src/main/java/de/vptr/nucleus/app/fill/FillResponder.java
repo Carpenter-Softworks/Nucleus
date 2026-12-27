@@ -49,6 +49,8 @@ import io.vertx.ext.web.RoutingContext;
 public final class FillResponder {
 
     private static final int CHUNK = 64 * 1024;
+    /** The most that {@link #read} reads whole, whatever a chunk holds. Its source allows such content no more. */
+    private static final int MAX_READ = 64 * 1024;
     /** An estimate: by then some of the fills in front have most likely ended. */
     private static final String RETRY_AFTER_SECONDS = "30";
     private static final String NO_STORE = "no-store";
@@ -182,6 +184,43 @@ public final class FillResponder {
         final var head = HttpMethod.HEAD.equals(context.request().method());
         final var answer = begin(context, grant, head, description, Map.of());
         await(context.response().end(wrap(ByteBuffer.wrap(checksum, (int) answer.offset(), (int) answer.count()))));
+    }
+
+    /**
+     * Reads a small resource whole through the cache, as {@link #send} would get it, and leaves the response untouched.
+     * An adapter uses this for a cached document that names another resource, which it then sends. A fill may run for
+     * it. The content is read for a HEAD request too.
+     *
+     * <p>
+     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives,
+     * and the caller does nothing more with it. A client that leaves ends the wait, as with {@link #send}. This blocks
+     * for as long as the upstream takes, so it belongs on a virtual thread.
+     *
+     * @param grant
+     *            as for {@link #send}
+     * @throws IllegalArgumentException
+     *             if the grant is for another repository than the resource's, before anything is done; or if the
+     *             content is longer than 64 KiB, before any of it is read. Only content that its source limits to that
+     *             is read this way
+     */
+    public Optional<byte[]> read(final RoutingContext context, final Grant grant, final Resource resource,
+            final ContentSource source) {
+        try (var blobRequest = this.request(context, grant, resource, source); var reader = blobRequest.open()) {
+            final var length = reader.description().length();
+            if (length > MAX_READ) {
+                throw new IllegalArgumentException("Content of " + length + " bytes is not read whole");
+            }
+            final var bytes = ByteBuffer.allocate((int) length);
+            var read = reader.read(bytes);
+            while (read >= 0) {
+                read = reader.read(bytes);
+            }
+            return Optional.of(bytes.array());
+        } catch (final IOException e) {
+            this.report(resource, e);
+            refuseFailed(context, e);
+            return Optional.empty();
+        }
     }
 
     /**

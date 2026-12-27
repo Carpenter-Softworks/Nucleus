@@ -145,10 +145,6 @@ public final class TestUpstream implements Closeable {
                 + String.join("", List.of(headers).stream().map(header -> header + "\r\n").toList()) + "\r\n" + body;
     }
 
-    static String ok(final String body) {
-        return file(body);
-    }
-
     public static void send(final OutputStream out, final String text) throws IOException {
         out.write(text.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
@@ -219,6 +215,12 @@ public final class TestUpstream implements Closeable {
     public static Upstream loggingIn(final String url, final String user, final String password) {
         return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
                 Set.of(), List.of(), List.of());
+    }
+
+    /** The mirrors that are these paths of this server, {@code /} if none is named. */
+    public List<Upstream> mirrors(final String... roots) {
+        return Stream.of(roots.length == 0 ? new String[] { "/" } : roots)
+                .map(root -> upstream(this.url("localhost", root))).toList();
     }
 
     /** A client of this upstream whose names all lead to the loopback address. */

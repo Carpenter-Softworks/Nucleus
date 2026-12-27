@@ -83,8 +83,8 @@ class UpstreamSecretsTest {
     void noFailureShowsSecrets() throws IOException, GeneralSecurityException {
         final var moved = "https://cdn.test/" + PATH + "?sig=" + QUERY;
         // Denied: the first URL, and each kind of target.
-        this.fetchUrl("http://up.test" + TARGET, TestUpstream.ok(""));
-        this.fetchUrl("https:" + TARGET, TestUpstream.ok(""));
+        this.fetchUrl("http://up.test" + TARGET, TestUpstream.file(""));
+        this.fetchUrl("https:" + TARGET, TestUpstream.file(""));
         this.fetch(TestUpstream.redirect(302, moved));
         this.fetch(TestUpstream.redirect(302, "https://user:" + PASSWORD + "@up.test" + TARGET));
         // Unavailable; the listener hears of the refused address too.
@@ -93,7 +93,7 @@ class UpstreamSecretsTest {
         this.fetch(TestUpstream.response(503, "", "Content-Length: 0", "Location: " + moved));
         this.fetch("");
         // Refused certificate, which the listener hears of too.
-        this.fetchUrl("https://other.test:PORT" + TARGET, TestUpstream.ok(""));
+        this.fetchUrl("https://other.test:PORT" + TARGET, TestUpstream.file(""));
         // Redirects that cannot be followed.
         this.fetch(TestUpstream.redirect(302, moved + " x"));
         this.fetch(TestUpstream.response(302, "", "Location: " + moved, "Location: " + moved, "Content-Length: 0"));
@@ -102,7 +102,7 @@ class UpstreamSecretsTest {
         this.fetch("HTTP/1.1 200 OK\r\n" + moved + "\r\n\r\n");
         this.fetch("HTTP/1.1 200 OK\r\nContent-Length: " + moved + "\r\n\r\n");
         this.fetch(TestUpstream.response(200, "content", "Connection: keep-alive"));
-        this.fetch(TestUpstream.ok("too large"));
+        this.fetch(TestUpstream.file("too large"));
         this.fetch(TestUpstream.response(200, "8\r\ncontents\r\n0\r\n\r\n", "Transfer-Encoding: chunked"));
         // Bodies that stall or break off.
         this.fetch(TestUpstream.response(200, "con", "Content-Length: 7"));

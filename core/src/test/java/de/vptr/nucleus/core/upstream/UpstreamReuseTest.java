@@ -25,7 +25,7 @@ class UpstreamReuseTest {
     @ParameterizedTest
     @MethodSource
     void keepsConnectionAfterShortBody(final String first) throws Exception {
-        try (var server = TestUpstream.inTurn(first, TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.inTurn(first, TestUpstream.file("content")); var client = server.client()) {
             try (var answer = client.get(server.url(), "*/*", 100)) {
                 answer.body().readAllBytes();
             }
@@ -39,7 +39,7 @@ class UpstreamReuseTest {
     void dropsConnectionWithLongBody() throws Exception {
         final var length = 8 * 1024 + 1;
         final var missing = TestUpstream.response(404, "a".repeat(length), "Content-Length: " + length);
-        try (var server = TestUpstream.inTurn(missing, TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.inTurn(missing, TestUpstream.file("content")); var client = server.client()) {
             try (var answer = client.get(server.url(), "*/*", 100)) {
                 assertEquals(404, answer.status());
                 server.awaitClosed();
@@ -57,7 +57,7 @@ class UpstreamReuseTest {
                 TestUpstream.send(out, TestUpstream.response(302, "mov", "Location: /next", "Content-Length: 10"));
                 out.close();
             } else {
-                TestUpstream.send(out, TestUpstream.ok("content"));
+                TestUpstream.send(out, TestUpstream.file("content"));
             }
         }); var client = server.client()) {
             assertContent(client, server.url());
@@ -69,7 +69,7 @@ class UpstreamReuseTest {
     /** The library closes them after an {@code Error} in a request, such as memory running out. */
     @Test
     void goesOnAfterTheLibraryClosedItsConnections() throws Exception {
-        try (var server = TestUpstream.answering(TestUpstream.ok("content")); var client = server.client()) {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
             assertContent(client, server.url());
             client.connections().close(CloseMode.IMMEDIATE);
 
@@ -83,7 +83,7 @@ class UpstreamReuseTest {
     void noticesThatTheServerClosedTheConnection() throws Exception {
         try (var server = new TestUpstream((self, out) -> {
             // Without "Connection: close", so the client keeps it.
-            TestUpstream.send(out, TestUpstream.ok("content"));
+            TestUpstream.send(out, TestUpstream.file("content"));
             out.close();
         }); var client = server.client()) {
             assertContent(client, server.url());

@@ -15,8 +15,9 @@ Pre-alpha. nucleus serves Maven repositories: release artifacts, snapshots,
 `maven-metadata.xml`, checksum files and signatures. It serves the packages of
 npm registries to npm and pnpm, without `npm audit`: name the repository's
 `publicUrl` as `registry`, and see
-[operations](docs/operations.md#npm-and-pnpm). The other formats can be
-configured but are not served yet.
+[operations](docs/operations.md#npm-and-pnpm). It serves NVD's yearly and
+modified data feeds with their `.meta` files. PyPI, OCI and p2 repositories can
+be configured but are not served yet.
 
 For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 
@@ -38,6 +39,16 @@ POM gives that repository.
 nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
 `ttl` is over, which is 10 minutes by default. A new version or snapshot build
 is seen only once it is over, also with `mvn -U`.
+
+For NVD's data feeds, give dependency-check the repository's `publicUrl` with
+the pattern of the file names, as `nvdDatafeedUrl`; with the directory alone it
+asks for names that NVD does not have:
+
+```text
+https://nvd.example.org/nvdcve-2.0-{0}.json.gz
+```
+
+nucleus fetches the feeds without an API key.
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and

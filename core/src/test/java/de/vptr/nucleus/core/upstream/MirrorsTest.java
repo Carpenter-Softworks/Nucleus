@@ -1,7 +1,7 @@
 package de.vptr.nucleus.core.upstream;
 
 import static de.vptr.nucleus.core.upstream.TestUpstream.IGNORE;
-import static de.vptr.nucleus.core.upstream.TestUpstream.ok;
+import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.response;
 import static de.vptr.nucleus.core.upstream.TestUpstream.text;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -50,8 +50,8 @@ class MirrorsTest {
 
     @Test
     void asksOnlyTheFirstThatAnswers() throws IOException, GeneralSecurityException {
-        try (var first = TestUpstream.answering(ok("one"));
-                var second = TestUpstream.answering(ok("two"));
+        try (var first = TestUpstream.answering(file("one"));
+                var second = TestUpstream.answering(file("two"));
                 var mirrors = mirrors(mirrorAt(first, "/"), mirrorAt(second, "/"))) {
             assertEquals("200 one", mirrors.ask(READ));
             assertEquals(0, second.requests().size());
@@ -61,7 +61,7 @@ class MirrorsTest {
     @Test
     void tellsTheFirstFromTheOthers() throws IOException, GeneralSecurityException {
         final var first = new ArrayList<Boolean>();
-        try (var server = TestUpstream.answering(ok("content"));
+        try (var server = TestUpstream.answering(file("content"));
                 var mirrors =
                         mirrors(mirrorAt(server, "/one/"), mirrorAt(server, "/two/"), mirrorAt(server, "/three/"))) {
             assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(mirror -> {
@@ -75,7 +75,7 @@ class MirrorsTest {
     @Test
     void endsAtNotFound() throws IOException, GeneralSecurityException {
         try (var first = TestUpstream.answering(response(404, "", "Content-Length: 0"));
-                var second = TestUpstream.answering(ok("two"));
+                var second = TestUpstream.answering(file("two"));
                 var mirrors = mirrors(mirrorAt(first, "/"), mirrorAt(second, "/"))) {
             assertEquals("404 ", mirrors.ask(READ));
             assertEquals(0, second.requests().size());
@@ -88,7 +88,7 @@ class MirrorsTest {
             TestUpstream.send(out, response(200, "abc", "Content-Length: 10"));
             out.close();
         });
-                var second = TestUpstream.answering(ok("two"));
+                var second = TestUpstream.answering(file("two"));
                 var mirrors = mirrors(mirrorAt(first, "/"), mirrorAt(second, "/"))) {
             final var failure = assertThrows(IOException.class, () -> mirrors.ask(READ));
 
@@ -99,10 +99,10 @@ class MirrorsTest {
 
     @Test
     void goesOnAfterErrorStatusAndRefusedConnection() throws IOException, GeneralSecurityException {
-        final var gone = TestUpstream.answering(ok("gone"));
+        final var gone = TestUpstream.answering(file("gone"));
         gone.close();
         try (var busy = TestUpstream.answering(response(503, "", "Content-Length: 0"));
-                var last = TestUpstream.answering(ok("three"));
+                var last = TestUpstream.answering(file("three"));
                 var mirrors = mirrors(mirrorAt(gone, "/"), mirrorAt(busy, "/"), mirrorAt(last, "/"))) {
             assertEquals("200 three", mirrors.ask(READ));
             assertEquals(1, busy.requests().size());
@@ -124,7 +124,7 @@ class MirrorsTest {
 
     @Test
     void sendsThePathAsItIsBelowTheUrl() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content"));
+        try (var server = TestUpstream.answering(file("content"));
                 var mirrors = mirrors(mirrorAt(server, "/base/"));
                 var answer = mirrors.ask(mirror -> mirror.get("a:b/c+d@e", "text/plain", 100))) {
             assertEquals("content", text(answer));
@@ -180,7 +180,7 @@ class MirrorsTest {
             """)
     void sendsTheLoginWithLinkOnlyBelowItsPaths(final String path, final boolean byOrigin, final boolean login)
             throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content"));
+        try (var server = TestUpstream.answering(file("content"));
                 var mirrors = mirrors(withLogin(server));
                 var answer =
                         mirrors.ask(mirror -> mirror.get(server.url("up.test", path), "text/plain", 100, byOrigin))) {
@@ -197,7 +197,7 @@ class MirrorsTest {
     void sendsTheLoginOfLaterMirrorOnlyBelowItsOwnPaths(final String path, final boolean login)
             throws IOException, GeneralSecurityException {
         try (var down = TestUpstream.answering(response(503, "", "Content-Length: 0"));
-                var server = TestUpstream.answering(ok("content"));
+                var server = TestUpstream.answering(file("content"));
                 var mirrors = mirrors(withLogin(down), withLogin(server, "/other/", "/own/"));
                 var answer = mirrors.ask(mirror -> mirror.get((mirror.first() ? down : server).url("up.test", path),
                         "*/*", 100, true))) {
@@ -208,7 +208,7 @@ class MirrorsTest {
 
     @Test
     void refusesLinkWithoutPath() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(withLogin(server))) {
+        try (var server = TestUpstream.answering(file("content")); var mirrors = mirrors(withLogin(server))) {
             assertThrows(FetchDeniedException.class,
                     () -> mirrors.ask(mirror -> mirror.get(URI.create("https:opaque"), "*/*", 100, true)));
             assertEquals(List.of(), server.requests());
@@ -217,7 +217,7 @@ class MirrorsTest {
 
     @Test
     void refusesLinkAtAnotherHost() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
+        try (var server = TestUpstream.answering(file("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
             assertThrows(FetchDeniedException.class,
                     () -> mirrors.ask(mirror -> mirror.get(server.url("cdn.test", "/file"), "*/*", 100, true)));
             assertEquals(List.of(), server.requests());
@@ -226,7 +226,7 @@ class MirrorsTest {
 
     @Test
     void namesTheHost() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
+        try (var server = TestUpstream.answering(file("content")); var mirrors = mirrors(mirrorAt(server, "/base/"))) {
             assertEquals("up.test:" + server.port(), mirrors.ask(Mirrors.Mirror::host));
         }
     }
@@ -234,7 +234,7 @@ class MirrorsTest {
     /** Else a fallback added while the first mirror is down would hide what is cached. */
     @Test
     void keepsTheIdentityOfTheFirstWhenAnotherIsAdded() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content"));
+        try (var server = TestUpstream.answering(file("content"));
                 var one = mirrors(mirrorAt(server, "/one/"));
                 var both = mirrors(mirrorAt(server, "/one/"), mirrorAt(server, "/two/"));
                 var turned = mirrors(mirrorAt(server, "/two/"), mirrorAt(server, "/one/"))) {
@@ -245,7 +245,7 @@ class MirrorsTest {
 
     @Test
     void reachesMirrorWithTheJvmsResolver() throws IOException, GeneralSecurityException {
-        try (var server = TestUpstream.answering(ok("content"));
+        try (var server = TestUpstream.answering(file("content"));
                 var mirrors = new Mirrors(List.of(TestUpstream.upstream(server.url("localhost", "/"))), IGNORE,
                         Duration.ofMinutes(1))) {
             assertEquals("200 content", mirrors.ask(READ));
@@ -255,7 +255,7 @@ class MirrorsTest {
     @Test
     void closesEveryClient() throws IOException, GeneralSecurityException {
         final var clients = new ArrayList<UpstreamClient>();
-        try (var server = TestUpstream.answering(ok("content"))) {
+        try (var server = TestUpstream.answering(file("content"))) {
             final var mirrors = new Mirrors(List.of(mirrorAt(server, "/one/"), mirrorAt(server, "/two/")), upstream -> {
                 clients.add(TestUpstream.clientOf(upstream));
                 return clients.getLast();
@@ -271,7 +271,7 @@ class MirrorsTest {
     void closesTheFirstClientIfTheSecondCannotBeMade() throws IOException, GeneralSecurityException {
         final var clients = new ArrayList<UpstreamClient>();
         final var refusal = new GeneralSecurityException("no second client");
-        try (var server = TestUpstream.answering(ok("content"))) {
+        try (var server = TestUpstream.answering(file("content"))) {
             final var upstreams = List.of(mirrorAt(server, "/one/"), mirrorAt(server, "/two/"));
 
             final var failure = assertThrows(GeneralSecurityException.class, () -> new Mirrors(upstreams, upstream -> {
