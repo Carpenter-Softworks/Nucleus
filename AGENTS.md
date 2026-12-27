@@ -70,14 +70,14 @@ would let a stale copy stand in. A format's bean closes its clients in
 Adapters answer requests for content through `FillResponder`, which adds the
 headers against active content (ADR-25). `AccessBoundaryTest` checks this for
 cached content only. A header field made from the content's digest, and the body
-of a refusal, come from the `Dialect` given to `FillResponder.send`: an adapter
-never hashes content for a header (ADR-35). `Answer` in `core` decides ranges,
-conditions and HEAD, and it alone sets the header fields in `Answer.HEADERS`.
-Content that is not verified yet is always sent whole; a GET of it gets an
-`ETag` that matches nothing later (ADR-20). An adapter passes on the upstream's
-content type, or sets its own where the format defines one, and no other
-upstream header. It treats every upstream status but 200 as no content, a 206
-included. Closing the body it hands over must not read the rest.
+of a refusal that `FillResponder.send` gives, come from the `Dialect` given to
+it: an adapter never hashes content for a header (ADR-35). `Answer` in `core`
+decides ranges, conditions and HEAD, and it alone sets the header fields in
+`Answer.HEADERS`. Content that is not verified yet is always sent whole; a GET
+of it gets an `ETag` that matches nothing later (ADR-20). An adapter passes on
+the upstream's content type, or sets its own where the format defines one, and
+no other upstream header. It treats every upstream status but 200 as no content,
+a 206 included. Closing the body it hands over must not read the rest.
 
 An adapter maps every spelling of a resource that a client can send to one
 canonical path, percent-decoded and without a leading slash: deny rules and the

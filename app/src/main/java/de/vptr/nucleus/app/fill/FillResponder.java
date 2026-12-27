@@ -208,9 +208,9 @@ public final class FillResponder {
      * it. The content is read for a HEAD request too.
      *
      * <p>
-     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives,
-     * and the caller does nothing more with it. A client that leaves ends the wait, as with {@link #send}. This blocks
-     * for as long as the upstream takes, so it belongs on a virtual thread.
+     * Empty where there is no content: then the request has been answered, with the refusal that {@link #send} gives
+     * without a dialect, and the caller does nothing more with it. A client that leaves ends the wait, as with
+     * {@link #send}. This blocks for as long as the upstream takes, so it belongs on a virtual thread.
      *
      * @param grant
      *            as for {@link #send}
@@ -240,9 +240,9 @@ public final class FillResponder {
     }
 
     /**
-     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves or one
-     * that may not read the repository: with the empty refusal that {@link #send} gives too, which no cache may store.
-     * The caller must not have begun the response. This blocks until it is over, so it must not run on the event loop.
+     * Answers a request for which there is no resource to send, such as one that names nothing nucleus serves: with the
+     * empty refusal that {@link #send} gives too, which no cache may store. The caller must not have begun the
+     * response. This blocks until it is over, so it must not run on the event loop.
      */
     public static void refuse(final RoutingContext context, final Status status) {
         answer(context, status, Optional.empty());
