@@ -191,9 +191,11 @@ Clients then get a 403.
   case, with a single `-` in place of each run of `-`, `_` and `.`: nucleus does
   not start with a rule whose project is written otherwise. The file's name
   keeps its exact case, and a rule for a file covers its metadata too. A version
-  alone, such as `zope-interface/8.7`, is accepted and covers nothing: deny each
-  of its files, or the project. The pages are stored as `zope-interface/-/json`
-  and `zope-interface/-/html`; deny the project, not one of them.
+  covers none of its files, so nucleus does not start with one in place of a
+  file, such as `zope-interface/8.7`: deny each of its files, or the project.
+  Any other name that no file has is accepted and covers nothing. The pages are
+  stored as `zope-interface/-/json` and `zope-interface/-/html`; deny the
+  project, not one of them.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for

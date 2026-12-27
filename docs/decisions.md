@@ -2287,12 +2287,13 @@ largest measured had 961 bytes. As on pypi.org, the HTML page has neither `size`
 nor `upload-time`. Signatures are not served, though `gpg-sig` passes, and
 `provenance` still points at the upstream.
 
-A deny rule needs the project's normalised name. One with another spelling would
-cover nothing, so nucleus does not start with it. After a change of `publicUrl`,
-stored pages keep the old links until their `ttl` is over, and for `maxStale`
-after that while the upstream is down. A lockfile that holds links names
-nucleus. A browser downloads the HTML page instead of showing it, for the
-headers against active content
+A deny rule needs the project's normalised name, and a version has no path of
+its own: it takes a rule for each of its files. A rule with another spelling, or
+with a version in place of a file, would cover nothing, so nucleus does not
+start with it. After a change of `publicUrl`, stored pages keep the old links
+until their `ttl` is over, and for `maxStale` after that while the upstream is
+down. A lockfile that holds links names nucleus. A browser downloads the HTML
+page instead of showing it, for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 **Premise:** pip and uv ask for a file under the link in the page and for its

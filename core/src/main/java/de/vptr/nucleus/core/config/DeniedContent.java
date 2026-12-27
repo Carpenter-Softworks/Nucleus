@@ -25,6 +25,12 @@ final class DeniedContent {
 
     /** What the name of a PyPI project does not hold once {@code PypiFile} has normalised it. */
     private static final Pattern NOT_NORMALISED = Pattern.compile("[^a-z0-9-]|--|^-|-\\z");
+    /**
+     * A version where a PyPI repository has the name of a file: it starts like a version and does not end as an archive
+     * or an installer does. The extension tells it from a file of a project whose name starts with a digit.
+     */
+    private static final Pattern VERSION_ALONE = Pattern.compile(
+            "v?[0-9].*+(?<!\\.(whl|egg|zip|tar|gz|tgz|bz2|tbz|xz|z|exe|msi|rpm|deb|dmg))", Pattern.CASE_INSENSITIVE);
 
     private DeniedContent() {
     }
@@ -49,12 +55,23 @@ final class DeniedContent {
                         + "*?#%\\, == or an @ within a segment, or a colon other than after /sha256 or /sha512; a "
                         + "digest alone belongs in deniedDigests");
             }
-            if (format == Format.PYPI && NOT_NORMALISED.matcher(path.split("/", 2)[0]).find()) {
-                throw node.error("must start with the project's name in lower case, with a single - in place of each "
-                        + "run of -, _ and ., such as zope-interface");
+            if (format == Format.PYPI) {
+                requireProjectOrFile(node, path.split("/"));
             }
             return path;
         });
+    }
+
+    private static void requireProjectOrFile(final YamlNode node, final String... segments) {
+        if (NOT_NORMALISED.matcher(segments[0]).find()) {
+            throw node.error("must start with the project's name in lower case, with a single - in place of each "
+                    + "run of -, _ and ., such as zope-interface");
+        }
+        if (segments.length > 1 && VERSION_ALONE.matcher(segments[1]).matches()) {
+            throw node.error("must have the name of a file after the project's, such as "
+                    + "zope-interface/zope_interface-8.7.tar.gz, since a version covers none of its files; deny each "
+                    + "of them, or the project");
+        }
     }
 
     private static <T> Set<T> read(final Optional<YamlNode> list, final Function<YamlNode, T> entry) {

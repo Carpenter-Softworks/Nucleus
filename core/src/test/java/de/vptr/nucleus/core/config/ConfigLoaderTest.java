@@ -562,7 +562,8 @@ class ConfigLoaderTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "zope-interface", "a", "3to2/3to2-1.1.1.zip", "zope-interface/zope_interface-8.7.tar.gz",
-            "zope-interface/Zope.Interface-3.0.zip/metadata" })
+            "zope-interface/Zope.Interface-3.0.zip/metadata", "zope-interface/-/json", "2048/2048-0.1+cu118.tar.gz",
+            "2048/2048-0.1-py3-none-any.WHL", "zope-interface/zope_interface-8.7" })
     void readsDeniedPathOfPypi(final String path) throws IOException {
         final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: pypi");
         assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
@@ -578,6 +579,21 @@ class ConfigLoaderTest {
         assertEquals(
                 this.file + ":4: repositories.npm.deniedPaths[0]: must start with the project's name in lower "
                         + "case, with a single - in place of each run of -, _ and ., such as zope-interface",
+                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+    }
+
+    /** Such a rule would cover nothing either, since no path has the version alone. npm's paths do. */
+    @ParameterizedTest
+    @ValueSource(strings = { "zope-interface/8.7", "zope-interface/v8.7", "zope-interface/8", "zope-interface/8.7/",
+            "zope-interface/8.7rc1", "zope-interface/8.7.post1", "zope-interface/8.7-beta", "zope-interface/1!8.7",
+            "zope-interface/8.7+cu118.d2", "zope-interface/8.7/zope_interface-8.7.tar.gz" })
+    void refusesDeniedPathOfPypiWithVersionAlone(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
+        assertEquals(Set.of(path.replaceFirst("/$", "")), this.load(yaml).repositories().getFirst().deniedPaths());
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must have the name of a file after the "
+                        + "project's, such as zope-interface/zope_interface-8.7.tar.gz, since a version covers none "
+                        + "of its files; deny each of them, or the project",
                 this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
     }
 
