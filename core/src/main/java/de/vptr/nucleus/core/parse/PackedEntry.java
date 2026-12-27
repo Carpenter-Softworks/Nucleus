@@ -17,11 +17,15 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>
  * The archive is complete only at the end of this stream. No byte beyond the given limit leaves it, which fails
- * instead. What the content's stream throws leaves as it is. After an exception, every further read fails.
+ * instead. That is an ordinary {@link IOException}, since the limit is the caller's and no property of the content.
+ * What the content's stream throws leaves as it is. After an exception, every further read fails.
  */
 public final class PackedEntry extends SteppedStream {
 
-    /** The entry's time, as the archive holds it, without a time zone. */
+    /**
+     * The entry's time, as the archive holds it, without a time zone. It is fixed, or every refresh would give the same
+     * content other bytes and another {@code ETag}.
+     */
     private static final LocalDateTime TIME = LocalDateTime.of(2000, 1, 1, 0, 0);
     private static final int BLOCK_BYTES = 8192;
 
@@ -38,7 +42,6 @@ public final class PackedEntry extends SteppedStream {
 
     /** Packs the content as the entry of that name. {@link #close()} closes the content's stream. */
     public PackedEntry(final String name, final InputStream content, final long maxBytes) {
-        super("The archive failed or was closed before");
         this.name = name;
         this.content = content;
         this.maxBytes = maxBytes;

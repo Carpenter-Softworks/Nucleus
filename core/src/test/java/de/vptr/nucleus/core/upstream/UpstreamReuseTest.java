@@ -3,12 +3,18 @@ package de.vptr.nucleus.core.upstream;
 import static de.vptr.nucleus.core.upstream.TestUpstream.assertContent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.apache.hc.core5.io.CloseMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+
+import de.vptr.nucleus.core.parse.UnpackedEntry;
+import de.vptr.nucleus.core.parse.Zips;
 
 /** Which connections are kept for the next request. */
 class UpstreamReuseTest {
@@ -28,6 +34,23 @@ class UpstreamReuseTest {
         try (var server = TestUpstream.inTurn(first, TestUpstream.file("content")); var client = server.client()) {
             try (var answer = client.get(server.url(), "*/*", 100)) {
                 answer.body().readAllBytes();
+            }
+            assertContent(client, server.url());
+
+            assertEquals(1, server.connections());
+        }
+    }
+
+    /** The names make the archive's directory larger than what is read along with the entry. */
+    @Test
+    void keepsConnectionAfterArchiveReadThroughOneEntry() throws Exception {
+        final var archive = Zips.zip(List.of(Map.entry("content.xml", "<r/>"), Map.entry("a".repeat(2000), "")));
+        final var body = new String(archive, StandardCharsets.ISO_8859_1);
+        try (var server = TestUpstream.inTurn(TestUpstream.file(body), TestUpstream.file("content"));
+                var client = server.client()) {
+            try (var answer = client.get(server.url(), "*/*", archive.length);
+                    var entry = new UnpackedEntry(answer.body(), "content.xml")) {
+                entry.readAllBytes();
             }
             assertContent(client, server.url());
 

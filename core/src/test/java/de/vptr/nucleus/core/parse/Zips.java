@@ -11,13 +11,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /** Archives for tests, and ways to damage them. */
-final class Zips {
+public final class Zips {
 
     private Zips() {
     }
 
     /** A ZIP of these entries, whose content is given as ISO 8859-1. */
-    static byte[] zip(final List<Map.Entry<String, String>> entries) throws IOException {
+    public static byte[] zip(final List<Map.Entry<String, String>> entries) throws IOException {
         final var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             for (final var entry : entries) {

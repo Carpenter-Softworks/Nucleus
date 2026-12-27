@@ -25,12 +25,13 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
+import java.util.ArrayDeque;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -374,7 +375,9 @@ class ParsersTest {
     void closingTheXmlReaderLeavesTheStreamOpen() throws XMLStreamException {
         final var content = new CloseRecorder("<r/>".getBytes(UTF_8));
         final var reader = Parsers.xml(content);
-        reader.nextTag();
+        while (reader.hasNext()) {
+            reader.next();
+        }
         reader.close();
         assertEquals(0, content.closed);
     }
@@ -452,25 +455,34 @@ class ParsersTest {
         assertSame(failure, assertThrows(IOException.class, () -> Parsers.xml(document, NOTHING)));
     }
 
-    /** The JDK's reader closes the stream at the end of the document. */
-    @Test
-    void passesOnTheFailureToCloseTheStream() {
-        final var failure = new IOException("Not closed");
-        final var document = new FilterInputStream(stream("<r/>")) {
-            @Override
-            public void close() throws IOException {
-                throw failure;
-            }
-        };
-        assertSame(failure, assertThrows(IOException.class, () -> Parsers.xml(document, NOTHING)));
-    }
-
     @Test
     void readsTheSourceByteByByte() throws IOException {
         try (var source = new SourceStream(stream("é"))) {
             assertEquals(0xc3, source.read());
             assertEquals(0xa9, source.read());
             assertEquals(-1, source.read());
+        }
+    }
+
+    @Test
+    void keepsTheFirstFailureOfTheSource() throws IOException {
+        final var first = new IOException("first");
+        final var failures = new ArrayDeque<>(List.of(first, new IOException("next")));
+        final var failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failures.remove();
+            }
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+                throw failures.remove();
+            }
+        };
+        try (var source = new SourceStream(failing)) {
+            assertThrows(IOException.class, source::read);
+            assertThrows(IOException.class, () -> source.read(new byte[1]));
+            assertSame(first, assertThrows(IOException.class, source::intact));
         }
     }
 

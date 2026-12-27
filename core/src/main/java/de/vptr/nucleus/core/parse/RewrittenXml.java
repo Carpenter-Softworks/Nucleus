@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.parse;
 
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_BYTES;
+import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_ITEM;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
@@ -28,9 +29,13 @@ import javax.xml.stream.XMLStreamReader;
  *
  * <p>
  * That the document was accepted, and that nothing followed it, is known only at the end of this stream: use nothing
- * from it before. No more than {@link Parsers#MAX_XML_BYTES} bytes leave it. A refusal is a
- * {@link RefusedDocumentException}; what the document's stream or the edits throw leaves as it is. After an exception,
- * every further read fails.
+ * from it before. A refusal is a {@link RefusedDocumentException}; what the document's stream or the edits throw leaves
+ * as it is. After an exception, every further read fails.
+ *
+ * <p>
+ * What is stored has to stay readable by this package, and escaping can make the result larger than the document. So no
+ * more than {@link Parsers#MAX_XML_BYTES} bytes leave this stream, and one tag, processing instruction or CDATA section
+ * may be written with about half of {@link Parsers#MAX_XML_ITEM} bytes at most.
  */
 public final class RewrittenXml extends SteppedStream {
 
@@ -39,31 +44,28 @@ public final class RewrittenXml extends SteppedStream {
     public interface Edits {
 
         /**
-         * Called at the start of every element that is not inside a left-out one.
+         * Called at the start of every element that is not inside a left-out one. An exception that it throws must
+         * quote neither the name nor an attribute in its message, since the message is logged.
          *
-         * @param path
-         *            the element names from the root, as written, joined by slashes, such as
-         *            {@code repository/children/child}
+         * @param name
+         *            the element's name, as written
+         * @param depth
+         *            1 for the root, 2 for its children, and so on
          * @param attributes
          *            the element's, in their order, namespace declarations included; unmodifiable
-         * @return the attributes to write, in their order, which are written as they are and have to be XML names and
-         *         characters; empty leaves out the element and all in it
+         * @return the attributes to write, in their order; their names are written unchecked and their values are
+         *         escaped, and both may hold only what XML allows. Empty leaves out the element and all in it, which
+         *         must not be done to the root, since the result would be no XML document
          */
-        Optional<Map<String, String>> edit(String path, Map<String, String> attributes) throws IOException;
-    }
-
-    @FunctionalInterface
-    private interface Step {
-
-        void run() throws IOException, XMLStreamException;
+        Optional<Map<String, String>> edit(String name, int depth, Map<String, String> attributes) throws IOException;
     }
 
     private final SourceStream source;
     private final Edits edits;
     private final ByteArrayOutputStream written = new ByteArrayOutputStream();
     private final Writer writer = new OutputStreamWriter(this.written, UTF_8);
-    /** The names from the root to the current element; empty outside the root. */
-    private String path = "";
+    /** How many elements are open. */
+    private int depth;
     /** Empty until the first read. */
     private Optional<XMLStreamReader> reader = Optional.empty();
     /** How much was written so far. */
@@ -74,7 +76,6 @@ public final class RewrittenXml extends SteppedStream {
 
     /** Writes the given document with the edits. {@link #close()} closes its stream. */
     public RewrittenXml(final InputStream document, final Edits edits) {
-        super("The document was refused or closed before");
         this.source = new SourceStream(document);
         this.edits = edits;
     }
@@ -84,7 +85,17 @@ public final class RewrittenXml extends SteppedStream {
         if (this.ended) {
             return Optional.empty();
         }
-        this.parsing(this::copy);
+        try {
+            this.copy();
+        } catch (final XMLStreamException e) {
+            throw this.source.behind(e);
+        }
+        // Half, since the reader's limit on an item is not exact to the byte. It would read a long text in pieces, but
+        // one limit for all items is simpler than an exception for a CDATA section.
+        if (this.written.size() > MAX_XML_ITEM / 2) {
+            throw new RefusedDocumentException(
+                    "One item of a rewritten document larger than the " + MAX_XML_ITEM / 2 + " bytes allowed");
+        }
         // The writer passes its output on in blocks, so most events add nothing here.
         this.size += this.written.size();
         if (this.size > MAX_XML_BYTES) {
@@ -98,20 +109,7 @@ public final class RewrittenXml extends SteppedStream {
     @Override
     public void close() throws IOException {
         super.close();
-        try (this.source) {
-            if (this.reader.isPresent()) {
-                this.parsing(this.reader.get()::close);
-            }
-        }
-    }
-
-    /** Runs a step of the reader, whose exception stands for one of the stream or for a refusal. */
-    private void parsing(final Step step) throws IOException {
-        try {
-            step.run();
-        } catch (final XMLStreamException e) {
-            throw this.source.behind(e);
-        }
+        this.source.close();
     }
 
     /** Takes the next event of the document and writes what it stands for. */
@@ -146,20 +144,15 @@ public final class RewrittenXml extends SteppedStream {
         final var name = xml.getLocalName();
         final var attributes = new LinkedHashMap<String, String>();
         for (var i = 0; i < xml.getAttributeCount(); i++) {
-            // The JDK splits an attribute's name at the colon even so.
-            final var prefix = xml.getAttributePrefix(i);
-            final var local = xml.getAttributeLocalName(i);
-            attributes.put(prefix.isEmpty() ? local : prefix + ':' + local, xml.getAttributeValue(i));
+            attributes.put(LimitedReader.attributeName(xml, i), xml.getAttributeValue(i));
         }
-        final var outer = this.path;
-        this.path = outer.isEmpty() ? name : outer + '/' + name;
-        final var edited = this.edits.edit(this.path, Collections.unmodifiableMap(attributes));
+        final var edited = this.edits.edit(name, this.depth + 1, Collections.unmodifiableMap(attributes));
         if (edited.isEmpty()) {
-            this.path = outer;
             skip(xml);
             return;
         }
-        this.closeTag();
+        this.depth++;
+        this.endStartTag();
         this.writer.append('<').append(name);
         for (final var attribute : edited.get().entrySet()) {
             this.writer.append(' ').append(attribute.getKey()).append("=\"").append(quoted(attribute.getValue()))
@@ -188,24 +181,24 @@ public final class RewrittenXml extends SteppedStream {
         } else {
             this.writer.append("</").append(name).append('>');
         }
-        this.path = this.path.substring(0, Math.max(this.path.lastIndexOf('/'), 0));
+        this.depth--;
     }
 
     private void text(final String text) throws IOException {
         // An empty CDATA section is no content.
         if (!text.isEmpty()) {
-            this.closeTag();
+            this.endStartTag();
             this.writer.write(escaped(text));
         }
     }
 
     private void instruction(final String target, final String data) throws IOException {
-        this.closeTag();
+        this.endStartTag();
         this.writer.append("<?").append(target).append(data.isEmpty() ? "" : " ").append(data).append("?>")
-                .append(this.path.isEmpty() ? "\n" : "");
+                .append(this.depth == 0 ? "\n" : "");
     }
 
-    private void closeTag() throws IOException {
+    private void endStartTag() throws IOException {
         if (this.open) {
             this.writer.write('>');
             this.open = false;

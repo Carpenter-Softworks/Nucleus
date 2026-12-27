@@ -5,14 +5,14 @@ import java.io.InputStream;
 import java.util.Optional;
 
 /**
- * The named entry of an archive. Ends only after the whole archive was checked.
+ * The named entry of an archive. Ends only after {@link ArchiveReader} read what follows the entry.
  *
  * <p>
  * The archive is read with {@link ArchiveReader} and its limits and refusals. An archive without the entry is refused
- * with a {@link RefusedDocumentException} too. The entry's content comes out as it is read, and what follows it in the
- * archive is checked before the end of this stream: use nothing from the entry before that end. The exceptions of the
- * JDK for a damaged archive can quote it: never log their messages or pass them on. What the archive's stream throws
- * leaves as it is. After an exception, every further read fails.
+ * with a {@link RefusedDocumentException} too. The entry's content comes out as it is read: use nothing from it before
+ * the end of this stream. That check has the gaps that {@link ArchiveReader} names, so the original archive must not be
+ * passed on. The exceptions of the JDK for a damaged archive can quote it: never log their messages or pass them on.
+ * What the archive's stream throws leaves as it is. After an exception, every further read fails.
  */
 public final class UnpackedEntry extends SteppedStream {
 
@@ -23,7 +23,6 @@ public final class UnpackedEntry extends SteppedStream {
 
     /** Reads the entry of that name from the given archive, whose stream {@link #close()} closes. */
     public UnpackedEntry(final InputStream archive, final String name) {
-        super("The entry was refused or closed before");
         this.archive = new ArchiveReader(archive);
         this.name = name;
     }

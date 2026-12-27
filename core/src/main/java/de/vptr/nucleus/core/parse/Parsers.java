@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.parse;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -126,8 +127,8 @@ public final class Parsers {
     }
 
     /**
-     * The reader behind {@link #xml(byte[], Reading)}, with its limits. Its caller has to read to the end of the
-     * document. Closing the reader does not close the stream, so the caller does.
+     * The reader itself, with its limits. Its caller has to read to the end of the document. Closing the reader does
+     * not close the stream, so the caller does.
      *
      * @throws XMLStreamException
      *             from here or from the reader, for a document that exceeds a limit or cannot be read
@@ -149,7 +150,14 @@ public final class Parsers {
         // an Eclipse release is refused. Without a DOCTYPE no other entity can exist, and the document limit holds.
         factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", 0);
         factory.setProperty("jdk.xml.totalEntitySizeLimit", 0);
-        final var item = new BoundedStream(new BoundedStream(content, MAX_XML_BYTES, "A document"), MAX_XML_ITEM,
+        // The JDK's reader closes its stream at the end of the document, which is the caller's to close.
+        final var kept = new FilterInputStream(content) {
+            @Override
+            public void close() {
+                // Left open.
+            }
+        };
+        final var item = new BoundedStream(new BoundedStream(kept, MAX_XML_BYTES, "A document"), MAX_XML_ITEM,
                 "One item of a document");
         final var reader = factory.createXMLStreamReader(item);
         // The JDK reads 1.1 with other code, which ignores the limit on depth and handles namespaces regardless.

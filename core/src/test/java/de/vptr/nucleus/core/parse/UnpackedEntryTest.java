@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.stream.Stream;
 import java.util.zip.ZipException;
@@ -139,16 +140,42 @@ class UnpackedEntryTest {
 
     /**
      * At each cut: nothing read yet, in a header, in data and between two entries, before the entry, inside it and
-     * after it. The JDK takes an {@code EOFException} at the start of a header for the end of the archive.
+     * after it, and in the directory. The JDK takes an {@code EOFException} at the start of a header for the end of the
+     * archive.
      */
     static Stream<Arguments> passesOnTheFailureOfTheArchive() throws IOException {
         final var archive = zip(List.of(OTHER, WANTED, Map.entry("last", "")));
         final var text = new String(archive, ISO_8859_1);
         final var second = text.indexOf("PK\3\4", 1);
         final var third = text.indexOf("PK\3\4", second + 1);
-        final var cuts = List.of(0, 10, second, second + 45, third, third + 10, directory(archive));
+        final var cuts =
+                List.of(0, 10, second, second + 45, third, third + 10, directory(archive), directory(archive) + 40);
         return Stream.<IOException>of(new InterruptedIOException("Interrupted"), new EOFException("Cut"))
                 .flatMap(failure -> cuts.stream().map(cut -> Arguments.of(failure, cut)));
+    }
+
+    /** What an adapter does with an archive that holds a document. */
+    @Test
+    void rewritesDocumentInsideArchive() throws IOException {
+        try (var entry = rewritten(zip(List.of(WANTED, OTHER)))) {
+            assertEquals("<?xml version='1.0' encoding='UTF-8'?>\n<repository new=\"1\">some content</repository>",
+                    new String(entry.readAllBytes(), ISO_8859_1));
+        }
+        final var twice = renamed(zip(List.of(WANTED, Map.entry("xontent.xml", ""))), 1, 'c');
+        try (var entry = rewritten(twice)) {
+            assertEquals("Two entries of the same name",
+                    assertThrows(RefusedDocumentException.class, entry::readAllBytes).getMessage());
+        }
+    }
+
+    @Test
+    void givesTheDocumentToTheXmlReader() throws IOException {
+        try (var entry = entry(zip(List.of(WANTED)))) {
+            assertEquals("repository", Parsers.xml(entry, reader -> {
+                reader.nextTag();
+                return reader.getLocalName();
+            }));
+        }
     }
 
     @Test
@@ -177,9 +204,15 @@ class UnpackedEntryTest {
 
     private static void assertFailed(final InputStream entry) {
         for (var i = 0; i < 2; i++) {
-            assertEquals("The entry was refused or closed before",
+            assertEquals("The stream failed or was closed before",
                     assertThrows(IOException.class, entry::read).getMessage());
         }
+    }
+
+    /** The document of the archive, with an attribute added, packed anew and read from that archive. */
+    private static UnpackedEntry rewritten(final byte[] archive) {
+        final var document = new RewrittenXml(entry(archive), (_, _, _) -> Optional.of(Map.of("new", "1")));
+        return new UnpackedEntry(new PackedEntry("content.xml", document, 1 << 20), "content.xml");
     }
 
     private static UnpackedEntry entry(final byte[] archive) {

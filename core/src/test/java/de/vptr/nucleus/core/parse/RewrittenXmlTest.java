@@ -2,29 +2,37 @@ package de.vptr.nucleus.core.parse;
 
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_BYTES;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_DEPTH;
+import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_ITEM;
+import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAME;
 import static de.vptr.nucleus.core.parse.ParsersTest.failing;
 import static de.vptr.nucleus.core.parse.ParsersTest.padded;
+import static de.vptr.nucleus.core.parse.ParsersTest.stream;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -32,12 +40,13 @@ import javax.xml.stream.XMLStreamReader;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class RewrittenXmlTest {
 
     private static final String DECLARATION = "<?xml version='1.0' encoding='UTF-8'?>\n";
-    private static final RewrittenXml.Edits UNCHANGED = (_, attributes) -> Optional.of(attributes);
+    private static final RewrittenXml.Edits UNCHANGED = (_, _, attributes) -> Optional.of(attributes);
 
     @ParameterizedTest
     @ValueSource(strings = { "<r a='1&#9;2&#10;3&#13;4'/>", "<r a='1\t2\r\n3\r4\n5'/>",
@@ -46,10 +55,21 @@ class RewrittenXmlTest {
             "<r><![CDATA[<a>&amp;]]>\r\n<![CDATA[\r]]></r>", "<r z='1' a='2' m='3'/>",
             "<r><a><b c='d'>e</b></a> f <a/></r>", "<r></r>", "<r> </r>", "<r><![CDATA[]]></r>", "<r><!--c--></r>",
             "<p:r xmlns:p='u' xmlns='d' p:a='1' :b='2' xml:space='preserve'><:x/><y:/><p:a:b/></p:r>",
-            "<?xml version='1.0' encoding='ISO-8859-1'?><r a='e'/>", "<r><?a  x  ?><?b?><?c ??></r>",
-            "<?a?><r/><?b c?>\n<!--d-->\n" })
+            "<r><?a  x  ?><?b?><?c ??></r>", "<?a?><r/><?b c?>\n<!--d-->\n" })
     void keepsWhatParsersRead(final String document) throws IOException {
         assertEquals(events(document), events(rewritten(document, UNCHANGED)));
+    }
+
+    @Test
+    void readsOtherEncodings() throws IOException {
+        final var latin = "<?xml version='1.0' encoding='ISO-8859-1'?><r a='é'>é</r>".getBytes(ISO_8859_1);
+        // Java's encoder starts these with a byte order mark.
+        final var wide = "<?xml version='1.0' encoding='UTF-16'?><r a='é'>é</r>".getBytes(UTF_16);
+        for (final var document : List.of(latin, wide)) {
+            try (var rewritten = new RewrittenXml(new ByteArrayInputStream(document), UNCHANGED)) {
+                assertArrayEquals((DECLARATION + "<r a=\"é\">é</r>").getBytes(UTF_8), rewritten.readAllBytes());
+            }
+        }
     }
 
     @Test
@@ -86,12 +106,12 @@ class RewrittenXmlTest {
 
     @Test
     void changesAddsAndRemovesAttributes() throws IOException {
-        final RewrittenXml.Edits edits = (path, attributes) -> {
+        final RewrittenXml.Edits edits = (name, _, attributes) -> {
             final var changed = new LinkedHashMap<>(attributes);
-            switch (path) {
-                case "r/change" -> changed.put("b", "<new\n>");
-                case "r/remove" -> changed.remove("a");
-                case "r/add" -> changed.put("z", "3");
+            switch (name) {
+                case "change" -> changed.put("b", "<new\n>");
+                case "remove" -> changed.remove("a");
+                case "add" -> changed.put("z", "3");
                 default -> {
                     // Stays as it is.
                 }
@@ -106,37 +126,63 @@ class RewrittenXmlTest {
 
     @Test
     void leavesOutAnElementAndAllInIt() throws IOException {
-        final var paths = new ArrayList<String>();
-        final RewrittenXml.Edits edits = (path, attributes) -> {
-            paths.add(path);
-            return path.endsWith("/out") ? Optional.empty() : Optional.of(attributes);
+        final var seen = new ArrayList<String>();
+        final RewrittenXml.Edits edits = (name, depth, attributes) -> {
+            seen.add(name + depth);
+            return "out".equals(name) ? Optional.empty() : Optional.of(attributes);
         };
         assertEquals(DECLARATION + "<r><a><b/>t</a><a/></r>",
                 rewritten("<r><a><out x='1'>y<c><out/></c><?d e?><!--f--></out><b/>t</a><a><out/></a></r>", edits));
-        assertEquals(List.of("r", "r/a", "r/a/out", "r/a/b", "r/a", "r/a/out"), paths);
+        assertEquals(List.of("r1", "a2", "out3", "b3", "a2", "out3"), seen);
     }
 
     @Test
-    void leavesOutTheRoot() throws IOException {
-        assertEquals(DECLARATION + "<?a?>\n<?b?>\n", rewritten("<?a?><r><s/></r><?b?>", (_, _) -> Optional.empty()));
-    }
-
-    @Test
-    void givesThePathsAndAttributesInOrder() throws IOException {
+    void givesTheNamesDepthsAndAttributesInOrder() throws IOException {
         final var seen = new ArrayList<String>();
         rewritten("<p:repository b='1' p:a='2'><children><child/><child/></children><units/></p:repository>",
-                (path, attributes) -> {
-                    seen.add(path + attributes);
+                (name, depth, attributes) -> {
+                    seen.add(name + ' ' + depth + attributes);
                     assertThrows(UnsupportedOperationException.class, () -> attributes.put("c", "3"));
                     return Optional.of(Map.of());
                 });
-        assertEquals(List.of("p:repository{b=1, p:a=2}", "p:repository/children{}", "p:repository/children/child{}",
-                "p:repository/children/child{}", "p:repository/units{}"), seen);
+        assertEquals(List.of("p:repository 1{b=1, p:a=2}", "children 2{}", "child 3{}", "child 3{}", "units 2{}"),
+                seen);
+    }
+
+    /** A name joined from the root for every element made a small hostile document hold a core for minutes. */
+    @Test
+    void costsNoMoreForDeepElements() {
+        final var name = "a".repeat(MAX_XML_NAME);
+        final var depth = MAX_XML_DEPTH - 1;
+        final var start = ('<' + name + '>').repeat(depth);
+        final var end = ("</" + name + '>').repeat(depth);
+        final var document = padded(start, "<a/>", start.length() + 4 * 500_000 + end.length(), end);
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> {
+            try (var rewritten = new RewrittenXml(document, UNCHANGED)) {
+                rewritten.transferTo(OutputStream.nullOutputStream());
+            }
+        });
+    }
+
+    /** Escaping makes a quote six bytes and an ampersand five. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            <r a='%s'/>          | "
+            <r><![CDATA[%s]]></r> | &
+            """)
+    void writesNoItemThatCouldNotBeReadAgain(final String document, final String grows) throws IOException {
+        final var within = rewritten(document.formatted(grows.repeat(70_000)), UNCHANGED);
+        assertDoesNotThrow(() -> Parsers.xml(within.getBytes(UTF_8), _ -> ""));
+        // Within the reader's own limit on an item.
+        final var beyond = document.formatted(grows.repeat(120_000));
+        assertDoesNotThrow(() -> Parsers.xml(beyond.getBytes(UTF_8), _ -> ""));
+        assertEquals("One item of a rewritten document larger than the " + MAX_XML_ITEM / 2 + " bytes allowed",
+                assertRefused(beyond).getMessage());
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "<!DOCTYPE r><r/>", "<?xml version='1.1'?><r/>", "<r>&e;</r>", "<r></s>", "<r>", "",
-            "<r/>text", "<r/><s/>", "<r></r><", "<r/><!--", "<r/><?a", "<r/><![CDATA[ ]]>" })
+            "<r a='1' a='2'/>", "<r/>text", "<r/><s/>", "<r></r><", "<r/><!--", "<r/><?a", "<r/><![CDATA[ ]]>" })
     void refusesAndStaysRefused(final String document) {
         assertRefused(document);
     }
@@ -152,7 +198,7 @@ class RewrittenXmlTest {
     void holdsLeftOutElementsToTheLimits() throws IOException {
         final var depth = MAX_XML_DEPTH + 1;
         try (var rewritten =
-                new RewrittenXml(stream("<r>".repeat(depth) + "</r>".repeat(depth)), (_, _) -> Optional.empty())) {
+                new RewrittenXml(stream("<r>".repeat(depth) + "</r>".repeat(depth)), (_, _, _) -> Optional.empty())) {
             assertThrows(RefusedDocumentException.class, rewritten::readAllBytes);
         }
     }
@@ -172,12 +218,25 @@ class RewrittenXmlTest {
     @Test
     void passesOnTheFailureOfTheEdits() throws IOException {
         final var failure = new IOException("refused");
-        try (var rewritten = new RewrittenXml(stream("<r/>"), (_, _) -> {
+        try (var rewritten = new RewrittenXml(stream("<r/>"), (_, _, _) -> {
             throw failure;
         })) {
             assertSame(failure, assertThrows(IOException.class, rewritten::readAllBytes));
             assertThrows(IOException.class, rewritten::read);
         }
+    }
+
+    @Test
+    void passesOnTheFailureToCloseTheDocument() {
+        final var failure = new IOException("Not closed");
+        final var document = new FilterInputStream(stream("<r/>")) {
+            @Override
+            public void close() throws IOException {
+                throw failure;
+            }
+        };
+        final var rewritten = new RewrittenXml(document, UNCHANGED);
+        assertSame(failure, assertThrows(IOException.class, rewritten::close));
     }
 
     @Test
@@ -219,6 +278,25 @@ class RewrittenXmlTest {
         }
     }
 
+    /** Before the first part, right after the last byte of each and at the end. */
+    @Test
+    void readsNothingWhenNothingIsAskedFor() throws IOException {
+        final var document = "<r>" + "<a/>".repeat(5000) + "</r>";
+        final var block = new byte[1 << 20];
+        final var bytes = new ByteArrayOutputStream();
+        try (var rewritten = new RewrittenXml(stream(document), UNCHANGED)) {
+            var count = 0;
+            while (count >= 0) {
+                bytes.write(block, 0, count);
+                assertEquals(0, rewritten.read(block, 0, 0));
+                count = rewritten.read(block, 0, block.length);
+            }
+            assertEquals(0, rewritten.read(block, 0, 0));
+            assertEquals(-1, rewritten.read(block, 0, block.length));
+        }
+        assertEquals(DECLARATION + document, bytes.toString(UTF_8));
+    }
+
     /** The declaration is all that is added to this document, so its own limit is not what refuses it. */
     @Test
     void givesOutAsManyBytesAsAllowedAndNoMore() throws IOException {
@@ -227,8 +305,14 @@ class RewrittenXmlTest {
             assertEquals(MAX_XML_BYTES, rewritten.transferTo(OutputStream.nullOutputStream()));
         }
         try (var rewritten = new RewrittenXml(padded("<r>", "a", size + 1, "</r>"), UNCHANGED)) {
-            final var refusal = assertThrows(RefusedDocumentException.class,
-                    () -> rewritten.transferTo(OutputStream.nullOutputStream()));
+            final var block = new byte[1 << 16];
+            final var given = new AtomicLong();
+            final var refusal = assertThrows(RefusedDocumentException.class, () -> {
+                for (var count = rewritten.read(block); count >= 0; count = rewritten.read(block)) {
+                    given.addAndGet(count);
+                }
+            });
+            assertTrue(given.get() <= MAX_XML_BYTES, () -> "gave out " + given);
             assertEquals("A rewritten document larger than the " + MAX_XML_BYTES + " bytes allowed",
                     refusal.getMessage());
             assertThrows(IOException.class, rewritten::read);
@@ -247,7 +331,7 @@ class RewrittenXmlTest {
         final var rewritten = new RewrittenXml(stream(document), UNCHANGED);
         final var refusal = assertThrows(RefusedDocumentException.class, rewritten::readAllBytes);
         final var later = assertThrows(IOException.class, rewritten::read);
-        assertEquals("The document was refused or closed before", later.getMessage());
+        assertEquals("The stream failed or was closed before", later.getMessage());
         return refusal;
     }
 
@@ -257,13 +341,9 @@ class RewrittenXmlTest {
         }
     }
 
-    private static InputStream stream(final String content) {
-        return new ByteArrayInputStream(content.getBytes(UTF_8));
-    }
-
     /** What the parser reports: elements with their attributes in order, text and processing instructions. */
     private static List<String> events(final String document) throws IOException {
-        return Parsers.xml(document.getBytes(document.contains("ISO-8859-1") ? ISO_8859_1 : UTF_8), reader -> {
+        return Parsers.xml(document.getBytes(UTF_8), reader -> {
             final var events = new ArrayList<String>();
             final var text = new StringBuilder();
             while (reader.hasNext()) {
@@ -296,5 +376,4 @@ class RewrittenXmlTest {
         }
         return event == XMLStreamConstants.END_ELEMENT ? "end " + reader.getLocalName() : "event " + event;
     }
-
 }

@@ -13,15 +13,12 @@ import java.util.Optional;
 abstract class SteppedStream extends InputStream {
 
     /** The text of the exception that a read throws after a failure. */
-    private final String failed;
+    private static final String FAILED = "The stream failed or was closed before";
+
     /** The part that is being read. */
     private InputStream ready = InputStream.nullInputStream();
     /** Set while anything is read, and left set by a failure and by {@link #close()}. */
     private boolean broken;
-
-    SteppedStream(final String failed) {
-        this.failed = failed;
-    }
 
     /** Makes the next part, which may be empty; no part once the stream has ended, however often it is asked. */
     abstract Optional<InputStream> step() throws IOException;
@@ -36,7 +33,11 @@ abstract class SteppedStream extends InputStream {
     @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         if (this.broken) {
-            throw new IOException(this.failed);
+            throw new IOException(FAILED);
+        }
+        // Without a step: InputStream.readNBytes(int) asks for nothing once it has all it wanted.
+        if (length == 0) {
+            return 0;
         }
         this.broken = true;
         var read = this.ready.read(buffer, offset, length);

@@ -33,26 +33,12 @@ final class SourceStream extends FilterInputStream {
         try {
             return super.read(buffer, offset, length);
         } catch (final IOException e) {
-            this.thrown = Optional.of(e);
+            this.thrown = this.thrown.or(() -> Optional.of(e));
             throw e;
         }
     }
 
-    /** Kept too: the JDK's reader closes its stream itself at the end of the document. */
-    @Override
-    public void close() throws IOException {
-        try {
-            super.close();
-        } catch (final IOException e) {
-            this.thrown = Optional.of(e);
-            throw e;
-        }
-    }
-
-    /**
-     * Throws what this stream threw, if it did: the JDK's reader takes an {@code EOFException} after the root, as a cut
-     * archive throws it, for the end of the document.
-     */
+    /** Throws what this stream threw, if it did. */
     void intact() throws IOException {
         if (this.thrown.isPresent()) {
             throw this.thrown.get();
@@ -63,5 +49,4 @@ final class SourceStream extends FilterInputStream {
     IOException behind(final XMLStreamException failure) {
         return this.thrown.orElseGet(() -> Parsers.refusal(failure));
     }
-
 }

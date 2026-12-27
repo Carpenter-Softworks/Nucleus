@@ -9,19 +9,24 @@ import static de.vptr.nucleus.core.parse.Zips.zip;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
@@ -99,6 +104,53 @@ class ArchiveReaderTest {
             assertEquals(Optional.of("a"), archive.next());
             assertEquals(Optional.empty(), archive.next());
             assertEquals(Optional.empty(), archive.next());
+        }
+    }
+
+    /**
+     * A connection is kept only if its body was read to the end, and the JDK stops at the directory. The long name
+     * makes the directory larger than what the JDK reads ahead.
+     */
+    @Test
+    void readsTheStreamToItsEnd() throws IOException {
+        final var seen = new AtomicBoolean();
+        final var content = new FilterInputStream(
+                new ByteArrayInputStream(zip(List.of(Map.entry("a".repeat(2000), ""), Map.entry("b", ""))))) {
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+                final var read = super.read(buffer, offset, length);
+                seen.compareAndSet(false, read < 0);
+                return read;
+            }
+        };
+        try (var archive = new ArchiveReader(content)) {
+            while (archive.next().isPresent()) {
+                assertFalse(seen.get());
+            }
+            assertTrue(seen.get());
+        }
+    }
+
+    @Test
+    void passesOnTheFailureOfTheStreamInTheDirectory() throws IOException {
+        final var failure = new InterruptedIOException("Interrupted");
+        final var bytes = zip(List.of(Map.entry("a", "")));
+        final var start = new ByteArrayInputStream(bytes, 0, directory(bytes) + 40);
+        try (var archive = new ArchiveReader(new SequenceInputStream(start, failing(failure)))) {
+            assertEquals(Optional.of("a"), archive.next());
+            assertSame(failure, assertThrows(IOException.class, archive::next));
+            assertBroken(archive);
+        }
+    }
+
+    @Test
+    void holdsWhatFollowsTheEntriesToTheLimit() throws IOException {
+        final var start = new String(zip(List.of(Map.entry("a", ""))), ISO_8859_1);
+        try (var archive = new ArchiveReader(ParsersTest.padded(start, "\0", ArchiveReader.MAX_BYTES + 1, ""))) {
+            assertEquals(Optional.of("a"), archive.next());
+            assertEquals("An archive larger than the " + ArchiveReader.MAX_BYTES + " bytes allowed",
+                    assertThrows(RefusedDocumentException.class, archive::next).getMessage());
+            assertBroken(archive);
         }
     }
 

@@ -157,7 +157,7 @@ class PackedEntryTest {
 
     private static void assertFailed(final InputStream packed) {
         for (var i = 0; i < 2; i++) {
-            assertEquals("The archive failed or was closed before",
+            assertEquals("The stream failed or was closed before",
                     assertThrows(IOException.class, packed::read).getMessage());
         }
     }
