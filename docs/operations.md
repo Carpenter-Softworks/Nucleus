@@ -600,47 +600,58 @@ What these lines leave out:
 as using a cached file.
 
 - `Store` is the size of all stored files. A file that several entries share
-  counts once, so the sizes of the repositories can add up to more. Running
-  downloads are not in it, though they need room below the quota too.
+  counts once, so the sizes of the repositories can add up to more. They can
+  also add up to less: a file that a newer one replaced is in `Store` until room
+  is needed or nucleus starts again. Running downloads are not in it, though
+  they need room below the quota too.
 - `Latest fetch` is in 1970 for entries from before nucleus recorded the time.
-- `Of an earlier upstream` counts the entries from before the first upstream of
-  the repository was changed. nucleus no longer serves them, and they stay until
-  their room is needed. The other columns include them; the listing does not
-  show them.
+- `Of an earlier upstream` counts the entries from before the URL or the login
+  of the repository's first upstream was changed. nucleus does not serve them
+  unless it is changed back, and they stay until their room is needed. The other
+  columns include them; the listing does not show them.
 - `Repositories that are not configured` are those that an earlier configuration
   had. Their entries stay in the same way.
 - `NVD data feeds` has a row for each feed of which something is stored.
-  `Date of the newest stored copy` is the date that the feed's `.meta` had when
-  the copy was fetched, and `not stored` means that only the `.meta` is there.
-  If the `.meta` was fetched later than the copy, either the feed has not
-  changed since or no client has asked for the changed one. The page cannot tell
-  whether NVD has a newer feed.
+  `Date of the newest stored copy` is the date under which the copy that was
+  fetched last is stored: the copy is of that date or newer. If the `.meta` was
+  fetched later than the copy, the feed has not changed since, or no client has
+  asked for the changed one, or its download failed, which the log shows. The
+  page cannot tell whether NVD has a newer feed. `Denied` names a rule that
+  covers the feed or its `.meta`: either refuses the feed.
 
 ### The listing
 
-The name of a repository on that page leads to its paths, one level and at most
-100 names at a time. They are the paths in the log and in `deniedPaths`, not the
-URLs of the clients: [Denying a package or a file](#denying-a-package-or-a-file)
-says how they look for each format.
+Where the name of a repository on that page is a link, it leads to the
+repository's paths, one level and at most 100 names at a time. They are the
+paths in the log and in `deniedPaths`, not the URLs of the clients:
+[Denying a package or a file](#denying-a-package-or-a-file) says how they look
+for each format.
 
 - A name with a slash at its end stands for everything below it, and `Entries`,
-  `Size` and `Latest fetch` are those of all of it. Without a link, it has
-  characters that a link to it could not carry.
+  `Size` and `Latest fetch` are those of all of it. Without a link, its path is
+  too long or has characters that a link cannot carry.
 - `Denied` names the rule that covers the name. A denied entry stays in the
-  store until its room is needed, but no client gets it. A name with a slash is
-  marked only if a path in `deniedPaths` covers all of it: what `deniedDigests`
-  covers is marked at the file alone.
+  store until its room is needed and is not served, but a digest alone does not
+  always keep the file from clients:
+  [Denying a package or a file](#denying-a-package-or-a-file) says when. A name
+  with a slash is marked only if a path in `deniedPaths` covers all of it: what
+  `deniedDigests` covers is marked at the file alone.
 - `Verification` is how far a digest that the upstream gave vouches for the
   file: `verified` with a SHA-256, SHA-384 or SHA-512, `checked for corruption`
-  with only a SHA-1 or MD5, and `not verified` with none.
-- `SHA-256` is the digest that `deniedDigests` takes.
+  with only a SHA-1 or MD5, and `not verified` with none. An NVD feed is always
+  `not verified`: nucleus checks it against its `.meta`, but the digest there is
+  of the unpacked content.
+- `SHA-256` is the digest as `deniedDigests` takes it.
+- `Last used` can be up to an hour behind: a use within an hour of that time is
+  not recorded.
 
-`The cache index did not answer in time.` with a 503 means that PostgreSQL did
-not answer within ten seconds, or that two such pages were being read already.
-In the first case the log has a line that begins with "The cache index could not
-be read for showing it". A listing reads every entry below its path: with a
-million entries in a repository, its first level took one to three seconds on
-one machine.
+`The cache index did not answer in time.` with a 503 means that PostgreSQL could
+not be read within ten seconds, or that two reads were running already, those
+for a client that has left included. In the first case the log has a line that
+begins with "The cache index could not be read for showing it". The cache page
+reads the whole index, and a listing every entry of its repository. With a
+million entries, the page and the first level of a listing each took one to
+three and a half seconds on one machine.
 
 ## NVD data feeds
 
@@ -862,8 +873,9 @@ files are still served.
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range.
 - **A 400:** the path is not in plain form; the answer says what that means. A
-  proxy that decodes or rewrites paths can cause it. One without a text is the
-  example's Caddy, which refuses a malformed `Host`.
+  proxy that decodes or rewrites paths can cause it. One without a text is for a
+  query with a broken escape such as `%zz`, or it is the example's Caddy, which
+  refuses a malformed `Host`.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
   `publicUrl` or `ui.host`. The example configuration has the lines for nginx.
