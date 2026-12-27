@@ -94,11 +94,14 @@ class DistTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "[]", "\"a\"", "{}{}", "{} 1", "{", "{\"version\":\"1\",\"dist\":{}",
-            "{\"versions\":{\"1\":{\"dist\":{", "{\"a\":[" })
-    void refusesAllButOneWholeObject(final String document) {
-        assertThrows(IOException.class, () -> ofVersion(document));
-        assertThrows(IOException.class, () -> ofPackage(document));
+    @ValueSource(
+            strings = { "", "  ", "[]", "\"a\"", "[secret", "\"secret", "{}{}", "{} 1", "{}[secret", "{}\"secret" })
+    void refusesAllButOneObject(final String document) {
+        for (final Executable reading : List.<Executable>of(() -> ofVersion(document), () -> ofPackage(document))) {
+            // npm's own refusal, of which the parser knows nothing: no document that it refuses, so no security event.
+            final var refusal = assertThrows(IOException.class, reading);
+            assertEquals(IOException.class, refusal.getClass(), refusal::toString);
+        }
     }
 
     @ParameterizedTest

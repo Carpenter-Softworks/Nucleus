@@ -14,31 +14,19 @@ import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAMES;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
-import java.io.StringWriter;
-import java.io.Writer;
-import java.lang.reflect.Method;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.util.Arrays;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -57,60 +45,77 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.core.util.JsonParserDelegate;
 
 @SuppressWarnings("PMD.TooManyMethods") // one test for each limit and each refusal, and their helpers
 class ParsersTest {
 
     private static final String NOT_WELL_FORMED = "XML that is not well-formed";
     private static final Parsers.Reading<String> NOTHING = _ -> "";
-    private static final String JSON_NOT_WELL_FORMED = "JSON that is not well-formed";
+    static final String JSON_NOT_WELL_FORMED = "JSON that is not well-formed";
+    static final String STRING_TOO_LONG = "A string longer than the " + MAX_JSON_STRING + " characters allowed";
+    private static final String NAME_TOO_LONG = "A name longer than the " + MAX_JSON_NAME + " characters allowed";
     private static final String NOT_UTF_8 = "JSON that is not valid UTF-8";
 
     @ParameterizedTest
     @MethodSource
     void jsonLimit(final int limit, final IntFunction<String> document, final String text) {
         assertDoesNotThrow(() -> readJson(stream(document.apply(limit))));
-        assertRefusedJson(text, () -> readJson(stream(document.apply(limit + 1))));
+        assertRefused(text, () -> readJson(stream(document.apply(limit + 1))));
     }
 
     static Stream<Arguments> jsonLimit() {
-        final var string = "A string longer than the " + MAX_JSON_STRING + " characters allowed";
         final var nesting = "Objects and arrays nested deeper than the " + MAX_JSON_DEPTH + " allowed";
         final var number = "A number longer than the " + MAX_JSON_NUMBER + " digits allowed";
-        final var name = "A name longer than the " + MAX_JSON_NAME + " characters allowed";
-        return Stream.of(jsonCase("string", MAX_JSON_STRING, size -> "[\"" + "a".repeat(size) + "\"]", string),
-                jsonCase("nesting of arrays", MAX_JSON_DEPTH, size -> "[".repeat(size) + "]".repeat(size), nesting),
-                jsonCase("nesting of objects", MAX_JSON_DEPTH, size -> "{\"a\":".repeat(size) + "0" + "}".repeat(size),
+        return Stream.of(limit("string", MAX_JSON_STRING, size -> "[\"" + "a".repeat(size) + "\"]", STRING_TOO_LONG),
+                limit("nesting of arrays", MAX_JSON_DEPTH, size -> "[".repeat(size) + "]".repeat(size), nesting),
+                limit("nesting of objects", MAX_JSON_DEPTH, size -> "{\"a\":".repeat(size) + "0" + "}".repeat(size),
                         nesting),
-                jsonCase("integer", MAX_JSON_NUMBER, size -> "[" + "1".repeat(size) + "]", number),
-                jsonCase("fraction", MAX_JSON_NUMBER, size -> "[1." + "1".repeat(size - 1) + "]", number),
+                limit("integer", MAX_JSON_NUMBER, size -> "[" + "1".repeat(size) + "]", number),
+                limit("fraction", MAX_JSON_NUMBER, size -> "[1." + "1".repeat(size - 1) + "]", number),
                 // A leading 0 is not counted.
-                jsonCase("fraction below one", MAX_JSON_NUMBER, size -> "[0." + "1".repeat(size) + "]", number),
-                jsonCase("name", MAX_JSON_NAME, size -> "{\"" + "a".repeat(size) + "\":0}", name),
-                jsonCase("name of three-byte characters", MAX_JSON_NAME, size -> "{\"" + "€".repeat(size) + "\":0}",
-                        name));
+                limit("fraction below one", MAX_JSON_NUMBER, size -> "[0." + "1".repeat(size) + "]", number),
+                limit("name", MAX_JSON_NAME, size -> "{\"" + "a".repeat(size) + "\":0}", NAME_TOO_LONG),
+                limit("name of three-byte characters", MAX_JSON_NAME, size -> "{\"" + "€".repeat(size) + "\":0}",
+                        NAME_TOO_LONG));
     }
 
     @ParameterizedTest
     @MethodSource
     void refusedJson(final byte[] document, final String text) {
-        assertRefusedJson(text, () -> readJson(new ByteArrayInputStream(document)));
+        assertRefused(text, () -> readJson(new ByteArrayInputStream(document)));
     }
 
     static Stream<Arguments> refusedJson() {
-        return Stream.of(jsonRefusal("invalid UTF-8", new byte[] { '"', (byte) 0xff, '"' }, NOT_UTF_8),
-                jsonRefusal("surrogate in UTF-8", new byte[] { '"', (byte) 0xed, (byte) 0xa0, (byte) 0x80, '"' },
+        return Stream.of(refusal("invalid UTF-8", new byte[] { '"', (byte) 0xff, '"' }, NOT_UTF_8),
+                refusal("surrogate in UTF-8", new byte[] { '"', (byte) 0xed, (byte) 0xa0, (byte) 0x80, '"' },
                         NOT_UTF_8),
-                jsonRefusal("a character cut off at the end", new byte[] { '"', (byte) 0xe2 }, NOT_UTF_8),
-                jsonRefusal("UTF-16", "[1]".getBytes(UTF_16LE), JSON_NOT_WELL_FORMED),
-                jsonRefusal("byte order mark", "\ufeff[1]".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
-                jsonRefusal("malformed", "{\"a\":secret}".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
-                jsonRefusal("ends in an array", "[1,".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
-                jsonRefusal("ends in a string", "\"secret".getBytes(UTF_8), JSON_NOT_WELL_FORMED));
+                refusal("a character cut off at the end", new byte[] { '"', (byte) 0xe2 }, NOT_UTF_8),
+                refusal("UTF-16", "[1]".getBytes(UTF_16LE), JSON_NOT_WELL_FORMED),
+                refusal("byte order mark", "\ufeff[1]".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
+                refusal("malformed", "{\"a\":secret}".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
+                refusal("ends in an array", "[1,".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
+                refusal("ends in a string", "\"secret".getBytes(UTF_8), JSON_NOT_WELL_FORMED),
+                // A name has its own limit, which a longer string's does not hide.
+                refusal("name longer than a string may be",
+                        ("{\"" + "a".repeat(2 * MAX_JSON_STRING) + "\":0}").getBytes(UTF_8), NAME_TOO_LONG),
+                // A number of so many digits meets the string limit first.
+                refusal("integer longer than a string may be",
+                        ("[" + "1".repeat(2 * MAX_JSON_STRING) + "]").getBytes(UTF_8), STRING_TOO_LONG));
+    }
+
+    /** readJson asks for a string by getText, so this asks the other way. */
+    @Test
+    void stringLimitHoldsForTextCharacters() throws IOException {
+        try (var parser = Parsers.json(stream("\"" + "a".repeat(MAX_JSON_STRING) + "\""))) {
+            parser.nextToken();
+            assertDoesNotThrow(parser::getTextCharacters);
+            assertEquals(MAX_JSON_STRING, parser.getTextLength());
+        }
+        try (var parser = Parsers.json(stream("\"" + "a".repeat(MAX_JSON_STRING + 1) + "\""))) {
+            parser.nextToken();
+            assertRefused(STRING_TOO_LONG, parser::getTextCharacters);
+        }
     }
 
     /** Jackson's limit on the scale of a number is one that nucleus does not set. */
@@ -118,200 +123,14 @@ class ParsersTest {
     void namesAnotherLimitOfJackson() throws IOException {
         try (var parser = Parsers.json(stream("1e1000000"))) {
             parser.nextToken();
-            assertRefusedJson("JSON beyond a limit of the reader", parser::getBigIntegerValue);
+            assertRefused("JSON beyond a limit of the reader", parser::getBigIntegerValue);
         }
-    }
-
-    /** The type of the stream's exception can permit a stale copy, so it must not be wrapped. */
-    @Test
-    void passesOnTheExceptionOfTheStream() throws IOException {
-        final var failure = new IOException("broken");
-        final var broken = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                throw failure;
-            }
-        };
-        try (var parser = Parsers.json(new SequenceInputStream(stream("[\"a\","), broken))) {
-            assertSame(failure, assertThrows(IOException.class, () -> {
-                while (parser.nextToken() != null) {
-                    parser.getText();
-                }
-            }));
-        }
-    }
-
-    @Test
-    void passesOnTheExceptionOfClosingTheStream() throws IOException {
-        final var failure = new IOException("broken");
-        final var parser = Parsers.json(new FilterInputStream(stream("0")) {
-            @Override
-            public void close() throws IOException {
-                throw failure;
-            }
-        });
-        assertSame(failure, assertThrows(IOException.class, parser::close));
-    }
-
-    /**
-     * A string is only read when it is asked for, so each of these can be the call that runs into it. Twice the limit,
-     * since Jackson checks a length while it reads only block by block, and some of these ask for no more.
-     */
-    @ParameterizedTest
-    @MethodSource
-    void refusesLongStringFromWhatReadsIt(final ParserCall call) throws IOException {
-        try (var parser = Parsers.json(stream("\"" + "a".repeat(2 * MAX_JSON_STRING) + "\""))) {
-            parser.nextToken();
-            assertRefusedJson("A string longer than the " + MAX_JSON_STRING + " characters allowed",
-                    () -> call.on(parser));
-        }
-    }
-
-    static Stream<Named<ParserCall>> refusesLongStringFromWhatReadsIt() {
-        return Stream.of(call("getText", JsonParser::getText), call("getTextCharacters", JsonParser::getTextCharacters),
-                call("getTextLength", JsonParser::getTextLength), call("getTextOffset", JsonParser::getTextOffset),
-                call("getText to a writer", parser -> parser.getText(Writer.nullWriter())),
-                call("getValueAsString", JsonParser::getValueAsString),
-                call("getValueAsString with a fallback", parser -> parser.getValueAsString("a")),
-                call("getValueAsInt", JsonParser::getValueAsInt),
-                call("getValueAsInt with a fallback", parser -> parser.getValueAsInt(1)),
-                call("getValueAsLong", JsonParser::getValueAsLong),
-                call("getValueAsLong with a fallback", parser -> parser.getValueAsLong(1)),
-                call("getValueAsDouble", JsonParser::getValueAsDouble),
-                call("getValueAsDouble with a fallback", parser -> parser.getValueAsDouble(1)),
-                call("finishToken", JsonParser::finishToken));
-    }
-
-    @ParameterizedTest
-    @MethodSource
-    void refusesTheValueOfAnotherType(final ParserCall call) throws IOException {
-        try (var parser = Parsers.json(stream("[]"))) {
-            parser.nextToken();
-            assertRefusedJson(JSON_NOT_WELL_FORMED, () -> call.on(parser));
-        }
-    }
-
-    static Stream<Named<ParserCall>> refusesTheValueOfAnotherType() {
-        return Stream.of(call("getBigIntegerValue", JsonParser::getBigIntegerValue),
-                call("getBooleanValue", JsonParser::getBooleanValue), call("getByteValue", JsonParser::getByteValue),
-                call("getShortValue", JsonParser::getShortValue), call("getDecimalValue", JsonParser::getDecimalValue),
-                call("getDoubleValue", JsonParser::getDoubleValue), call("getFloatValue", JsonParser::getFloatValue),
-                call("getIntValue", JsonParser::getIntValue), call("getLongValue", JsonParser::getLongValue),
-                call("getNumberType", JsonParser::getNumberType), call("getNumberValue", JsonParser::getNumberValue),
-                call("getNumberValueExact", JsonParser::getNumberValueExact),
-                call("getNumberValueDeferred", JsonParser::getNumberValueDeferred),
-                call("getBinaryValue", JsonParser::getBinaryValue),
-                call("readBinaryValue", parser -> parser.readBinaryValue(OutputStream.nullOutputStream())));
-    }
-
-    @ParameterizedTest
-    @MethodSource
-    void refusesFromTheMethodThatSkips(final ParserCall call) throws IOException {
-        try (var parser = Parsers.json(stream("[secret]"))) {
-            parser.nextToken();
-            assertRefusedJson(JSON_NOT_WELL_FORMED, () -> call.on(parser));
-        }
-    }
-
-    static Stream<Named<ParserCall>> refusesFromTheMethodThatSkips() {
-        return Stream.of(call("nextToken", JsonParser::nextToken), call("nextValue", JsonParser::nextValue),
-                call("skipChildren", JsonParser::skipChildren), call("nextFieldName", JsonParser::nextFieldName));
-    }
-
-    /** No document makes these fail, so the parser below is made to. */
-    @Test
-    void refusesWhatTheCurrentNameRunsInto() {
-        final var parser = new RefusingParser(new JsonParserDelegate(null) {
-            @Override
-            public String currentName() throws IOException {
-                throw new JsonParseException("secret");
-            }
-        });
-        assertRefusedJson(JSON_NOT_WELL_FORMED, parser::currentName);
-    }
-
-    @Test
-    @SuppressWarnings("deprecation") // getCurrentName is overridden too, so it is called too
-    void passesOnWhatTheParserGives() throws IOException {
-        try (var parser = Parsers.json(stream("{\"a\":1}"))) {
-            parser.nextToken();
-            parser.nextToken();
-            assertEquals("a", parser.currentName());
-            assertEquals("a", parser.getCurrentName());
-            assertEquals(JsonToken.VALUE_NUMBER_INT, parser.nextValue());
-            assertFalse(parser.isNaN());
-            assertEquals(JsonParser.NumberTypeFP.UNKNOWN, parser.getNumberTypeFP());
-            assertNull(parser.getEmbeddedObject());
-            assertNull(parser.getObjectId());
-            assertNull(parser.getTypeId());
-            assertTrue(parser.getValueAsBoolean());
-            assertTrue(parser.getValueAsBoolean(false));
-        }
-    }
-
-    @Test
-    void passesOnTheValuesOfNumber() throws IOException {
-        try (var parser = Parsers.json(stream("1"))) {
-            parser.nextToken();
-            assertEquals(BigInteger.ONE, parser.getBigIntegerValue());
-            assertEquals((byte) 1, parser.getByteValue());
-            assertEquals((short) 1, parser.getShortValue());
-            assertEquals(BigDecimal.ONE, parser.getDecimalValue());
-            assertEquals(1.0, parser.getDoubleValue());
-            assertEquals(1.0f, parser.getFloatValue());
-            assertEquals(1, parser.getIntValue());
-            assertEquals(1L, parser.getLongValue());
-            assertEquals(JsonParser.NumberType.INT, parser.getNumberType());
-            assertEquals(1, parser.getNumberValue());
-            assertEquals(1, parser.getNumberValueExact());
-            assertEquals(1, parser.getNumberValueDeferred());
-            assertEquals(1, parser.getValueAsInt());
-            assertEquals(1, parser.getValueAsInt(2));
-            assertEquals(1L, parser.getValueAsLong());
-            assertEquals(1L, parser.getValueAsLong(2));
-            assertEquals(1.0, parser.getValueAsDouble());
-            assertEquals(1.0, parser.getValueAsDouble(2));
-        }
-    }
-
-    @Test
-    void passesOnTheValuesOfStringAndBoolean() throws IOException {
-        try (var parser = Parsers.json(stream("[\"aGk=\",true]"))) {
-            parser.nextToken();
-            parser.nextToken();
-            final var text = new StringWriter();
-            assertEquals(4, parser.getText(text));
-            assertEquals("aGk=", text.toString());
-            assertEquals("aGk=", parser.getValueAsString());
-            assertEquals("aGk=", parser.getValueAsString("a"));
-            assertArrayEquals("hi".getBytes(UTF_8), parser.getBinaryValue());
-            final var bytes = new ByteArrayOutputStream();
-            assertEquals(2, parser.readBinaryValue(bytes));
-            assertEquals("hi", bytes.toString(UTF_8));
-            parser.finishToken();
-            parser.nextToken();
-            assertTrue(parser.getBooleanValue());
-        }
-    }
-
-    /** A method that a later Jackson adds would pass its exceptions on as they are. */
-    @Test
-    void overridesEveryMethodThatCanThrow() {
-        final var missing = Stream.of(JsonParserDelegate.class.getDeclaredMethods())
-                .filter(method -> List.of(method.getExceptionTypes()).contains(IOException.class))
-                .filter(method -> !declares(RefusingParser.class, method)).map(Method::toString).toList();
-        assertEquals(List.of(), missing);
     }
 
     @Test
     void jsonDocumentLimit() {
         assertDoesNotThrow(() -> readJson(padded("[", " ", MAX_JSON_BYTES, "]")));
-        assertRefusedJson("A document larger than the " + MAX_JSON_BYTES + " bytes allowed",
+        assertRefused("A document larger than the " + MAX_JSON_BYTES + " bytes allowed",
                 () -> readJson(padded("[", " ", MAX_JSON_BYTES + 1, "]")));
     }
 
@@ -633,7 +452,7 @@ class ParsersTest {
         assertEquals(NOT_WELL_FORMED, Parsers.refusal(failure).getMessage());
     }
 
-    private static Arguments refusal(final String name, final String document, final String text) {
+    private static Arguments refusal(final String name, final Object document, final String text) {
         return arguments(Named.of(name, document), text);
     }
 
@@ -644,44 +463,19 @@ class ParsersTest {
 
     private static <T> void assertRefused(final String text, final InputStream document,
             final Parsers.Reading<T> reading) {
-        final var refusal = assertThrows(RefusedDocumentException.class, () -> Parsers.xml(document, reading));
-        assertEquals(text, refusal.getMessage());
-        assertNull(refusal.getCause());
+        assertRefused(text, () -> Parsers.xml(document, reading));
     }
 
-    private static Arguments jsonCase(final String name, final int limit, final IntFunction<String> document,
-            final String text) {
-        return arguments(Named.of(name, limit), document, text);
-    }
-
-    private static Arguments jsonRefusal(final String name, final byte[] document, final String text) {
-        return arguments(Named.of(name, document), text);
-    }
-
-    private static Named<ParserCall> call(final String name, final ParserCall call) {
-        return Named.of(name, call);
-    }
-
-    private static boolean declares(final Class<?> type, final Method method) {
-        return Stream.of(type.getDeclaredMethods()).anyMatch(own -> own.getName().equals(method.getName())
-                && Arrays.equals(own.getParameterTypes(), method.getParameterTypes()));
-    }
-
-    private static void assertRefusedJson(final String text, final Executable reading) {
+    static void assertRefused(final String text, final Executable reading) {
         final var refusal = assertThrows(RefusedDocumentException.class, reading);
         assertEquals(text, refusal.getMessage());
         assertNull(refusal.getCause());
     }
 
-    /** One call of a method of the parser. */
-    @FunctionalInterface
-    interface ParserCall {
-
-        void on(JsonParser parser) throws IOException;
-    }
-
-    private static Arguments limit(final String name, final int limit, final IntFunction<String> document) {
-        return arguments(Named.of(name, limit), document);
+    /** A limit's name and value, what makes a document of a given size, and for JSON the refusal's text. */
+    private static Arguments limit(final String name, final int limit, final IntFunction<String> document,
+            final String... text) {
+        return arguments(Stream.concat(Stream.of(Named.of(name, limit), document), Stream.of(text)).toArray());
     }
 
     private static String repeated(final int count, final IntFunction<String> part, final String start,
@@ -694,7 +488,7 @@ class ParsersTest {
         return repeated(count, i -> "<?a" + i + "?>", "<r>", "</r>");
     }
 
-    private static InputStream stream(final String content) {
+    static InputStream stream(final String content) {
         return new ByteArrayInputStream(content.getBytes(UTF_8));
     }
 

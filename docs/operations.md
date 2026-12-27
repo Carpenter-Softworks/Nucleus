@@ -120,11 +120,18 @@ you change the configuration.
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
   something on the way to it, sent with a 200. The line names that mirror's
-  host. For npm it is the document of a package or of a version that is no
-  well-formed JSON, is not valid UTF-8 or exceeds a limit. That line names only
-  the first mirror, as part of the resource. Clients get a 502 and keep their
-  own copy. Fetch the file from the mirror yourself to see it. No setting raises
-  a limit.
+  host: fetch the file from it yourself to see it. Clients get a 502 and keep
+  their own copy. For npm it is a package's document, or the one that nucleus
+  reads for a tarball, that ends early or is otherwise no well-formed JSON, is
+  not valid UTF-8 or exceeds a limit. The request for the document or the
+  tarball gets a 502. The line names the first mirror, also where one of the
+  others sent the document: ask each of them for `<name>` and
+  `<name>/<version>`. An answer that is empty, does not start with an object or
+  has a second value after it is no such event for npm: its line starts with
+  "No content".
+  For both formats, clients get a stored copy instead of the 502 where
+  [the answer takes longer than five seconds](#when-an-upstream-fails), and no
+  setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -781,13 +788,13 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed). A line that says
   "not the metadata that was asked for" and names no `RefusedDocumentException`
   means XML whose root is not `metadata`.
-- **A 502 for the document of an npm package, each time:** it is no JSON
-  document, it links a version that nucleus does not serve (see
-  [npm and pnpm](#npm-and-pnpm)), or it is
-  [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
-  sends it or with the links of nucleus. The log line says which. For one that
-  names a `RefusedDocumentException`, see
-  [Security events](#security-events-from-fetching).
+- **A 502 for the document of an npm package, each time:** it was refused as
+  JSON (see [Security events](#security-events-from-fetching)), it is empty,
+  does not start with an object or has a second value after it, it links a
+  version that nucleus does not serve (see [npm and pnpm](#npm-and-pnpm)), or it
+  is [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
+  sends it or with the links of nucleus. The log line says which. A tarball gets
+  the 502 too where the document that nucleus reads for it was refused.
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
@@ -830,7 +837,9 @@ A refusal with "larger than allowed" has one of three causes:
   660 MB needs 11 GiB. The document of an npm package is such a file, both as
   the registry sends it and as nucleus stores it with its own links: the
   largest found had 79 MB, which needs 2 GiB. No quota admits a document above
-  256 MiB, which is refused as "Larger than the 268435456 bytes allowed".
+  256 MiB: it is refused as a
+  [security event](#security-events-from-fetching), "A document larger than the
+  268435456 bytes allowed".
 - **A checksum file, a signature or the `.meta` of an NVD feed** has more than
   64 KiB, so it is not what its name says. No quota changes that. nucleus also
   reads an artifact's checksum files to check it, and the `.meta` of a feed to

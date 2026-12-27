@@ -31,8 +31,8 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
  *
  * <p>
  * A document that is refused ends in a {@link RefusedDocumentException}, from {@link #xml(byte[], Reading)} and from
- * the parser of {@link #json} alike. Its text is fixed and may be logged. The messages of the libraries' own exceptions
- * can quote the document: do not log them or pass them on.
+ * the parser of {@link #json} alike. The exception's text is fixed and may be logged. The messages of the libraries'
+ * own exceptions can quote the document: do not log them or pass them on.
  */
 public final class Parsers {
 
@@ -181,6 +181,12 @@ public final class Parsers {
      * A document that exceeds a limit, is not well-formed or is not valid UTF-8 ends in a
      * {@link RefusedDocumentException} from whichever of the parser's methods runs into it. An exception of the stream
      * leaves as it is.
+     *
+     * <p>
+     * A call for a value of another type than the token has, such as {@link JsonParser#getIntValue()} on a string, ends
+     * in the refusal "JSON that is not well-formed" although the document may be fine, so look at the token first.
+     * Jackson's unchecked exceptions are not converted. {@code delegate()} gives the parser below, which converts
+     * nothing.
      *
      * @throws IOException
      *             from here or from the parser, for a document that is refused or a stream that fails

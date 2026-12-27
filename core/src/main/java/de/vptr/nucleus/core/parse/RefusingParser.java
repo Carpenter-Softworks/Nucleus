@@ -22,17 +22,23 @@ import com.fasterxml.jackson.core.util.JsonParserDelegate;
 
 /**
  * Makes what Jackson's parser and the decoder throw for a document a {@link RefusedDocumentException}. Every other
- * {@link IOException} is the stream's and leaves as it is, since its type can permit a stale copy.
+ * {@link IOException} leaves as it is, since the type of the stream's can permit a stale copy. The conversion goes by
+ * the exception's type, whoever threw it.
  *
  * <p>
  * Every method of {@link JsonParserDelegate} that declares {@link IOException} is overridden here. The other methods of
- * {@link JsonParser} that declare it call these.
+ * {@link JsonParser} that declare it call these, except {@code releaseBuffered}, which calls nothing, and
+ * {@code readValueAs…} and {@code readValuesAs…}, which go through a codec, and this parser has none.
  */
 final class RefusingParser extends JsonParserDelegate {
 
-    /** The name of one of Jackson's limits, read at its own place only: before it are fixed words and two counts. */
-    private static final Pattern LIMIT = Pattern.compile("\\A[A-Za-z ]+ \\(\\d+\\) exceeds the maximum allowed "
-            + "\\(\\d+, from `StreamReadConstraints\\.(getMax[A-Za-z]+)\\(\\)`\\)");
+    /**
+     * The name of one of Jackson's limits, read at its own place only. The pattern is strict, since only fixed words
+     * and two counts may stand before the name that is read. Jackson writes the counts with the default locale's
+     * digits.
+     */
+    private static final Pattern LIMIT = Pattern.compile("\\A[A-Za-z ]+ \\(\\p{Nd}+\\) exceeds the maximum allowed "
+            + "\\(\\p{Nd}+, from `StreamReadConstraints\\.(getMax[A-Za-z]+)\\(\\)`\\)");
 
     /** A call of the parser. */
     @FunctionalInterface
@@ -75,24 +81,6 @@ final class RefusingParser extends JsonParserDelegate {
     }
 
     @Override
-    public String getText() throws IOException {
-        try {
-            return super.getText();
-        } catch (final IOException e) {
-            throw refusal(e);
-        }
-    }
-
-    @Override
-    public int getText(final Writer writer) throws IOException {
-        try {
-            return super.getText(writer);
-        } catch (final IOException e) {
-            throw refusal(e);
-        }
-    }
-
-    @Override
     public char[] getTextCharacters() throws IOException {
         try {
             return super.getTextCharacters();
@@ -119,24 +107,18 @@ final class RefusingParser extends JsonParserDelegate {
         }
     }
 
-    // The rest.
-
     @Override
-    public void close() throws IOException {
+    public String getText() throws IOException {
         try {
-            super.close();
+            return super.getText();
         } catch (final IOException e) {
             throw refusal(e);
         }
     }
 
     @Override
-    public void finishToken() throws IOException {
-        try {
-            super.finishToken();
-        } catch (final IOException e) {
-            throw refusal(e);
-        }
+    public int getText(final Writer writer) throws IOException {
+        return refusing(() -> super.getText(writer));
     }
 
     @Override
@@ -299,6 +281,26 @@ final class RefusingParser extends JsonParserDelegate {
     @Override
     public Object getTypeId() throws IOException {
         return refusing(() -> super.getTypeId());
+    }
+
+    // These return nothing, which refusing() cannot.
+
+    @Override
+    public void close() throws IOException {
+        try {
+            super.close();
+        } catch (final IOException e) {
+            throw refusal(e);
+        }
+    }
+
+    @Override
+    public void finishToken() throws IOException {
+        try {
+            super.finishToken();
+        } catch (final IOException e) {
+            throw refusal(e);
+        }
     }
 
     private static <T> T refusing(final Call<T> call) throws IOException {

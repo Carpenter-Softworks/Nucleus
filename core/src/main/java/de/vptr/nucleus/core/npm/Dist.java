@@ -15,9 +15,8 @@ import de.vptr.nucleus.core.parse.Parsers;
  *
  * <p>
  * Of two equal names the later replaces the earlier entirely, also with another type, as {@code JSON.parse} does it.
- * Both readers give nothing before the document was read to its end as one JSON object with nothing after it. They pass
- * on the exceptions of the stream and of {@link Parsers#json}'s parser as they are: a document that the parser refuses
- * ends in a {@code RefusedDocumentException}.
+ * Both readers give nothing before the document was read to its end as one JSON object with nothing after it, and pass
+ * on the exceptions of the stream and the parser as they are.
  */
 record Dist(Optional<String> tarball, Optional<String> integrity, Optional<String> shasum) {
 
