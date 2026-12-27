@@ -149,15 +149,18 @@ it.
 The UI answers on `ui.host` alone (ADR-37). `RepositoryEndpoint` hands its
 requests to `UiPages`, which calls `UiCheck` before anything else; `UiResponder`
 needs the `UiPass` that this returns. Never log the proof. The UI shows what the
-configuration holds, what requests showed of each mirror, the running downloads
-and what the start removed, and never sends or links cached content. SQL stays
-in `app.store`, which `AccessBoundaryTest` checks. Pages have no script and no
-inline style. Never use `.raw` or `.safe` in a template, nor `RawString` in
-code; `TemplatesTest` reads only the templates. No file goes under
-`META-INF/resources` and no code defines a route: both would skip `HostFilter`.
-`UiIT` looks for such files in the packaged application. An extension can bring
-a route of its own, which nothing checks: look for one before you add an
-extension.
+configuration and the index hold, what requests showed of each mirror, the
+running downloads and what the start removed, and never sends or links cached
+content. SQL stays in `app.store`. The UI reads the index through `Catalog`,
+which marks what a deny rule covers, and nothing else in `app` uses it;
+`AccessBoundaryTest` checks these. What the index holds came from an upstream or
+a client: show it as text, and link a name only if `RequestPath` gives the link
+back unchanged. Pages have no script and no inline style. Never use `.raw` or
+`.safe` in a template, nor `RawString` in code; `TemplatesTest` reads only the
+templates. No file goes under `META-INF/resources` and no code defines a route:
+both would skip `HostFilter`. `UiIT` looks for such files in the packaged
+application. An extension can bring a route of its own, which nothing checks:
+look for one before you add an extension.
 
 A mirror's line says only what a request showed: that an answer began, a refused
 login or a missing file included, or that the request failed before, for

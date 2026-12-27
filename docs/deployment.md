@@ -205,11 +205,12 @@ same, with `image=$(docker compose images -q postgres)`.
 
 nucleus has a read-only web UI, which is off until you turn it on. It answers on
 a host name of its own, where the proxy asks for a login.
-[Reading the web UI](operations.md#reading-the-web-ui) explains its page.
+[Reading the web UI](operations.md#reading-the-web-ui) explains its pages.
 
-Everyone who passes the login sees the same: how every repository is set up and
-what its mirrors last answered, also for repositories that need a token. Nobody
-gets a byte of a cached file through the UI, and a token never opens it.
+Everyone who passes the login sees the same: how every repository is set up,
+what its mirrors last answered and the names of everything cached, also for
+repositories that need a token. Nobody gets a byte of a cached file through the
+UI, and a token never opens it.
 
 The proxy shows nucleus that it asked for the login by sending a secret, the
 proof, in the header `Nucleus-UI-Proof`. Without it, nucleus could not tell a

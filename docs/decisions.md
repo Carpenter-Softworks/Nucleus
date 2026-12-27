@@ -2100,8 +2100,7 @@ Decision:
   repository, those that need a token included: paths, sizes, digests, levels
   and times. It never sends cached content and never links to it. An entry that
   a deny rule covers is shown and marked. The stored identity of an upstream is
-  never shown. The first version shows the configuration and the mirrors; what
-  it says here of the index, of deny rules and of listings is not built yet.
+  never shown.
 - **SQL** stays in `app.store`, which a test checks. The UI reads through an
   interface that applies the deny rules.
 - **Pages have no script.** Their policy allows nothing but the UI's own

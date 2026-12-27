@@ -50,8 +50,8 @@ https://nvd.example.org/nvdcve-2.0-{0}.json.gz
 
 nucleus fetches the feeds without an API key.
 
-A read-only web UI shows how the repositories are set up and how their upstreams
-last answered. It is off until you
+A read-only web UI shows how the repositories are set up, how their upstreams
+last answered and what is cached. It is off until you
 [turn it on](docs/deployment.md#the-web-ui).
 
 Every repository states in `access` who may read it. If it needs a token,

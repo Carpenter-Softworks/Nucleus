@@ -541,9 +541,12 @@ login: see [npm and pnpm](#npm-and-pnpm).
 
 The UI is there only with a section `ui` in `nucleus.yaml`;
 [The web UI](deployment.md#the-web-ui) says how to turn it on. Everyone who
-passes the proxy's login sees the same page. It shows what the configuration
-says and what nucleus saw since it started. Nothing can be changed there, and no
+passes the proxy's login sees the same. Nothing can be changed there, and no
 cached file can be fetched through it.
+
+### The status page
+
+It shows what the configuration says and what nucleus saw since it started.
 
 - `Running since` is when the process started. What the page says about mirrors
   is counted from then and is gone after a restart.
@@ -552,7 +555,8 @@ cached file can be fetched through it.
   and one client have lower limits of their own, so clients can wait and get a
   503 while this number is far from its limit: see "No place for a fill" under
   [When a client gets no file](#when-a-client-gets-no-file).
-- `Store` is the `quota` of the configuration, not the space in use.
+- `Store` is the `quota` of the configuration. The space in use is on the page
+  about [the cache](#the-cache-page).
 - The line about the start repeats the log line that begins with "Opening the
   store removed": files of downloads that never finished, files that no entry
   referred to, and entries whose file was missing or of another size. Only the
@@ -589,6 +593,53 @@ What these lines leave out:
   listed as a failure although nothing was sent.
 - Whether clients were served. With a stored copy that is still allowed they
   are, whatever the mirror does.
+
+### The cache page
+
+`Cache` shows what the index holds at that moment. Looking at it does not count
+as using a cached file.
+
+- `Store` is the size of all stored files. A file that several entries share
+  counts once, so the sizes of the repositories can add up to more. Running
+  downloads are not in it, though they need room below the quota too.
+- `Of an earlier upstream` counts the entries from before the first upstream of
+  the repository was changed. nucleus no longer serves them, and they stay until
+  their room is needed. The other columns include them; the listing does not
+  show them.
+- `Repositories that are not configured` are those that an earlier configuration
+  had. Their entries stay in the same way.
+- `NVD data feeds` has a row for each feed of which something is stored.
+  `Date of the newest stored copy` is the date that the feed's `.meta` had when
+  the copy was fetched, and `not stored` means that only the `.meta` is there.
+  If the `.meta` was fetched later than the copy, either the feed has not
+  changed since or no client has asked for the changed one. The page cannot tell
+  whether NVD has a newer feed.
+
+### The listing
+
+The name of a repository on that page leads to its paths, one level and at most
+100 names at a time. They are the paths in the log and in `deniedPaths`, not the
+URLs of the clients: [Denying a package or a file](#denying-a-package-or-a-file)
+says how they look for each format.
+
+- A name with a slash at its end stands for everything below it, and `Entries`,
+  `Size` and `Latest fetch` are those of all of it. Without a link, it has
+  characters that a link to it could not carry.
+- `Denied` names the rule that covers the name. A denied entry stays in the
+  store until its room is needed, but no client gets it. A name with a slash is
+  marked only if a path in `deniedPaths` covers all of it: what `deniedDigests`
+  covers is marked at the file alone.
+- `Verification` is how far a digest that the upstream gave vouches for the
+  file: `verified` with a SHA-256, SHA-384 or SHA-512, `checked for corruption`
+  with only a SHA-1 or MD5, and `not verified` with none.
+- `SHA-256` is the digest that `deniedDigests` takes.
+
+`The cache index did not answer in time.` with a 503 means that PostgreSQL did
+not answer within ten seconds, or that two such pages were being read already.
+In the first case the log has a line that begins with "The cache index could not
+be read for showing it". A listing reads every entry below its path: with a
+million entries in a repository, its first level took one to three seconds on
+one machine.
 
 ## NVD data feeds
 
