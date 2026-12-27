@@ -6,11 +6,13 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.apache.hc.core5.http.HttpStatus;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.config.Secret;
@@ -22,6 +24,13 @@ import de.vptr.nucleus.core.parse.Parsers;
  * concurrent use.
  */
 final class TokenService {
+
+    /**
+     * A token and how long it may be used, which is what the answer says in {@code expires_in}, at least a minute and
+     * at most an hour.
+     */
+    record Token(Secret secret, Duration lifetime) {
+    }
 
     private static final int MAX_ANSWER = 64 << 10;
     /** The {@code b64token} of RFC 6750, which a header can hold as it is. */
@@ -60,7 +69,7 @@ final class TokenService {
      * @throws IOException
      *             at any other status but 200, and for an answer without a usable token
      */
-    Secret fetch(final Challenge challenge, final String scope) throws IOException {
+    Token fetch(final Challenge challenge, final String scope) throws IOException {
         final var url = this.url(challenge, scope);
         final byte[] document;
         try (var answer = this.client.get(url, "application/json", MAX_ANSWER)) {
@@ -106,28 +115,44 @@ final class TokenService {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    /** The {@code token} of the answer's object, else its {@code access_token}. Of two equal names the last counts. */
-    private Secret token(final byte[] document) throws IOException {
+    /** The number at the parser's token if it is a whole one that fits an {@code int}, else 0. */
+    private static int seconds(final JsonParser parser) throws IOException {
+        // Looked at first: asking a large number for an int would refuse the document.
+        return parser.currentToken() == JsonToken.VALUE_NUMBER_INT
+                && parser.getNumberType() == JsonParser.NumberType.INT ? parser.getIntValue() : 0;
+    }
+
+    /**
+     * The {@code token} of the answer's object, else its {@code access_token}, with the lifetime from
+     * {@code expires_in}, a minute if that is no whole number that fits an {@code int}. Of two equal names the last
+     * counts.
+     */
+    private Token token(final byte[] document) throws IOException {
         String token = null;
         String accessToken = null;
+        var seconds = 0;
         try (var parser = Parsers.json(new ByteArrayInputStream(document))) {
             Parsers.requireObject(parser.nextToken());
             while (parser.nextToken() == JsonToken.FIELD_NAME) {
                 final var name = parser.currentName();
-                final var value = parser.nextToken() == JsonToken.VALUE_STRING ? parser.getText() : null;
-                parser.skipChildren();
+                final var type = parser.nextToken();
+                final var value = type == JsonToken.VALUE_STRING ? parser.getText() : null;
                 if ("token".equals(name)) {
                     token = value;
                 } else if ("access_token".equals(name)) {
                     accessToken = value;
+                } else if ("expires_in".equals(name)) {
+                    seconds = seconds(parser);
                 }
+                parser.skipChildren();
             }
             Parsers.requireEnd(parser);
         } catch (final IOException e) {
             throw new IOException(this.host + ": an answer to a request for a token that cannot be read", e);
         }
+        final var lifetime = Duration.ofSeconds(Math.clamp(seconds, 60, 3600));
         return Optional.ofNullable(token == null ? accessToken : token).filter(TOKEN.asMatchPredicate())
-                .map(Secret::new).orElseThrow(
+                .map(usable -> new Token(new Secret(usable), lifetime)).orElseThrow(
                         () -> new IOException(this.host + ": an answer to a request for a token without a usable one"));
     }
 }

@@ -564,6 +564,10 @@ it answered a made-up one with a 401 also for an image that it serves without
 any. A repository with a login can be `anonymous` only if the login
 [reads only public content](#a-login-that-reads-only-public-content).
 
+nucleus keeps a token in memory for as long as the token service says, at least
+a minute and at most an hour. So a login that was withdrawn at the registry can
+work that long, or until nucleus is restarted.
+
 - **`tokenHost`.** nucleus asks for a token only at this host: by default the
   host of `url`, and `auth.docker.io` for Docker Hub. Set it for a registry
   whose challenge names another host, as `registry.gitlab.com` names

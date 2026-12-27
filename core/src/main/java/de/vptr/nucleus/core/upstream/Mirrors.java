@@ -53,10 +53,10 @@ public final class Mirrors implements Closeable {
         /** The path of the URL and the upstream's {@code credentialPaths}. */
         private final List<String> loginPaths;
         private final UpstreamClient client;
-        private final TokenService tokens;
+        private final TokenCache tokens;
         private final boolean first;
 
-        private Mirror(final Upstream upstream, final UpstreamClient client, final TokenService tokens,
+        private Mirror(final Upstream upstream, final UpstreamClient client, final TokenCache tokens,
                 final boolean first) {
             this.url = upstream.url();
             this.loginPaths =
@@ -103,9 +103,10 @@ public final class Mirrors implements Closeable {
         }
 
         /**
-         * As {@link #get(String, String, long)}, for a registry that may ask for a Bearer token. If the mirror's own
-         * host answers 401 with a Bearer challenge, a token for this scope is asked for at the upstream's
-         * {@code tokenHost} and the request is sent once more with it. The answer of that second request is returned,
+         * As {@link #get(String, String, long)}, for a registry that may ask for a Bearer token. A token that is cached
+         * for this scope goes with the request in place of the login. If the mirror's own host answers 401 with a
+         * Bearer challenge, another token for this scope is taken, from the cache or from the upstream's
+         * {@code tokenHost}, and the request is sent once more with it. The answer of that second request is returned,
          * whatever it is. The scope that the challenge names is never used.
          *
          * @param scope
@@ -115,7 +116,10 @@ public final class Mirrors implements Closeable {
          */
         public UpstreamAnswer getForScope(final String scope, final String path, final String accept,
                 final long maxBytes) throws IOException {
-            final var answer = this.get(path, accept, maxBytes);
+            final var url = URI.create(this.url + path);
+            final var cached = this.tokens.cached(scope);
+            final var answer = cached.isPresent() ? this.client.getWithToken(url, accept, maxBytes, cached.get())
+                    : this.client.get(url, accept, maxBytes);
             if (answer.status() != HttpStatus.SC_UNAUTHORIZED || !answer.fromOrigin()) {
                 return answer;
             }
@@ -124,8 +128,8 @@ public final class Mirrors implements Closeable {
                 return answer;
             }
             answer.close();
-            final var token = this.tokens.fetch(challenge.get(), scope);
-            return this.client.getWithToken(URI.create(this.url + path), accept, maxBytes, token);
+            final var token = this.tokens.get(scope, challenge.get(), cached);
+            return this.client.getWithToken(url, accept, maxBytes, token);
         }
 
         /** Never for a URL without a path, such as an opaque one. */
@@ -174,7 +178,8 @@ public final class Mirrors implements Closeable {
                         upstream.credentials(), Set.of(), Set.of(), upstream.privateAddresses(), upstream.authorities(),
                         upstream.tokenHost());
                 final var shared = TargetRules.hostAndPort(alone.url()).equals(TargetRules.hostAndPort(upstream.url()));
-                final var tokens = new TokenService(shared ? client : this.open(clients, alone), alone);
+                final var service = new TokenService(shared ? client : this.open(clients, alone), alone);
+                final var tokens = new TokenCache(service::fetch, System::nanoTime);
                 this.inOrder.add(new Mirror(upstream, client, tokens, this.inOrder.isEmpty()));
             }
         } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {

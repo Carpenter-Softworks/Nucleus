@@ -19,6 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,13 +44,22 @@ import de.vptr.nucleus.core.parse.RefusedDocumentException;
  * server of its own that answers as the test tells it to.
  */
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+@SuppressWarnings("PMD.TooManyMethods") // one test for each step of the token flow and its failures, and their helpers
 class TokenServiceTest {
 
     private static final String LOGIN = "Authorization: Basic dXNlcjpwYXNzd29yZA==\r\n";
     private static final String TOKEN = "Authorization: Bearer a-token\r\n";
     private static final String GOOD = "{\"token\":\"a-token\"}";
 
-    /** The answers of the registry to a request with and without the token. */
+    /** What the registry has to find in a request to accept its token. */
+    private volatile String accepted = TOKEN;
+    /** What the registry waits for before it answers a request without that token. */
+    private volatile Runnable beforeRefusal = () -> {
+    };
+    /** What the token service waits for before it answers. */
+    private volatile Runnable beforeToken = () -> {
+    };
+    /** The answers of the registry to a request with and without the token that it accepts. */
     private volatile String withToken = file("content");
     private volatile String withoutToken = "";
     private volatile String fromTokens = file(GOOD);
@@ -57,11 +72,19 @@ class TokenServiceTest {
 
     @BeforeEach
     void start() throws IOException {
-        this.registry = TestUpstream.byHead((head, out) -> TestUpstream.send(out,
-                "/back".equals(TestUpstream.requested(head)) ? file("back")
-                        : TestUpstream.requested(head).startsWith("/token") ? this.fromRegistryToken
-                        : head.contains(TOKEN) ? this.withToken : this.withoutToken));
-        this.tokens = TestUpstream.byHead((head, out) -> TestUpstream.send(out, this.fromTokens));
+        this.registry = TestUpstream.byHead((head, out) -> {
+            if (!head.contains(this.accepted)) {
+                this.beforeRefusal.run();
+            }
+            TestUpstream.send(out,
+                    "/back".equals(TestUpstream.requested(head)) ? file("back")
+                            : TestUpstream.requested(head).startsWith("/token") ? this.fromRegistryToken
+                            : head.contains(this.accepted) ? this.withToken : this.withoutToken);
+        });
+        this.tokens = TestUpstream.byHead((head, out) -> {
+            this.beforeToken.run();
+            TestUpstream.send(out, this.fromTokens);
+        });
         this.cdn = TestUpstream.byHead((head, out) -> TestUpstream.send(out, this.fromCdn));
         this.withoutToken = this.challenge(this.realm() + "\",service=\"a registry&co+");
     }
@@ -459,6 +482,153 @@ class TokenServiceTest {
 
             assertEquals(1, down.requests().size());
             assertEquals(1, this.tokens.requests().size());
+        }
+    }
+
+    @Test
+    void sendsTheCachedTokenInPlaceOfTheLogin() throws IOException, GeneralSecurityException {
+        try (var mirrors = mirrors(this.upstream())) {
+            mirrors.ask(READ);
+
+            assertEquals("200 content", mirrors.ask(READ));
+        }
+
+        assertEquals(3, this.registry.requests().size());
+        final var request = this.registry.requests().getLast();
+        assertTrue(request.contains(TOKEN), request);
+        assertFalse(request.contains("Basic"), request);
+        assertEquals(1, this.tokens.requests().size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, 200 content", "false, '401 '" })
+    void renewsRefusedCachedTokenOnceAndKeepsTheSecondAnswer(final boolean takesTheNewOne, final String expected)
+            throws IOException, GeneralSecurityException {
+        try (var mirrors = mirrors(this.upstream())) {
+            mirrors.ask(READ);
+            this.accepted = "Authorization: Bearer b-token\r\n";
+            this.fromTokens = file("{\"token\":\"" + (takesTheNewOne ? "b" : "c") + "-token\"}");
+
+            assertEquals(expected, mirrors.ask(READ));
+        }
+
+        assertEquals(4, this.registry.requests().size());
+        assertTrue(this.registry.requests().get(2).contains(TOKEN));
+        assertTrue(this.registry.requests().getLast().contains((takesTheNewOne ? "b" : "c") + "-token"));
+        assertEquals(2, this.tokens.requests().size());
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Two reads at once, the token service held until one of them waits for the token that the other one fetches. Both
+     * were refused by then.
+     */
+    private List<String> readTwice(final Mirrors mirrors) throws InterruptedException, ExecutionException {
+        final var release = new CountDownLatch(1);
+        this.beforeToken = () -> await(release);
+        final var reads = Stream.generate(() -> new FutureTask<>(() -> {
+            try {
+                return mirrors.ask(READ);
+            } catch (final IOException e) {
+                return e.getClass().getSimpleName() + " " + e.getMessage();
+            }
+        })).limit(2).toList();
+        final var threads = reads.stream().map(Thread.ofVirtual()::start).toList();
+        while (threads.stream().flatMap(thread -> Stream.of(thread.getStackTrace()))
+                .noneMatch(frame -> FutureTask.class.getName().equals(frame.getClassName())
+                        && "awaitDone".equals(frame.getMethodName()))) {
+            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
+        }
+        release.countDown();
+        return List.of(reads.getFirst().get(), reads.getLast().get());
+    }
+
+    @Test
+    void sharesOneTokenBetweenTwoReads() throws Exception {
+        try (var mirrors = mirrors(this.upstream())) {
+            assertEquals(List.of("200 content", "200 content"), this.readTwice(mirrors));
+        }
+
+        assertEquals(4, this.registry.requests().size());
+        assertEquals(1, this.tokens.requests().size());
+    }
+
+    /** Both send the cached token, since the registry answers neither before it has both requests. */
+    @Test
+    void sharesOneNewTokenBetweenTwoReadsWhoseCachedOneIsRefused() throws Exception {
+        try (var mirrors = mirrors(this.upstream())) {
+            mirrors.ask(READ);
+            this.accepted = "Authorization: Bearer b-token\r\n";
+            this.fromTokens = file("{\"token\":\"b-token\"}");
+            final var both = new CountDownLatch(2);
+            this.beforeRefusal = () -> {
+                both.countDown();
+                await(both);
+            };
+
+            assertEquals(List.of("200 content", "200 content"), this.readTwice(mirrors));
+        }
+
+        assertEquals(6, this.registry.requests().size());
+        assertEquals(2, this.registry.requests().stream().skip(2).filter(head -> head.contains(TOKEN)).count());
+        assertEquals(2, this.tokens.requests().size());
+    }
+
+    @Test
+    void sharesTheFailureBetweenTwoReadsAndTriesAnew() throws Exception {
+        this.fromTokens = status(503);
+        final var failure = "UpstreamUnavailableException " + this.tokenHost() + ": status 503";
+        try (var mirrors = mirrors(this.upstream())) {
+            assertEquals(List.of(failure, failure), this.readTwice(mirrors));
+            assertEquals(1, this.tokens.requests().size());
+            this.fromTokens = file(GOOD);
+
+            assertEquals("200 content", mirrors.ask(READ));
+        }
+
+        assertEquals(2, this.tokens.requests().size());
+    }
+
+    /** What the answer says, within a minute and an hour, and a minute if it says nothing usable. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            ''                                     | 60
+            ,"expires_in":59                       | 60
+            ,"expires_in":60                       | 60
+            ,"expires_in":61                       | 61
+            ,"expires_in":300                      | 300
+            ,"expires_in":3600                     | 3600
+            ,"expires_in":3601                     | 3600
+            ,"expires_in":2147483647               | 3600
+            ,"expires_in":2147483648               | 60
+            ,"expires_in":123456789012345678901234 | 60
+            ,"expires_in":-300                     | 60
+            ,"expires_in":300.0                    | 60
+            ,"expires_in":3e2                      | 60
+            ,"expires_in":"300"                    | 60
+            ,"expires_in":null                     | 60
+            ,"expires_in":true                     | 60
+            ,"expires_in":[300]                    | 60
+            ,"x":{"expires_in":300}                | 60
+            ,"expires_in":300,"expires_in":600     | 600
+            ,"expires_in":600,"expires_in":"600"   | 60
+            """)
+    void readsHowLongTheTokenLasts(final String more, final long seconds) throws IOException, GeneralSecurityException {
+        this.fromTokens = file("{\"token\":\"a-token\"" + more + "}");
+        final var alone = TestUpstream.upstream(this.tokens.url("auth.test", "/"));
+        try (var client = TestUpstream.clientOf(alone)) {
+            final var token =
+                    new TokenService(client, alone).fetch(new Challenge(this.realm(), Optional.empty()), "scope");
+
+            assertEquals(Duration.ofSeconds(seconds), token.lifetime());
+            assertFalse(token.toString().contains("a-token"), token.toString());
         }
     }
 

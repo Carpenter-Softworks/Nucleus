@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -151,9 +152,11 @@ class OciFillTest {
         final var path = "/token?scope=repository%3Alibrary%2Fapp%3Apull";
         final var answers = new ConcurrentHashMap<>(Map.of(path, file("{\"token\":\"a-token\"}")));
         final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        // Once withdrawn, the cached token is refused, so a new one is asked for.
+        final var withdrawn = new AtomicBoolean();
         try (var tokens = serving(answers);
                 var server = TestUpstream.byHead((head, out) -> TestUpstream.send(out,
-                        head.contains("Authorization: Bearer a-token\r\n") ? file(DOCUMENT, type)
+                        head.contains("Authorization: Bearer a-token\r\n") && !withdrawn.get() ? file(DOCUMENT, type)
                                 : TestUpstream.asking("Bearer realm=\"" + tokens.url("localhost", "/token") + "\"")));
                 var repository = repository(1000, List.of(withTokenHost(server, "localhost:" + tokens.port())))) {
             final var resource = repository.resource(TAG);
@@ -161,6 +164,7 @@ class OciFillTest {
             assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
 
             answers.put(path, status == 200 ? file("{}") : status(status));
+            withdrawn.set(true);
             index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
             if (standsIn) {
                 assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
