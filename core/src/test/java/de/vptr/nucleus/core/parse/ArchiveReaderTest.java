@@ -1,15 +1,23 @@
 package de.vptr.nucleus.core.parse;
 
+import static de.vptr.nucleus.core.parse.ParsersTest.failing;
+import static de.vptr.nucleus.core.parse.Zips.directory;
+import static de.vptr.nucleus.core.parse.Zips.numbered;
+import static de.vptr.nucleus.core.parse.Zips.renamed;
+import static de.vptr.nucleus.core.parse.Zips.wrongChecksum;
+import static de.vptr.nucleus.core.parse.Zips.zip;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.ArrayList;
+import java.io.SequenceInputStream;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -165,11 +173,22 @@ class ArchiveReaderTest {
         }
     }
 
+    /** The JDK takes this exception, at the start of an entry, for the end of the archive. */
+    @Test
+    void passesOnTheFailureOfTheStream() throws IOException {
+        final var failure = new EOFException("Cut");
+        final var bytes = zip(List.of(Map.entry("a", "")));
+        final var start = new ByteArrayInputStream(bytes, 0, directory(bytes));
+        try (var archive = new ArchiveReader(new SequenceInputStream(start, failing(failure)))) {
+            assertEquals(Optional.of("a"), archive.next());
+            assertSame(failure, assertThrows(IOException.class, archive::next));
+            assertThrows(IOException.class, archive::next);
+        }
+    }
+
     @Test
     void refusesWrongChecksumForGood() throws IOException {
-        final var bytes = zip(List.of(Map.entry("a", "some content"), Map.entry("b", "")));
-        // The first byte of the checksum that follows the first entry's data.
-        bytes[new String(bytes, ISO_8859_1).indexOf("PK\7\10") + 4]++;
+        final var bytes = wrongChecksum(zip(List.of(Map.entry("a", "some content"), Map.entry("b", ""))), 0);
         try (var archive = reader(bytes)) {
             archive.next();
             final var content = archive.content();
@@ -181,11 +200,7 @@ class ArchiveReaderTest {
 
     @Test
     void refusesTwoEntriesOfTheSameName() throws IOException {
-        final var bytes = zip(List.of(Map.entry("a", ""), Map.entry("b", "")));
-        // ZipOutputStream refuses to write them, so the name in the second local header is patched. It is found by its
-        // place: at some times of day a header's time holds the letter too.
-        final var name = new String(bytes, ISO_8859_1).indexOf("PK\3\4", 1) + ZipEntry.LOCHDR;
-        bytes[name] = 'a';
+        final var bytes = renamed(zip(List.of(Map.entry("a", ""), Map.entry("b", ""))), 1, 'a');
         try (var archive = reader(bytes)) {
             assertEquals(Optional.of("a"), archive.next());
             final var first = archive.content();
@@ -249,30 +264,6 @@ class ArchiveReaderTest {
 
     private static ArchiveReader reader(final byte[] bytes) {
         return new ArchiveReader(new ByteArrayInputStream(bytes));
-    }
-
-    private static List<Map.Entry<String, String>> numbered(final int count) {
-        final var entries = new ArrayList<Map.Entry<String, String>>();
-        for (var i = 0; i < count; i++) {
-            entries.add(Map.entry(Integer.toString(i), ""));
-        }
-        return entries;
-    }
-
-    /** Where the directory at the end starts. */
-    private static int directory(final byte[] zip) {
-        return new String(zip, ISO_8859_1).indexOf("PK\1\2");
-    }
-
-    private static byte[] zip(final List<Map.Entry<String, String>> entries) throws IOException {
-        final var bytes = new ByteArrayOutputStream();
-        try (var zip = new ZipOutputStream(bytes)) {
-            for (final var entry : entries) {
-                zip.putNextEntry(new ZipEntry(entry.getKey()));
-                zip.write(entry.getValue().getBytes(ISO_8859_1));
-            }
-        }
-        return bytes.toByteArray();
     }
 
     /** A ZIP of two entries that unpack to this many zeros together. */

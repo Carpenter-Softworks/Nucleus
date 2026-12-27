@@ -19,7 +19,7 @@ import java.util.zip.ZipInputStream;
  * {@link #MAX_ENTRIES} entries, two entries of the same name, an input without an entry and an entry that starts like a
  * ZIP. Entry names come from the upstream and are not safe to use as paths or to log. Each of these refusals is a
  * {@link RefusedDocumentException}. An archive that is damaged in another way fails with an {@link IOException} of the
- * JDK.
+ * JDK. What the archive's stream throws leaves as it is.
  *
  * <p>
  * Checks run only as far as the caller has read: use nothing from the archive until {@link #next()} has returned empty.
@@ -37,6 +37,7 @@ public final class ArchiveReader implements Closeable {
     /** A local file header, the only start of a nested ZIP that this class could read. */
     private static final byte[] LOCAL_HEADER = { 'P', 'K', 3, 4 };
 
+    private final SourceStream source;
     private final ZipInputStream zip;
     private final InputStream unpacked;
     private final Set<String> names = new HashSet<>();
@@ -48,7 +49,8 @@ public final class ArchiveReader implements Closeable {
     /** Reads the archive from the given stream, which {@link #close()} closes. */
     public ArchiveReader(final InputStream content) {
         // Packed input needs a limit of its own: empty deflate blocks unpack to nothing.
-        this.zip = new ZipInputStream(new BoundedStream(content, MAX_BYTES, "An archive"));
+        this.source = new SourceStream(content);
+        this.zip = new ZipInputStream(new BoundedStream(this.source, MAX_BYTES, "An archive"));
         this.unpacked = new BoundedStream(this.zip, MAX_BYTES, "An archive's unpacked content");
     }
 
@@ -69,6 +71,8 @@ public final class ArchiveReader implements Closeable {
             return Optional.empty();
         }
         final var entry = this.zip.getNextEntry();
+        // The JDK takes an EOFException of the stream, at the start of an entry, for the end of the archive.
+        this.source.intact();
         if (entry == null) {
             if (this.names.isEmpty()) {
                 throw new RefusedDocumentException("Not a ZIP, or no entry in it");

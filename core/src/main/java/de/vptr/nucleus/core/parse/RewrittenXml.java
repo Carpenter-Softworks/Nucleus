@@ -3,7 +3,6 @@ package de.vptr.nucleus.core.parse;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_BYTES;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,7 +32,7 @@ import javax.xml.stream.XMLStreamReader;
  * {@link RefusedDocumentException}; what the document's stream or the edits throw leaves as it is. After an exception,
  * every further read fails.
  */
-public final class RewrittenXml extends InputStream {
+public final class RewrittenXml extends SteppedStream {
 
     /** What becomes of the document's elements. */
     @FunctionalInterface
@@ -69,55 +68,36 @@ public final class RewrittenXml extends InputStream {
     private Optional<XMLStreamReader> reader = Optional.empty();
     /** How much was written so far. */
     private long size;
-    /** What was written and not yet read. */
-    private InputStream ready = InputStream.nullInputStream();
     /** Set while a start tag lacks its end, since it is not known yet whether the element has content. */
     private boolean open;
     private boolean ended;
-    /** Set while anything is read, and left set by a failure and by {@link #close()}. */
-    private boolean broken;
 
     /** Writes the given document with the edits. {@link #close()} closes its stream. */
     public RewrittenXml(final InputStream document, final Edits edits) {
+        super("The document was refused or closed before");
         this.source = new SourceStream(document);
         this.edits = edits;
     }
 
     @Override
-    public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-        if (this.broken) {
-            throw new IOException("The document was refused or closed before");
+    Optional<InputStream> step() throws IOException {
+        if (this.ended) {
+            return Optional.empty();
         }
-        this.broken = true;
-        var read = this.ready.read(buffer, offset, length);
-        while (read < 0 && !this.ended) {
-            this.parsing(this::copy);
-            // The writer passes its output on in blocks, so most events add nothing here.
-            if (this.written.size() > 0) {
-                this.size += this.written.size();
-                if (this.size > MAX_XML_BYTES) {
-                    throw new RefusedDocumentException(
-                            "A rewritten document larger than the " + MAX_XML_BYTES + " bytes allowed");
-                }
-                this.ready = new ByteArrayInputStream(this.written.toByteArray());
-                this.written.reset();
-                read = this.ready.read(buffer, offset, length);
-            }
+        this.parsing(this::copy);
+        // The writer passes its output on in blocks, so most events add nothing here.
+        this.size += this.written.size();
+        if (this.size > MAX_XML_BYTES) {
+            throw new RefusedDocumentException(
+                    "A rewritten document larger than the " + MAX_XML_BYTES + " bytes allowed");
         }
-        this.broken = false;
-        return read;
-    }
-
-    @Override
-    public int read() throws IOException {
-        final var one = new byte[1];
-        return this.read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
+        return taken(this.written);
     }
 
     /** Closes the document's stream too, without reading the rest. */
     @Override
     public void close() throws IOException {
-        this.broken = true;
+        super.close();
         try (this.source) {
             if (this.reader.isPresent()) {
                 this.parsing(this.reader.get()::close);
