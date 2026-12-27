@@ -132,8 +132,10 @@ except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
 and path, or hands the request to the UI; a new format is added there. Clients
 ask for a repository under `Repository.requestPath`, for OCI `/v2` and then the
-path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself, without
-`AccessCheck`: that answer names no repository (ADR-35).
+path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself and asks
+`AccessCheck.admits`, which asks for a login if any OCI repository on the host
+needs a token. It gives no `Grant`, since that answer names no repository
+(ADR-35).
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
@@ -171,10 +173,11 @@ defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
 the packaged application. An extension can bring a route of its own, which
 nothing checks: look for one before you add an extension.
 
-A mirror's line says only what a request showed: that an answer began, a refused
-login or a missing file included, or that the request failed before, for
-whatever reason. What goes wrong with a body later is not in it. A text shown
-from an exception names hosts and nothing else of a URL, and is cut.
+A mirror's line says only what a request showed: that an answer began (a refused
+login or a missing file included, a refusal by a registry's token service not),
+or that the request failed before, for whatever reason. What goes wrong with a
+body later is not in it. A text shown from an exception names hosts and nothing
+else of a URL, and is cut.
 
 ## Upstream fetches
 
@@ -184,7 +187,9 @@ checks this yet. An adapter asks through `Mirrors`, which goes on to the next
 mirror only after an `UpstreamUnavailableException`, and whose identity, made
 from the first mirror alone, is the upstream in every cache key (ADR-25).
 Exception messages name hosts, never a path, a query, a header or the HTTP
-library's own text.
+library's own text. An adapter whose registry asks for a Bearer token uses
+`Mirror.getForScope` and names the least scope itself, never the challenge's. A
+token service's status never becomes a `FillException`.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a

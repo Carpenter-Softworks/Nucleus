@@ -127,7 +127,7 @@ public final class FillLog implements FillListener, RefusalListener {
      * A request that may not read what it asks for.
      *
      * @param target
-     *            the repository's name, or "the UI"
+     *            the repository's name, a host with {@code /v2/}, or "the UI"
      * @param reason
      *            must hold nothing that the client sent
      */

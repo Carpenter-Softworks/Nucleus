@@ -43,7 +43,7 @@ import de.vptr.nucleus.core.config.Upstream;
 
 /**
  * An HTTPS server on the loopback address that writes what a test tells it to, broken framing included. Its certificate
- * is for {@code localhost}, {@code up.test}, {@code cdn.test} and {@code xn--bcher-kva.test}.
+ * is for {@code localhost}, {@code up.test}, {@code cdn.test}, {@code auth.test} and {@code xn--bcher-kva.test}.
  */
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 public final class TestUpstream implements Closeable {
@@ -101,6 +101,11 @@ public final class TestUpstream implements Closeable {
     /** A server that answers each path with what is given for it, and every other with a 404. */
     public static TestUpstream serving(final Map<String, String> answers) throws IOException {
         return byHead((head, out) -> send(out, answers.getOrDefault(requested(head), status(404))));
+    }
+
+    /** A 401 that asks with this {@code WWW-Authenticate}. */
+    public static String asking(final String challenge) {
+        return response(401, "", "WWW-Authenticate: " + challenge, "Content-Length: 0");
     }
 
     /** An answer of this status without a body. */
@@ -202,20 +207,22 @@ public final class TestUpstream implements Closeable {
 
     /** An upstream that may be reached on the loopback address and trusts this server's certificate. */
     public static Upstream upstream(final URI url) {
-        return new Upstream(url, Optional.empty(), Set.of(), Set.of(), loopback(), List.of(certificate()));
+        return new Upstream(url, Optional.empty(), Set.of(), Set.of(), loopback(), List.of(certificate()),
+                url.getRawAuthority());
     }
 
     /** An upstream at {@code up.test} on the first server, with the second server as {@code cdn.test}. */
     static Upstream upstream(final TestUpstream origin, final TestUpstream cdn,
             final Optional<Credentials> credentials) {
         return new Upstream(origin.url("up.test", "/"), credentials, Set.of(), Set.of("cdn.test:" + cdn.port()),
-                loopback(), List.of(certificate()));
+                loopback(), List.of(certificate()), "up.test:" + origin.port());
     }
 
     /** An upstream with a login, for tests that send nothing to it. */
     public static Upstream loggingIn(final String url, final String user, final String password) {
-        return new Upstream(URI.create(url), Optional.of(new Credentials(user, new Secret(password))), Set.of(),
-                Set.of(), List.of(), List.of());
+        final var parsed = URI.create(url);
+        return new Upstream(parsed, Optional.of(new Credentials(user, new Secret(password), false)), Set.of(), Set.of(),
+                List.of(), List.of(), parsed.getRawAuthority());
     }
 
     /** The mirrors that are these paths of this server, {@code /} if none is named. */
@@ -345,7 +352,8 @@ public final class TestUpstream implements Closeable {
                     final var keytool =
                             new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
                                     "-genkeypair", "-keyalg", "EC", "-alias", "upstream", "-dname", "CN=localhost",
-                                    "-ext", "SAN=dns:localhost,dns:up.test,dns:cdn.test,dns:xn--bcher-kva.test",
+                                    "-ext",
+                                    "SAN=dns:localhost,dns:up.test,dns:cdn.test,dns:auth.test,dns:xn--bcher-kva.test",
                                     "-keystore", store.toString(), "-storetype", "PKCS12", "-storepass", password)
                                     .inheritIO().start();
                     if (!keytool.waitFor(1, TimeUnit.MINUTES) || keytool.exitValue() != 0) {

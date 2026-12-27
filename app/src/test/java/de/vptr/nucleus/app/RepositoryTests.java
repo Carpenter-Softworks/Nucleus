@@ -60,6 +60,20 @@ abstract class RepositoryTests {
         IndexTables.empty(this.dataSource);
     }
 
+    /** The header fields with which a request of this kind logs in, none for the kind {@code none}. */
+    String[] login(final String kind) {
+        return switch (kind) {
+            case "made-up" -> new String[] { AccessTest.basic(RepositoryUpstream.token()) };
+            case "valid" -> new String[] { AccessTest.basic(this.upstream.valid) };
+            case "twice" ->
+                new String[] { AccessTest.basic(this.upstream.valid), AccessTest.basic(this.upstream.valid) };
+            case "expired" -> new String[] { AccessTest.basic(this.upstream.expired) };
+            case "unlisted" -> new String[] { AccessTest.basic(this.upstream.unlisted) };
+            case "bearer" -> new String[] { "Authorization: Bearer made-up" };
+            default -> new String[0];
+        };
+    }
+
     WireClient connect() throws IOException {
         return this.closedAfterTheTest(new WireClient(this.url.getPort()));
     }

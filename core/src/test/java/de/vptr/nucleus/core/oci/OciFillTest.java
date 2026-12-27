@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
@@ -135,6 +137,50 @@ class OciFillTest {
             }
             assertEquals(3, server.requests().size());
         }
+    }
+
+    /**
+     * A token service that fails lets the stored tag stand in only where the registry's failure would, and no status of
+     * it takes the tag away. With a status of 200 its answer holds no token.
+     */
+    @ParameterizedTest
+    @CsvSource({ "503, true", "429, true", "404, false", "410, false", "401, false", "200, false" })
+    void keepsStoredTagWhileTheTokenServiceFails(final int status, final boolean standsIn, @TempDir final Path root)
+            throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var path = "/token?scope=repository%3Alibrary%2Fapp%3Apull";
+        final var answers = new ConcurrentHashMap<>(Map.of(path, file("{\"token\":\"a-token\"}")));
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        // Once withdrawn, the cached token is refused, so a new one is asked for.
+        final var withdrawn = new AtomicBoolean();
+        try (var tokens = serving(answers);
+                var server = TestUpstream.byHead((head, out) -> TestUpstream.send(out,
+                        head.contains("Authorization: Bearer a-token\r\n") && !withdrawn.get() ? file(DOCUMENT, type)
+                                : TestUpstream.asking("Bearer realm=\"" + tokens.url("localhost", "/token") + "\"")));
+                var repository = repository(1000, List.of(withTokenHost(server, "localhost:" + tokens.port())))) {
+            final var resource = repository.resource(TAG);
+            final var source = repository.source(TAG);
+            assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
+
+            answers.put(path, status == 200 ? file("{}") : status(status));
+            withdrawn.set(true);
+            index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
+            if (standsIn) {
+                assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
+            } else {
+                assertThrows(IOException.class, () -> TestFills.content(fills, resource, source));
+            }
+
+            assertEquals(2, tokens.requests().size());
+            assertEquals(1, index.contents(Optional.empty()).size());
+        }
+    }
+
+    private static Upstream withTokenHost(final TestUpstream server, final String tokenHost) {
+        final var plain = server.mirrors().getFirst();
+        return new Upstream(plain.url(), plain.credentials(), plain.credentialPaths(), plain.allowedHosts(),
+                plain.privateAddresses(), plain.authorities(), tokenHost);
     }
 
     /** The first mirror's 404 is remembered for a minute, one of a later mirror is not. */

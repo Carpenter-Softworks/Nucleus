@@ -53,11 +53,16 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, the PyPI repository {@code pypi} with the mirror
  * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, and the repository
- * {@code p2} of a format that is not served yet. All those are below paths of {@code npm.example.org}. Two OCI
- * repositories are on {@code oci.example.org}: {@code oci} at the root with the mirror {@code /oci-root/},
- * {@code oci-open} under {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a
- * denied tag. {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
- * {@code /oci-private/}, which needs a token. One manifest is denied by its digest. The web UI is at
+ * {@code p2} of a format that is not served yet. All those are below paths of {@code npm.example.org}. OCI repositories
+ * on {@code oci.example.org} are {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
+ * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag.
+ * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
+ * {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on {@code oci.example.org} with
+ * the mirror {@code /oci-token/}, a login, and a token service on a server of its own on another port, which answers as
+ * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
+ * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
+ * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
+ * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at
  * {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
@@ -65,11 +70,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /** The {@code publicUrl} of {@code npm}. */
     static final String NPM = "https://npm.example.org/npm/";
-    /** The host of the OCI repositories that everyone reads. */
+    /** A host whose OCI repositories everyone reads. */
     static final String OCI = "oci.example.org";
     /** The host of {@code oci-restricted}, with no repository at its root. */
     static final String OCI_PRIVATE = "private.example.org";
-    /** A blob that the open OCI repositories deny below the image {@code shared}. */
+    /** The host with an open and a restricted OCI repository. */
+    static final String OCI_MIXED = "mixed.example.org";
+    /** A blob that {@code oci} and {@code oci-open} deny below the image {@code shared}. */
     static final String DENIED_BLOB = Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).toString();
     /** A manifest whose content {@code deniedDigests} names. */
     static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
@@ -78,6 +85,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     /** The {@code publicUrl} of {@code pypi}. */
     static final String PYPI = "https://npm.example.org/pypi/";
     static final String JSON_PAGE = "application/vnd.pypi.simple.v1+json";
+
+    /** The password in the login of {@code oci-token}. */
+    static final String PASSWORD = "planted-password";
 
     /** A request that the server got. */
     record Seen(String path, Headers headers) {
@@ -98,6 +108,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     private final List<Seen> requests = new CopyOnWriteArrayList<>();
     private Path directory;
     private HttpsServer server;
+    private HttpsServer tokenServer;
     private ExecutorService threads;
 
     /** A token that no configuration knows, unless it is put there. */
@@ -164,17 +175,29 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     public Map<String, String> start() {
         try {
             this.directory = Files.createTempDirectory("repository-upstream");
-            this.server = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-            this.server.setHttpsConfigurator(new HttpsConfigurator(this.tlsContext()));
+            final var tls = new HttpsConfigurator(this.tlsContext());
             this.threads = Executors.newVirtualThreadPerTaskExecutor();
-            this.server.setExecutor(this.threads);
-            this.server.createContext("/", this::handle);
-            this.server.start();
+            this.server = this.serve(tls);
+            this.tokenServer = this.serve(tls);
             Files.createDirectory(this.store());
             return Map.of("nucleus.config.file", this.configuration().toString());
         } catch (final IOException | GeneralSecurityException | InterruptedException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private HttpsServer serve(final HttpsConfigurator tls) throws IOException {
+        final var served = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        served.setHttpsConfigurator(tls);
+        served.setExecutor(this.threads);
+        served.createContext("/", this::handle);
+        served.start();
+        return served;
+    }
+
+    /** The URL of this path on the token service of {@code oci-token}. */
+    String tokenService(final String path) {
+        return "https://localhost:%d%s".formatted(this.tokenServer.getAddress().getPort(), path);
     }
 
     @Override
@@ -185,6 +208,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     @Override
     public void stop() {
         this.server.stop(0);
+        this.tokenServer.stop(0);
         this.threads.shutdownNow();
         try (var files = Files.walk(this.directory)) {
             for (final var file : files.sorted(Comparator.reverseOrder()).toList()) {
@@ -229,8 +253,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.answer(path, exchange -> send(exchange, body, contentType));
     }
 
-    private static void send(final HttpExchange exchange, final byte[] body, final String... contentType)
-            throws IOException {
+    static void send(final HttpExchange exchange, final byte[] body, final String... contentType) throws IOException {
         for (final var type : contentType) {
             exchange.getResponseHeaders().add("Content-Type", type);
         }
@@ -418,6 +441,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     expires: %s
                 """;
         final var denied = "[banned, walled, 'shared/blobs/%s', tagged/manifests/1.0]".formatted(DENIED_BLOB);
+        final var password = Files.writeString(this.directory.resolve("password"), PASSWORD);
         final var oci = """
                   oci:
                     format: oci
@@ -436,8 +460,37 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     publicUrl: https://private.example.org/private/
                     access: [valid, second, expired]
                     upstreams:
-                %s""".formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),
-                upstream.formatted("oci-private"));
+                %s  oci-token:
+                    format: oci
+                    publicUrl: https://oci.example.org/token/
+                    access: [anonymous]
+                    upstreams:
+                %s        tokenHost: localhost:%d
+                        credentials:
+                          username: reader
+                          password: {file: '%s'}
+                          readsOnlyPublic: true
+                """.formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),
+                upstream.formatted("oci-private"), upstream.formatted("oci-token"),
+                this.tokenServer.getAddress().getPort(), password);
+        final var mixed = """
+                  oci-mixed:
+                    format: oci
+                    publicUrl: https://mixed.example.org/
+                    access: [anonymous]
+                    upstreams:
+                %s  oci-mixed-private:
+                    format: oci
+                    publicUrl: https://mixed.example.org/private/
+                    access: [valid, second, expired]
+                    upstreams:
+                %s  mixed-releases:
+                    format: maven
+                    publicUrl: https://mixed.example.org/maven/
+                    access: [unlisted]
+                    upstreams:
+                %s""".formatted(upstream.formatted("oci-mixed"), upstream.formatted("oci-mixed-private"),
+                upstream.formatted("mixed-releases"));
         return Files.writeString(this.directory.resolve("nucleus.yaml"),
                 """
                         repositories:
@@ -483,7 +536,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             publicUrl: https://npm.example.org/p2/
                             access: [anonymous]
                             upstreams:
-                        %s%sstore:
+                        %s%s%sstore:
                           directory: '%s'
                           quota: 1 GiB
                         deniedDigests: ['%s']
@@ -493,7 +546,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), upstream.formatted("p2"), oci, this.store(),
+                        upstream.formatted("pypi"), upstream.formatted("p2"), oci, mixed, this.store(),
                         Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),

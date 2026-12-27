@@ -2,6 +2,7 @@ package de.vptr.nucleus.app;
 
 import static de.vptr.nucleus.app.RepositoryUpstream.DENIED_BLOB;
 import static de.vptr.nucleus.app.RepositoryUpstream.OCI;
+import static de.vptr.nucleus.app.RepositoryUpstream.OCI_MIXED;
 import static de.vptr.nucleus.app.RepositoryUpstream.OCI_PRIVATE;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
@@ -9,10 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -239,30 +242,87 @@ class OciEndpointTest extends RepositoryTests {
         assertBlob(CONTENT, AccessTest.restricted(client.response()));
     }
 
-    /** For everyone, whatever is sent, also where the only repository needs a token. */
+    /** For everyone on a host whose repositories need no token, whatever is sent; else for a token that opens one. */
     @ParameterizedTest
-    @ValueSource(strings = { "", "bearer", "made-up", "valid" })
-    void answersTheVersionCheck(final String login) throws IOException {
-        final var fields = switch (login) {
-            case "made-up" -> new String[] { AccessTest.basic(RepositoryUpstream.token()) };
-            case "valid" -> new String[] { AccessTest.basic(this.upstream.valid) };
-            case "bearer" -> new String[] { "Authorization: Bearer made-up" };
-            default -> new String[0];
-        };
-        for (final var host : List.of(OCI, OCI_PRIVATE)) {
-            final var client = this.connect(host);
-            client.request("GET", "/v2/", fields);
-            assertVersionCheck(client.response());
-            client.request("HEAD", "/v2/", fields);
-            final var head = client.head();
-            assertEquals("HTTP/1.1 200 OK", head.status());
-            assertEquals(Map.of("cache-control", "no-store", "docker-distribution-api-version", "registry/2.0"),
-                    head.headers());
-            // Nothing of a body follows the HEAD.
-            client.request("GET", "/v2/", fields);
-            assertEquals("HTTP/1.1 200 OK", client.response().status());
-        }
+    @CsvSource({ "oci.example.org, none", "oci.example.org, bearer", "oci.example.org, made-up",
+            "oci.example.org, valid", "oci.example.org, expired", "oci.example.org, unlisted",
+            "mixed.example.org, valid", "private.example.org, valid" })
+    void answersTheVersionCheck(final String host, final String login) throws IOException {
+        final var fields = this.login(login);
+        final var client = this.connect(host);
+        client.request("GET", "/v2/", fields);
+        assertVersionCheck(client.response());
+        client.request("HEAD", "/v2/", fields);
+        final var head = client.head();
+        assertEquals("HTTP/1.1 200 OK", head.status());
+        assertEquals(Map.of("cache-control", "no-store", "docker-distribution-api-version", "registry/2.0"),
+                head.headers());
+        // Nothing of a body follows the HEAD.
+        client.request("GET", "/v2/", fields);
+        assertVersionCheck(client.response());
         assertEquals(List.of(), this.log.entries());
+    }
+
+    /**
+     * Also on the mixed host, where the token {@code unlisted} opens a repository of another format, which has no say.
+     */
+    @ParameterizedTest
+    @CsvSource({ "mixed.example.org, none, 401 Unauthorized,", "private.example.org, none, 401 Unauthorized,",
+            "mixed.example.org, unlisted, 403 Forbidden, token unlisted is not listed in access",
+            "private.example.org, unlisted, 403 Forbidden, token unlisted is not listed in access",
+            "mixed.example.org, expired, 401 Unauthorized, token expired has expired",
+            "private.example.org, expired, 401 Unauthorized, token expired has expired",
+            "mixed.example.org, made-up, 401 Unauthorized, unknown password",
+            "private.example.org, made-up, 401 Unauthorized, unknown password",
+            "mixed.example.org, bearer, 401 Unauthorized, the Authorization header is not one Basic login",
+            "private.example.org, bearer, 401 Unauthorized, the Authorization header is not one Basic login" })
+    void asksForLoginAtTheVersionCheck(final String host, final String login, final String status, final String reason)
+            throws IOException {
+        final var fields =
+                Stream.concat(Stream.of(AccessTest.FORWARDED), Stream.of(this.login(login))).toArray(String[]::new);
+        final var document = status.startsWith("401") ? UNAUTHORIZED : DENIED;
+        final var headOnly =
+                new HashMap<>(Map.of("cache-control", "no-store", "docker-distribution-api-version", "registry/2.0"));
+        if (status.startsWith("401")) {
+            headOnly.put("www-authenticate", "Basic realm=\"nucleus\"");
+        }
+        final var headers = documentHeaders(document);
+        headers.putAll(headOnly);
+        final var client = this.connect(host);
+        client.request("GET", "/v2/", fields);
+        final var response = client.response();
+        assertEquals("HTTP/1.1 " + status, response.status());
+        assertEquals(headers, response.headers());
+        assertEquals(document, response.body());
+        client.request("HEAD", "/v2/", fields);
+        final var head = client.head();
+        assertEquals("HTTP/1.1 " + status, head.status());
+        assertEquals(headOnly, head.headers());
+        // Nothing of a body follows the HEAD, and the connection is still good.
+        client.request("GET", "/v2/", AccessTest.basic(this.upstream.valid));
+        assertVersionCheck(client.response());
+        assertEquals(
+                reason == null ? List.of()
+                        : Collections.nCopies(2,
+                                "WARN Refused a request for " + host + "/v2/ from 203.0.113.7: " + reason),
+                this.log.entries());
+        assertEquals(List.of(), this.upstream.paths());
+    }
+
+    @Test
+    void readsOpenImageBesideRestrictedOneAsBefore() throws IOException {
+        final var open = path(CONTENT);
+        final var restricted = path(CONTENT);
+        this.upstream.publish("/oci-mixed/v2/" + open, CONTENT, TYPE);
+        this.upstream.publish("/oci-mixed-private/v2/" + restricted, CONTENT, TYPE);
+        final var client = this.connect(OCI_MIXED);
+        client.request("GET", "/v2/" + open);
+        assertBlob(CONTENT, client.response());
+        client.request("GET", "/v2/private/" + restricted);
+        assertEquals("HTTP/1.1 401 Unauthorized", client.response().status());
+        client.request("GET", "/v2/private/" + restricted, AccessTest.basic(this.upstream.valid));
+        assertBlob(CONTENT, AccessTest.restricted(client.response()));
+        assertEquals(List.of("/oci-mixed/v2/" + open, "/oci-mixed-private/v2/" + restricted), this.upstream.paths());
     }
 
     /** The one repository of this host is below a path. */
@@ -296,7 +356,7 @@ class OciEndpointTest extends RepositoryTests {
     }
 
     @Test
-    void failsIfTheUpstreamWantsToken() throws IOException {
+    void failsIfTheUpstreamAnswers401WithoutChallenge() throws IOException {
         final var path = path(CONTENT);
         this.upstream.refuse("/oci-root/v2/" + path, 401);
         final var client = this.connect(OCI);

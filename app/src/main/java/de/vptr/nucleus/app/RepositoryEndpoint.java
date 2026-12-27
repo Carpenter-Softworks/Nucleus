@@ -1,5 +1,6 @@
 package de.vptr.nucleus.app;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,8 +33,9 @@ import io.vertx.ext.web.RoutingContext;
  * computed from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
  *
  * <p>
- * On a host with an OCI repository, {@code /v2/} is answered to everyone, as a registry does that needs no login. That
- * answer names no repository and therefore asks no {@link AccessCheck}.
+ * On a host with an OCI repository, {@code /v2/} is answered as a registry does. If an OCI repository of the host needs
+ * a token, it asks for a login, see {@link AccessCheck#admits}; else everyone gets a 200. That answer names no
+ * repository and therefore gives no {@link Grant}.
  *
  * <p>
  * It is also the one endpoint of the web UI: a request for the UI's host goes to {@link UiPages} before any repository
@@ -90,9 +92,13 @@ public class RepositoryEndpoint {
             this.ui.answer(context, headers, path, address);
             return;
         }
-        if ("/v2/".equals(path) && !this.config.ociOn(hosts).isEmpty()) {
+        final var registry = "/v2/".equals(path) ? this.config.ociOn(hosts) : List.<Repository>of();
+        if (!registry.isEmpty()) {
+            // On a refusal too.
             context.response().putHeader("Docker-Distribution-API-Version", "registry/2.0");
-            FillResponder.answer(context, Status.OK, Optional.of("{}"));
+            if (this.access.admits(context, headers, registry, address)) {
+                FillResponder.answer(context, Status.OK, Optional.of("{}"));
+            }
             return;
         }
         this.config.find(hosts, path).ifPresentOrElse(
