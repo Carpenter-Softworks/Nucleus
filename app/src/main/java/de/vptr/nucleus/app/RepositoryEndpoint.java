@@ -67,10 +67,10 @@ public class RepositoryEndpoint {
     }
 
     /**
-     * Sends the file, or the checksum that it stands for, or an empty 404 if the request names none that nucleus
-     * serves. A request that may not read the repository it names is refused before the file is looked at. A request
-     * for the UI's host gets what {@link UiPages} answers. The {@code /v2/} of a host with an OCI repository names no
-     * file, see above.
+     * Sends what the bean of the repository's format answers, or an empty 404 if the request names no repository. A
+     * request that may not read the repository it names is refused before the file is looked at. A request for the UI's
+     * host gets what {@link UiPages} answers. The {@code /v2/} of a host with an OCI repository names no repository
+     * either, see above.
      */
     // The hyphen: no Java parameter can have this name, so Quarkus REST cannot fill one with the unchecked path.
     @GET

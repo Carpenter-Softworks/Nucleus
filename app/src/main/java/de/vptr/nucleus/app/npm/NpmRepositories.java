@@ -17,21 +17,15 @@ import de.vptr.nucleus.core.npm.NpmRepository;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the npm format, see {@link Repositories}. It also answers the requests for their
- * files.
- */
+/** The configured repositories of the npm format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class NpmRepositories extends Repositories<NpmRepository> {
 
-    private final FillResponder responder;
-
     NpmRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
         super(config, Format.NPM, repository -> new NpmRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
-        this.responder = responder;
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
     }
 
     /**

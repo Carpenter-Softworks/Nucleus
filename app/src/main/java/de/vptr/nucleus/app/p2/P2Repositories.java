@@ -18,21 +18,17 @@ import de.vptr.nucleus.core.store.Resource;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the p2 format, see {@link Repositories}. It also answers the requests for their files,
- * since the checksums of an artifact are found in the document of its directory.
- */
+/** The configured repositories of the p2 format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class P2Repositories extends Repositories<P2Repository> {
 
-    private final FillResponder responder;
-
     P2Repositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.P2, repository -> new P2Repository(repository, config.repositories(),
-                config.largestFile(repository, limits.fillsPerUpstream()), log, log, limits.fillDuration()));
-        this.responder = responder;
+        super(config, Format.P2,
+                repository -> new P2Repository(repository, config.repositories(),
+                        config.largestFile(repository, limits.fillsPerUpstream()), log, log, limits.fillDuration()),
+                responder);
     }
 
     /**

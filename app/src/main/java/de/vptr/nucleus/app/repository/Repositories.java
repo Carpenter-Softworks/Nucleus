@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import jakarta.annotation.PreDestroy;
 import jakarta.ws.rs.core.HttpHeaders;
 
+import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
@@ -23,7 +24,8 @@ import de.vptr.nucleus.core.upstream.Mirrors;
 /**
  * The configured repositories of one format. They are set up during the start, which one that cannot be set up stops,
  * and closed when the application ends. A stop interrupts the running fills before that, see {@code StoreThreads}, and
- * a request of one that is left then fails as its client closes.
+ * a request of one that is left then fails as its client closes. Each format's subclass also answers the requests for
+ * its files.
  *
  * @param <T>
  *            what stands for one repository
@@ -39,17 +41,22 @@ public abstract class Repositories<T extends Adapter> {
     /** For a response whose representation the request's {@code Accept} chose. */
     protected static final Map<String, String> BY_ACCEPT = Map.of(HttpHeaders.VARY, HttpHeaders.ACCEPT);
 
+    /** Answers the requests for the files. */
+    protected final FillResponder responder;
+
     private final Map<String, T> byName;
 
-    protected Repositories(final NucleusConfig config, final Format format, final Opener<T> opener) {
+    protected Repositories(final NucleusConfig config, final Format format, final Opener<T> opener,
+            final FillResponder responder) {
         // Before super(): a failure here leaves no half-built object behind for a finalizer.
         this.byName = openAll(
                 config.repositories().stream().filter(repository -> repository.format() == format).toList(), opener);
+        this.responder = responder;
         super();
     }
 
     /** The repository of this name, which the configuration has in this format. */
-    public T get(final String name) {
+    protected T get(final String name) {
         return Objects.requireNonNull(this.byName.get(name));
     }
 

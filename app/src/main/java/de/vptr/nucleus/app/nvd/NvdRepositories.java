@@ -18,21 +18,15 @@ import de.vptr.nucleus.core.nvd.NvdRepository;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the NVD format, see {@link Repositories}. It also answers the requests for their
- * files, since a feed is found through its {@code .meta}.
- */
+/** The configured repositories of the NVD format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class NvdRepositories extends Repositories<NvdRepository> {
 
-    private final FillResponder responder;
-
     NvdRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
         super(config, Format.NVD, repository -> new NvdRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
-        this.responder = responder;
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
     }
 
     /**

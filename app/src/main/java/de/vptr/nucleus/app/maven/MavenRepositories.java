@@ -17,21 +17,15 @@ import de.vptr.nucleus.core.maven.MavenRepository;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the Maven format, see {@link Repositories}. It also answers the requests for their
- * files.
- */
+/** The configured repositories of the Maven format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class MavenRepositories extends Repositories<MavenRepository> {
 
-    private final FillResponder responder;
-
     MavenRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
         super(config, Format.MAVEN, repository -> new MavenRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
-        this.responder = responder;
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
     }
 
     /**

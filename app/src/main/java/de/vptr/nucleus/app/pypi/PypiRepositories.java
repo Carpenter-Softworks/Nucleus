@@ -17,21 +17,15 @@ import de.vptr.nucleus.core.pypi.PypiRepository;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the PyPI format, see {@link Repositories}. It also answers the requests for their
- * files.
- */
+/** The configured repositories of the PyPI format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class PypiRepositories extends Repositories<PypiRepository> {
 
-    private final FillResponder responder;
-
     PypiRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
         super(config, Format.PYPI, repository -> new PypiRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
-        this.responder = responder;
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
     }
 
     /**
