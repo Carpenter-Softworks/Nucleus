@@ -741,6 +741,11 @@ with a 401 also for an image that it serves without any. A repository with a
 login can be `anonymous` only if the login [reads only public
 content](#a-login-that-reads-only-public-content).
 
+`public.ecr.aws` limits requests without a login: on that day it answered single
+ones with a 429, to nucleus as to `curl`, and served the same content a moment
+later. nucleus does not repeat such a request. The client gets a 502, unless [a
+stored copy stands in](#when-an-upstream-fails), and has to ask again.
+
 nucleus uses a token for as long as the token service says, at least a minute
 and at most an hour. So a login that was withdrawn at the registry can work that
 long, or until nucleus is restarted. If the registry answers such a token with a
