@@ -10,9 +10,12 @@ import java.util.stream.Stream;
 
 import de.vptr.nucleus.core.digest.Digest;
 
-/** The content of the configuration file. The {@code deniedDigests} are for all repositories. */
+/**
+ * The content of the configuration file. The {@code deniedDigests} are for all repositories. Without {@code ui} there
+ * is no web UI.
+ */
 public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store,
-        Set<Digest> deniedDigests) {
+        Set<Digest> deniedDigests, Optional<Ui> ui) {
 
     /** Copies the collections, so that nobody can change them later. */
     public NucleusConfig {
@@ -22,11 +25,17 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
     }
 
     /**
-     * Whether a request with these {@code Host} header values names a repository's public host. The values are compared
-     * as text and never parsed.
+     * Whether a request with these {@code Host} header values names a repository's public host or the UI's. The values
+     * are compared as text and never parsed.
      */
     public boolean acceptsHost(final List<String> hostHeaders) {
-        return this.repositories.stream().anyMatch(repository -> names(hostHeaders, repository));
+        return this.isUi(hostHeaders)
+                || this.repositories.stream().anyMatch(repository -> names(hostHeaders, repository.publicUrl()));
+    }
+
+    /** Whether a request with these {@code Host} header values is for the UI, as in {@link #acceptsHost}. */
+    public boolean isUi(final List<String> hostHeaders) {
+        return this.ui.filter(found -> names(hostHeaders, found.url())).isPresent();
     }
 
     /**
@@ -37,8 +46,9 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
      *            the path in the form {@code RequestPath.canonical} gives
      */
     public Optional<Repository> find(final List<String> hostHeaders, final String path) {
-        return this.repositories.stream().filter(
-                repository -> names(hostHeaders, repository) && path.startsWith(repository.publicUrl().getRawPath()))
+        return this.repositories.stream()
+                .filter(repository -> names(hostHeaders, repository.publicUrl())
+                        && path.startsWith(repository.publicUrl().getRawPath()))
                 .max(Comparator.comparingInt(repository -> repository.publicUrl().getRawPath().length()));
     }
 
@@ -50,13 +60,13 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
         return Math.min(this.store.quota(), repository.quota().orElse(Long.MAX_VALUE)) / (fillsPerUpstream + 1L);
     }
 
-    private static boolean names(final List<String> hostHeaders, final Repository repository) {
+    private static boolean names(final List<String> hostHeaders, final URI url) {
         return hostHeaders.size() == 1
-                && hostsOf(repository.publicUrl()).anyMatch(hostHeaders.getFirst().toLowerCase(Locale.ROOT)::equals);
+                && hostsOf(url).anyMatch(hostHeaders.getFirst().toLowerCase(Locale.ROOT)::equals);
     }
 
-    private static Stream<String> hostsOf(final URI publicUrl) {
-        final var host = publicUrl.getAuthority();
-        return publicUrl.getPort() == -1 ? Stream.of(host, host + ":443") : Stream.of(host);
+    private static Stream<String> hostsOf(final URI url) {
+        final var host = url.getAuthority();
+        return url.getPort() == -1 ? Stream.of(host, host + ":443") : Stream.of(host);
     }
 }

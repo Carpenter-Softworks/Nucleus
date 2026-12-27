@@ -51,6 +51,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.ResourceKey;
+import de.vptr.nucleus.core.upstream.MirrorHealth;
 import de.vptr.nucleus.core.upstream.RefusalListener;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
@@ -121,6 +122,15 @@ class MavenRepositoryTest {
 
     static MavenRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
         return repository(server, 1000);
+    }
+
+    /** Every adapter tells the health of its mirrors alike. */
+    @Test
+    void tellsTheHealthOfItsMirrors() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.serving(Map.of()); var repository = repository(server)) {
+            assertEquals(List.of(new MirrorHealth("localhost:" + server.port(), Optional.empty(), Optional.empty())),
+                    repository.health());
+        }
     }
 
     static String text(final UpstreamResponse response) throws IOException {

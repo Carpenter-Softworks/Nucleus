@@ -44,10 +44,13 @@ class AccessRulesTest {
     /** A password that somebody chose, whose hash is in the file although no token has this form. */
     private static final String CHOSEN = "correct horse battery staple";
     private static final String SHOUTED = token().toUpperCase(Locale.ROOT);
+    /** The UI's proof, whose hash is in the file although no token has this form. */
+    private static final String PROOF = "nucleus_ui_" + "ab".repeat(32);
 
-    private static final List<AccessToken> TOKENS = List.of(accessToken("chosen", CHOSEN),
-            accessToken("shouted", SHOUTED), accessToken("ci", TOKEN), accessToken("unlisted", UNLISTED));
-    private static final Repository RESTRICTED = repository("restricted", "chosen", "shouted", "ci");
+    private static final List<AccessToken> TOKENS =
+            List.of(accessToken("chosen", CHOSEN), accessToken("shouted", SHOUTED), accessToken("proof", PROOF),
+                    accessToken("ci", TOKEN), accessToken("unlisted", UNLISTED));
+    private static final Repository RESTRICTED = repository("restricted", "chosen", "shouted", "proof", "ci");
 
     @ParameterizedTest
     @ValueSource(strings = { "Basic", "basic", "BASIC " })
@@ -129,6 +132,7 @@ class AccessRulesTest {
         return Stream.of(Named.of("another token", token()), Named.of("empty", ""),
                 Named.of("chosen, its hash in the file", CHOSEN),
                 Named.of("in capitals, its hash in the file", SHOUTED),
+                Named.of("the UI's proof, its hash in the file", PROOF),
                 Named.of("after a second colon", "more:" + TOKEN), Named.of("with a newline", TOKEN + "\n"),
                 Named.of("too long", TOKEN + "0"));
     }

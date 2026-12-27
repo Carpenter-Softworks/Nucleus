@@ -5,6 +5,10 @@ repositories:
     access: [anonymous]
     upstreams:
       - url: https://registry.example.net/
+ui:
+  host: ui.example.org
+  # Of the test proof: nucleus_ui_ and "ab" 32 times.
+  proofSha256: 679b88042da0e30768f9e1c6971ee9b48dde875d327224915d0ef138626088d8
 store:
   # A directory checked in beside this file, since nucleus does not create it. The build copies it below target/, so
   # that a test run leaves nothing elsewhere on the machine.

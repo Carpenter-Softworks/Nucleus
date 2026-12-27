@@ -7,12 +7,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.fill.Adapter;
+import de.vptr.nucleus.core.upstream.MirrorHealth;
 import de.vptr.nucleus.core.upstream.Mirrors;
 
 /**
@@ -23,7 +26,7 @@ import de.vptr.nucleus.core.upstream.Mirrors;
  * @param <T>
  *            what stands for one repository
  */
-public abstract class Repositories<T extends Closeable> {
+public abstract class Repositories<T extends Adapter> {
 
     /** Makes what stands for one repository. */
     @FunctionalInterface
@@ -43,6 +46,12 @@ public abstract class Repositories<T extends Closeable> {
     /** The repository of this name, which the configuration has in this format. */
     public T get(final String name) {
         return Objects.requireNonNull(this.byName.get(name));
+    }
+
+    /** The health of each repository's mirrors, by the repository's name. */
+    public Map<String, List<MirrorHealth>> health() {
+        return this.byName.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().health()));
     }
 
     /**

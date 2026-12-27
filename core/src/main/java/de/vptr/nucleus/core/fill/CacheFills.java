@@ -109,6 +109,11 @@ public final class CacheFills {
         return new BlobRequest(this, resource, client, source);
     }
 
+    /** The fills that have a place among the {@link FillLimits#fills}, so not those that wait for one. */
+    public int runningFills() {
+        return this.fetcher.runningFills();
+    }
+
     /**
      * Does the work of {@link BlobRequest#open}, which hears of the watcher once it can be called off. A file that is
      * gone when it is opened was evicted after it was found or published, so one more attempt follows, which misses it

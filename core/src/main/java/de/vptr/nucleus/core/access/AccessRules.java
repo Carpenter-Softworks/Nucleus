@@ -65,8 +65,8 @@ public final class AccessRules {
         if (!TOKEN.matcher(password).matches()) {
             return UNKNOWN;
         }
-        final var sha256 = bytes(Digest.sha256Of(password.getBytes(StandardCharsets.ISO_8859_1)));
-        return this.tokens.stream().filter(token -> MessageDigest.isEqual(sha256, bytes(token.sha256()))).findFirst()
+        final var sha256 = Digest.sha256Of(password.getBytes(StandardCharsets.ISO_8859_1));
+        return this.tokens.stream().filter(token -> isSame(sha256, token.sha256())).findFirst()
                 .<Access>map(token -> this.admit(repository, token)).orElse(UNKNOWN);
     }
 
@@ -93,6 +93,11 @@ public final class AccessRules {
         }
         final var colon = login.indexOf(':');
         return colon < 0 ? Optional.empty() : Optional.of(login.substring(colon + 1));
+    }
+
+    /** Compares two hashes in a time that does not tell how much of them is alike. */
+    static boolean isSame(final Digest one, final Digest other) {
+        return MessageDigest.isEqual(bytes(one), bytes(other));
     }
 
     private static byte[] bytes(final Digest digest) {

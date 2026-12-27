@@ -83,6 +83,10 @@ class BlobStoreTest {
         assertEquals(Optional.of(stored), store.find(JAR));
         assertFalse(Files.exists(leftover));
         assertEquals(new Recovered(1, 0, 0), store.recovered());
+        assertEquals(
+                "1 temporary files, 0 files that no entry referred to, and the entries of 0 contents whose file was "
+                        + "missing or of another size",
+                store.recovered().inWords());
     }
 
     @Test

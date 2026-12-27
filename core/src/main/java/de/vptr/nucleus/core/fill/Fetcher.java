@@ -101,6 +101,11 @@ final class Fetcher {
         return paused.isPresent() ? new Published(paused.get()) : this.refresh(fill, resource, client, source, stored);
     }
 
+    /** The fills that have a place. */
+    int runningFills() {
+        return this.gate.running();
+    }
+
     /** Lets fills that wait for a place see that they are no longer wanted. */
     void wakeWaitingFills() {
         this.gate.wake();

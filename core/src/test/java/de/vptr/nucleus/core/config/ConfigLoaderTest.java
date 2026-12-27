@@ -11,6 +11,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.URI;
 import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -77,6 +78,13 @@ class ConfigLoaderTest {
                 expires: %s
             """.formatted(HASH, LAST_DAY);
     private static final String VALID = REPOSITORIES + ACCESS + STORE + TOKENS;
+    private static final String UI_HOST = "nucleus.example.org";
+    /** The section {@code ui}, on lines 18 to 20 after {@link #VALID}. */
+    private static final String UI = """
+            ui:
+              host: %s
+              proofSha256: %s
+            """.formatted(UI_HOST, HASH);
     private static final String FORMAT = "format: npm";
     private static final String PUBLIC_URL = "https://npm.example.org/";
     private static final String UPSTREAM_URL = "https://registry.npmjs.org/";
@@ -122,6 +130,21 @@ class ConfigLoaderTest {
     private static final String BAD_DURATION =
             "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
     private static final String BAD_REMOVAL = "must be stop or keep";
+    private static final String BAD_UI_HOST =
+            ":19: ui.host: must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    private static final String BAD_PROOF = ":20: ui.proofSha256: must be a SHA-256 as 64 hex digits";
+    private static final String TAKEN_UI_HOST =
+            ":19: ui.host: is the host of the publicUrl of repository \"npm\"; the UI needs one of its own";
+    /** The start of the file with one more repository, on six lines, before {@code npm}. */
+    private static final String FIRST_REPOSITORY = """
+            repositories:
+              first:
+                format: npm
+                publicUrl: https://first.example.org/
+                access: [anonymous]
+                upstreams:
+                  - url: https://first.example.net/
+            """;
     private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private static final Map<String, String> ENVIRONMENT =
@@ -177,7 +200,8 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n",
-                        ":1: configuration: unknown key; expected one of: repositories, store, tokens, deniedDigests"),
+                        ":1: configuration: unknown key; expected one of: repositories, store, tokens, deniedDigests, "
+                                + "ui"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
                                 + "quota, ttl, maxStale, whenRemoved, deniedPaths"),
@@ -340,6 +364,26 @@ class ConfigLoaderTest {
                 arguments(with(HASH, "xy".repeat(32)), BAD_SHA256), arguments(with(LAST_DAY, "31.12.2027"), BAD_DATE),
                 arguments(with(LAST_DAY, "2027-02-30"), BAD_DATE), arguments(with(LAST_DAY, "+12027-12-31"), BAD_DATE),
 
+                // The UI
+                arguments(VALID + "ui: nucleus.example.org\n", ":18: ui: must be a mapping"),
+                arguments(VALID + "ui: {}\n", ":18: ui: must not be empty"),
+                arguments(VALID + "ui: {proofSha256: " + HASH + "}\n", ":18: ui: missing key \"host\""),
+                arguments(VALID + "ui: {host: " + UI_HOST + "}\n", ":18: ui: missing key \"proofSha256\""),
+                arguments(VALID + UI + "  proof: x\n", ":21: ui: unknown key; expected one of: host, proofSha256"),
+                arguments(withUi(UI_HOST, "https://" + UI_HOST), BAD_UI_HOST),
+                arguments(withUi(UI_HOST, UI_HOST + "/"), BAD_UI_HOST),
+                arguments(withUi(UI_HOST, UI_HOST + "."), BAD_UI_HOST),
+                arguments(withUi(HASH, "ab".repeat(31)), BAD_PROOF),
+                arguments(withUi(HASH, "xy".repeat(32)), BAD_PROOF),
+                arguments(withUi(UI_HOST, "npm.example.org"), TAKEN_UI_HOST),
+                arguments(withUi(UI_HOST, "NPM.Example.org:443"), TAKEN_UI_HOST),
+                arguments(withUi(UI_HOST, "npm.example.org:8443"), TAKEN_UI_HOST),
+                arguments(withUi(UI_HOST, "npm.example.org").replace(PUBLIC_URL, "https://npm.example.org:8443/"),
+                        TAKEN_UI_HOST),
+                // Of the second repository
+                arguments(withUi(UI_HOST, "npm.example.org").replace("repositories:\n", FIRST_REPOSITORY),
+                        TAKEN_UI_HOST.replace(":19:", ":25:")),
+
                 // Access
                 arguments(with(ACCESS, ""), ":2: repositories.npm: missing key \"access\""),
                 arguments(with("[ci]", "ci"), BAD_ACCESS + ": must be a list"),
@@ -357,6 +401,23 @@ class ConfigLoaderTest {
                                 "- url: https://mirror.example.org/\n      - url: " + UPSTREAM_URL),
                         ":11: repositories.npm.access: must not be anonymous, since an upstream has credentials: anyone"
                                 + " could read what that login can"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '"', textBlock = """
+            nucleus.example.org,      nucleus.example.org
+            Nucleus.Example.ORG:443,  nucleus.example.org
+            nucleus.example.org:8443, nucleus.example.org:8443
+            "'[2001:DB8::1]:443'",    [2001:db8::1]
+            """)
+    void readsTheUi(final String written, final String stored) throws IOException {
+        assertEquals(Optional.of(new Ui(URI.create("https://" + stored), new Digest(DigestAlgorithm.SHA256, HASH))),
+                this.load(withUi(UI_HOST, written)).ui());
+    }
+
+    @Test
+    void hasNoUiByDefault() throws IOException {
+        assertEquals(Optional.empty(), this.load(VALID).ui());
     }
 
     @ParameterizedTest
@@ -641,8 +702,12 @@ class ConfigLoaderTest {
                         .map(value -> VALID + "deniedDigests: " + value + "\n"),
                 Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
                         .map(value -> withRepositoryKey("deniedPaths: " + value)));
+        final var ui = Stream.of(VALID + "ui: hunter2\n", VALID + "ui: {hunter2: x}\n",
+                withUi(UI_HOST, "https://hunter2"), withUi(UI_HOST, "bob@hunter2"), withUi(UI_HOST, "[hunter2]"),
+                withUi(HASH, "hunter2"), withUi(HASH, "nucleus_ui_hunter2"),
+                withUi(UI_HOST, "hunter2").replace(PUBLIC_URL, "https://hunter2/"));
         return Stream
-                .of(tokens, denied, hosts, paths, ranges, authorities,
+                .of(ui, tokens, denied, hosts, paths, ranges, authorities,
                         passwords.map(password -> with(PASSWORD, password)), credentials, store, freshness,
                         urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
@@ -787,6 +852,10 @@ class ConfigLoaderTest {
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
         assertEquals(
+                Optional.of(
+                        new Ui(URI.create("https://" + UI_HOST), new Digest(DigestAlgorithm.SHA256, "0".repeat(64)))),
+                config.ui());
+        assertEquals(
                 List.of("anonymous", "anonymous", "ci", "anonymous", "ci", "anonymous", "anonymous", "anonymous",
                         "anonymous", "ci"),
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
@@ -803,6 +872,11 @@ class ConfigLoaderTest {
 
     private static String with(final String target, final String replacement) {
         return VALID.replace(target, replacement);
+    }
+
+    /** {@link #VALID} with the section {@link #UI}, in which {@code target} is replaced. */
+    private static String withUi(final String target, final String replacement) {
+        return VALID + UI.replace(target, replacement);
     }
 
     /** {@link #VALID} with one more key for its repository, on line 4. */

@@ -72,6 +72,11 @@ public final class FillResponder {
         this.listener = listener;
     }
 
+    /** The fills that run now, as {@link CacheFills#runningFills} counts them. */
+    public int runningFills() {
+        return this.fills.runningFills();
+    }
+
     /**
      * Sends the resource and returns when the response is over. A HEAD, for which Quarkus REST calls a GET method too,
      * gets the head that a GET of verified content would get. A large missing resource is not downloaded for it if the
@@ -350,7 +355,7 @@ public final class FillResponder {
     }
 
     /** Waits for Vert.x and tells whether it succeeded. A connection that closes fails whatever is pending on it. */
-    private static boolean await(final Future<Void> operation) {
+    public static boolean await(final Future<Void> operation) {
         return operation.toCompletionStage().handle((nothing, failure) -> failure == null).toCompletableFuture().join();
     }
 }

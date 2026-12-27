@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.DeniedException;
+import de.vptr.nucleus.core.store.Recovered;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StoreFullException;
@@ -96,7 +97,7 @@ class StoreProducerTest {
             assertEquals(List.of(), log.entries());
 
             final var leftover = Files.createFile(this.root.resolve("staging").resolve(UUID.randomUUID().toString()));
-            this.open(MIB);
+            assertEquals(new Recovered(1, 0, 0), this.producer.recovered(this.open(MIB)));
             assertFalse(Files.exists(leftover));
             assertEquals(List.of("INFO" + REMOVED.formatted(1, 0, 0)), log.entries());
 
@@ -282,7 +283,7 @@ class StoreProducerTest {
         return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
                         repository("other", Optional.empty(), Set.of())),
-                List.of(), new Store(directory, quota), Set.of(DENIED));
+                List.of(), new Store(directory, quota), Set.of(DENIED), Optional.empty());
     }
 
     /** A store under the root, opened after the lock on the one before is released. */

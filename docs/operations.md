@@ -378,7 +378,9 @@ yet. A second token gives a large group of runners eight more. A third does not
 help with one upstream, from which nucleus runs 16 at most.
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
-of its own in front of a repository that needs a token.
+of its own in front of a repository that needs a token. A login in front of an
+anonymous one needs a proxy that refuses a malformed `Host`, as the top of
+[nucleus.example.yaml](nucleus.example.yaml) says.
 
 Cached files stay readable to everyone whom `access` names, also those that came
 through a login or a mirror that you removed since. So before you make a
@@ -554,6 +556,59 @@ seconds, clients get the copy and only the line tells. After a 401 or 403, check
 the login of that upstream and, for an npm tarball, whether its link gets the
 login: see [npm and pnpm](#npm-and-pnpm).
 
+## Reading the web UI
+
+The UI is there only with a section `ui` in `nucleus.yaml`;
+[The web UI](deployment.md#the-web-ui) says how to turn it on. Everyone who
+passes the proxy's login sees the same page. It shows what the configuration
+says and what nucleus saw since it started. Nothing can be changed there, and no
+cached file can be fetched through it.
+
+- `Running since` is when the process started. What the page says about mirrors
+  is counted from then and is gone after a restart.
+- `Downloads from upstreams` is the number that run right now and the most that
+  may run at once. Requests that wait for a place are not counted. One upstream
+  and one client have lower limits of their own, so clients can wait and get a
+  503 while this number is far from its limit: see "No place for a fill" under
+  [When a client gets no file](#when-a-client-gets-no-file).
+- `Store` is the `quota` of the configuration, not the space in use.
+- The line about the start repeats the log line that begins with "Opening the
+  store removed": files of downloads that never finished, files that no entry
+  referred to, and entries whose file was missing or of another size. Only the
+  last kind was content that clients could get; it is fetched again when one
+  asks.
+- The table of repositories repeats the configuration. `needs a token` does not
+  say which token. `not served yet` marks a format that this version of nucleus
+  does not serve: a client that may read the repository gets a 404.
+
+The table of mirrors has a row for each upstream of a served repository, in the
+order they are asked, such as `(1 of 2)`:
+
+- `last answered at` is the last time a request to the mirror got an answer that
+  nucleus took as one. A 404 counts, and so does a 401 or 403: the line says
+  that the mirror was reached, not that it had the file or took the login.
+- `last failed at` is the last request that failed before an answer began, with
+  the reason, such as no connection, no answer in time, a 5xx or 429
+  (`status 503`), or a file whose announced size is more than allowed. A later
+  answer does not remove it, and does not say that it is over: the two can be
+  about different files.
+- `no answer and no failure since the start` means that no request to the mirror
+  has ended yet. nucleus asks an upstream only when a client asks for something
+  that is not stored or is due again, and a later mirror only after the one
+  before it failed. So such a mirror is not known to work.
+
+What these lines leave out:
+
+- What goes wrong with a file after its answer began: it breaks off, grows too
+  large or is refused. For the page, the mirror answered. The log has it, see
+  [When an upstream fails](#when-an-upstream-fails).
+- A link that a mirror's document names, such as an npm tarball on another host,
+  counts for that mirror. So a reason can name a host that is not the mirror's,
+  and a link that nucleus refuses to follow (`a host that is not allowed`) is
+  listed as a failure although nothing was sent.
+- Whether clients were served. With a stored copy that is still allowed they
+  are, whatever the mirror does.
+
 ## NVD data feeds
 
 nucleus serves NVD's yearly feeds and the modified feed, each as
@@ -667,9 +722,10 @@ refused again.
 
 On a new machine, put your files into `deploy/` and go through
 [Install](deployment.md#install) up to the start: its commands do not replace
-them. Correct `PROXY_ADDRESS`, run `chmod 600 .env`, give certificate files back
-to root, and create the directory of a store on another disk. With Caddy's own
-CA, put it back before the proxy ever starts:
+them. Correct `PROXY_ADDRESS`, run `chmod 600` on `.env` and, if you have it, on
+`compose.override.yaml`, give certificate files back to root, and create the
+directory of a store on another disk. With Caddy's own CA, put it back before
+the proxy ever starts:
 
 ```sh
 docker compose run --rm --no-deps -T --entrypoint tar proxy -C /data/caddy -x <~/backup/caddy-ca.tar
@@ -774,15 +830,18 @@ files are still served.
   default, Maven asks without a login first, so the access log always shows
   some.
 - **A 403 with a line "Refused a request":** the token works, but the
-  repository's `access` does not name it.
+  repository's `access` does not name it. If the line is about "the UI", the
+  request came without the proxy's proof: see
+  [The web UI](deployment.md#the-web-ui).
 - **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range.
 - **A 400:** the path is not in plain form; the answer says what that means. A
-  proxy that decodes or rewrites paths can cause it.
+  proxy that decodes or rewrites paths can cause it. One without a text is the
+  example's Caddy, which refuses a malformed `Host`.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
-  `publicUrl`. The example configuration has the lines for nginx.
+  `publicUrl` or `ui.host`. The example configuration has the lines for nginx.
 - **A 404 for a file that exists:** for Maven, nucleus serves
   `maven-metadata.xml` with its checksum files, and files whose name begins with
   their artifact and version. In a directory that ends in `-SNAPSHOT`, the name

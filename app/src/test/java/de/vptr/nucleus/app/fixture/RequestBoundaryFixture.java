@@ -15,10 +15,15 @@ import jakarta.ws.rs.core.UriInfo;
 
 import org.jboss.resteasy.reactive.RestPath;
 
+import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpConnection;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.net.HostAndPort;
+import io.vertx.ext.web.Route;
+import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
+import io.vertx.ext.web.handler.BodyHandler;
 
 /**
  * Deliberate violations of the request fences, never scanned as production code. Without a {@code @Path}, Quarkus
@@ -103,6 +108,27 @@ public final class RequestBoundaryFixture {
     /** No violation: the type itself is allowed. */
     public static HttpConnection connection(final HttpServerRequest request) {
         return request.connection();
+    }
+
+    public static Object router(final Vertx vertx) {
+        return Router.router(vertx);
+    }
+
+    public static Object route(final Route route) {
+        return route;
+    }
+
+    /** Reaches {@code Route} without naming it. */
+    public static String routeViaContext(final RoutingContext context) {
+        return context.currentRoute().getName();
+    }
+
+    public static Object routeHandler() {
+        return BodyHandler.create();
+    }
+
+    public static Object filters(final Filters filters) {
+        return filters;
     }
 
     @POST
