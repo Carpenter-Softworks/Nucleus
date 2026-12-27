@@ -111,7 +111,7 @@ class NpmEndpointTest extends RepositoryTests {
         client.request("HEAD", path);
         assertHeadOf(CONTENT, client.head());
         // All of it from the one fill that the HEAD began.
-        final var download = URI.create(link(this.upstream.npmMirror(), name, "1.0.0")).getRawPath();
+        final var download = URI.create(link(this.upstream.mirror("npm"), name, "1.0.0")).getRawPath();
         assertEquals(List.of("/npm/" + name + "/1.0.0", download), this.upstream.paths());
     }
 
@@ -121,7 +121,7 @@ class NpmEndpointTest extends RepositoryTests {
         this.upstream.publishTarball(name, "1.0.0", CONTENT);
         final var wrong = CONTENT.clone();
         wrong[0]++;
-        this.upstream.publish(URI.create(link(this.upstream.npmMirror(), name, "1.0.0")).getRawPath(), wrong);
+        this.upstream.publish(URI.create(link(this.upstream.mirror("npm"), name, "1.0.0")).getRawPath(), wrong);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", link("/npm/", name, "1.0.0"));
         this.awaitLine("WARN Security event");
     }

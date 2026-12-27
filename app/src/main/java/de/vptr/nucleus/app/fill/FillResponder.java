@@ -50,6 +50,14 @@ import io.vertx.ext.web.RoutingContext;
  */
 public final class FillResponder {
 
+    /** What {@link #read(RoutingContext, Grant, Resource, ContentSource, ContentReading)} does with a document. */
+    @FunctionalInterface
+    public interface ContentReading<T> {
+
+        /** Makes something of the content. It may end before the content does, and may close it. */
+        T read(InputStream content) throws IOException;
+    }
+
     private static final int CHUNK = 64 * 1024;
     /** The most that {@link #read} reads whole, whatever a chunk holds. Its source allows such content no more. */
     private static final int MAX_READ = 64 * 1024;
@@ -346,14 +354,6 @@ public final class FillResponder {
             blobRequest.close();
         }
         return blobRequest;
-    }
-
-    /** What {@link #read(RoutingContext, Grant, Resource, ContentSource, ContentReading)} does with a document. */
-    @FunctionalInterface
-    public interface ContentReading<T> {
-
-        /** Makes something of the content. It may end before the content does, and may close it. */
-        T read(InputStream content) throws IOException;
     }
 
     /** The hex of the content's digest. Reading to the end means that the content is verified. */

@@ -11,11 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URI;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -116,20 +114,7 @@ class P2EndpointTest extends RepositoryTests {
         final var file = plugin();
         final var content = randomBytes(200 * 1024);
         this.upstream.publishDocument("p2/", "artifacts", true, artifacts(listed(file, CONTENT)));
-        final var release = new CountDownLatch(1);
-        this.upstream.answer("/p2/" + file, exchange -> {
-            exchange.sendResponseHeaders(200, content.length);
-            final var body = exchange.getResponseBody();
-            body.write(content, 0, content.length - 1);
-            body.flush();
-            try {
-                release.await();
-            } catch (final InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-            body.write(content, content.length - 1, 1);
-            exchange.close();
-        });
+        final var release = this.upstream.holdLastByte("/p2/" + file, content);
         final var client = this.connect();
         try {
             client.request("GET", "/p2/" + file);
@@ -140,7 +125,7 @@ class P2EndpointTest extends RepositoryTests {
             release.countDown();
         }
         final var received = client.untilClosed().body().length();
-        assertTrue(received < content.length, () -> received + " bytes of " + content.length);
+        assertTrue(received <= content.length - 64 * 1024, () -> received + " bytes of " + content.length);
         this.awaitLine("WARN Security event");
     }
 
@@ -212,11 +197,14 @@ class P2EndpointTest extends RepositoryTests {
         assertEquals(List.of("/p2/nested/p2.index"), this.upstream.paths());
     }
 
-    /** By a relative location and by the upstream's URL; one that no upstream covers leads nowhere. */
+    /**
+     * By a relative location and by the upstream's URL; one that no upstream covers leads nowhere. A reference that is
+     * left out is logged.
+     */
     @Test
     void leadsTheChildrenOfCompositeToNucleus() throws IOException {
         final var host = bundle() + ".example";
-        final var absolute = URI.create(this.upstream.npmMirror()).resolve("/p2/two");
+        final var absolute = this.upstream.mirror("p2") + "two";
         this.upstream.publishDocument("p2/composite/", "compositeContent", true,
                 "<repository><references><repository uri='https://%s/p2'/></references><children>".formatted(host)
                         + "<child location='one'/><child location='%s'/><child location='https://%s/p2'/>"
@@ -262,16 +250,62 @@ class P2EndpointTest extends RepositoryTests {
         assertEquals(List.of(), this.upstream.paths());
     }
 
-    /** A denied version of a plugin, in each spelling that is accepted and in a second directory. */
+    /** A denied version of a plugin, in each spelling that is accepted and in two more directories. */
     @ParameterizedTest
     @ValueSource(strings = { "/p2/plugins/org.example.denied_1.0.0.jar", "/p2/plugins/org.example.denied%5F1.0.0.jar",
             "/p2/plugins/org%2Eexample%2Edenied_1%2E0%2E0%2Ejar", "/p%32/plugins/org.example.denied_1.0.0.jar",
-            "/p2/plugins/org.example.denied_1.0.0.jar?a=b", "/p2/second/plugins/org.example.denied_1.0.0.jar" })
+            "/p2/plugins/org.example.denied_1.0.0.jar?a=b", "/p2/second/plugins/org.example.denied_1.0.0.jar",
+            "/p2/@second%2fplugins/org.example.denied_1.0.0.jar" })
     void refusesDeniedArtifactAndAsksNoUpstream(final String path) throws IOException {
         this.upstream.publishBundle("p2/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
         this.upstream.publishBundle("p2/second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
+        this.upstream.publishBundle("p2/@second/", "plugins/org.example.denied_1.0.0.jar", CONTENT);
 
         this.assertDenied(path);
+    }
+
+    /** No request can store an artifact below the directory, so the stored one is moved there in the index. */
+    @Test
+    void refusesWhatIsNotStoredBelowDeniedDirectory() throws IOException, SQLException {
+        final var id = bundle();
+        final var stored = "plugins/" + id + "_1.0.0.jar";
+        final var missing = plugin();
+        this.upstream.publishBundle("p2/denied-directory/", missing, CONTENT);
+        this.upstream.publishDocument("p2/denied-directory/", "content", true, "<repository/>");
+        this.upstream.publish("/p2/denied-directory/p2.index", "version=1\n".getBytes(US_ASCII));
+
+        this.assertDenied("/p2/denied-directory/content.jar");
+        this.assertDenied("/p2/denied-directory/p2.index");
+        this.assertDenied("/p2/denied-directory/" + missing);
+
+        this.upstream.publishBundle("p2/", stored, CONTENT);
+        final var client = this.connect();
+        client.request("GET", "/p2/" + stored);
+        client.response().assertComplete(CONTENT);
+        try (var connection = this.dataSource.getConnection();
+                var statement = connection.prepareStatement("UPDATE cache_entry SET path = ? WHERE path = ?")) {
+            statement.setString(1, "plugins/" + id + "/1.0.0/-/denied-directory");
+            statement.setString(2, "plugins/" + id + "/1.0.0");
+            assertEquals(1, statement.executeUpdate());
+        }
+        this.upstream.forgetRequests();
+
+        client.request("GET", "/p2/denied-directory/" + stored);
+        client.response().assertVerified(CONTENT);
+        assertEquals(List.of(), this.upstream.paths());
+    }
+
+    /** The connection stays usable for the GET that follows. */
+    @Test
+    void answersHeadOfArtifactThatIsNotStored() throws IOException {
+        final var file = plugin();
+        this.upstream.publishBundle("p2/", file, CONTENT);
+        final var client = this.connect();
+        client.request("HEAD", "/p2/" + file);
+        assertHeadOf(CONTENT, client.head());
+        client.request("GET", "/p2/" + file);
+        client.response().assertComplete(CONTENT);
+        assertEquals(List.of(DOCUMENT, "/p2/" + file), this.upstream.paths());
     }
 
     /** Also for what is stored by then. */

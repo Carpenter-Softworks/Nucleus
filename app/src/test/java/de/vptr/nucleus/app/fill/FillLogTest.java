@@ -55,6 +55,7 @@ class FillLogTest {
             Set.of(), Set.of(), List.of(), List.of());
     private static final String START = "WARN No content: ";
     private static final String LATER = "WARN Later mirror answered, its content can be older: ";
+    private static final String LEFT_OUT = "WARN Left out of a document: ";
     private static final String END =
             "; for ResourceKey[repository=releases, upstream=https://upstream.example, path=a/b.jar]";
 
@@ -259,8 +260,6 @@ class FillLogTest {
         }
     }
 
-    private static final String LEFT_OUT = "WARN Left out of a document: ";
-
     @Test
     void namesWhatWasLeftOutOfDocument() {
         try (var log = new LogCapture()) {
@@ -321,6 +320,17 @@ class FillLogTest {
             nanos.incrementAndGet();
             fillLog.leftOut(KEY, "one more");
             assertEquals(2, log.entries().size());
+        }
+    }
+
+    @Test
+    void boundsWhatWasLeftOutForEachRepository() {
+        final var fillLog = new FillLog(() -> 0);
+        IntStream.range(0, 1000).forEach(i -> fillLog.leftOut(KEY, Integer.toString(i)));
+        try (var log = new LogCapture()) {
+            fillLog.leftOut(KEY, "one more");
+            fillLog.leftOut(key("snapshots", "a"), "one more");
+            assertEquals(1, log.entries().size());
         }
     }
 

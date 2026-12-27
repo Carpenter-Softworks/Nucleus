@@ -65,8 +65,8 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * <p>
  * What was left out of a rewritten document is no security event either. The line is written the first time for a
  * repository and text, and after that at most once an hour. The texts name hosts that documents of an upstream chose,
- * so no more than 1000 of them are remembered: while that many were logged within the last hour, no other one is
- * logged.
+ * so no more than 1000 of them are remembered for each repository: while that many of one repository were logged within
+ * the last hour, no other one of it is logged.
  */
 public final class FillLog implements FillListener, RefusalListener, P2Repository.LeftOutListener {
 
@@ -173,12 +173,13 @@ public final class FillLog implements FillListener, RefusalListener, P2Repositor
         return due.get();
     }
 
-    /** Whether there is room to remember this one and it was not logged within the last hour. */
+    /** Whether its repository, the first part, has room for this one and it was not logged within the last hour. */
     private boolean isNewLeftOut(final List<String> kind) {
         final var now = this.nanoClock.getAsLong();
         synchronized (this.leftOutLogged) {
             this.leftOutLogged.values().removeIf(last -> now - last >= HOUR);
-            return this.leftOutLogged.size() < MAX_LEFT_OUT && this.leftOutLogged.putIfAbsent(kind, now) == null;
+            return this.leftOutLogged.keySet().stream().filter(other -> other.getFirst().equals(kind.getFirst()))
+                    .count() < MAX_LEFT_OUT && this.leftOutLogged.putIfAbsent(kind, now) == null;
         }
     }
 

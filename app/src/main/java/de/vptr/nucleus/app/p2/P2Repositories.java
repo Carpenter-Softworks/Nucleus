@@ -14,6 +14,7 @@ import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.p2.P2File;
 import de.vptr.nucleus.core.p2.P2Repository;
+import de.vptr.nucleus.core.store.Resource;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
@@ -58,14 +59,13 @@ public final class P2Repositories extends Repositories<P2Repository> {
             case final P2File.Index index -> this.responder.send(context, grant, resource, p2.source(index), Map.of());
             case final P2File.Metadata metadata ->
                 this.responder.send(context, grant, resource, p2.source(metadata), Map.of());
-            case final P2File.Artifact artifact -> this.send(context, grant, p2, artifact);
+            case final P2File.Artifact artifact -> this.send(context, grant, p2, artifact, resource);
         }
     }
 
     /** A stored artifact needs no document, which may be gone by now. */
     private void send(final RoutingContext context, final Grant grant, final P2Repository p2,
-            final P2File.Artifact artifact) {
-        final var resource = p2.resource(artifact);
+            final P2File.Artifact artifact, final Resource resource) {
         if (this.responder.sendStored(context, grant, resource, Map.of())) {
             return;
         }

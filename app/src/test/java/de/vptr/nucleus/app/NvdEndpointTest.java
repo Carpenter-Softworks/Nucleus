@@ -13,7 +13,6 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -176,21 +175,8 @@ class NvdEndpointTest extends RepositoryTests {
         new Random(1).nextBytes(json);
         final var packed = gzip(json);
         final var path = "/nvd/nvdcve-2.0-2012.json.gz";
-        final var release = new CountDownLatch(1);
         this.upstream.publishFeed("2012", meta(packed.length, JSON), packed);
-        this.upstream.answer(path, exchange -> {
-            exchange.sendResponseHeaders(200, packed.length);
-            final var body = exchange.getResponseBody();
-            body.write(packed, 0, packed.length - 1);
-            body.flush();
-            try {
-                release.await();
-            } catch (final InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-            body.write(packed, packed.length - 1, 1);
-            exchange.close();
-        });
+        final var release = this.upstream.holdLastByte(path, packed);
         final var client = this.connect();
         try {
             client.request("GET", path);

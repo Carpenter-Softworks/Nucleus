@@ -1549,7 +1549,7 @@ class FillResponderTest {
         OpenFiles.assertNoneIn(this.root);
     }
 
-    /** What the reading makes of a failed read, the failure of the content is what counts. */
+    /** Whatever the reading makes of a failed read, the failure of the content is what counts. */
     @ParameterizedTest
     @EnumSource(Handled.class)
     void damagedDocumentIsReportedWhateverTheReadingMakesOfIt(final Handled handled) throws Exception {

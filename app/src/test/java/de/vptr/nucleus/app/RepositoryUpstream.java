@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -56,10 +57,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
- * {@code /p2/} and a denied version of a plugin, the p2 repository {@code p2-restricted} with the mirror
- * {@code /p2-restricted/}, which needs a token, and the repository {@code pypi} of a format that is not served yet. All
- * are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A path without an answer
- * gets a 404. All files are in a temporary directory.
+ * {@code /p2/}, a denied version of a plugin and a denied directory, the p2 repository {@code p2-restricted} with the
+ * mirror {@code /p2-restricted/}, which needs a token, and the repository {@code pypi} of a format that is not served
+ * yet. All are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A path without an
+ * answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -183,6 +184,28 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.answer(path, exchange -> send(exchange, body, contentType));
     }
 
+    /**
+     * Answers requests for this path with a 200 and these bytes, the last of which is held back until the returned
+     * latch is counted down.
+     */
+    CountDownLatch holdLastByte(final String path, final byte[] body) {
+        final var release = new CountDownLatch(1);
+        this.answer(path, exchange -> {
+            exchange.sendResponseHeaders(200, body.length);
+            final var response = exchange.getResponseBody();
+            response.write(body, 0, body.length - 1);
+            response.flush();
+            try {
+                release.await();
+            } catch (final InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            response.write(body, body.length - 1, 1);
+            exchange.close();
+        });
+        return release;
+    }
+
     private static void send(final HttpExchange exchange, final byte[] body, final String... contentType)
             throws IOException {
         for (final var type : contentType) {
@@ -197,9 +220,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return this.server.getAddress().getPort();
     }
 
-    /** The URL of the mirror of {@code npm}, below which its documents must link. */
-    String npmMirror() {
-        return "https://localhost:%d/npm/".formatted(this.port());
+    /** The URL of the mirror of this name, such as {@code npm}, all of which are on one server. */
+    String mirror(final String name) {
+        return "https://localhost:%d/%s/".formatted(this.port(), name);
     }
 
     /**
@@ -210,13 +233,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.answer("/npm/" + name.replace("/", "%2f"), exchange -> {
             final var type =
                     exchange.getRequestHeaders().getFirst("Accept").startsWith(ABBREVIATED) ? ABBREVIATED : FULL;
-            send(exchange, document(name, type, this.npmMirror(), versions), type);
+            send(exchange, document(name, type, this.mirror("npm"), versions), type);
         });
     }
 
     /** Puts a tarball and the document of its version, which names its SHA-1, on the mirror of {@code npm}. */
     void publishTarball(final String name, final String version, final byte[] content) {
-        final var link = link(this.npmMirror(), name, version);
+        final var link = link(this.mirror("npm"), name, version);
         this.publish(URI.create(link).getRawPath(), content);
         this.publish("/npm/" + name.replace("/", "%2f") + "/" + version,
                 "{\"version\":\"%s\",\"dist\":{\"tarball\":\"%s\",\"shasum\":\"%s\"}}"
@@ -407,7 +430,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
     }
 
-    /** The quota of {@code releases}, of {@code npm} and of {@code p2} makes 1 MiB the largest file, a 17th of it. */
+    /** A quota of 17 MiB makes 1 MiB the largest file, a 17th of it. */
     private Path configuration() throws IOException {
         final var upstream = """
                       - url: https://localhost:%d/%%s/
@@ -458,7 +481,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             publicUrl: https://npm.example.org/p2/
                             access: [anonymous]
                             quota: 17 MiB
-                            deniedPaths: [plugins/org.example.denied/1.0.0]
+                            deniedPaths: [plugins/org.example.denied/1.0.0, denied-directory]
                             upstreams:
                         %s  p2-restricted:
                             format: p2
