@@ -1,20 +1,27 @@
 package de.vptr.nucleus.app;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** The two checks of a fence: production code keeps the rule, and the rule catches a deliberate violation. */
+/**
+ * The checks of a fence: production code keeps the rule, the rule catches a deliberate violation, and the scan of
+ * production code reaches what the rule exempts.
+ */
 final class Fence {
 
     private Fence() {
@@ -29,6 +36,17 @@ final class Fence {
     static JavaClasses production() {
         return new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
                 .importPackages("de.vptr.nucleus");
+    }
+
+    /** Checks that the scan of production code reaches each of these classes, which use what the fence bans. */
+    static void assertScanReaches(final DescribedPredicate<JavaClass> used, final Class<?>... classes) {
+        final var everywhere = noClasses().should().dependOnClassesThat(used);
+        final var production = production();
+        final var violation = assertThrows(AssertionError.class, () -> everywhere.check(production));
+        final var message = String.valueOf(violation.getMessage());
+        for (final var reached : classes) {
+            assertTrue(message.contains(reached.getName()), message);
+        }
     }
 
     /** Checks that the rule reports the fixture and, of its methods, exactly these. */

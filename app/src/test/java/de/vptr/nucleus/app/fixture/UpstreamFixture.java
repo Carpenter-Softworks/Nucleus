@@ -1,16 +1,17 @@
 package de.vptr.nucleus.app.fixture;
 
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URI;
-import java.net.URLConnection;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.nio.channels.AsynchronousSocketChannel;
 import java.nio.channels.SocketChannel;
 
 import javax.net.SocketFactory;
+import javax.net.ssl.SSLSocketFactory;
 
 import jakarta.ws.rs.client.ClientBuilder;
 
@@ -35,7 +36,7 @@ public final class UpstreamFixture {
         return address.toURL().openStream();
     }
 
-    public static Object urlConnection(final URLConnection connection) throws IOException {
+    public static Object urlConnectionViaSubtype(final HttpURLConnection connection) throws IOException {
         return connection.getInputStream();
     }
 
@@ -45,6 +46,10 @@ public final class UpstreamFixture {
 
     public static Object socketFactory() {
         return SocketFactory.getDefault();
+    }
+
+    public static Object sslSocketFactory() {
+        return SSLSocketFactory.getDefault();
     }
 
     public static Object channel() throws IOException {
@@ -82,7 +87,7 @@ public final class UpstreamFixture {
     }
 
     /** No violation either: the client of nucleus, not an upstream. */
-    public static String client(final HttpServerRequest request) {
+    public static String clientAddress(final HttpServerRequest request) {
         return request.remoteAddress().hostAddress();
     }
 }

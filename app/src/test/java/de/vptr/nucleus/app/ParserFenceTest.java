@@ -4,10 +4,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
@@ -61,14 +58,8 @@ class ParserFenceTest {
                 "vertxJson", "vertxParser");
     }
 
-    /** The readers with limits break the rule too, so this shows that the scan of production code reaches them. */
     @Test
     void scanReachesTheReadersInCore() {
-        final var everywhere = noClasses().should().dependOnClassesThat(READERS_WITHOUT_LIMITS);
-        final var violation =
-                assertThrows(AssertionError.class, () -> everywhere.check(Fence.production())).getMessage();
-        for (final var reader : List.of(GzipUnpacker.class, Parsers.class)) {
-            assertTrue(String.valueOf(violation).contains(reader.getName()), violation);
-        }
+        Fence.assertScanReaches(READERS_WITHOUT_LIMITS, GzipUnpacker.class, Parsers.class);
     }
 }

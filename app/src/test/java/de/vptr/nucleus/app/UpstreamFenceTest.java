@@ -4,8 +4,6 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.Socket;
 import java.net.URL;
@@ -25,10 +23,11 @@ import io.vertx.core.http.HttpClient;
 import io.vertx.core.net.NetClient;
 
 /**
- * Upstreams are asked only through {@link UpstreamClient}, which checks the address that it connects to, limits where a
- * redirect leads and keeps a login to its host. This catches the usual ways around it, not every one: a datagram socket
- * or a program that nucleus starts, for example, passes. So does the client of an extension that is not among the
- * dependencies yet.
+ * Outside {@code core}'s {@code upstream} package, upstreams are asked only through {@link UpstreamClient}, which
+ * checks the address that it connects to, limits where a redirect leads and keeps a login to its host. This catches the
+ * usual ways around it, not every one: a datagram socket, a program that nucleus starts or a {@link URL} that
+ * {@code URI.toURL()} makes and that is only handed on, for example, passes. So does every client that the rule does
+ * not name.
  */
 class UpstreamFenceTest {
 
@@ -49,17 +48,13 @@ class UpstreamFenceTest {
 
     @Test
     void ruleCatchesUncheckedClients() {
-        Fence.assertCatches(NO_UNCHECKED_CLIENTS, UpstreamFixture.class, "jdkClient", "url", "urlConnection", "socket",
-                "socketFactory", "channel", "asynchronousChannel", "apacheClient", "vertxClient", "vertxNetClient",
-                "nettyClient", "jaxRsClient");
+        Fence.assertCatches(NO_UNCHECKED_CLIENTS, UpstreamFixture.class, "jdkClient", "url", "urlConnectionViaSubtype",
+                "socket", "socketFactory", "sslSocketFactory", "channel", "asynchronousChannel", "apacheClient",
+                "vertxClient", "vertxNetClient", "nettyClient", "jaxRsClient");
     }
 
-    /** The upstream client breaks the rule too, so this shows that the scan of production code reaches it. */
     @Test
     void scanReachesTheClientInCore() {
-        final var everywhere = noClasses().should().dependOnClassesThat(UNCHECKED_CLIENTS);
-        final var violation =
-                assertThrows(AssertionError.class, () -> everywhere.check(Fence.production())).getMessage();
-        assertTrue(String.valueOf(violation).contains(UpstreamClient.class.getName()), violation);
+        Fence.assertScanReaches(UNCHECKED_CLIENTS, UpstreamClient.class);
     }
 }
