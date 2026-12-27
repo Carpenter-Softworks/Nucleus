@@ -111,7 +111,7 @@ final class UpstreamServer {
             return;
         }
         if (behaviour == Behaviour.CORRUPT) {
-            content[content.length / 2] ^= 1;
+            content[content.length - 1] ^= 1;
             half(content, out);
             out.write(content, content.length / 2, content.length - content.length / 2);
             return;

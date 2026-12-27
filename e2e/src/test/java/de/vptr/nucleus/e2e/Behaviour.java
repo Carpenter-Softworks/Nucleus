@@ -11,7 +11,11 @@ enum Behaviour {
 
     /** The file as it is. */
     PLAIN,
-    /** The file with one wrong byte in its second half. */
+    /**
+     * The file with its last byte wrong. nucleus holds back the end of a file until it is verified, so a client never
+     * gets this byte. One further ahead can reach a client, depending on timing, and npm may then report damaged data
+     * instead of the cut-off.
+     */
     CORRUPT,
     /** Half of the file, then the end of the connection, every time. */
     TRUNCATED,
