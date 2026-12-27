@@ -45,12 +45,12 @@ class BrowsePageTest {
         assertEquals(List.of(new BrowsePage.Row("sub/", "/browse/npm/p/sub/", "2", "1.5 KiB", TIME, "", "", "", "", ""),
                 new BrowsePage.Row("bad/", "/browse/npm/p/bad/", "2", "1.5 KiB", TIME, "", "", "", "",
                         "denied by p/bad"),
-                new BrowsePage.Row("a.tgz", "", "1", "5 bytes", TIME, "verified", "text/plain", "a".repeat(64), used,
-                        ""),
-                new BrowsePage.Row("b.tgz", "", "1", "5 bytes", TIME, "checked for corruption", "", "b".repeat(64),
-                        used, ""),
-                new BrowsePage.Row("c.tgz", "", "1", "5 bytes", TIME, "not verified", "", "c".repeat(64), used,
-                        "denied by sha256:" + "c".repeat(64))),
+                new BrowsePage.Row("a.tgz", "", "1", "5 bytes", TIME, "verified", "text/plain",
+                        "sha256:" + "a".repeat(64), used, ""),
+                new BrowsePage.Row("b.tgz", "", "1", "5 bytes", TIME, "checked for corruption", "",
+                        "sha256:" + "b".repeat(64), used, ""),
+                new BrowsePage.Row("c.tgz", "", "1", "5 bytes", TIME, "not verified", "", "sha256:" + "c".repeat(64),
+                        used, "denied by sha256:" + "c".repeat(64))),
                 page.rows());
         assertEquals("", page.next());
         assertEquals("", page.start());

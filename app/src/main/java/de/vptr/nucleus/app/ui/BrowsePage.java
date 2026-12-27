@@ -75,7 +75,7 @@ record BrowsePage(String repository, String prefix, String up, List<Row> rows, S
         final var entry = child.entry();
         return new Row(name, linked ? link : "", Long.toString(child.entries()), Display.amount(child.bytes()),
                 Display.time(child.latestFetch()), entry.map(file -> level(file.verification())).orElse(""),
-                entry.flatMap(Entry::contentType).orElse(""), entry.map(file -> file.sha256().hex()).orElse(""),
+                entry.flatMap(Entry::contentType).orElse(""), entry.map(file -> file.sha256().toString()).orElse(""),
                 entry.map(file -> Display.time(file.accessedAt())).orElse(""), Display.denial(row.deniedBy()));
     }
 

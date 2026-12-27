@@ -3,7 +3,6 @@ package de.vptr.nucleus.app.store;
 import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -19,7 +18,6 @@ import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
 
-import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.nvd.NvdFile;
 import de.vptr.nucleus.core.store.CatalogIndex;
@@ -30,9 +28,9 @@ import de.vptr.nucleus.core.store.CatalogIndex;
  * downloads.
  */
 @Singleton
-public final class JdbcCatalog implements CatalogIndex {
+public final class JdbcCatalogIndex implements CatalogIndex {
 
-    private static final Logger LOG = Logger.getLogger(JdbcCatalog.class);
+    private static final Logger LOG = Logger.getLogger(JdbcCatalogIndex.class);
     private static final int TIMEOUT_SECONDS = 10;
     private static final int READS = 2;
 
@@ -80,16 +78,13 @@ public final class JdbcCatalog implements CatalogIndex {
             GROUP BY name ORDER BY name LIMIT ?
             """;
 
-    /**
-     * Of the paths that have at most one slash, and none at the end: for each first segment, the entry of that path,
-     * and the newest of the entries below it.
-     */
+    /** Of the paths that have at most one slash, and none at the end: the newest entry of each first segment. */
     private static final String NEWEST = """
-            SELECT DISTINCT ON (split_part(path, '/', 1), strpos(path, '/') > 0) path, sha256, fetched_at
+            SELECT DISTINCT ON (split_part(path, '/', 1)) path, sha256, fetched_at
             FROM cache_entry
             WHERE repository = ? AND upstream = ? AND length(path) - length(replace(path, '/', '')) <= 1
                 AND right(path, 1) <> '/'
-            ORDER BY split_part(path, '/', 1), strpos(path, '/') > 0, fetched_at DESC, path COLLATE "C" DESC
+            ORDER BY split_part(path, '/', 1), fetched_at DESC, path COLLATE "C" DESC
             """;
 
     private final Statements statements;
@@ -98,12 +93,12 @@ public final class JdbcCatalog implements CatalogIndex {
 
     /** Uses a data source whose schema is migrated. */
     @Inject
-    public JdbcCatalog(final DataSource dataSource) {
+    public JdbcCatalogIndex(final DataSource dataSource) {
         this(dataSource, TIMEOUT_SECONDS);
     }
 
     /** With a limit in seconds that a test can wait for. */
-    JdbcCatalog(final DataSource dataSource, final int limit) {
+    JdbcCatalogIndex(final DataSource dataSource, final int limit) {
         this.statements = new Statements(dataSource, Statements.SILENCE_MARGIN_SECONDS);
         this.limit = limit;
     }
@@ -128,30 +123,24 @@ public final class JdbcCatalog implements CatalogIndex {
     public Children children(final String repository, final String upstream, final String prefix,
             final Optional<String> after, final int limit) throws IOException {
         // One more than asked for, to see whether names follow.
-        final var found = this.read(connection -> connection.prepareStatement(CHILDREN), JdbcCatalog::child, prefix,
-                repository, upstream, prefix, after.orElse(""), limit + 1L);
+        final var found = this.read(connection -> connection.prepareStatement(CHILDREN), JdbcCatalogIndex::child,
+                prefix, repository, upstream, prefix, after.orElse(""), limit + 1L);
         return new Children(found.stream().limit(limit).toList(), found.size() > limit);
     }
 
     @Override
     public List<Feed> newestFeeds(final String repository, final String upstream) throws IOException {
         // Both by the feed.
-        final var copies = new HashMap<NvdFile, Copy>();
-        final var metas = new HashMap<NvdFile, Instant>();
+        final var copies = new HashMap<NvdFile, Stored>();
+        final var metas = new HashMap<NvdFile, Stored>();
         for (final var stored : this.read(connection -> connection.prepareStatement(NEWEST),
-                row -> new Stored(row.getString("path"), Statements.sha256(row), Statements.instant(row, "fetched_at")),
+                row -> new Stored(row.getString("path"), Statements.instant(row, "fetched_at"), Statements.sha256(row)),
                 repository, upstream)) {
             final var slash = stored.path().indexOf('/');
             // A .meta is cached under its path, a copy of a feed below the feed's.
             NvdFile.of(slash < 0 ? stored.path() : stored.path().substring(0, slash))
-                    .filter(file -> file.isMeta() == slash < 0).ifPresent(file -> {
-                        if (file.isMeta()) {
-                            metas.put(file.feed(), stored.fetchedAt());
-                        } else {
-                            copies.put(file,
-                                    new Copy(stored.path().substring(slash + 1), stored.fetchedAt(), stored.sha256()));
-                        }
-                    });
+                    .filter(file -> file.isMeta() == slash < 0)
+                    .ifPresent(file -> (file.isMeta() ? metas : copies).put(file.feed(), stored));
         }
         return Stream.concat(copies.keySet().stream(), metas.keySet().stream()).distinct()
                 .sorted(Comparator.comparing(NvdFile::path)).map(feed -> new Feed(feed.path(), feed.meta().path(),
@@ -181,9 +170,5 @@ public final class JdbcCatalog implements CatalogIndex {
         } finally {
             this.reads.release();
         }
-    }
-
-    /** An entry of an NVD repository. */
-    private record Stored(String path, Digest sha256, Instant fetchedAt) {
     }
 }

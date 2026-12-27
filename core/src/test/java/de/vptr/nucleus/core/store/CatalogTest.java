@@ -65,9 +65,9 @@ class CatalogTest {
     }
 
     private static CatalogIndex.Feed feed(final String name, final Optional<Digest> copy) {
-        return new CatalogIndex.Feed(name + ".json.gz", name + ".meta",
-                copy.map(sha256 -> new CatalogIndex.Copy("2024-01-01T00:00:00Z", Instant.EPOCH, sha256)),
-                Optional.of(Instant.EPOCH));
+        return new CatalogIndex.Feed(name + ".json.gz", name + ".meta", copy
+                .map(sha256 -> new CatalogIndex.Stored(name + ".json.gz/2024-01-01T00:00:00Z", Instant.EPOCH, sha256)),
+                Optional.of(new CatalogIndex.Stored(name + ".meta", Instant.EPOCH, OTHER)));
     }
 
     private Optional<String> mark(final CatalogIndex.Feed feed, final String... rules) throws IOException {
@@ -93,6 +93,16 @@ class CatalogTest {
         assertEquals(Optional.of(DENIED.toString()), this.mark(feed));
         assertEquals(Optional.of("a.json.gz"), this.mark(feed, "a.json.gz"));
         assertEquals(Optional.of("a.meta"), this.mark(feed, "a.meta"));
+    }
+
+    /** nucleus reads the {@code .meta} before a feed, so denying it refuses the feed. */
+    @Test
+    void digestRuleMarksFeedsByTheirMeta() throws IOException {
+        final var meta = Optional.of(new CatalogIndex.Stored("a.meta", Instant.EPOCH, DENIED));
+        assertEquals(Optional.of(DENIED.toString()),
+                this.mark(new CatalogIndex.Feed("a.json.gz", "a.meta", Optional.empty(), meta)));
+        assertEquals(Optional.of(DENIED.toString()),
+                this.mark(new CatalogIndex.Feed("a.json.gz", "a.meta", feed("a", Optional.of(OTHER)).newest(), meta)));
     }
 
     @Test

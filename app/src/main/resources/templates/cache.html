@@ -32,6 +32,7 @@
 {#if page.unconfigured}
 <section>
 <h2 id="unconfigured">Repositories that are not configured</h2>
+<p>What is left of them is no longer served and goes when room is needed.</p>
 <div class="scroll" role="region" aria-labelledby="unconfigured" tabindex="0">
 <table>
 <thead>
@@ -40,7 +41,6 @@
 <th scope="col">Entries</th>
 <th scope="col">Size</th>
 <th scope="col">Latest fetch</th>
-<th scope="col">State</th>
 </tr>
 </thead>
 <tbody>
@@ -50,7 +50,6 @@
 <td>{repository.entries}</td>
 <td class="nowrap">{repository.size}</td>
 <td class="nowrap">{repository.latestFetch}</td>
-<td>{repository.earlier}</td>
 </tr>
 {/for}
 </tbody>
@@ -88,10 +87,10 @@
 </tbody>
 </table>
 </div>
-<p>nucleus fetches a feed only when a client asks for it, so an old time can mean that nobody asked. The date is that of the stored feed, not of NVD's newest.</p>
+<p>nucleus fetches a feed only when a client asks for it, so an old time can mean that nobody asked.</p>
 {/if}
 {#for name in page.withoutFeeds}
-<p>No feed of {name} is stored.</p>
+<p>No feed of {name} is stored for its current upstream.</p>
 {/for}
 </section>
 {/if}

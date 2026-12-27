@@ -3,8 +3,6 @@ package de.vptr.nucleus.app.ui;
 import java.lang.management.ManagementFactory;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import jakarta.inject.Singleton;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -71,10 +69,7 @@ public class UiPages {
     }
 
     private String statusPage() {
-        // Each format has its own bean, and no two hold the same name.
-        final var health = this.repositories.stream().flatMap(format -> format.health().entrySet().stream())
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        final var page = StatusPage.of(this.config, health,
+        final var page = StatusPage.of(this.config, Repositories.merged(this.repositories, Repositories::health),
                 Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()), this.fills.runningFills(),
                 this.limits.fills(), this.recovered);
         return this.status.data("page", page).render();

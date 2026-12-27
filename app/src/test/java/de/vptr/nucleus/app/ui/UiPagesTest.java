@@ -3,7 +3,6 @@ package de.vptr.nucleus.app.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -70,12 +69,22 @@ class UiPagesTest {
     private static final String INVALID = "The parameter \"after\" is not valid.";
     private static final String UNANSWERED = "The cache index did not answer in time.";
 
+    private static final Pattern NEXT_PAGE = Pattern.compile("<a href=\"([^\"]*+)\">Next page</a>");
+
     @TestHTTPResource("/")
     URL url;
 
     @Inject
     @Location("status.html")
     Template status;
+
+    @Inject
+    @Location("cache.html")
+    Template cache;
+
+    @Inject
+    @Location("browse.html")
+    Template browse;
 
     @Inject
     DataSource dataSource;
@@ -184,8 +193,9 @@ class UiPagesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/", "/assets/ui.css" })
-    void ignoresProofOnRepositoryHost(final String path) throws IOException {
+    @ValueSource(strings = { "/", "/assets/ui.css", "/browse/npm/" })
+    void ignoresProofOnRepositoryHost(final String path) throws IOException, SQLException {
+        this.cached("a/b");
         final var client = this.connect();
         client.request("GET", path, PROVEN);
         final var response = client.response();
@@ -202,6 +212,50 @@ class UiPagesTest {
         final var rendered = this.status.data("page", page).render();
         assertTrue(rendered.contains("<td>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;</td>"), rendered);
         assertFalse(rendered.contains("<script"), rendered);
+    }
+
+    /** The value of every cell is another one, so that none can be in another's place. */
+    @Test
+    void placesEveryValueOfTheCache() {
+        final var rendered = this.cache.data("page", new CachePage("stored", "quota",
+                List.of(new CachePage.RepositoryRow("<a>", "/link/", "entries", "size", "latest", "earlier")),
+                List.of(new CachePage.RepositoryRow("<b>", "", "entries of b", "size of b", "latest of b", "unshown")),
+                List.of(new CachePage.FeedRow("nvd", "feed", "<date>", "fetched", "meta fetched", "denied by <rule>")),
+                List.of("<bare>"))).render();
+        assertEquals(
+                List.of(List.of("Repository", "Entries", "Size", "Latest fetch", "Of an earlier upstream"),
+                        List.of("&lt;a&gt;", "entries", "size", "latest", "earlier"),
+                        List.of("Repository", "Entries", "Size", "Latest fetch"),
+                        List.of("&lt;b&gt;", "entries of b", "size of b", "latest of b"),
+                        List.of("Repository", "Feed", "Date of the newest stored copy", "Copy fetched", ".meta fetched",
+                                "Denied"),
+                        List.of("nvd", "feed", "&lt;date&gt;", "fetched", "meta fetched", "denied by &lt;rule&gt;")),
+                HtmlTables.rows(rendered));
+        for (final var part : List.of("<p>Store: stored of at most quota</p>", "<a href=\"/link/\">&lt;a&gt;</a>",
+                "<p>No feed of &lt;bare&gt; is stored for its current upstream.</p>")) {
+            assertTrue(rendered.contains(part), rendered);
+        }
+    }
+
+    @Test
+    void placesEveryValueOfTheListing() {
+        final var rendered = this.browse
+                .data("page",
+                        new BrowsePage("npm", "a/", "/up/",
+                                List.of(new BrowsePage.Row("<name>", "", "entries", "size", "latest", "verification",
+                                        "type", "sha256", "used", "denied by <rule>")),
+                                "/next/?after=&'", "/start/"))
+                .render();
+        assertEquals(List.of(
+                List.of("Name", "Denied", "Entries", "Size", "Latest fetch", "Verification", "Content type", "SHA-256",
+                        "Last used"),
+                List.of("&lt;name&gt;", "denied by &lt;rule&gt;", "entries", "size", "latest", "verification", "type",
+                        "sha256", "used")),
+                HtmlTables.rows(rendered));
+        for (final var part : List.of("<a href=\"/up/\">Level above</a>",
+                "<a href=\"/start/\">Start of the listing</a>", "<a href=\"/next/?after=&amp;&#39;\">Next page</a>")) {
+            assertTrue(rendered.contains(part), rendered);
+        }
     }
 
     @Test
@@ -250,7 +304,7 @@ class UiPagesTest {
         final var cache = this.send("GET", "/cache", PROVEN).body();
         assertTrue(cache.contains("<th scope=\"row\">&lt;gone&gt;&quot;&#39;&amp;</th>"), cache);
         for (final var page : List.of(root, below, deeper, later, cache)) {
-            for (final var raw : List.of("<script", "<gone", "x&'y", "d&'")) {
+            for (final var raw : List.of("<script", "<gone", "x&'y", "d&'", this.identity())) {
                 assertFalse(page.contains(raw), page);
             }
         }
@@ -264,7 +318,6 @@ class UiPagesTest {
         }
         this.cached(names.toArray(String[]::new));
         final var row = Pattern.compile("<th scope=\"row\">([^<]*+)</th>");
-        final var next = Pattern.compile("<a href=\"([^\"]*+)\">Next page</a>");
         final var listed = new ArrayList<String>();
         var path = "/browse/npm/";
         var pages = 0;
@@ -274,7 +327,7 @@ class UiPagesTest {
             final var body = response.body();
             row.matcher(body).results().map(found -> found.group(1).replace("&amp;", "&")).forEach(listed::add);
             assertEquals(pages > 0, body.contains("<a href=\"/browse/npm/\">Start of the listing</a>"));
-            path = next.matcher(body).results().map(found -> found.group(1)).findFirst().orElse("");
+            path = nextPage(body);
             pages++;
         }
         assertEquals(3, pages);
@@ -292,14 +345,13 @@ class UiPagesTest {
             names.add("0-%03d".formatted(i));
         }
         names.add(last);
-        names.add("z");
+        // Directly after it, so that a cursor past the right one skips it.
+        names.add(last + "!");
         this.cached(names.toArray(String[]::new));
         final var first = this.send("GET", "/browse/npm/", PROVEN).body();
-        final var path = Pattern.compile("<a href=\"([^\"]*+)\">Next page</a>").matcher(first).results()
-                .map(found -> found.group(1)).findFirst().orElseThrow();
-        final var second = this.send("GET", path, PROVEN).body();
-        assertTrue(second.contains("<th scope=\"row\">z</th>"), second);
-        assertFalse(second.contains("<th scope=\"row\">" + last.replace("&", "&amp;") + "</th>"), second);
+        final var second = this.send("GET", nextPage(first), PROVEN).body();
+        assertEquals(List.of(last.replace("&", "&amp;") + "!"),
+                HtmlTables.rows(second).stream().skip(1).map(List::getFirst).toList());
     }
 
     @ParameterizedTest
@@ -317,10 +369,17 @@ class UiPagesTest {
     @ParameterizedTest
     @ValueSource(strings = { "%zz", "%", "%4" })
     void leavesBrokenEscapeToTheServer(final String after) throws IOException {
-        final var response = this.send("GET", "/browse/npm/?after=" + after, PROVEN);
-        assertEquals("HTTP/1.1 400 Bad Request", response.status());
-        assertEquals(Map.of("content-length", "0"), response.headers());
-        assertEquals("", response.body());
+        final var path = "/browse/npm/?after=" + after;
+        final var repository = this.connect();
+        repository.request("GET", path);
+        for (final var response : List.of(this.send("GET", path, PROVEN), this.send("GET", path),
+                repository.response())) {
+            assertEquals("HTTP/1.1 400 Bad Request", response.status());
+            assertEquals(Map.of("content-length", "0"), response.headers());
+            assertEquals("", response.body());
+        }
+        // UiCheck logs a request without a proof.
+        assertEquals(List.of(), this.log.entries());
     }
 
     @Test
@@ -335,11 +394,11 @@ class UiPagesTest {
     void leavesTheTimeOfLastUse() throws IOException, SQLException {
         this.cached("a/b", "c");
         IndexTables.update(this.dataSource, "UPDATE cache_entry SET accessed_at = now() - ?::interval", "2 hours");
-        final var before = this.accessedAt();
+        final var before = IndexTables.lastUse(this.dataSource);
         for (final var path : List.of("/cache", "/browse/npm/", "/browse/npm/a/")) {
             assertEquals("HTTP/1.1 200 OK", this.send("GET", path, PROVEN).status());
         }
-        assertEquals(before, this.accessedAt());
+        assertEquals(before, IndexTables.lastUse(this.dataSource));
     }
 
     /** Two reads wait for a lock on the tables, so a third request finds no place to read. */
@@ -390,12 +449,9 @@ class UiPagesTest {
                 repository, upstream, path, SHA256);
     }
 
-    private Instant accessedAt() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var rows = statement.executeQuery("SELECT max(accessed_at) FROM cache_entry")) {
-            return rows.next() ? rows.getTimestamp(1).toInstant() : fail("no entry");
-        }
+    /** Where the link to the next page leads; empty without one. */
+    private static String nextPage(final String page) {
+        return NEXT_PAGE.matcher(page).results().map(found -> found.group(1)).findFirst().orElse("");
     }
 
     private WireClient connect() throws IOException {

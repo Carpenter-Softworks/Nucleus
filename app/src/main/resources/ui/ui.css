@@ -68,17 +68,16 @@ thead th {
     overflow-wrap: normal;
 }
 
-/* A time or a feed's name, which is short and must not break inside. */
+/* A short value that must not break inside. */
 .nowrap {
     white-space: nowrap;
 }
 
-/* One digest has 64 characters without a place to break. */
 .digest {
     font-family: ui-monospace, monospace;
 }
 
-/* Nine columns, of which four can hold long texts, are wider than most windows: their region scrolls. */
+/* Nine columns, of which four can hold long texts, need more room than a page has: their region scrolls. */
 .listing {
     min-width: 100rem;
 }

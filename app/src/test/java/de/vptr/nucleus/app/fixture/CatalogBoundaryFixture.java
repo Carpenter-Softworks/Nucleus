@@ -1,6 +1,6 @@
 package de.vptr.nucleus.app.fixture;
 
-import de.vptr.nucleus.app.store.JdbcCatalog;
+import de.vptr.nucleus.app.store.JdbcCatalogIndex;
 import de.vptr.nucleus.core.store.Catalog;
 import de.vptr.nucleus.core.store.CatalogIndex;
 
@@ -27,7 +27,7 @@ public final class CatalogBoundaryFixture {
     }
 
     /** Reaches the index without naming it. */
-    public static Object catalogIndexViaSubtype(final JdbcCatalog index) {
+    public static Object catalogIndexViaSubtype(final JdbcCatalogIndex index) {
         return index;
     }
 }

@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 import jakarta.inject.Singleton;
 import jakarta.ws.rs.core.Response.Status;
@@ -21,7 +20,8 @@ import io.vertx.ext.web.RoutingContext;
 
 /**
  * Answers the requests for the pages that show what the cache index holds. All that a page needs is read before its
- * response begins. A read that fails is not logged here: the {@link Catalog}'s index does that.
+ * response begins. A read that fails is not logged here: the {@link Catalog}'s index does that, and logs none that it
+ * refused because others were running.
  */
 @Singleton
 class CatalogPages {
@@ -90,8 +90,6 @@ class CatalogPages {
     }
 
     private Map<String, String> upstreams() {
-        // Each format has its own bean, and no two hold the same name.
-        return this.repositories.stream().flatMap(format -> format.upstreams().entrySet().stream())
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        return Repositories.merged(this.repositories, Repositories::upstreams);
     }
 }

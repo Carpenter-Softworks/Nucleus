@@ -31,7 +31,7 @@ public interface CatalogIndex {
     /**
      * One level below a prefix, of the entries under one upstream identity: each name once, in the order of the names'
      * UTF-8 bytes. A file {@code a} and a directory {@code a/} are two names. An entry whose path is the prefix itself,
-     * which a path with a trailing slash can be, is no child of it.
+     * which a path with a trailing slash can be, is no child of it; the level above counts it in the directory.
      *
      * @param repository
      *            the repository's name
@@ -121,7 +121,7 @@ public interface CatalogIndex {
      * @param contentType
      *            the media type that the upstream gave, if it is usable
      * @param accessedAt
-     *            when the entry was last used, to the hour
+     *            when the entry was last used; a use within an hour of that is not recorded
      */
     record Entry(Digest sha256, Verification verification, Optional<String> contentType, Instant accessedAt) {
     }
@@ -134,24 +134,23 @@ public interface CatalogIndex {
      * @param meta
      *            the path of the {@code .meta} beside it, such as {@code nvdcve-2.0-2024.meta}
      * @param newest
-     *            the newest stored copy; empty if only the {@code .meta} is stored
-     * @param metaFetchedAt
-     *            when the stored {@code .meta} was fetched; empty if none is stored
+     *            the stored copy that was fetched last; empty if only the {@code .meta} is stored
+     * @param storedMeta
+     *            the stored {@code .meta}; empty if there is none
      */
-    record Feed(String name, String meta, Optional<Copy> newest, Optional<Instant> metaFetchedAt) {
+    record Feed(String name, String meta, Optional<Stored> newest, Optional<Stored> storedMeta) {
     }
 
     /**
-     * One stored copy of a feed. The newest copy is the one that was fetched last.
+     * A stored copy of a feed, or its {@code .meta}.
      *
-     * @param lastModified
-     *            the date under which it is cached, as it stands in the path: the copy's path is the feed's name, a
-     *            slash and this
+     * @param path
+     *            where it is cached: for a copy the feed's name, a slash and the date under which it is stored
      * @param fetchedAt
      *            when it was fetched
      * @param sha256
      *            its content's digest
      */
-    record Copy(String lastModified, Instant fetchedAt, Digest sha256) {
+    record Stored(String path, Instant fetchedAt, Digest sha256) {
     }
 }

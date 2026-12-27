@@ -64,7 +64,7 @@ public abstract class Adapter implements Closeable {
 
     /**
      * What content of the repository is cached under, as {@link Mirrors#identity} gives it. It is for looking into the
-     * index and is never shown or logged.
+     * index and is never shown.
      */
     public final String upstream() {
         return this.mirrors.identity();

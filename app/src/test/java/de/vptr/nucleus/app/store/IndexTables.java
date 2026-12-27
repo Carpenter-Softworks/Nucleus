@@ -1,8 +1,15 @@
 package de.vptr.nucleus.app.store;
 
+import static org.junit.jupiter.api.Assertions.fail;
+
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.UUID;
 
 import javax.sql.DataSource;
+
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 
 /** The tables of the shared test database that say what is cached. */
 public final class IndexTables {
@@ -26,6 +33,20 @@ public final class IndexTables {
             }
             return statement.executeUpdate();
         }
+    }
+
+    /** When an entry was last used, of all entries. There must be one. */
+    public static Instant lastUse(final DataSource dataSource) throws SQLException {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("SELECT max(accessed_at) FROM cache_entry")) {
+            return rows.next() ? rows.getTimestamp(1).toInstant() : fail("no row");
+        }
+    }
+
+    /** The digest of a content that no other test has. */
+    static Digest randomSha256() {
+        return new Digest(DigestAlgorithm.SHA256, (UUID.randomUUID() + "" + UUID.randomUUID()).replace("-", ""));
     }
 
     /** Returns once this many statements wait for a lock on the tables. */

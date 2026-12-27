@@ -6,14 +6,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.store.Catalog;
-import de.vptr.nucleus.core.store.CatalogIndex.Copy;
 import de.vptr.nucleus.core.store.CatalogIndex.Holding;
+import de.vptr.nucleus.core.store.CatalogIndex.Stored;
 
 /**
  * What the page about the cache shows, formatted: {@code templates/cache.html} only places these values. An empty text
@@ -41,13 +39,14 @@ record CachePage(String stored, String quota, List<RepositoryRow> repositories, 
     static CachePage of(final NucleusConfig config, final Map<String, String> upstreams, final Catalog catalog)
             throws IOException {
         final var stored = catalog.stored();
-        final var holdings = catalog.holdings(upstreams).stream().collect(
-                Collectors.toMap(Holding::repository, Function.identity(), (first, _) -> first, LinkedHashMap::new));
+        final var holdings = new LinkedHashMap<String, Holding>();
+        catalog.holdings(upstreams).forEach(held -> holdings.put(held.repository(), held));
         final var repositories = config.repositories().stream()
                 .map(repository -> row(repository.name(), Optional.ofNullable(holdings.remove(repository.name()))))
                 .toList();
         // What is left is of repositories that the configuration does not name.
-        final var unconfigured = holdings.values().stream().map(CachePage::unconfigured).toList();
+        final var unconfigured =
+                holdings.values().stream().map(held -> row(held.repository(), Optional.of(held))).toList();
         final var feeds = new ArrayList<FeedRow>();
         final var withoutFeeds = new ArrayList<String>();
         for (final var repository : config.repositories()) {
@@ -76,13 +75,13 @@ record CachePage(String stored, String quota, List<RepositoryRow> repositories, 
 
     private static FeedRow row(final String repository, final Catalog.FeedRow row) {
         final var feed = row.feed();
-        return new FeedRow(repository, feed.name(), feed.newest().map(Copy::lastModified).orElse(NOT_STORED),
-                feed.newest().map(copy -> Display.time(copy.fetchedAt())).orElse(NOT_STORED),
-                feed.metaFetchedAt().map(Display::time).orElse(NOT_STORED), Display.denial(row.deniedBy()));
+        // The date follows the feed's name and a slash.
+        return new FeedRow(repository, feed.name(),
+                feed.newest().map(copy -> copy.path().substring(feed.name().length() + 1)).orElse(NOT_STORED),
+                fetched(feed.newest()), fetched(feed.storedMeta()), Display.denial(row.deniedBy()));
     }
 
-    private static RepositoryRow unconfigured(final Holding holding) {
-        return new RepositoryRow(holding.repository(), "", Long.toString(holding.entries()),
-                Display.amount(holding.bytes()), Display.time(holding.latestFetch()), GONE);
+    private static String fetched(final Optional<Stored> file) {
+        return file.map(stored -> Display.time(stored.fetchedAt())).orElse(NOT_STORED);
     }
 }

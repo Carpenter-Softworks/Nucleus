@@ -21,9 +21,9 @@ import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Store;
 import de.vptr.nucleus.core.store.Catalog;
 import de.vptr.nucleus.core.store.CatalogIndex.Children;
-import de.vptr.nucleus.core.store.CatalogIndex.Copy;
 import de.vptr.nucleus.core.store.CatalogIndex.Feed;
 import de.vptr.nucleus.core.store.CatalogIndex.Holding;
+import de.vptr.nucleus.core.store.CatalogIndex.Stored;
 import de.vptr.nucleus.core.store.DenyRules;
 
 class CachePageTest {
@@ -54,7 +54,8 @@ class CachePageTest {
                         new CachePage.RepositoryRow("moved", "", "3", "1 byte", TIME, "3: " + GONE),
                         new CachePage.RepositoryRow("images", "", "2", "7 bytes", TIME, "2: " + GONE)),
                 page.repositories());
-        assertEquals(List.of(new CachePage.RepositoryRow("gone", "", "4", "2.0 KiB", TIME, GONE)), page.unconfigured());
+        assertEquals(List.of(new CachePage.RepositoryRow("gone", "", "4", "2.0 KiB", TIME, "4: " + GONE)),
+                page.unconfigured());
         // No repository of NVD.
         assertEquals(List.of(), page.feeds());
         assertEquals(List.of(), page.withoutFeeds());
@@ -63,23 +64,26 @@ class CachePageTest {
 
     @Test
     void listsFeedsOfServedNvdRepositories() throws IOException {
-        final var copy = Optional.of(new Copy("2026-12-26T03:00:00Z", FETCHED, FixedIndex.sha256('a')));
-        final var meta = Optional.of(FETCHED);
+        final var date = "2026-12-26T03:00:00Z";
+        final var metaTime = "2026-12-27 04:27:07 UTC";
+        final var sha256 = FixedIndex.sha256('a');
         final var index = new FixedIndex(0, List.of(), NO_CHILDREN,
-                Map.of("nvd",
-                        List.of(new Feed("a.json.gz", "a.meta", copy, meta),
-                                new Feed("b.json.gz", "b.meta", Optional.empty(), meta),
-                                new Feed("c.json.gz", "c.meta", copy, Optional.empty()))));
+                Map.of("nvd", List.of(
+                        new Feed("a.json.gz", "a.meta", Optional.of(new Stored("a.json.gz/" + date, FETCHED, sha256)),
+                                Optional.of(new Stored("a.meta", FETCHED.plusSeconds(60), sha256))),
+                        new Feed("b.json.gz", "b.meta", Optional.empty(),
+                                Optional.of(new Stored("b.meta", FETCHED.plusSeconds(60), sha256))),
+                        new Feed("c.json.gz", "c.meta", Optional.of(new Stored("c.json.gz/" + date, FETCHED, sha256)),
+                                Optional.empty()))));
         final var config = config(repository("nvd", Format.NVD, Set.of(Repository.ANONYMOUS)),
                 repository("bare", Format.NVD, Set.of(Repository.ANONYMOUS)),
                 repository("unserved", Format.NVD, Set.of(Repository.ANONYMOUS)));
         final var page = CachePage.of(config, Map.of("nvd", "n", "bare", "b"),
                 new Catalog(index, new DenyRules(Set.of(), Map.of("nvd", Set.of("c.json.gz")))));
 
-        final var date = "2026-12-26T03:00:00Z";
         assertEquals(
-                List.of(new CachePage.FeedRow("nvd", "a.json.gz", date, TIME, TIME, ""),
-                        new CachePage.FeedRow("nvd", "b.json.gz", "not stored", "not stored", TIME, ""),
+                List.of(new CachePage.FeedRow("nvd", "a.json.gz", date, TIME, metaTime, ""),
+                        new CachePage.FeedRow("nvd", "b.json.gz", "not stored", "not stored", metaTime, ""),
                         new CachePage.FeedRow("nvd", "c.json.gz", date, TIME, "not stored", "denied by c.json.gz")),
                 page.feeds());
         assertEquals(List.of("bare"), page.withoutFeeds());

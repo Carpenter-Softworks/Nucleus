@@ -79,9 +79,6 @@ class StoreProducerTest {
     @Inject
     CatalogIndex catalogIndex;
 
-    @Inject
-    Catalog catalog;
-
     @TempDir
     private Path root;
 
@@ -154,12 +151,6 @@ class StoreProducerTest {
                 this.producer.catalog(this.catalogIndex, this.producer.denyRules(this.config(this.root, MIB)));
         final var rows = catalog.children("limited", "https://upstream.example", "", Optional.empty(), 1).rows();
         assertEquals(List.of(Optional.of("denied")), rows.stream().map(Catalog.Row::deniedBy).toList());
-    }
-
-    /** The application's own, which the pages of the web UI are to use. */
-    @Test
-    void catalogCanBeInjected() throws IOException {
-        assertEquals(0, this.catalog.stored());
     }
 
     @Test

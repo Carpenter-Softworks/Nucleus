@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What the web UI reads of the index: the methods of {@link CatalogIndex}, with what a deny rule covers marked (ADR-24,
@@ -46,8 +47,7 @@ public final class Catalog {
     /**
      * As {@link CatalogIndex#newestFeeds}, with each feed marked that a rule covers: the first of a path rule of the
      * repository that covers the newest copy's path, or the feed's name if no copy is stored; a path rule that covers
-     * the {@code .meta}; and a rule that names the newest copy's digest. The digest of the {@code .meta} is not looked
-     * at here: {@link #children} marks that.
+     * the {@code .meta}; and a rule that names the digest of the newest copy or of the stored {@code .meta}.
      */
     public List<FeedRow> newestFeeds(final String repository, final String upstream) throws IOException {
         return this.index.newestFeeds(repository, upstream).stream()
@@ -62,9 +62,10 @@ public final class Catalog {
     }
 
     private Optional<String> deniedBy(final String repository, final CatalogIndex.Feed feed) {
-        final var path = feed.newest().map(copy -> feed.name() + "/" + copy.lastModified()).orElse(feed.name());
+        final var path = feed.newest().map(CatalogIndex.Stored::path).orElse(feed.name());
         return this.rules.ruleFor(repository, path).or(() -> this.rules.ruleFor(repository, feed.meta()))
-                .or(() -> feed.newest().flatMap(copy -> this.rules.ruleFor(Set.of(copy.sha256()))));
+                .or(() -> Stream.of(feed.newest(), feed.storedMeta()).flatMap(Optional::stream)
+                        .flatMap(stored -> this.rules.ruleFor(Set.of(stored.sha256())).stream()).findFirst());
     }
 
     /**
