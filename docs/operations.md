@@ -120,8 +120,11 @@ you change the configuration.
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
   something on the way to it, sent with a 200. The line names that mirror's
-  host. Clients get a 502 and keep their own copy. Fetch the file from the
-  mirror yourself to see it. No setting raises a limit.
+  host. For npm it is the document of a package or of a version that is no
+  well-formed JSON, is not valid UTF-8 or exceeds a limit. That line names only
+  the first mirror, as part of the resource. Clients get a 502 and keep their
+  own copy. Fetch the file from the mirror yourself to see it. No setting raises
+  a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -782,7 +785,9 @@ files are still served.
   document, it links a version that nucleus does not serve (see
   [npm and pnpm](#npm-and-pnpm)), or it is
   [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
-  sends it or with the links of nucleus. The log line says which.
+  sends it or with the links of nucleus. The log line says which. For one that
+  names a `RefusedDocumentException`, see
+  [Security events](#security-events-from-fetching).
 - **A 405:** nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of

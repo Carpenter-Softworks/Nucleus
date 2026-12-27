@@ -19,8 +19,9 @@ import de.vptr.nucleus.core.parse.Parsers;
  *
  * <p>
  * The document is one JSON object. That it was, and that nothing followed it, is known only at the end of this stream:
- * use nothing from it before. Exceptions of the upstream's stream and of the parser leave as they are; the latter can
- * quote the document. No byte beyond the given limit leaves this stream, which fails instead.
+ * use nothing from it before. Exceptions of the upstream's stream leave as they are, and a document that the parser
+ * refuses ends in a {@code RefusedDocumentException}. No byte beyond the given limit leaves this stream, which fails
+ * instead.
  */
 final class RewrittenMetadata extends InputStream {
 

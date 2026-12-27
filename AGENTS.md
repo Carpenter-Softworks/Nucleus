@@ -178,10 +178,12 @@ writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
 byte for byte. Maven's metadata is read only to see that it is whole. Use
 nothing from a document or an archive until its end was reached without an
-exception. `Parsers.xml` returns only after the end of the document and refuses
-one only with a `RefusedDocumentException`, which names the reason and is logged
-as a security event. The exceptions of `Parsers.json` and of the JDK's ZIP
-reader can quote the document: never log their messages or pass them on.
+exception. `Parsers.xml` returns only after the end of the document. It and the
+parser of `Parsers.json` refuse a document only with a
+`RefusedDocumentException`, which names the reason and is logged as a security
+event. That parser passes an exception of the stream on as it is. The exceptions
+of the JDK's ZIP reader can quote the document: never log their messages or pass
+them on.
 
 A rewritten document is written with `Parsers.jsonWriter` while the fill reads
 it, without a declared length and without the upstream's digests, and it fails

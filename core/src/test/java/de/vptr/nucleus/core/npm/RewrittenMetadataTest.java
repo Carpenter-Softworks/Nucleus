@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 class RewrittenMetadataTest {
 
@@ -91,7 +92,8 @@ class RewrittenMetadataTest {
     @ValueSource(strings = { "{", "{\"a\":1", "{\"a\":\"b", "{\"versions\":{\"1\":{\"dist\":{\"tarball\":",
             "{\"versions\":{\"1\":{\"dist\":{\"tarball\":{\"a\":", "{} x" })
     void failsOnTruncatedDocument(final String document) {
-        assertThrows(IOException.class, () -> rewritten(document));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> rewritten(document));
+        assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
     @Test
@@ -178,7 +180,7 @@ class RewrittenMetadataTest {
      */
     @Test
     void refusesUnpairedSurrogateInName() {
-        assertThrows(IOException.class, () -> rewritten("{\"\\ud800\":1}"));
+        assertThrows(RefusedDocumentException.class, () -> rewritten("{\"\\ud800\":1}"));
     }
 
     @Test

@@ -7,6 +7,7 @@ import static de.vptr.nucleus.app.RepositoryUpstream.document;
 import static de.vptr.nucleus.app.RepositoryUpstream.link;
 import static de.vptr.nucleus.app.RepositoryUpstream.packageName;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
@@ -206,6 +207,18 @@ class NpmEndpointTest extends RepositoryTests {
         final var name = packageName();
         this.upstream.publish("/npm/" + name, "<html></html>".getBytes(StandardCharsets.US_ASCII), FULL);
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
+        assertEquals(List.of(), this.cached());
+    }
+
+    /** The version's name is beyond what a parser reads, and nothing of the document is stored or served. */
+    @Test
+    void refusesDocumentBeyondLimit() throws IOException, SQLException {
+        final var name = packageName();
+        final var document = "{\"" + "a".repeat(10_001) + "\":0}";
+        this.upstream.publish("/npm/" + name, document.getBytes(StandardCharsets.US_ASCII), FULL);
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/npm/" + name);
+        final var line = this.awaitLine("WARN Security event, no content");
+        assertTrue(line.contains("RefusedDocumentException: A name longer than the 10000 characters allowed"), line);
         assertEquals(List.of(), this.cached());
     }
 

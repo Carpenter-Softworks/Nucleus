@@ -594,8 +594,10 @@ class NpmRepositoryTest {
      */
     @ParameterizedTest
     @CsvSource({ "document, /pkg, gzip, Content-Encoding", "version, /pkg/1.0.0, gzip, status 404",
-            "version, /pkg/1.0.0, identity, JsonParseException", "listing, /pkg, gzip, Content-Encoding",
-            "listing, /pkg, identity, JsonParseException", "tarball, /files/pkg-1.0.0.tgz, gzip, Content-Encoding" })
+            "version, /pkg/1.0.0, identity, RefusedDocumentException: JSON that is not well-formed",
+            "listing, /pkg, gzip, Content-Encoding",
+            "listing, /pkg, identity, RefusedDocumentException: JSON that is not well-formed",
+            "tarball, /files/pkg-1.0.0.tgz, gzip, Content-Encoding" })
     void closesTheAnswerThatItRefuses(final String kind, final String trickled, final String encoding,
             final String reason) throws Exception {
         final var gone = new CountDownLatch(1);
@@ -620,8 +622,6 @@ class NpmRepositoryTest {
             final var refusal = assertThrows(IOException.class,
                     () -> repository.source("document".equals(kind) ? FULL : TARBALL).fetch());
 
-            // Of what is no JSON only the parser's exception is pinned, by its class: its message can quote the
-            // document.
             assertTrue(refusal.toString().contains(reason), refusal.getClass().getName());
 
             assertTrue(gone.await(10, TimeUnit.SECONDS), "the connection is still open");

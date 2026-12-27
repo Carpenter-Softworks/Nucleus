@@ -1466,6 +1466,10 @@ Rejected:
   still come later.
 - **A limit that each caller passes.** An adapter could forget it or choose it
   too high.
+- **Converting Jackson's exceptions in each caller.** An adapter could forget
+  it.
+- **Converting them in the fill.** What the `parse` package promises would
+  depend on `fill`, and an adapter could not catch the refusal itself.
 - **SAX or DOM.** SAX calls back instead of being read from, and DOM holds the
   whole document in memory.
 - **Skipping a DOCTYPE** instead of refusing it. None of the documents found has
@@ -1495,9 +1499,14 @@ Its text names the reason, a limit where one was passed, and never quotes the
 document. For limits that the JDK's XML reader checks, only the code in its
 message is read, since the text around it quotes the document and is in the
 language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. Jackson's own
-limits get their names with the first adapter that reads JSON
-([#16](https://github.com/Carpenter-Softworks/Nucleus/issues/16)). For bytes
+libraries, a `ZipException` of the JDK's ZIP reader included. For JSON the
+parser of `Parsers.json` converts: a passed limit of Jackson's, which is named,
+JSON that is not well-formed and bytes that are not valid UTF-8 leave it as a
+`RefusedDocumentException`, and an exception of the stream leaves it as it is.
+Only the name of Jackson's limit is read from its message, at its own place. A
+method that a later Jackson adds passes its exceptions on unconverted, and the
+log still withholds their messages; a test compares the two classes and fails
+for it. For bytes
 that are invalid in a document's encoding the JDK also writes a line to stderr,
 which an `XMLReporter` does not stop; it names the byte and quotes no text. An
 upstream can cause one with each `maven-metadata.xml` that is fetched.
@@ -1768,8 +1777,11 @@ versions are still served. None of 34,895 versions in 66 documents was outside
 it, and none of the 472 packages whose documents the run by hand fetched was
 refused. A name in a document that holds half of a surrogate pair fails the
 document too, since the JSON library refuses it (jackson-core 2.21.10). A
-refused document is not marked as a security event yet
-([#14](https://github.com/Carpenter-Softworks/Nucleus/issues/14)).
+document that the `parse` package refuses is logged as a security event that
+names the reason
+([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+One that is JSON but no single object, or that links a version outside the
+grammar, is an ordinary failure.
 
 The rewrite keeps a client at nucleus only while the upstream means well. A
 package can name a dependency by a URL or a git repository, which a client
