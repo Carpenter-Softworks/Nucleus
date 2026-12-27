@@ -71,30 +71,31 @@ class UiStatusTest extends LinkRequests {
                 asked.await();
                 final var running = this.page();
                 assertTrue(running.contains("<p>Downloads from upstreams: 1 running, at most 32 at once</p>"), running);
-                assertEquals(
-                        List.of(List.of("Repository", "Format", "Address", "Readers", "Quota", "Fresh for",
+                assertEquals(List.of(
+                        List.of("Repository", "Format", "Address", "Readers", "Quota", "Fresh for",
                                 "Stale for at most"),
-                                List.of("releases", "maven", "https://npm.example.org/maven/", "anonymous", "17 MiB",
-                                        "10 minutes", "7 days"),
-                                List.of("restricted", "maven", "https://npm.example.org/restricted/", "needs a token",
-                                        "none of its own", "10 minutes", "7 days"),
-                                List.of("nvd", "nvd", "https://npm.example.org/nvd/", "anonymous", "17 MiB",
-                                        "10 minutes", "7 days"),
-                                List.of("npm", "npm", "https://npm.example.org/npm/", "anonymous", "17 MiB",
-                                        "10 minutes", "7 days"),
-                                List.of("p2", "p2", "https://npm.example.org/p2/", "anonymous", "17 MiB", "10 minutes",
-                                        "7 days"),
-                                List.of("p2-restricted", "p2", "https://npm.example.org/p2-restricted/",
-                                        "needs a token", "none of its own", "10 minutes", "7 days"),
-                                List.of("pypi", "pypi, not served yet", "https://npm.example.org/pypi/", "anonymous",
-                                        "none of its own", "10 minutes", "7 days"),
-                                List.of("Repository", "Mirror", "Last answer", "Last failure"),
-                                List.of("releases", host + " (1 of 2)", NOTHING, ""),
-                                List.of("releases", host + " (2 of 2)", NOTHING, ""),
-                                List.of("restricted", host, NOTHING, ""), List.of("nvd", host, NOTHING, ""),
-                                List.of("npm", host, NOTHING, ""), List.of("p2", host, NOTHING, ""),
-                                List.of("p2-restricted", host, NOTHING, "")),
-                        HtmlTables.rows(running));
+                        List.of("releases", "maven", "https://npm.example.org/maven/", "anonymous", "17 MiB",
+                                "10 minutes", "7 days"),
+                        List.of("restricted", "maven", "https://npm.example.org/restricted/", "needs a token",
+                                "none of its own", "10 minutes", "7 days"),
+                        List.of("nvd", "nvd", "https://npm.example.org/nvd/", "anonymous", "17 MiB", "10 minutes",
+                                "7 days"),
+                        List.of("npm", "npm", "https://npm.example.org/npm/", "anonymous", "17 MiB", "10 minutes",
+                                "7 days"),
+                        List.of("p2", "p2", "https://npm.example.org/p2/", "anonymous", "17 MiB", "10 minutes",
+                                "7 days"),
+                        List.of("p2-restricted", "p2", "https://npm.example.org/p2-restricted/", "needs a token",
+                                "none of its own", "10 minutes", "7 days"),
+                        List.of("pypi", "pypi", "https://npm.example.org/pypi/", "anonymous", "none of its own",
+                                "10 minutes", "7 days"),
+                        List.of("oci", "oci, not served yet", "https://npm.example.org/oci/", "anonymous",
+                                "none of its own", "10 minutes", "7 days"),
+                        List.of("Repository", "Mirror", "Last answer", "Last failure"),
+                        List.of("releases", host + " (1 of 2)", NOTHING, ""),
+                        List.of("releases", host + " (2 of 2)", NOTHING, ""), List.of("restricted", host, NOTHING, ""),
+                        List.of("nvd", host, NOTHING, ""), List.of("npm", host, NOTHING, ""),
+                        List.of("p2", host, NOTHING, ""), List.of("p2-restricted", host, NOTHING, ""),
+                        List.of("pypi", host, NOTHING, "")), HtmlTables.rows(running));
             } finally {
                 release.countDown();
             }
@@ -112,8 +113,8 @@ class UiStatusTest extends LinkRequests {
                         List.of("releases", host + " (2 of 2)", "last answered at T", ""),
                         List.of("restricted", host, NOTHING, ""), List.of("nvd", host, NOTHING, ""),
                         List.of("npm", host, "last answered at T", ""), List.of("p2", host, NOTHING, ""),
-                        List.of("p2-restricted", host, NOTHING, "")),
-                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(9, 16));
+                        List.of("p2-restricted", host, NOTHING, ""), List.of("pypi", host, NOTHING, "")),
+                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(10, 18));
         final var times = TIME.matcher(page).results().map(UiStatusTest::instant).toList();
         assertEquals(3, times.size());
         for (final var time : times) {

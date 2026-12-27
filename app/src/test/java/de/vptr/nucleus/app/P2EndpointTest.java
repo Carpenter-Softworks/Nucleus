@@ -1,9 +1,9 @@
 package de.vptr.nucleus.app;
 
-import static de.vptr.nucleus.app.RepositoryUpstream.artifacts;
-import static de.vptr.nucleus.app.RepositoryUpstream.bundle;
-import static de.vptr.nucleus.app.RepositoryUpstream.listed;
-import static de.vptr.nucleus.app.RepositoryUpstream.unpacked;
+import static de.vptr.nucleus.app.P2Documents.artifacts;
+import static de.vptr.nucleus.app.P2Documents.bundle;
+import static de.vptr.nucleus.app.P2Documents.listed;
+import static de.vptr.nucleus.app.P2Documents.unpacked;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;

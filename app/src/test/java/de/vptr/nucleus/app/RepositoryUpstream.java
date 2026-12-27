@@ -1,6 +1,5 @@
 package de.vptr.nucleus.app;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -23,7 +22,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,9 +33,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -48,7 +44,6 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 
 import de.vptr.nucleus.core.digest.Digest;
-import de.vptr.nucleus.core.p2.P2File;
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /**
@@ -58,9 +53,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
  * {@code /p2/}, a denied version of a plugin and a denied directory, the p2 repository {@code p2-restricted} with the
- * mirror {@code /p2-restricted/}, which needs a token, and the repository {@code pypi} of a format that is not served
- * yet. All are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}. A path without an
- * answer gets a 404. All files are in a temporary directory.
+ * mirror {@code /p2-restricted/}, which needs a token, the PyPI repository {@code pypi} with the mirror {@code /pypi/},
+ * whose files are below {@code /files/}, a denied project and a denied file, and the repository {@code oci} of a format
+ * that is not served yet. All are below paths of {@code npm.example.org}, and the web UI is at {@code ui.example.org}.
+ * A path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -69,6 +65,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     static final String NPM = "https://npm.example.org/npm/";
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
+    /** The {@code publicUrl} of {@code pypi}. */
+    static final String PYPI = "https://npm.example.org/pypi/";
+    static final String JSON_PAGE = "application/vnd.pypi.simple.v1+json";
 
     /** A request that the server got. */
     record Seen(String path, Headers headers) {
@@ -104,7 +103,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
     }
 
-    /** An npm package of its own. */
+    /** A package of its own. */
     static String packageName() {
         return "p" + UUID.randomUUID().toString().replace("-", "");
     }
@@ -124,6 +123,23 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                 .collect(Collectors.joining(","));
         return "{\"name\":\"%s\",\"type\":\"%s\",\"versions\":{%s}}".formatted(name, type, listed)
                 .getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * What a PyPI page says of a file with this content, linked below this URL, with the SHA-256 of its metadata if it
+     * has any. It is as compact as nucleus writes it.
+     */
+    static String entry(final String files, final String filename, final byte[] content,
+            final Optional<byte[]> metadata) {
+        return "{\"filename\":\"%s\",\"hashes\":{\"sha256\":\"%s\"},\"url\":\"%s%s\",\"core-metadata\":%s}".formatted(
+                filename, Digest.sha256Of(content).hex(), files, filename,
+                metadata.map(bytes -> "{\"sha256\":\"" + Digest.sha256Of(bytes).hex() + "\"}").orElse("false"));
+    }
+
+    /** The JSON page of a project with these entries. */
+    static byte[] page(final String project, final String... entries) {
+        return "{\"meta\":{\"api-version\":\"1.1\"},\"name\":\"%s\",\"files\":[%s]}"
+                .formatted(project, String.join(",", entries)).getBytes(StandardCharsets.US_ASCII);
     }
 
     static String sha1(final byte[] content) {
@@ -246,31 +262,6 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         .formatted(version, link, sha1(content)).getBytes(StandardCharsets.US_ASCII));
     }
 
-    /** The id of a plugin, a feature or a binary of its own. */
-    static String bundle() {
-        return "b" + UUID.randomUUID().toString().replace("-", "");
-    }
-
-    /** A JAR with this one entry, as p2 packs a document. */
-    static byte[] jar(final String entry, final String document) {
-        final var packed = new ByteArrayOutputStream();
-        try (var zip = new ZipOutputStream(packed)) {
-            zip.putNextEntry(new ZipEntry(entry));
-            zip.write(document.getBytes(StandardCharsets.UTF_8));
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return packed.toByteArray();
-    }
-
-    /** The content of the first entry of a JAR that a response holds, one character for each byte. */
-    static String unpacked(final String jar) throws IOException {
-        try (var zip = new ZipInputStream(new ByteArrayInputStream(jar.getBytes(StandardCharsets.ISO_8859_1)))) {
-            Objects.requireNonNull(zip.getNextEntry());
-            return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
-
     /**
      * Puts the document of this name, such as {@code content}, on a p2 mirror, packed as a JAR or as plain XML.
      *
@@ -279,28 +270,11 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
      */
     void publishDocument(final String directory, final String name, final boolean packed, final String document) {
         if (packed) {
-            this.publish("/" + directory + name + ".jar", jar(name + ".xml", document), "application/java-archive");
+            this.publish("/" + directory + name + ".jar", P2Documents.jar(name + ".xml", document),
+                    "application/java-archive");
         } else {
             this.publish("/" + directory + name + ".xml", document.getBytes(StandardCharsets.UTF_8), "text/xml");
         }
-    }
-
-    /**
-     * What an artifacts document says of a file such as {@code plugins/a_1.0.0.jar}: the SHA-256 of this content, or no
-     * checksum where there is none.
-     */
-    static String listed(final String file, final byte... content) {
-        final var artifact = (P2File.Artifact) P2File.of(file).orElseThrow();
-        final var checksum = content.length == 0 ? ""
-                : "<property name='download.checksum.sha-256' value='" + Digest.sha256Of(content).hex() + "'/>";
-        return "<artifact classifier='%s' id='%s' version='%s'><properties>%s</properties></artifact>"
-                .formatted(artifact.classifier(), artifact.id(), artifact.version(), checksum);
-    }
-
-    /** An artifacts document with these entries. */
-    static String artifacts(final String... listed) {
-        return "<?xml version='1.0' encoding='UTF-8'?><repository><artifacts>" + String.join("", listed)
-                + "</artifacts></repository>";
     }
 
     /**
@@ -311,7 +285,27 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
      */
     void publishBundle(final String directory, final String file, final byte[] content) {
         this.publish("/" + directory + file, content);
-        this.publishDocument(directory, "artifacts", true, artifacts(listed(file, content)));
+        this.publishDocument(directory, "artifacts", true, P2Documents.artifacts(P2Documents.listed(file, content)));
+    }
+
+    /** The URL below which the pages of the mirror of {@code pypi} link their files. */
+    String pypiFiles() {
+        return "https://localhost:%d/files/".formatted(this.server.getAddress().getPort());
+    }
+
+    /**
+     * Puts the page of a project on the mirror of {@code pypi}, which lists this one file with its metadata, and both
+     * files where the page links them.
+     */
+    void publishProject(final String project, final String filename, final byte[] content, final byte[] metadata) {
+        this.publishPage(project, entry(this.pypiFiles(), filename, content, Optional.of(metadata)));
+        this.publish("/files/" + filename, content, "application/x-wheel");
+        this.publish("/files/" + filename + ".metadata", metadata, "text/x-metadata");
+    }
+
+    /** Puts the page of a project with these entries on the mirror of {@code pypi}. */
+    void publishPage(final String project, final String... entries) {
+        this.publish("/pypi/" + project + "/", page(project, entries), JSON_PAGE);
     }
 
     /** The content packed as NVD packs a feed. */
@@ -492,6 +486,12 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             format: pypi
                             publicUrl: https://npm.example.org/pypi/
                             access: [anonymous]
+                            deniedPaths: [denied-project, one-file/one_file-1.0+local-py3-none-any.whl]
+                            upstreams:
+                        %s  oci:
+                            format: oci
+                            publicUrl: https://npm.example.org/oci/
+                            access: [anonymous]
                             upstreams:
                         %sstore:
                           directory: '%s'
@@ -503,7 +503,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
                         upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
-                        this.store(), hash(this.proof), token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("oci"), this.store(), hash(this.proof),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

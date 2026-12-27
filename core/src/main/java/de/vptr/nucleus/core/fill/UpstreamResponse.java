@@ -71,16 +71,25 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
      */
     public static void requireContent(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
         final var status = answer.status();
-        final var failure = mirror.host() + ": status " + status;
         if (status == 404 || status == 410) {
-            throw mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
+            throw notFound(mirror, "status " + status);
         }
+        final var failure = mirror.host() + ": status " + status;
         if (status != 200) {
             throw new IOException(failure);
         }
         if (answer.compressed()) {
             throw new IOException(failure + " with a Content-Encoding, although none was asked for");
         }
+    }
+
+    /**
+     * That the mirror does not have what was asked for, which counts for more from the first mirror than from a later
+     * one. The message names the mirror's host before {@code what}.
+     */
+    public static FillException notFound(final Mirrors.Mirror mirror, final String what) {
+        final var failure = mirror.host() + ": " + what;
+        return mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
     }
 
     /** Closes the body. */

@@ -1,6 +1,6 @@
 package de.vptr.nucleus.app;
 
-import static de.vptr.nucleus.app.RepositoryUpstream.unpacked;
+import static de.vptr.nucleus.app.P2Documents.unpacked;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

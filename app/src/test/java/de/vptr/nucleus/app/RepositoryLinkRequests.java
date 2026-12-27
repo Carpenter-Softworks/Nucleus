@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import de.vptr.nucleus.app.store.IndexTables;
 import io.agroal.api.AgroalDataSource;
 
-/** {@link LinkRequests} to the repositories of {@link RepositoryUpstream}, each with a clean start. */
+/** As {@link LinkRequests}, for the repositories of {@link RepositoryUpstream}, with a clean start. */
 abstract class RepositoryLinkRequests extends LinkRequests {
 
     @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
