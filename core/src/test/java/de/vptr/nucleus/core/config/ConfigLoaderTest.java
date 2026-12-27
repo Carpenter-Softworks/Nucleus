@@ -827,6 +827,10 @@ class ConfigLoaderTest {
                 config.repositories().stream().map(repository -> String.join(" ", repository.access())).toList());
         assertEquals(new Freshness(Duration.ofMinutes(10), Duration.ofDays(7), false), maven.freshness());
         assertEquals(Set.of("org/example/compromised-lib/1.4.2"), maven.deniedPaths());
+        assertEquals(new Freshness(Duration.ofHours(1), Duration.ofDays(7), false),
+                config.repositories().get(4).freshness());
+        assertEquals(Set.of("example-org/compromised-image", "example-org/example-image/manifests/1.4.2"),
+                config.repositories().get(6).deniedPaths());
         assertEquals(Set.of(
                 new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
                 config.deniedDigests());

@@ -2166,14 +2166,15 @@ condition would end it.
 A tag and the digest it stands for are two entries, so a client that asks for
 a tag and then for its digest makes nucleus fetch that manifest twice.
 
-Images of schema 1 are refused, and so is every image with a layer by URL,
-which some Windows base images are understood to have. A member named `urls`
-refuses a manifest wherever it is, also inside an annotation. The `mediaType` in
-a document is not compared with its content type. A manifest above 1 MiB is not
+Images of schema 1 are refused, and so is every image with a layer by URL, which
+some Windows base images are understood to have. A member named `urls` refuses a
+manifest wherever it is, also inside an annotation. The `mediaType` in a
+document is not compared with its content type. A manifest above 1 MiB is not
 served. A rule in `deniedPaths` for an image also covers the images whose names
 begin with it and a slash. The first-use history grows by a row for each name
-and digest. An upstream whose images lie below a path after its own `/v2/` is
-not reached, since the name follows the upstream's URL and `v2/` directly.
+and digest. The name follows the upstream's URL and `v2/` directly, so where a
+registry's images lie below a path after its own `/v2/`, clients write that path
+into the image name.
 
 A tag whose new manifest is refused gets a 502 while the old one is still
 stored, as for all content that can change

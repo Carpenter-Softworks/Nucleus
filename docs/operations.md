@@ -162,6 +162,14 @@ Clients then get a 403.
   lockfile shows, `lib/-/lib-1.4.2.tgz`, is accepted as a rule and covers
   nothing. The package's documents are stored as `lib/-/full` and
   `lib/-/abbreviated`; deny the package, not one of them.
+- **In an OCI repository, a path is an image, a tag or a digest:**
+  `library/alpine` (the image and every image below that name),
+  `library/alpine/manifests/3.19` (one tag),
+  `library/alpine/manifests/sha256:<hex>` and
+  `library/alpine/blobs/sha256:<hex>`. Leave out `v2` and the path of
+  `publicUrl`. The colon needs no quotes. To check a rule with `curl -I`, ask
+  for the URL with both, such as
+  `https://oci.example.org/v2/library/alpine/manifests/3.19`.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -237,8 +245,8 @@ A rule does not reach
 
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
-  mirror can go on to the registry itself once nucleus refuses: check their
-  configuration;
+  mirror can go on to the registry itself once nucleus refuses: see
+  [Keeping a denied image out](#keeping-a-denied-image-out);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
@@ -479,6 +487,88 @@ AND (path LIKE '%/-/full' OR path LIKE '%/-/abbreviated');
 
 Tarballs stay. Lockfiles that were written through the old `publicUrl` still
 name it.
+
+## Container images
+
+An image is named `<host of publicUrl>/<path of publicUrl><name at the
+registry>`: `oci.example.org/library/alpine:3` for the repository at the root of
+the host, `oci.example.org/ghcr.io/owner/image:1.0` for one under `ghcr.io/`.
+Write `library/` out: nucleus passes the name on as it comes, and Docker Hub
+does not know `alpine` alone.
+
+nucleus serves manifests, by tag and by digest, and blobs:
+
+- **No list of tags, no catalogue, no push and no referrers API**
+  ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)).
+  Signatures that are attached as the tag `sha256-<hex>` are served like any
+  tag.
+- **Some manifests are refused** with a 502, and the log line names the reason:
+  one that names external URLs for its content ("a manifest that names external
+  URLs"), one of the old schema 1 ("not the media type of a manifest"), one that
+  is not one JSON object ("not a manifest that is one JSON object"), and one
+  [above 1 MiB](#when-a-file-is-larger-than-allowed).
+
+**Only a registry that serves the image without a token works now.** On
+2026-12-27, `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did that for
+public images. Docker Hub, `ghcr.io` and `public.ecr.aws` asked for a token
+first, which nucleus does not fetch yet
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)), so every
+request to them ends in a 502 with "status 401" in the log. A login in
+`credentials` is sent as Basic only, and on that day `quay.io` answered a
+made-up one with a 401 also for an image that it serves without any.
+
+- **Download hosts.** On that day `mcr.microsoft.com` sent blobs to a host of
+  the region (`westeurope.data.mcr.microsoft.com`), and `registry.k8s.io` sent
+  manifests and blobs to other hosts. List them in `allowedHosts`; the log names
+  a host that was refused. The hosts of `quay.io` are known to nucleus.
+- **An upstream below a path.** nucleus asks for `<url>v2/<name>`, so `url`
+  cannot name a path that follows the registry's own `/v2/`, such as a project
+  in Harbor or the prefix of another nucleus. Clients write it as part of the
+  image name.
+- **A repository that needs a [token](#tokens-for-clients)** takes it as the
+  password of a login, with any user name. For now `/v2/` answers 200 to
+  everyone, and clients are understood to decide by it whether to send a login,
+  so some may not send one: not tried. Until that is settled, expect only an
+  `anonymous` repository to work.
+- **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
+  is over, 10 minutes by default, and an image by digest not while it is stored.
+  Docker Hub counts each such download of a manifest as a pull, also when
+  nothing changed, while a client's own check of a tag, a HEAD, is free there:
+  measured on 2026-12-27 for a client without a login, with a limit of 100 an
+  hour. So a tag in steady use costs six pulls an hour at the default, and one
+  at `ttl: 1 hour`, which the [example](nucleus.example.yaml) sets for Docker
+  Hub at the price of a tag that can be an hour old. A refresh that would cost
+  none is [#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79).
+- **Large layers need a large quota,** since
+  [one file may take a 17th of it](#when-a-file-is-larger-than-allowed): a layer
+  of 5 GiB needs a quota of 85 GiB or more.
+
+### Keeping a denied image out
+
+After a refusal, a client that is set up with nucleus as a mirror can go on to
+the registry itself. These set-ups are taken from the clients' own
+documentation. No client was run against nucleus yet.
+
+- **Every client: name images by nucleus's host,** as above. The client then has
+  nothing to go on to. Not tried.
+- **docker:**
+  [`registry-mirrors`](https://docs.docker.com/docker-hub/image-library/mirror/)
+  covers Docker Hub only, which nucleus cannot fetch from yet, and the page does
+  not say what follows a refusal. Do not rely on it to keep an image out. Not
+  tried.
+- **containerd:** make nucleus the `server` in
+  [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
+  not a `host`, after which the registry itself is used. For a repository under
+  a path, the page shows such a URL for a `host` only. Not tried.
+- **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
+  [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
+  such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do
+  not use `[[registry.mirror]]`, after which the registry itself is tried last.
+  Not tried.
+
+As a second line, let a firewall allow only nucleus to reach the registries and
+their download hosts. That also holds for a client that somebody set up
+differently.
 
 ## When an upstream fails
 
@@ -772,6 +862,11 @@ files are still served.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
+- **A 404 for a container image:** the body names the reason:
+  `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN`, or `NAME_UNKNOWN` for a path that nucleus
+  does not serve. A HEAD has no body.
+- **A 502 for a container image with "status 401" in the log:** the registry
+  wants a token: see [Container images](#container-images).
 - **A 502 for a `maven-metadata.xml` or one of its checksum files:** the log
   says why. See [Security events](#security-events-from-fetching) for a document
   that was refused or has no checksum, and
@@ -832,8 +927,9 @@ A refusal with "larger than allowed" has one of three causes:
   check that, and the line then names the artifact or the feed: some servers
   answer with a long web page where a file is missing. Ask the mirror for the
   path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or for the `.meta`.
-- **A `maven-metadata.xml`** has more than 1 MiB. No quota changes that either.
-  The largest one measured on Maven Central had 66 KB, for 1956 versions.
+- **A `maven-metadata.xml` or the manifest of a container image** has more than
+  1 MiB. No quota changes that either. The largest `maven-metadata.xml` measured
+  on Maven Central had 66 KB, for 1956 versions.
 
 ## One nucleus per store
 

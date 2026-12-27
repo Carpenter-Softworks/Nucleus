@@ -183,6 +183,9 @@ repositories:
 
   # One OCI host, one repository per upstream. Docker Hub sits at the root; the
   # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
+  # On Docker Hub, write library/ out: oci.example.org/library/alpine:3.
+  # dockerhub and ghcr wait for the token flow: their registries ask for a token,
+  # which nucleus does not fetch yet. See "Container images" in operations.md.
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/
@@ -194,6 +197,9 @@ repositories:
           # Or {file: /run/secrets/dockerhub}, an absolute path. Never the
           # secret itself.
           password: {env: DOCKERHUB_TOKEN}
+    # Docker Hub counts each refresh of a tag as a pull. The price of asking only
+    # hourly: a tag can be up to an hour old.
+    ttl: 1 hour
   ghcr:
     format: oci
     publicUrl: https://oci.example.org/ghcr.io/
@@ -206,6 +212,11 @@ repositories:
     access: [anonymous]
     upstreams:
       - url: https://quay.io/
+    # Paths begin with the name at the registry, without v2 and without the path
+    # of publicUrl: here an image with all of its tags, and one tag of another.
+    deniedPaths:
+      - example-org/compromised-image
+      - example-org/example-image/manifests/1.4.2
   k8s:
     format: oci
     publicUrl: https://oci.example.org/registry.k8s.io/
