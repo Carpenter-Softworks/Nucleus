@@ -82,13 +82,18 @@ class UiStatusTest extends LinkRequests {
                                         "10 minutes", "7 days"),
                                 List.of("npm", "npm", "https://npm.example.org/npm/", "anonymous", "17 MiB",
                                         "10 minutes", "7 days"),
+                                List.of("p2", "p2", "https://npm.example.org/p2/", "anonymous", "17 MiB", "10 minutes",
+                                        "7 days"),
+                                List.of("p2-restricted", "p2", "https://npm.example.org/p2-restricted/",
+                                        "needs a token", "none of its own", "10 minutes", "7 days"),
                                 List.of("pypi", "pypi, not served yet", "https://npm.example.org/pypi/", "anonymous",
                                         "none of its own", "10 minutes", "7 days"),
                                 List.of("Repository", "Mirror", "Last answer", "Last failure"),
                                 List.of("releases", host + " (1 of 2)", NOTHING, ""),
                                 List.of("releases", host + " (2 of 2)", NOTHING, ""),
                                 List.of("restricted", host, NOTHING, ""), List.of("nvd", host, NOTHING, ""),
-                                List.of("npm", host, NOTHING, "")),
+                                List.of("npm", host, NOTHING, ""), List.of("p2", host, NOTHING, ""),
+                                List.of("p2-restricted", host, NOTHING, "")),
                         HtmlTables.rows(running));
             } finally {
                 release.countDown();
@@ -106,8 +111,9 @@ class UiStatusTest extends LinkRequests {
                 List.of(List.of("releases", host + " (1 of 2)", "", "last failed at T: " + host + ": status 503"),
                         List.of("releases", host + " (2 of 2)", "last answered at T", ""),
                         List.of("restricted", host, NOTHING, ""), List.of("nvd", host, NOTHING, ""),
-                        List.of("npm", host, "last answered at T", "")),
-                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(7, 12));
+                        List.of("npm", host, "last answered at T", ""), List.of("p2", host, NOTHING, ""),
+                        List.of("p2-restricted", host, NOTHING, "")),
+                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(9, 16));
         final var times = TIME.matcher(page).results().map(UiStatusTest::instant).toList();
         assertEquals(3, times.size());
         for (final var time : times) {
