@@ -2151,16 +2151,17 @@ Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
 index keeps it: pypi.org on another host, `files.pythonhosted.org`. Measured on
 2026-12-27 on pypi.org: of 448,083 files in 1,999 projects, the 500 most
-downloaded and 1,500 drawn at random, every one had a SHA-256 and every link was
-absolute; in a first sample of 60,447 files no file had another digest, and all
-45,341 wheels named the SHA-256 of their metadata file. The largest page found,
-of sqlalchemy, had 4.7 MB as JSON and 3.9 MB as HTML. pip 25.1.1 names JSON
-first in its `Accept` and takes HTML too. Where a page names a metadata file it
-asks for that before the wheel, and the install fails when the file is not
-served or does not match its digest. uv 0.14.0 does the same. PEP 833 froze the
-HTML page at version 1.4 on 2026-05-20. devpi sends JSON with relative links;
-pypiserver and Gitea send HTML alone. This is the second adapter with two
-representations of one resource
+downloaded and others drawn at random, every one had a SHA-256 and every link
+was absolute; in a first sample of 60,447 files no file had another digest, and
+all 45,341 wheels named the SHA-256 of their metadata file. Of the 2,904 pages
+that answered among the 3,000 most downloaded projects, the largest, of
+`ddtrace`, had 31.3 MB as JSON, the next, of `pydantic-core`, 9.9 MB, and 150
+had more than 1 MiB. pip 25.1.1 names JSON first in its `Accept` and takes HTML
+too. Where a page names a metadata file it asks for that before the wheel, and
+the install fails when the file is not served or does not match its digest. uv
+0.14.0 does the same. PEP 833 froze the HTML page at version 1.4 on 2026-05-20.
+devpi sends JSON with relative links; pypiserver and Gitea send HTML alone. This
+is the second adapter with two representations of one resource
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)),
 and the first that writes one of them itself
 ([#15](https://github.com/Carpenter-Softworks/Nucleus/issues/15)).
@@ -2198,8 +2199,8 @@ Decision:
   will check for the metadata file, or `false`. `dist-info-metadata` and
   `data-dist-info-metadata` are left out. Everything else passes as it is.
 - **The HTML page is written by nucleus** from the same JSON, in memory, at most
-  16 MiB, always as version 1.4, with both `data-core-metadata` and
-  `data-dist-info-metadata`.
+  16 MiB and 65,536 characters for one text of the index, always as version 1.4,
+  with both `data-core-metadata` and `data-dist-info-metadata`.
 - **A file that nucleus cannot name is left out of both pages.** An entry whose
   `filename` is missing, is no string or is outside the grammar is not written,
   and no fill finds it; the rest of the page is served. The rewrite holds one
@@ -2211,12 +2212,13 @@ Decision:
   resolves against the URL that answered the page, and fetches the link from the
   same mirror, with the upstream's login only under the rules of ADR-30. The
   file must reach `CORRUPTION_CHECKED`: with `md5` alone it is served, without a
-  digest that nucleus knows the store refuses it, with a 502 and a security
-  event. The page still lists such a file.
+  digest that nucleus knows, or with a malformed one, it is refused before the
+  download, with a 502 and a security event. The page still lists such a file.
 - **A metadata file** is cached under `<project>/<filename>/metadata`, so that a
   deny rule for the file covers it, with its own first use and the digests that
-  the page names for it. A page of nucleus names one only with a digest that
-  nucleus knows; a request for another gets a 404.
+  the page names for it in `core-metadata`, or in `dist-info-metadata` where the
+  entry has no `core-metadata`. A page of nucleus names one only with a digest
+  that nucleus knows; a request for another gets a 404.
 
 Rejected:
 
@@ -2236,6 +2238,14 @@ Rejected:
   measured on pypi.org has one.
 - **`dist-info-metadata` in JSON too.** PEP 714 advises a server against the old
   name in JSON.
+- **A higher limit for the HTML page,** or writing it while the JSON is read.
+  The first multiplies the memory of up to 32 fills. For the second,
+  `project-status` comes after `files` and belongs in the head, and the last of
+  two `files` counts. One project of 2,904 is above the limit, and only for
+  clients that take no JSON.
+- **Remembering the entries of a page** for the next file. It needs a bound in
+  bytes, a lifetime, and the mirror and login rule that they came with, and
+  nobody measured what it saves.
 - **The upstream's path inside nucleus's link.** The client would choose what is
   fetched and under which project, so a denied file could be reached under
   another name, and its digest would have to come from the request.
@@ -2262,38 +2272,47 @@ Rejected:
 - **A comma in the grammar.** Some name is outside every grammar, so the rule
   for it is needed either way.
 
-Consequences: an index that sends HTML alone cannot be an upstream. Among those
-read are pypiserver, Gitea and PyTorch's index; Artifactory sends JSON only
-where that is switched on. Nor can uv's proxy index be served: it asks for
-PyPI's own path of a file, which names no project to deny by and no digest to
-check. An upstream that sends JSON as `application/json` is refused.
+Consequences: an index that sends HTML alone cannot be an upstream. Such are
+pypiserver and Gitea, read in their source, and PyTorch's index, which answered
+with HTML alone; Artifactory sends JSON only where that is switched on. Nor can
+uv's proxy index be served: it asks for PyPI's own path of a file, which names
+no project to deny by and no digest to check. An upstream that sends JSON as
+`application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
-with npm. A new file costs the mirror's page once more, and so does its metadata
-file; nothing checks the fill's time limit while that page is read
+with npm. Each new file costs the mirror's page once more, 31 MB for `ddtrace`,
+and so do its metadata file and a request for a file name that the page does not
+list ([#118](https://github.com/Carpenter-Softworks/Nucleus/issues/118)).
+Nothing checks the fill's time limit while that page is read
 ([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). A page is
 fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for
 each representation that clients ask for. While a refresh ends in a refused
 page, the stored one is not served
-([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). An HTML page
-takes several times its size in memory while it is built.
+([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). Such a page
+is downloaded again with every request. An HTML page takes up to three times its
+size in memory while it is built. That of `ddtrace` does not fit, so a client
+that takes only HTML gets a 502 for it
+([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)).
 
 A file whose name is outside the grammar is missing from the page without an
 error, and no line in the log says so. A client pinned to its version takes
 another file of it, if need be the source distribution, which it then builds, or
 finds no such version. An entry above 64 KiB refuses the JSON page alone; the
 largest measured had 961 bytes. As on pypi.org, the HTML page has neither `size`
-nor `upload-time`. Signatures are not served, though `gpg-sig` passes, and
+nor `upload-time`. Nor has it `alternate-locations` or `tracks` (PEP 708), which
+pass in JSON. Signatures are not served, though `gpg-sig` passes, and
 `provenance` still points at the upstream.
 
 A deny rule needs the project's normalised name, and a version has no path of
-its own: it takes a rule for each of its files. A rule with another spelling, or
-with a version in place of a file, would cover nothing, so nucleus does not
-start with it. After a change of `publicUrl`, stored pages keep the old links
-until their `ttl` is over, and for `maxStale` after that while the upstream is
-down. A lockfile that holds links names nucleus. A browser downloads the HTML
-page instead of showing it, for the headers against active content
+its own: it takes a rule for each of its files. A rule with another spelling of
+the project, or whose second part does not end as an archive or an installer
+does, would cover nothing, so nucleus does not start with it. An index that has
+files with other endings needs a rule for the project or the digest. After a
+change of `publicUrl`, stored pages keep the old links until their `ttl` is
+over, and for `maxStale` after that while the upstream is down. A lockfile that
+holds links names nucleus. A browser downloads the HTML page instead of showing
+it, for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
 **Premise:** pip and uv ask for a file under the link in the page and for its

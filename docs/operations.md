@@ -64,7 +64,9 @@ it, and so are the checksum files and signatures beside it, which belong to the
 old content. So is the metadata of a PyPI file. Its path is the file's with
 `/metadata`, and it has a first use of its own: if it changed too, it is refused
 like this, and you accept it the same way. For a wheel, its digest is that of
-the `METADATA` file in the publisher's wheel.
+the `METADATA` file in the publisher's wheel. The project's page that nucleus
+stored can name the old digest until its `ttl` is over, and clients refuse the
+file until then.
 
 Do not delete the row in `first_use`: that trusts whatever arrives next.
 
@@ -104,13 +106,14 @@ you change the configuration.
   files from the publisher's own server. An npm registry and a PyPI index have
   no such files: the digest is in the package's document, under `dist` of the
   version, or on the project's page, under `hashes` of the file and, for its
-  metadata, under `core-metadata`. If one of them does not match there either,
-  the published checksum is wrong, and no setting admits the file. Otherwise the
-  copy of a mirror is damaged or replaced: tell its operator. The line names the
-  first mirror, also where one of the others sent the file; only for an NVD feed
-  does the reason start with the mirror that sent it. For a `maven-metadata.xml`
-  it can also mean that the upstream was just replacing the file and its
-  checksum: a later request then works.
+  metadata, under `core-metadata`, or `dist-info-metadata` where that is
+  missing. If one of them does not match there either, the published checksum is
+  wrong, and no setting admits the file. Otherwise the copy of a mirror is
+  damaged or replaced: tell its operator. The line names the first mirror, also
+  where one of the others sent the file; only for an NVD feed does the reason
+  start with the mirror that sent it. For a `maven-metadata.xml` it can also
+  mean that the upstream was just replacing the file and its checksum: a later
+  request then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -120,11 +123,12 @@ you change the configuration.
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
   `.sha1` and `.md5` count. For npm it means that the registry's document names
   neither an `integrity` in an algorithm that nucleus knows nor a `shasum` for
-  the version. For PyPI it means that the page names no hash of the file that
-  counts: see [pip and uv](#pip-and-uv).
-- **An unreadable digest:** the document of an npm registry names an `integrity`
-  or a `shasum` for the version that is malformed. nucleus does not download the
-  tarball then, and no setting admits it: tell the registry's operator.
+  the version.
+- **An unreadable digest, or none that can be checked:** the document of an npm
+  registry names an `integrity` or a `shasum` for the version that is malformed,
+  or the page of a PyPI project names no hash of the file that counts: see
+  [pip and uv](#pip-and-uv). nucleus does not download the file then, and no
+  setting admits it: tell the operator of the registry or the index.
 - **A document that was refused:** the line names a `RefusedDocumentException`
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
@@ -137,12 +141,13 @@ you change the configuration.
   others sent the document: ask each of them for `<name>` and
   `<name>/<version>`. For PyPI it is a project's page, refused for the same
   reasons, also where nucleus reads it for a file or its metadata: ask each
-  mirror for `<project>/` with
-  `Accept: application/vnd.pypi.simple.v1+json`. Three answers are no such event
-  for npm and PyPI, and their lines start with "No content": one that is empty,
-  one that starts with another JSON value than an object, such as an array, and
-  one with a second value after the object. For the metadata of all three
-  formats, clients get a stored copy instead of the 502 where
+  mirror for `<project>/` with `Accept: application/vnd.pypi.simple.v1+json`.
+  Not every refusal is such an event. For npm and PyPI the line starts with "No
+  content" if the answer is larger than allowed, is empty, starts with another
+  JSON value than an object, such as an array, or has a second value after the
+  object. For PyPI it also does if the answer is not sent as that type, as a web
+  page is not, or if its `files` is no list of objects. For the metadata of all
+  three formats, clients get a stored copy instead of the 502 where
   [the answer takes longer than five seconds](#when-an-upstream-fails). No
   setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
@@ -191,11 +196,15 @@ Clients then get a 403.
   case, with a single `-` in place of each run of `-`, `_` and `.`: nucleus does
   not start with a rule whose project is written otherwise. The file's name
   keeps its exact case, and a rule for a file covers its metadata too. A version
-  covers none of its files, so nucleus does not start with one in place of a
-  file, such as `zope-interface/8.7`: deny each of its files, or the project.
-  Any other name that no file has is accepted and covers nothing. The pages are
-  stored as `zope-interface/-/json` and `zope-interface/-/html`; deny the
-  project, not one of them.
+  covers none of its files: deny each of them, the wheels as well as the
+  `.tar.gz`, or the project. A file that is added to the version later is not
+  covered, so deny the project while it is in the wrong hands. nucleus does not
+  start with a rule whose second part does not end as an archive or an installer
+  does, such as `zope-interface/8.7` or `zope-interface/zope_interface-8.7`. If
+  an index has a file with another ending, deny its digest or the project. A
+  mistyped name with such an ending is accepted and covers nothing: copy it from
+  the project's page. The pages are stored as `zope-interface/-/json` and
+  `zope-interface/-/html`; deny the project, not one of them.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -256,10 +265,13 @@ add `-u any` and enter one that its `access` names. Without it, every request
 gets a 401 or 403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
-  `.jar`, the document of an npm package
-  (`curl -I https://npm.example.org/lib`) or the page of a PyPI project
+  `.jar`, the document of an npm package (`curl -I https://npm.example.org/lib`)
+  or the page of a PyPI project
   (`curl -I https://pypi.example.org/simple/zope-interface/`). The answer is a
-  403. What nucleus never serves, such as a directory, gets a 404 either way.
+  403. That does not show that the file exists, since a made-up path that the
+  rule covers gets one too: copy the path from the query above, or the name of a
+  PyPI file from the project's page. What nucleus never serves, such as a
+  directory, gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
   the download breaks off. `curl -I` alone can get a 200.
@@ -546,11 +558,13 @@ writes from it. What it does not do:
   404.
 - **No upstream that sends only HTML.** nucleus reads no HTML. PyTorch's index
   is such a one, and so are pypiserver and Gitea by their documentation or
-  source. Artifactory sends JSON only when that is switched on.
+  source. Artifactory sends JSON only when that is switched on. A page sent as
+  `application/json` is refused too.
 - **No proxy index of uv.** uv needs the file paths of the index behind it, and
   nucleus has paths of its own.
 - **No signatures,** though a page can still say that a file has one.
-- **`provenance` is passed on as it is,** so its link points at the upstream.
+- **Links other than those to the files are passed on as they are,** such as
+  `provenance`, so they lead past nucleus.
 - **No view in a browser:** it downloads a page instead of showing it.
 
 A file is served only if the page names a hash for it that nucleus knows, which
@@ -577,8 +591,8 @@ upstream's own host, and only below the path of its `url` or one in its
 name their path there.
 
 A repository that needs a [token](#tokens-for-clients) takes it as the password
-of a login. The user name can be anything. pip reads it from the index URL,
-`https://ci:TOKEN@pypi.example.org/simple/`, or from `~/.netrc`:
+of a login. The user name can be anything. pip reads it from `~/.netrc`, which
+only its owner may be able to read (`chmod 600 ~/.netrc`):
 
 ```text
 machine pypi.example.org
@@ -599,6 +613,19 @@ default = true
 
 `uv.lock` holds nucleus's link for every file, with its hash, size and upload
 time, and `uv sync --locked` works from it.
+
+pip also takes the login in the index URL, but do not put it there: when pip
+builds a source distribution, it passes that URL to a second pip as an argument,
+which other users of the machine can read. That holds for `PIP_INDEX_URL` too.
+
+With [Caddy's own CA](deployment.md#caddys-own-ca), name its root certificate to
+pip in `PIP_CERT` and to uv in `SSL_CERT_FILE`. pip 22.1.2 does not pass
+`--cert` on when it builds a source distribution.
+
+uv asks for many files at once. nucleus fetches eight at a time for one client
+and answers the others with a 503 after ten seconds, and uv gives up after three
+more tries. For a first install of many large files, set
+`UV_CONCURRENT_DOWNLOADS=8`.
 
 A `uv.lock` that was written elsewhere can take uv past nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
@@ -1026,9 +1053,7 @@ files are still served.
 - **A 401 without a line:** no login arrived. The server in `settings.xml` needs
   the id of the mirror, and the proxy has to pass `Authorization` on. By
   default, Maven asks without a login first, so the access log always shows
-  some. pip does not mention the 401: it says only that it
-  `Could not find a version that satisfies the requirement`, and
-  `(from versions: none)`. uv names it.
+  some.
 - **A 403 with a line "Refused a request":** the token works, but the
   repository's `access` does not name it. If the line is about "the UI", the
   request came without the proxy's proof: see
@@ -1036,7 +1061,14 @@ files are still served.
 - **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range. For a denied file, pip fails with
-  `HTTP error 403`.
+  `HTTP error 403`; for a denied project, see the next entry.
+- **pip `Could not find a version that satisfies the requirement`,** with
+  `(from versions: none)`: it got no page of the project. pip says the same
+  after a 401, 403, 404, 502 and 503, and repeats the last two five times first,
+  so one install can log the same line six times. `pip install -vv`, uv or the
+  access log name the status. After a 401, pip asks for a user name first, and
+  without a terminal it ends in an `EOFError`; with `--no-input` it does not
+  ask.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it. One without a text is for a
   query with a broken escape such as `%zz`, or it is the example's Caddy, which
@@ -1079,7 +1111,8 @@ files are still served.
   sends it or with the links of nucleus. The log line says which. A tarball gets
   the 502 too where nucleus cannot use the document that it reads for it.
 - **A 502 for the page of a PyPI project, each time:** the upstream sends no
-  JSON page, as one with only HTML does, or the page was refused as JSON (see
+  JSON page, as one with only HTML does or one that sends `application/json`, or
+  the page was refused as JSON (see
   [Security events](#security-events-from-fetching)), it is empty, starts with
   another JSON value than an object or has a second value after it, its `files`
   is no list of objects, or it is
@@ -1097,7 +1130,8 @@ files are still served.
   all clients without a token share its eight. If it counts eight of a token,
   its users have taken them all; see "Tokens for clients". If it counts 16 of
   one upstream, or 32 in all, mirrors are slow or do not answer, or too much is
-  fetched at once.
+  fetched at once. One uv can take all eight by itself: see
+  [pip and uv](#pip-and-uv).
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full
@@ -1127,16 +1161,19 @@ A refusal with "larger than allowed" has one of these causes:
   it, the store's or the repository's. That share keeps the downloads of one
   repository, 16 at most, from holding all the room. Raise that quota: a file of
   660 MB needs 11 GiB. The document of an npm package is such a file, both as
-  the registry sends it and as nucleus stores it with its own links: the
-  largest found had 79 MB, which needs 2 GiB. The page of a PyPI project is one
-  too, as the index sends it and with nucleus's links: the largest measured on
-  pypi.org had 4.7 MB. The largest file seen there had 645 MB, which needs 11
-  GiB. Where the quota admits more, a document or a page above 256 MiB is
-  refused all the same, as a [security event](#security-events-from-fetching)
-  with a text of its own: "A document larger than the 268435456 bytes allowed".
-- **The HTML page of a PyPI project** has more than 16 MiB, or **one file's
-  entry in its JSON page** more than 64 KiB. No quota changes either. The
-  largest HTML page measured had 3.9 MB.
+  the registry sends it and as nucleus stores it with its own links: the largest
+  found had 79 MB, which needs 2 GiB. The page of a PyPI project is one too, as
+  the index sends it and with nucleus's links: the largest found on pypi.org,
+  that of `ddtrace`, had 31 MB, which needs 512 MiB. The largest file seen there
+  had 645 MB, which needs 11 GiB. Where the quota admits more, a document or a
+  page above 256 MiB is refused all the same, as a
+  [security event](#security-events-from-fetching) with a text of its own: "A
+  document larger than the 268435456 bytes allowed".
+- **The HTML page of a PyPI project** has more than 16 MiB, as that of `ddtrace`
+  has ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)), or
+  one of its texts more than 65,536 characters, or **one file's entry in its
+  JSON page** has more than 64 KiB. No quota changes any of these. For a large
+  HTML page, use a client that asks for JSON, as pip 25.1.1 and uv do.
 - **A checksum file, a signature or the `.meta` of an NVD feed** has more than
   64 KiB, so it is not what its name says. No quota changes that. nucleus also
   reads an artifact's checksum files to check it, and the `.meta` of a feed to
