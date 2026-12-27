@@ -18,7 +18,6 @@ import javax.xml.stream.XMLStreamReader;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 
 /**
@@ -224,20 +223,6 @@ public final class Parsers {
         // this way, UTF-16, UTF-32 and a byte order mark are refused too; RFC 8259 allows none of them between systems.
         return new RefusingParser(JSON.createParser(
                 new InputStreamReader(new BoundedStream(content, MAX_JSON_BYTES, "A document"), UTF_8.newDecoder())));
-    }
-
-    /** Refuses a document whose first token does not begin an object. */
-    public static void requireObject(final JsonToken first) throws IOException {
-        if (first != JsonToken.START_OBJECT) {
-            throw new IOException("The document is not a JSON object");
-        }
-    }
-
-    /** Refuses anything but white space after the root, which the parser would pass on as further tokens. */
-    public static void requireEnd(final JsonParser parser) throws IOException {
-        if (parser.nextToken() != null) {
-            throw new IOException("More follows the document");
-        }
     }
 
     /**

@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
-import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.JsonObjects;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 /**
@@ -36,15 +36,15 @@ final class ManifestDocument {
      *             if the parser refuses it
      */
     static void check(final byte[] document) throws IOException {
-        try (var parser = Parsers.json(new ByteArrayInputStream(document))) {
-            Parsers.requireObject(parser.nextToken());
+        // That it returns is what counts: a document that was read to its end is served as it came.
+        JsonObjects.read(new ByteArrayInputStream(document), parser -> {
             while (!parser.getParsingContext().inRoot()) {
                 if (parser.nextToken() == JsonToken.FIELD_NAME) {
                     checkMember(parser);
                 }
             }
-            Parsers.requireEnd(parser);
-        }
+            return document;
+        });
     }
 
     private static void checkMember(final JsonParser parser) throws IOException {
