@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -87,9 +89,9 @@ abstract class RepositoryTests {
     }
 
     /** Checks that a GET of this path gets an empty refusal with this status line. */
-    void assertRefused(final String status, final String path) throws IOException {
+    void assertRefused(final String status, final String path, final String... fields) throws IOException {
         final var client = this.connect();
-        client.request("GET", path);
+        client.request("GET", path, fields);
         final var response = client.response();
         assertEquals(status, response.status());
         assertEquals(REFUSED, response.headers());
@@ -104,13 +106,38 @@ abstract class RepositoryTests {
         assertEquals(List.of(), this.upstream.paths());
     }
 
-    /** How many entries the index holds. */
-    int entries() throws SQLException {
+    /** The paths of the cached entries. */
+    List<String> cached() throws SQLException {
         try (var connection = this.dataSource.getConnection();
                 var statement = connection.createStatement();
-                var count = statement.executeQuery("SELECT count(*) FROM cache_entry")) {
-            return count.next() ? count.getInt(1) : -1;
+                var result = statement.executeQuery("SELECT path FROM cache_entry ORDER BY path")) {
+            final var paths = new ArrayList<String>();
+            while (result.next()) {
+                paths.add(result.getString(1));
+            }
+            return paths;
         }
+    }
+
+    /** Checks a range and a conditional GET of stored content, which a whole GET answers with these header fields. */
+    static void assertRangeAndCondition(final WireClient client, final String path, final String accept,
+            final byte[] content, final Map<String, String> headers) throws IOException {
+        client.request("GET", path, accept, "Range: bytes=10-19");
+        final var part = client.response();
+        assertEquals("HTTP/1.1 206 Partial Content", part.status());
+        final var expected = new HashMap<>(headers);
+        expected.put("content-length", "10");
+        expected.put("content-range", "bytes 10-19/" + content.length);
+        assertEquals(expected, part.headers());
+        assertEquals(new String(content, StandardCharsets.ISO_8859_1).substring(10, 20), part.body());
+
+        client.request("GET", path, accept, "If-None-Match: " + Capture.tag(content));
+        final var unchanged = client.head();
+        assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
+        expected.remove("content-length");
+        expected.remove("content-range");
+        expected.remove("accept-ranges");
+        assertEquals(expected, unchanged.headers());
     }
 
     static void assertHeadOf(final byte[] content, final Capture response) {

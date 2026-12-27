@@ -610,6 +610,50 @@ class ConfigLoaderTest {
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "zope-interface", "a", "3to2/3to2-1.1.1.zip", "zope-interface/zope_interface-8.7.tar.gz",
+            "zope-interface/Zope.Interface-3.0.zip/metadata", "zope-interface/-/json", "2048/2048-0.1+cu118.tar.gz",
+            "2048/2048-0.1-py3-none-any.WHL", "3to2/3to2-1.1.1.txz", "zope-interface/-", "a/a-1.tlz", "a/a-1.tar.lz",
+            "a/a-1.tar.lzma" })
+    void readsDeniedPathOfPypi(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: pypi");
+        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
+    }
+
+    /** Such a rule would cover nothing, since the paths have the normalised name. Other formats have such paths. */
+    @ParameterizedTest
+    @ValueSource(strings = { "Zope-interface", "zope_interface", "zope.interface", "zope--interface", "-zope", "zope-",
+            "@zope/interface", "Zope_Interface/zope_interface-8.7.tar.gz" })
+    void refusesDeniedPathOfPypiThatIsNotNormalised(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
+        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must start with the project's name in lower "
+                        + "case, with a single - in place of each run of -, _ and ., such as zope-interface",
+                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+    }
+
+    /**
+     * Such a rule would mostly cover nothing either: what follows the project is neither the pages nor ends as an
+     * archive or an installer does. npm's paths may.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "zope-interface/8.7", "zope-interface/v8.7", "zope-interface/8", "zope-interface/8.7/",
+            "zope-interface/8.7rc1", "zope-interface/8.7.post1", "zope-interface/8.7-beta", "zope-interface/1!8.7",
+            "zope-interface/8.7+cu118.d2", "zope-interface/8.7/zope_interface-8.7.tar.gz",
+            "zope-interface/zope_interface-8.7", "simple/zope-interface", "zope-interface/>=8.7",
+            "zope-interface/zope_interface-8.7-py3-none-any.whl.metadata",
+            "zope-interface/zope_interface-8.7.tar.gz.asc" })
+    void refusesDeniedPathOfPypiWithoutFullFileName(final String path) throws IOException {
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
+        assertEquals(Set.of(path.replaceFirst("/$", "")), this.load(yaml).repositories().getFirst().deniedPaths());
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must have the name of an archive or an "
+                        + "installer after the project's, such as zope-interface/zope_interface-8.7.tar.gz; a version "
+                        + "or a part of a name covers no file, so deny each file of a version, or the project",
+                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+    }
+
     /** A row without a problem stands for {@link #BAD_URL}. */
     @ParameterizedTest
     @CsvSource(quoteCharacter = '"', textBlock = """
@@ -959,8 +1003,8 @@ class ConfigLoaderTest {
     /** The login that the example has only as a comment, with the "# " taken out as the comment says. */
     @Test
     void loadsTheExampleWithItsLoginForDockerHub() throws IOException {
-        final var yaml = Files.readString(EXAMPLE).replaceAll(
-                "(?m)^( {8})# (credentials:$| {2}(?:username|password|readsOnlyPublic): .*$)", "$1$2");
+        final var yaml = Files.readString(EXAMPLE)
+                .replaceAll("(?m)^( {8})# (credentials:$| {2}(?:username|password|readsOnlyPublic): .*$)", "$1$2");
         final var config = ConfigLoader.load(Files.writeString(this.file, yaml),
                 Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter3"));
 

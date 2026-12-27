@@ -231,7 +231,7 @@ public final class UpstreamClient implements Closeable {
                 }
                 final var next = TargetRules.redirect(target, response, host);
                 if (next.isEmpty()) {
-                    return this.answer(request, response, host, maxBytes, atOrigin);
+                    return this.answer(request, target, response, host, maxBytes, atOrigin);
                 }
                 if (redirects == MAX_REDIRECTS) {
                     throw new IOException(host + ": more than five redirects");
@@ -309,8 +309,8 @@ public final class UpstreamClient implements Closeable {
         request.cancel();
     }
 
-    private UpstreamAnswer answer(final HttpGet request, final ClassicHttpResponse response, final String host,
-            final long maxBytes, final boolean fromOrigin) throws IOException {
+    private UpstreamAnswer answer(final HttpGet request, final URI url, final ClassicHttpResponse response,
+            final String host, final long maxBytes, final boolean fromOrigin) throws IOException {
         final var status = response.getCode();
         if (status / 100 == 5 || status == 429) {
             throw new UpstreamUnavailableException(host + ": status " + status);
@@ -320,12 +320,13 @@ public final class UpstreamClient implements Closeable {
                         (a, b) -> a + ", " + b, HashMap::new));
         headers.remove("set-cookie");
         if (status != HttpStatus.SC_OK) {
-            return new UpstreamAnswer(status, headers, OptionalLong.of(0), InputStream.nullInputStream(), fromOrigin);
+            return new UpstreamAnswer(status, headers, OptionalLong.of(0), InputStream.nullInputStream(), fromOrigin,
+                    url);
         }
         final var entity = response.getEntity();
         final var length = checkedLength(entity, host, maxBytes);
         return new UpstreamAnswer(status, headers, length, new LimitedBody(entity.getContent(), maxBytes, request, host,
-                maxBytes <= SMALL_BODY ? this.timeouts.answer() : this.timeouts.body()), fromOrigin);
+                maxBytes <= SMALL_BODY ? this.timeouts.answer() : this.timeouts.body()), fromOrigin, url);
     }
 
     /** The length of a body that can be read, empty for a chunked one. */

@@ -1,9 +1,10 @@
 package de.vptr.nucleus.core.npm;
 
+import static de.vptr.nucleus.core.fill.TestFills.text;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
-import static de.vptr.nucleus.core.upstream.TestUpstream.requested;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
 import static de.vptr.nucleus.core.upstream.TestUpstream.status;
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.paths;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -37,23 +37,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
-import de.vptr.nucleus.core.config.Repository;
-import de.vptr.nucleus.core.config.Secret;
-import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
-import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.InterruptedRead;
 import de.vptr.nucleus.core.upstream.TestUpstream;
+import de.vptr.nucleus.core.upstream.UpstreamChecks;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -86,10 +83,8 @@ class NpmRepositoryTest {
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
     static NpmRepository repository(final TestUpstream server, final long largestFile, final String... roots)
             throws GeneralSecurityException, IOException {
-        final var paths = roots.length == 0 ? List.of("/") : List.of(roots);
-        final var mirrors = paths.stream().map(root -> TestUpstream.upstream(server.url("localhost", root))).toList();
-        return new NpmRepository(new Repository("npm", Format.NPM, URI.create(PUBLIC_URL), Set.of(Repository.ANONYMOUS),
-                mirrors, Optional.empty(), FRESHNESS, Set.of()), largestFile, (host, cause) -> {
+        return new NpmRepository(TestFills.repository(Format.NPM, PUBLIC_URL, FRESHNESS, server.mirrors(roots)),
+                largestFile, (host, cause) -> {
                 }, Duration.ofMinutes(1));
     }
 
@@ -122,19 +117,9 @@ class NpmRepositoryTest {
         return dist(server, FILE, member("integrity", sri("SHA-512")));
     }
 
-    private static List<String> paths(final TestUpstream server) {
-        return server.requests().stream().map(TestUpstream::requested).toList();
-    }
-
-    private static String text(final UpstreamResponse response) throws IOException {
-        return new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
-    }
-
     private static <T extends IOException> T assertFails(final Class<T> type, final String message,
             final TestUpstream server, final NpmRepository repository, final NpmFile file) {
-        final var failure = assertThrows(type, () -> repository.source(file).fetch());
-        assertEquals("localhost:" + server.port() + message, failure.getMessage());
-        return failure;
+        return TestFills.assertFails(type, "localhost:" + server.port() + message, repository.source(file));
     }
 
     @ParameterizedTest
@@ -467,23 +452,18 @@ class NpmRepositoryTest {
                 final var path = "version".equals(kind) ? SINGLE : LISTING;
                 final var document = file("version".equals(kind) ? single(right(origin)) : listing(right(origin)));
                 if (redirected) {
-                    files.put(path, TestUpstream.response(302, "", "Location: " + other.url("localhost", path),
-                            "Content-Length: 0"));
+                    files.put(path, TestUpstream.redirect(302, other.url("localhost", path).toString()));
                     elsewhere.put(path, document);
                 } else {
                     files.put(path, document);
                 }
                 files.put(FILE, file(CONTENT));
 
-                try (var response = repository.source(TARBALL).fetch()) {
-                    assertEquals(CONTENT, text(response));
-                }
+                TestFills.assertFetches(CONTENT, repository.source(TARBALL));
 
-                assertEquals(FILE, requested(origin.requests().getLast()));
-                assertEquals(!redirected, origin.requests().getLast().contains("Authorization:"));
-                assertTrue(origin.requests().getFirst().contains("Authorization:"));
+                UpstreamChecks.assertLogin(origin, FILE, !redirected);
                 assertEquals(redirected ? 1 : 0, other.requests().size());
-                assertTrue(other.requests().stream().noneMatch(head -> head.contains("Authorization:")));
+                UpstreamChecks.assertNoLogin(other);
             }
         }
 
@@ -497,26 +477,19 @@ class NpmRepositoryTest {
                 files.put("/registry" + SINGLE, file(single(right(origin))));
                 files.put(FILE, file(CONTENT));
 
-                try (var response = repository.source(TARBALL).fetch()) {
-                    assertEquals(CONTENT, text(response));
-                }
+                TestFills.assertFetches(CONTENT, repository.source(TARBALL));
 
-                assertEquals(FILE, requested(origin.requests().getLast()));
-                assertEquals(listed, origin.requests().getLast().contains("Authorization:"));
-                assertTrue(origin.requests().getFirst().contains("Authorization:"));
+                UpstreamChecks.assertLogin(origin, FILE, listed);
             }
         }
 
         private static NpmRepository loggingIn(final TestUpstream origin, final String path,
                 final Set<String> credentialPaths, final Set<String> allowedHosts)
                 throws GeneralSecurityException, IOException {
-            final var plain = TestUpstream.upstream(origin.url("localhost", path));
-            final var upstream = new Upstream(plain.url(),
-                    Optional.of(new Credentials("user", new Secret("password"), false)), credentialPaths, allowedHosts,
-                    plain.privateAddresses(), plain.authorities(), plain.tokenHost());
-            return new NpmRepository(new Repository("npm", Format.NPM, URI.create(PUBLIC_URL),
-                    Set.of(Repository.ANONYMOUS), List.of(upstream), Optional.empty(), FRESHNESS, Set.of()), 10_000,
-                    (host, cause) -> {
+            return new NpmRepository(
+                    TestFills.repository(Format.NPM, PUBLIC_URL, FRESHNESS,
+                            List.of(UpstreamChecks.withLogin(origin, path, credentialPaths, allowedHosts))),
+                    10_000, (host, cause) -> {
                     }, Duration.ofMinutes(1));
         }
     }
@@ -605,18 +578,8 @@ class NpmRepositoryTest {
             final String reason) throws Exception {
         final var gone = new CountDownLatch(1);
         final var files = new ConcurrentHashMap<String, String>();
-        try (var server = TestUpstream.byHead((head, out) -> {
-            if (requested(head).equals(trickled)) {
-                try {
-                    TestUpstream.trickle(out,
-                            TestUpstream.response(200, "", "Content-Length: 1000", "Content-Encoding: " + encoding),
-                            "<", Duration.ofMillis(50));
-                } finally {
-                    gone.countDown();
-                }
-            }
-            TestUpstream.send(out, files.getOrDefault(requested(head), status(404)));
-        }); var repository = repository(server)) {
+        final var head = TestUpstream.response(200, "", "Content-Length: 1000", "Content-Encoding: " + encoding);
+        try (var server = UpstreamChecks.trickling(trickled, head, files, gone); var repository = repository(server)) {
             if ("tarball".equals(kind)) {
                 files.put(SINGLE, file(single(right(server))));
             }

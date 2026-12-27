@@ -22,6 +22,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -50,18 +51,19 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code releases} with the mirrors {@code /one/} and {@code /two/}, denied versions and denied files, the
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
- * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All those are below paths of {@code npm.example.org}. OCI repositories on {@code oci.example.org}
- * are {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under {@code open/} with the mirror
- * {@code /oci-open/}, both with denied images, a denied blob and a denied tag. {@code oci-restricted} is under
- * {@code private/} on {@code private.example.org} with the mirror {@code /oci-private/}, which needs a token.
- * {@code oci-token} is under {@code token/} on {@code oci.example.org} with the mirror {@code /oci-token/}, a login,
- * and a token service on a server of its own on another port, which answers as the first does.
- * {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/}, which everyone
- * reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/}, which needs a
- * token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under {@code maven/}, which
- * lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at {@code ui.example.org}. A path
- * without an answer gets a 404. All files are in a temporary directory.
+ * with the mirror {@code /npm/}, a denied scope, package and version, the PyPI repository {@code pypi} with the mirror
+ * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, and the repository
+ * {@code p2} of a format that is not served yet. All those are below paths of {@code npm.example.org}. OCI repositories
+ * on {@code oci.example.org} are {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
+ * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag.
+ * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
+ * {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on {@code oci.example.org} with
+ * the mirror {@code /oci-token/}, a login, and a token service on a server of its own on another port, which answers as
+ * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
+ * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
+ * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
+ * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at
+ * {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -80,6 +82,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
+    /** The {@code publicUrl} of {@code pypi}. */
+    static final String PYPI = "https://npm.example.org/pypi/";
+    static final String JSON_PAGE = "application/vnd.pypi.simple.v1+json";
 
     /** The password in the login of {@code oci-token}. */
     static final String PASSWORD = "planted-password";
@@ -119,7 +124,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return "com/example/" + name + "/1.0/" + name + "-1.0.jar";
     }
 
-    /** An npm package of its own. */
+    /** A package of its own. */
     static String packageName() {
         return "p" + UUID.randomUUID().toString().replace("-", "");
     }
@@ -139,6 +144,23 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                 .collect(Collectors.joining(","));
         return "{\"name\":\"%s\",\"type\":\"%s\",\"versions\":{%s}}".formatted(name, type, listed)
                 .getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * What a PyPI page says of a file with this content, linked below this URL, with the SHA-256 of its metadata if it
+     * has any. It is as compact as nucleus writes it.
+     */
+    static String entry(final String files, final String filename, final byte[] content,
+            final Optional<byte[]> metadata) {
+        return "{\"filename\":\"%s\",\"hashes\":{\"sha256\":\"%s\"},\"url\":\"%s%s\",\"core-metadata\":%s}".formatted(
+                filename, Digest.sha256Of(content).hex(), files, filename,
+                metadata.map(bytes -> "{\"sha256\":\"" + Digest.sha256Of(bytes).hex() + "\"}").orElse("false"));
+    }
+
+    /** The JSON page of a project with these entries. */
+    static byte[] page(final String project, final String... entries) {
+        return "{\"meta\":{\"api-version\":\"1.1\"},\"name\":\"%s\",\"files\":[%s]}"
+                .formatted(project, String.join(",", entries)).getBytes(StandardCharsets.US_ASCII);
     }
 
     static String sha1(final byte[] content) {
@@ -268,6 +290,26 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.publish("/npm/" + name.replace("/", "%2f") + "/" + version,
                 "{\"version\":\"%s\",\"dist\":{\"tarball\":\"%s\",\"shasum\":\"%s\"}}"
                         .formatted(version, link, sha1(content)).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** The URL below which the pages of the mirror of {@code pypi} link their files. */
+    String pypiFiles() {
+        return "https://localhost:%d/files/".formatted(this.server.getAddress().getPort());
+    }
+
+    /**
+     * Puts the page of a project on the mirror of {@code pypi}, which lists this one file with its metadata, and both
+     * files where the page links them.
+     */
+    void publishProject(final String project, final String filename, final byte[] content, final byte[] metadata) {
+        this.publishPage(project, entry(this.pypiFiles(), filename, content, Optional.of(metadata)));
+        this.publish("/files/" + filename, content, "application/x-wheel");
+        this.publish("/files/" + filename + ".metadata", metadata, "text/x-metadata");
+    }
+
+    /** Puts the page of a project with these entries on the mirror of {@code pypi}. */
+    void publishPage(final String project, final String... entries) {
+        this.publish("/pypi/" + project + "/", page(project, entries), JSON_PAGE);
     }
 
     /** The content packed as NVD packs a feed. */
@@ -487,6 +529,12 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             format: pypi
                             publicUrl: https://npm.example.org/pypi/
                             access: [anonymous]
+                            deniedPaths: [denied-project, one-file/one_file-1.0+local-py3-none-any.whl]
+                            upstreams:
+                        %s  p2:
+                            format: p2
+                            publicUrl: https://npm.example.org/p2/
+                            access: [anonymous]
                             upstreams:
                         %s%s%sstore:
                           directory: '%s'
@@ -498,8 +546,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("pypi"), oci, mixed, this.store(), Digest.sha256Of(DENIED_MANIFEST),
-                        hash(this.proof), token.formatted("valid", hash(this.valid), "9999-12-31"),
+                        upstream.formatted("pypi"), upstream.formatted("p2"), oci, mixed, this.store(),
+                        Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
+                        token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
                         token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

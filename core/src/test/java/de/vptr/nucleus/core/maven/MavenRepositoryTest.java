@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.MirrorHealth;
@@ -139,9 +140,7 @@ class MavenRepositoryTest {
 
     static <T extends IOException> T assertFails(final Class<T> type, final String message, final TestUpstream server,
             final MavenRepository repository, final MavenFile file) {
-        final var failure = assertThrows(type, () -> repository.source(file).fetch());
-        assertEquals("localhost:" + server.port() + message, failure.getMessage());
-        return failure;
+        return TestFills.assertFails(type, "localhost:" + server.port() + message, repository.source(file));
     }
 
     @Test
@@ -488,8 +487,7 @@ class MavenRepositoryTest {
         try (var server = TestUpstream.byHead((head, out) -> {
             final var path = requested(head);
             TestUpstream.send(out,
-                    path.endsWith(".sha256") ? TestUpstream.response(302, "",
-                            "Location: https://127.0.0.1:" + port(head), "Content-Length: 0")
+                    path.endsWith(".sha256") ? TestUpstream.redirect(302, "https://127.0.0.1:" + port(head))
                             : file(path.endsWith(".sha512") ? hex("SHA-512") : CONTENT));
         })) {
             final var allowed = TestUpstream.upstream(server.url("localhost", "/"));

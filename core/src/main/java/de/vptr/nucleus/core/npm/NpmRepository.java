@@ -15,8 +15,8 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
-import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.parse.RewrittenJson;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
@@ -75,8 +75,8 @@ public final class NpmRepository extends Adapter {
         final var answer = mirror.get(metadata.upstreamPath(), metadata.accept(), this.largestFile());
         try {
             UpstreamResponse.requireContent(mirror, answer);
-            final var body = new RewrittenMetadata(answer.body(), this.largestFile(),
-                    version -> this.link(mirror, metadata.name(), version));
+            final var body = new RewrittenJson(answer.body(), this.largestFile(),
+                    new TarballLinks(version -> this.link(mirror, metadata.name(), version)));
             return new UpstreamResponse(body, OptionalLong.empty(), answer.contentType(), Set.of());
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();
@@ -94,14 +94,7 @@ public final class NpmRepository extends Adapter {
         final var found = this.dist(mirror, tarball);
         // Both before the download, so that one that cannot be read costs none.
         final var digests = digests(mirror, found.dist());
-        final var answer = mirror.get(url(mirror, found.dist()), "*/*", this.largestFile(), found.fromOrigin());
-        try {
-            UpstreamResponse.requireContent(mirror, answer);
-            return new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), digests);
-        } catch (final IOException | RuntimeException | Error e) {
-            answer.close();
-            throw e;
-        }
+        return this.download(mirror, url(mirror, found.dist()), found.fromOrigin(), digests);
     }
 
     /** What a document says of a tarball, and whether the mirror's own host sent that document. */
@@ -118,10 +111,8 @@ public final class NpmRepository extends Adapter {
         try (var answer = mirror.get(listing.upstreamPath(), listing.accept(), this.largestFile())) {
             UpstreamResponse.requireContent(mirror, answer);
             final var dist = Dist.ofPackage(answer.body(), tarball.version());
-            return dist.map(said -> new Found(said, answer.fromOrigin())).orElseThrow(() -> {
-                final var failure = mirror.host() + ": no such version";
-                return mirror.first() ? FillException.notFound(failure) : FillException.notFoundAtFallback(failure);
-            });
+            return dist.map(said -> new Found(said, answer.fromOrigin()))
+                    .orElseThrow(() -> UpstreamResponse.notFound(mirror, "no such version"));
         }
     }
 

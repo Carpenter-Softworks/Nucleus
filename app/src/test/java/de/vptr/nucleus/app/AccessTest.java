@@ -76,7 +76,7 @@ class AccessTest extends RepositoryTests {
         final var files = List.of(cached, this.upstream.publishArtifact("restricted", CONTENT), artifact(),
                 "com/example/denied/1.0/denied-1.0.jar", "com/example/a/maven-metadata.xml", "");
         this.upstream.forgetRequests();
-        final var entries = this.entries();
+        final var entries = this.cached();
         final var fields = Stream.concat(Stream.of(FORWARDED), Stream.of(this.login(token))).toList();
         final var headers = refusal(status);
         // As for every empty answer, a HEAD gets no length.
@@ -104,7 +104,7 @@ class AccessTest extends RepositoryTests {
                                 "WARN Refused a request for restricted from 203.0.113.7: " + reason),
                 this.log.entries());
         assertEquals(List.of(), this.upstream.paths());
-        assertEquals(entries, this.entries());
+        assertEquals(entries, this.cached());
     }
 
     @ParameterizedTest

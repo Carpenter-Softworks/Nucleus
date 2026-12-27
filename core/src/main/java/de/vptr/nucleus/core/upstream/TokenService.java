@@ -1,5 +1,8 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.parse.JsonObjects.nextName;
+import static de.vptr.nucleus.core.parse.JsonObjects.string;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -17,7 +20,7 @@ import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
-import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.JsonObjects;
 
 /**
  * Asks the token service of one upstream for tokens, at the upstream's {@code tokenHost}, and takes none from any other
@@ -129,37 +132,38 @@ final class TokenService {
                 && parser.getNumberType() == JsonParser.NumberType.INT ? parser.getIntValue() : 0;
     }
 
+    private Token token(final byte[] document) throws IOException {
+        final Optional<Token> found;
+        try {
+            found = JsonObjects.read(new ByteArrayInputStream(document), TokenService::usable);
+        } catch (final IOException e) {
+            throw new IOException(this.host + ": an answer to a request for a token that cannot be read", e);
+        }
+        return found.orElseThrow(
+                () -> new IOException(this.host + ": an answer to a request for a token without a usable one"));
+    }
+
     /**
      * The {@code token} of the answer's object, else its {@code access_token}, with the lifetime from
      * {@code expires_in}, a minute if that is no whole number that fits an {@code int}. Of two equal names the last
      * counts.
      */
-    private Token token(final byte[] document) throws IOException {
-        String token = null;
-        String accessToken = null;
+    private static Optional<Token> usable(final JsonParser parser) throws IOException {
+        var token = Optional.<String>empty();
+        var accessToken = Optional.<String>empty();
         var seconds = 0;
-        try (var parser = Parsers.json(new ByteArrayInputStream(document))) {
-            Parsers.requireObject(parser.nextToken());
-            while (parser.nextToken() == JsonToken.FIELD_NAME) {
-                final var name = parser.currentName();
-                final var type = parser.nextToken();
-                final var value = type == JsonToken.VALUE_STRING ? parser.getText() : null;
-                if ("token".equals(name)) {
-                    token = value;
-                } else if ("access_token".equals(name)) {
-                    accessToken = value;
-                } else if ("expires_in".equals(name)) {
-                    seconds = seconds(parser);
-                }
-                parser.skipChildren();
+        for (var name = nextName(parser); name != null; name = nextName(parser)) {
+            if ("token".equals(name)) {
+                token = string(parser);
+            } else if ("access_token".equals(name)) {
+                accessToken = string(parser);
+            } else if ("expires_in".equals(name)) {
+                seconds = seconds(parser);
             }
-            Parsers.requireEnd(parser);
-        } catch (final IOException e) {
-            throw new IOException(this.host + ": an answer to a request for a token that cannot be read", e);
+            parser.skipChildren();
         }
         final var lifetime = Duration.ofSeconds(Math.clamp(seconds, 60, 3600));
-        return Optional.ofNullable(token == null ? accessToken : token).filter(TOKEN.asMatchPredicate())
-                .map(usable -> new Token(new Secret(usable), lifetime)).orElseThrow(
-                        () -> new IOException(this.host + ": an answer to a request for a token without a usable one"));
+        return (token.isPresent() ? token : accessToken).filter(TOKEN.asMatchPredicate())
+                .map(value -> new Token(new Secret(value), lifetime));
     }
 }

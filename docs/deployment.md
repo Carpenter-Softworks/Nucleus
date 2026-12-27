@@ -7,9 +7,9 @@ nucleus works behind any TLS proxy that does what the top of
 [A proxy of your own](#a-proxy-of-your-own).
 
 nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
-NVD's data feeds and [container images](operations.md#container-images) by tag
-and digest, with no container client tried yet; PyPI and p2 can be configured
-but are not served ([Status](../README.md#status)). No image of nucleus is
+PyPI projects, NVD's data feeds and [container
+images](operations.md#container-images) by tag and digest, with no container
+client tried yet ([Status](../README.md#status)). No image of nucleus is
 published: you build it yourself.
 
 ## Requirements
@@ -67,10 +67,10 @@ docker compose up -d --build --wait
 ```
 
 `docker compose up` does not notice a later change to `nucleus.yaml` or to the
-Caddyfile. Apply it with `docker compose restart nucleus proxy`. That reports no
-failed start, so run the [checks](#check-the-installation) after it. A change to
-`.env`, such as a new token for an upstream, needs `docker compose up -d --wait`
-instead: a restart keeps the old values.
+Caddyfile. Apply it with `docker compose restart nucleus proxy`, and a change to
+`.env`, such as a new host in `PROXY_HOSTS` or a new token for an upstream, with
+`docker compose up -d --wait`: a restart keeps the old values. A restart reports
+no failed start, so run the [checks](#check-the-installation) after it.
 
 ### The database password
 
@@ -196,9 +196,9 @@ ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$
 
 1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches nucleus, which
    refuses a wrong port. A 404 here is Traefik's own.
-2. `ask` prints `2 404`, or `2 401` if the repository needs a token and is no
-   OCI repository: nucleus accepts a configured host. From outside your network
-   it prints `2 403`.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
+   repository and its `publicUrl` has no path: nucleus accepts a configured
+   host. From outside your network it prints `2 403`.
 3. After `ask -H 'X-Forwarded-For: 203.0.113.7'`, the last line of
    `docker compose logs nucleus` has the address of the machine that asked, not
    the forged one and not Traefik's.
@@ -374,8 +374,9 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
 1. `docker compose ps`: all three run, nucleus and postgres are healthy, and
    only the proxy publishes a port (`->`), on no address in `[ ]`. The start
    succeeded, and the port is open on IPv4 only.
-2. `ask` prints `2 404`, or `2 401` if the repository needs a token and is no
-   OCI repository: TLS works and nucleus accepts a configured host.
+2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
+   repository and its `publicUrl` has no path: TLS works and nucleus accepts a
+   configured host.
 3. `ask -H 'Host: unknown.example.org'` prints `2 421`: the proxy passes unknown
    hosts on and nucleus refuses them.
 4. A wrong port, with headers that would make nucleus ignore it:
@@ -540,6 +541,22 @@ Tried on 2026-12-26 with Caddy 2.11.9 and curl 8.14.1: `baseline` passed, and
 it answers. It stays healthy if the database fails later: PostgreSQL's own check
 shows that. Docker does not restart an unhealthy container.
 
+## Memory
+
+Java takes at most a quarter of the machine's memory for its heap. Most content
+passes in small pieces, but nucleus holds the HTML page of a PyPI project in
+memory while it writes it: one of 14 MB needed a heap of 56 MB, and up to 16 of
+them are written at once for one upstream. Only clients that ask for no JSON get
+that page, such as pip 22.1.2. If many of them share a small machine, allow a
+larger heap in `compose.override.yaml`:
+
+```yaml
+services:
+  nucleus:
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
+```
+
 ## Long waits
 
 nucleus ends a connection on which nothing moved for 30 minutes, also while it
@@ -568,8 +585,11 @@ Then run the [checks](#check-the-installation), and after a change to a file in
 [content](#check-content-through-the-proxy) too.
 
 Compose stops the old nucleus, which breaks off running downloads, before it
-starts the new one. Migrations of the database only go forward. So to return to
-an older version, check it out, run `make install` and
+starts the new one. A repository whose format the old version accepted but did
+not serve yet starts to serve, and the new version can refuse a deny rule in it
+that the old one took: it then does not start, and the log names the file, the
+line and the key. Migrations of the database only go forward. So to return to an
+older version, check it out, run `make install` and
 `chmod 644 deploy/Caddyfile`, and the same for `deploy/ui.caddy` if it has one.
 If it has none, take the UI out of `compose.override.yaml`. Then
 [restore](operations.md#restore) the backup made before the upgrade,

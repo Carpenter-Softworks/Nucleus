@@ -109,6 +109,6 @@ class OciTokenEndpointTest extends RepositoryTests {
                 }
             }
         }
-        assertEquals(0, this.entries());
+        assertEquals(List.of(), this.cached());
     }
 }

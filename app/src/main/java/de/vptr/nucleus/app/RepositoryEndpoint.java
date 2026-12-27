@@ -16,19 +16,21 @@ import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
 import de.vptr.nucleus.app.nvd.NvdRepositories;
 import de.vptr.nucleus.app.oci.OciRepositories;
+import de.vptr.nucleus.app.pypi.PypiRepositories;
 import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.maven.MavenFile;
 import de.vptr.nucleus.core.npm.NpmFile;
+import de.vptr.nucleus.core.pypi.PypiFile;
 import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the Maven, npm, NVD and OCI repositories, which the {@code Host} header and the path name;
- * other formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is computed
- * from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
+ * Serves the content of the Maven, npm, NVD, PyPI and OCI repositories, which the {@code Host} header and the path
+ * name; other formats are not served yet. A checksum file of Maven's metadata is answered with a checksum that is
+ * computed from the stored metadata. A GET method, which Quarkus REST calls for HEAD too.
  *
  * <p>
  * On a host with an OCI repository, {@code /v2/} is answered as a registry does. If an OCI repository of the host needs
@@ -51,20 +53,22 @@ public class RepositoryEndpoint {
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
     private final OciRepositories ociRepositories;
+    private final PypiRepositories pypiRepositories;
     private final FillResponder responder;
     private final UiPages ui;
 
     /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final OciRepositories ociRepositories, final FillResponder responder,
-            final UiPages ui) {
+            final NvdRepositories nvdRepositories, final PypiRepositories pypiRepositories,
+            final OciRepositories ociRepositories, final FillResponder responder, final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
         this.ociRepositories = ociRepositories;
+        this.pypiRepositories = pypiRepositories;
         this.responder = responder;
         this.ui = ui;
     }
@@ -120,15 +124,26 @@ public class RepositoryEndpoint {
             }
             case NPM -> {
                 final var npm = this.npmRepositories.get(repository.name());
-                final var accept = String.join(",", headers.getRequestHeader(HttpHeaders.ACCEPT));
-                NpmFile.of(below, accept).ifPresentOrElse(
+                NpmFile.of(below, accept(headers)).ifPresentOrElse(
                         file -> this.responder.send(context, grant, npm.resource(file), npm.source(file),
                                 file instanceof NpmFile.Metadata ? BY_ACCEPT : Map.of()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND));
             }
             case NVD -> this.nvdRepositories.send(context, grant, repository.name(), below);
             case OCI -> this.ociRepositories.send(context, grant, repository.name(), below);
+            case PYPI -> {
+                final var pypi = this.pypiRepositories.get(repository.name());
+                PypiFile.of(below, accept(headers)).ifPresentOrElse(
+                        file -> this.responder.send(context, grant, pypi.resource(file), pypi.source(file),
+                                file instanceof PypiFile.Page ? BY_ACCEPT : Map.of()),
+                        () -> FillResponder.refuse(context, Status.NOT_FOUND));
+            }
             default -> FillResponder.refuse(context, Status.NOT_FOUND);
         }
+    }
+
+    /** All values of the request's {@code Accept}, joined by commas; empty if there is none. */
+    private static String accept(final HttpHeaders headers) {
+        return String.join(",", headers.getRequestHeader(HttpHeaders.ACCEPT));
     }
 }

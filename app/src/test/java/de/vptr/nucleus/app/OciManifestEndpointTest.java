@@ -131,7 +131,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         assertEquals(REFUSED, response.headers());
         assertEquals("", response.body());
         this.awaitLine("WARN " + event + ": ");
-        assertEquals(0, this.entries());
+        assertEquals(List.of(), this.cached());
     }
 
     @Test
@@ -144,7 +144,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         assertEquals("HTTP/1.1 502 Bad Gateway", response.status());
         assertEquals(REFUSED, response.headers());
         this.awaitLine("WARN Security event");
-        assertEquals(0, this.entries());
+        assertEquals(List.of(), this.cached());
     }
 
     @Test
@@ -201,7 +201,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         if (upstreamStatus == 401) {
             this.awaitLine("WARN No content");
         }
-        assertEquals(upstreamStatus == 404 ? 0 : 1, this.entries());
+        assertEquals(upstreamStatus == 404 ? 0 : 1, this.cached().size());
     }
 
     @ParameterizedTest
@@ -246,7 +246,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         if (byTag) { // the first case: a rule is logged once an hour
             this.awaitLine("WARN Security event");
         }
-        assertEquals(0, this.entries());
+        assertEquals(List.of(), this.cached());
     }
 
     /** Makes the one stored entry older than the default time to live, so that it is stale. */
