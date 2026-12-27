@@ -601,23 +601,23 @@ as using a cached file.
 
 - `Store` is the size of all stored files. A file that several entries share
   counts once, so the sizes of the repositories can add up to more. They can
-  also add up to less: a file that a newer one replaced is in `Store` until room
-  is needed or nucleus starts again. Running downloads are not in it, though
-  they need room below the quota too.
+  also add up to less: a file that no entry refers to any more, such as one that
+  a newer one replaced, is in `Store` until room is needed or nucleus starts
+  again. Running downloads are not in it, though they need room below the quota
+  too.
 - `Latest fetch` is in 1970 for entries from before nucleus recorded the time.
 - `Of an earlier upstream` counts the entries from before the URL or the login
   of the repository's first upstream was changed. nucleus does not serve them
   unless it is changed back, and they stay until their room is needed. The other
-  columns include them; the listing does not show them.
+  columns include them; the listing and the table of feeds do not.
 - `Repositories that are not configured` are those that an earlier configuration
   had. Their entries stay in the same way.
-- `NVD data feeds` has a row for each feed of which something is stored.
-  `Date of the newest stored copy` is the date under which the copy that was
-  fetched last is stored: the copy is of that date or newer. If the `.meta` was
-  fetched later than the copy, the feed has not changed since, or no client has
-  asked for the changed one, or its download failed, which the log shows. The
-  page cannot tell whether NVD has a newer feed. `Denied` names a rule that
-  covers the feed or its `.meta`: either refuses the feed.
+- `NVD data feeds` has a row for each feed of which something is stored. `Date
+  of the newest stored copy` is the date under which the copy that was fetched
+  last is stored: the copy is of that date or newer. If the `.meta` was fetched
+  later than the copy, the feed has not changed since, or no client has asked
+  for the changed one, or its download failed. The page cannot tell whether NVD
+  has a newer feed. `Denied` names a rule that covers the feed or its `.meta`.
 
 ### The listing
 
@@ -650,8 +650,8 @@ not be read within ten seconds, or that two reads were running already, those
 for a client that has left included. In the first case the log has a line that
 begins with "The cache index could not be read for showing it". The cache page
 reads the whole index, and a listing every entry of its repository. With a
-million entries, the page and the first level of a listing each took one to
-three and a half seconds on one machine.
+million entries, the page and the first level of a listing each took up to three
+and a half seconds on one machine.
 
 ## NVD data feeds
 
@@ -875,7 +875,8 @@ files are still served.
 - **A 400:** the path is not in plain form; the answer says what that means. A
   proxy that decodes or rewrites paths can cause it. One without a text is for a
   query with a broken escape such as `%zz`, or it is the example's Caddy, which
-  refuses a malformed `Host`.
+  refuses a malformed `Host`. In a listing of the web UI, the answer can also
+  name the parameter `after`: go back to the start of the listing.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
   `publicUrl` or `ui.host`. The example configuration has the lines for nginx.

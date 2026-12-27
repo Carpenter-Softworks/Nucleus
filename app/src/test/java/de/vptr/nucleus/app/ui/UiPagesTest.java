@@ -336,21 +336,20 @@ class UiPagesTest {
         assertAnswer("404 Not Found", TEXT, NOT_FOUND, this.send("GET", "/browse/npm/?after=z", PROVEN));
     }
 
-    /** By the last name of a page: a cursor that the link's encoding would garble would repeat or skip names. */
+    /** By the last name of a page and the one directly after it: a cursor that the way garbles repeats or skips one. */
     @ParameterizedTest
-    @ValueSource(strings = { "a b", "a&b", "a+b", "a%b" })
-    void goesOnAfterTheNameInTheLink(final String last) throws IOException, SQLException {
+    @CsvSource({ "a b, a b!", "a&b, a&b!", "a+b, a+b!", "a%b, a%b!", "a/file, a0" })
+    void goesOnAfterTheNameInTheLink(final String last, final String following) throws IOException, SQLException {
         final var names = new ArrayList<String>();
         for (var i = 0; i < 99; i++) {
             names.add("0-%03d".formatted(i));
         }
         names.add(last);
-        // Directly after it, so that a cursor past the right one skips it.
-        names.add(last + "!");
+        names.add(following);
         this.cached(names.toArray(String[]::new));
         final var first = this.send("GET", "/browse/npm/", PROVEN).body();
         final var second = this.send("GET", nextPage(first), PROVEN).body();
-        assertEquals(List.of(last.replace("&", "&amp;") + "!"),
+        assertEquals(List.of(following.replace("&", "&amp;")),
                 HtmlTables.rows(second).stream().skip(1).map(List::getFirst).toList());
     }
 

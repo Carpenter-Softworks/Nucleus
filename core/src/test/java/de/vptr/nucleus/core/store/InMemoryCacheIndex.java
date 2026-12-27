@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 
 import de.vptr.nucleus.core.digest.Digest;
 
-/** A cache index that keeps the whole contract except durability. It orders by use, not to the hour. */
+/** A cache index that keeps the whole contract except durability. It orders by use, not at most once an hour. */
 public final class InMemoryCacheIndex implements CacheIndex {
 
     /** In access order: finding or publishing an entry moves it to the end. Even a search changes the map. */

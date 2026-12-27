@@ -2157,10 +2157,10 @@ limit on guesses at the login, so the password is a random one, and each guess
 costs the proxy CPU time. A proof is replaced at both ends, with a restart of
 both. Health is lost at a restart, says nothing about a mirror that nobody
 asked, and counts a 404 and a refused login as answers. A listing reads the rows
-of one repository, and the page about the cache reads those of all. A link on
-another site can make the browser of somebody who is logged in run such a read;
-it gets nothing back, and the limits above bound what it costs. `quarkus-qute`
-brings one more build extension that devkit's checksums do not cover
+of one repository, and the page about the cache reads those of all. Another site
+can make the browser of somebody who is logged in run such a read; it gets
+nothing back, and the limits above bound what it costs. `quarkus-qute` brings
+one more build extension that devkit's checksums do not cover
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
