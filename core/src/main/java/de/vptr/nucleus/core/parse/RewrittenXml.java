@@ -54,8 +54,9 @@ public final class RewrittenXml extends SteppedStream {
          * @param attributes
          *            the element's, in their order, namespace declarations included; unmodifiable
          * @return the attributes to write, in their order; their names are written unchecked and their values are
-         *         escaped, and both may hold only what XML allows. Empty leaves out the element and all in it, which
-         *         must not be done to the root, since the result would be no XML document
+         *         escaped, and both may hold only what XML and the limits of {@link Parsers#xml} allow. Empty leaves
+         *         out the element and all in it, which must not be done to the root, since the result would be no XML
+         *         document
          */
         Optional<Map<String, String>> edit(String name, int depth, Map<String, String> attributes) throws IOException;
     }
