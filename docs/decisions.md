@@ -1824,10 +1824,11 @@ which both clients send for `_auth`, or for `username` with `_password`. The
 **Premise:** npm and pnpm ask for a tarball under the link in the document, or
 under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
 on a response that is cut off.
-**Guard:** watcher: the run with both clients against the packaged application,
-by hand for this entry and before each new major version of a client is
-supported, until [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21)
-runs it as a gate.
+**Guard:** watcher: `NpmIT` for an install without a lockfile and for a response
+that is cut off, with one version of each client
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+Before a new major version of a client is supported, run it with that version,
+and by hand an install from a lockfile whose links name another registry.
 
 ## ADR-31: NVD feeds, cached by the date in their `.meta`
 
@@ -1939,8 +1940,8 @@ Context: whether a client treats a cut-off response as a failed download
 was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
-clients of every format. This entry settles the harness, Maven and
-dependency-check.
+clients of every format. This entry settles the harness, Maven,
+dependency-check, npm and pnpm.
 
 Decision:
 
@@ -1965,6 +1966,12 @@ Decision:
   generate
   ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). What it
   imported is read from that database.
+- npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+  They follow the links that nucleus builds from `publicUrl`, which is `https`,
+  so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
+  the bytes in both directions unread and ends both connections when one ends,
+  so a response that nucleus cuts off reaches the client cut off.
 
 Rejected:
 
@@ -1981,10 +1988,16 @@ Rejected:
   host.
 - **An internal network without the isolated mode.** Its containers reach what
   listens on the host.
+- **Quarkus's own TLS listener for npm and pnpm.** It needs no code, but the
+  tests would then run a listener that the baseline deployment does not use
+  ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
+- **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
+  these tests would also depend on what Caddy does with a response.
 
-Consequences: all three Maven versions treat a response that nucleus cut off as
-a failed download, which ADR-11 demands of every client, and a test fails when
-one of them stops. No real Maven plugin is run. Neither are the TLS proxy
+Consequences: all three Maven versions, npm and pnpm treat a response that
+nucleus cut off as a failed download, which ADR-11 demands of every client, and
+a test fails when one of them stops. No real Maven plugin is run. Neither are
+the TLS proxy
 ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
 `deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
 tested below the client only: a Maven build cannot prove that two requests
@@ -1996,11 +2009,14 @@ suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each
 of these would go to the internet. No scan is run. It does not retry a download
 that was cut off, and a later update fetches it again. A wrong byte already
 damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
-a `.meta`, which is tested below the client. Token challenges of an upstream
+a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
+for a tarball that was cut off, and npm did not: a second `npm install` fetched
+it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
+from elsewhere is tested. Token challenges of an upstream
 wait for
 [#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17). The push hook
 does not run these tests, so only CI stops a regression that they alone find.
-Nothing proposes newer Maven or dependency-check images, the gap that
+Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28.
 
