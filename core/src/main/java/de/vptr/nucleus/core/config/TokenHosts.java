@@ -10,8 +10,9 @@ import java.util.Map;
 final class TokenHosts {
 
     private static final Map<String, String> KNOWN = Map.of(
-            // The realm of the Bearer challenge that GET /v2/ without a login got from it, by curl on 2026-12-27.
-            "registry-1.docker.io", "auth.docker.io");
+            // Each is the realm of the Bearer challenge that GET /v2/ without a login got from the registry, by curl on
+            // 2026-12-27.
+            "registry-1.docker.io", "auth.docker.io", "registry.gitlab.com", "gitlab.com");
 
     private TokenHosts() {
     }

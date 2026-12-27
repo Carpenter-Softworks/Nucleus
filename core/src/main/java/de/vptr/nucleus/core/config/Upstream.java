@@ -13,8 +13,8 @@ import java.util.Set;
  * host, each with a leading and a trailing slash, below which a link that a document of this mirror names gets the
  * login too. {@code privateAddresses} are the ranges it may be reached at although they are not public.
  * {@code authorities} are the CA certificates that replace the public ones; when it is empty, the JVM's apply. Both
- * hold for the allowed hosts as well. {@code tokenHost} is the only host at which tokens are asked for, in the same
- * form as an allowed host; it is often the URL's own.
+ * hold for the allowed hosts and {@code tokenHost} as well. {@code tokenHost} is the only host at which tokens are
+ * asked for, in the same form as an allowed host; it is often the URL's own.
  */
 public record Upstream(URI url, Optional<Credentials> credentials, Set<String> credentialPaths,
         Set<String> allowedHosts, List<AddressRange> privateAddresses, List<X509Certificate> authorities,

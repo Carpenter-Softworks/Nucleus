@@ -130,7 +130,8 @@ class ConfigLoaderTest {
     private static final String BAD_QUOTA = ":13: store.quota: ";
     private static final String BAD_ACCESS = ":10: repositories.npm.access";
     private static final String LOGIN_OPENED =
-            ": must not be anonymous, since an upstream has credentials: anyone could read what that login can";
+            ": must not be anonymous, since an upstream has credentials without readsOnlyPublic: anyone could read what"
+                    + " that login can";
     private static final String BAD_SHA256 = ":16: tokens.ci.sha256: must be a SHA-256 as 64 hex digits";
     private static final String BAD_DATE = ":17: tokens.ci.expires: must be a date as YYYY-MM-DD";
     private static final String BAD_DURATION =
@@ -153,6 +154,7 @@ class ConfigLoaderTest {
             """;
     private static final String HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    private static final Path EXAMPLE = Path.of("../docs/nucleus.example.yaml");
     private static final Map<String, String> ENVIRONMENT =
             Map.of("TOKEN", "hunter2", "EMPTY", "", "BROKEN", "a\nb", "MARKED", "\uFEFFhunter2");
 
@@ -826,6 +828,8 @@ class ConfigLoaderTest {
     @CsvSource({ "https://pypi.org/, files.pythonhosted.org", "https://PyPI.org:443/, files.pythonhosted.org",
             "https://registry-1.docker.io/, production.cloudfront.docker.com",
             "https://ghcr.io/, pkg-containers.githubusercontent.com",
+            "https://public.ecr.aws/, d2glxqk2uabbnd.cloudfront.net",
+            "https://registry.gitlab.com/, cdn.registry.gitlab-static.net",
             "https://quay.io/, cdn.quay.io cdn01.quay.io cdn02.quay.io cdn03.quay.io cdn04.quay.io cdn05.quay.io "
                     + "cdn06.quay.io",
             "https://plugins.gradle.org/m2/, plugins-artifacts.gradle.org repo.maven.apache.org",
@@ -853,7 +857,8 @@ class ConfigLoaderTest {
             https://Registry-1.Docker.io:443/      | ''                        | auth.docker.io
             https://registry-1.docker.io.example/  | ''                        | registry-1.docker.io.example
             https://registry-1.docker.io/          | registry-1.docker.io      | registry-1.docker.io
-            https://registry.gitlab.com/           | GitLab.com:443            | gitlab.com
+            https://registry.gitlab.com/           | ''                        | gitlab.com
+            https://registry.example.org/          | Auth.Example.org:443      | auth.example.org
             https://registry.example.org/          | auth.example.org:5001     | auth.example.org:5001
             """)
     void namesTheHostOfTheTokenService(final String url, final String key, final String tokenHost) throws IOException {
@@ -908,8 +913,7 @@ class ConfigLoaderTest {
 
     @Test
     void loadsExample() {
-        final var config = ConfigLoader.load(Path.of("../docs/nucleus.example.yaml"),
-                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter2"));
+        final var config = ConfigLoader.load(EXAMPLE, Map.of("NPM_INTERNAL_TOKEN", "hunter2"));
         assertEquals(
                 List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "internal"),
                 config.repositories().stream().map(Repository::name).toList());
@@ -918,10 +922,7 @@ class ConfigLoaderTest {
         assertEquals(List.of("https://repo.maven.apache.org/maven2/", "https://maven-mirror.example.net/maven2/"),
                 maven.upstreams().stream().map(upstream -> upstream.url().toString()).toList());
         assertTrue(maven.upstreams().getFirst().credentials().isEmpty());
-        final var login = config.repositories().get(4).upstreams().getFirst().credentials().orElseThrow();
-        assertEquals("example-user", login.username());
-        assertEquals("hunter2", login.password().reveal());
-        assertTrue(login.readsOnlyPublic());
+        assertTrue(config.repositories().get(4).upstreams().getFirst().credentials().isEmpty());
         assertEquals("auth.docker.io", config.repositories().get(4).upstreams().getFirst().tokenHost());
         assertEquals(Set.of("/api/v4/projects/42/packages/npm/", "/api/v4/projects/43/packages/npm/"),
                 config.repositories().get(2).upstreams().getFirst().credentialPaths());
@@ -953,6 +954,22 @@ class ConfigLoaderTest {
         assertEquals(Set.of(
                 new Digest(DigestAlgorithm.SHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
                 config.deniedDigests());
+    }
+
+    /** The login that the example has only as a comment, with the "# " taken out as the comment says. */
+    @Test
+    void loadsTheExampleWithItsLoginForDockerHub() throws IOException {
+        final var yaml = Files.readString(EXAMPLE).replaceAll(
+                "(?m)^( {8})# (credentials:$| {2}(?:username|password|readsOnlyPublic): .*$)", "$1$2");
+        final var config = ConfigLoader.load(Files.writeString(this.file, yaml),
+                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter3"));
+
+        final var dockerHub = config.repositories().get(4);
+        final var login = dockerHub.upstreams().getFirst().credentials().orElseThrow();
+        assertEquals("example-user", login.username());
+        assertEquals("hunter2", login.password().reveal());
+        assertTrue(login.readsOnlyPublic());
+        assertEquals(Set.of("anonymous"), dockerHub.access());
     }
 
     private static AccessToken token(final String name, final String hash, final String expires) {

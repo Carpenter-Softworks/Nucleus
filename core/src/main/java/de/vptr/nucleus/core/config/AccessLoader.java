@@ -87,8 +87,8 @@ final class AccessLoader {
     static void checkLogins(final YamlNode access, final Repository repository) {
         if (repository.isAnonymous() && repository.upstreams().stream()
                 .flatMap(upstream -> upstream.credentials().stream()).anyMatch(login -> !login.readsOnlyPublic())) {
-            throw access.error("must not be anonymous, since an upstream has credentials: anyone could read what"
-                    + " that login can");
+            throw access.error("must not be anonymous, since an upstream has credentials without readsOnlyPublic:"
+                    + " anyone could read what that login can");
         }
     }
 }
