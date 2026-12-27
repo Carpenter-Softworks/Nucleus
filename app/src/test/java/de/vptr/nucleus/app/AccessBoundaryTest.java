@@ -1,9 +1,14 @@
 package de.vptr.nucleus.app;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import java.sql.SQLException;
 
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.AccessBoundaryFixture;
+import de.vptr.nucleus.app.fixture.SqlFixture;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.fill.BlobReader;
 import de.vptr.nucleus.core.fill.BlobRequest;
@@ -22,10 +28,10 @@ import de.vptr.nucleus.core.store.CacheIndex;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * No later code may answer a request without {@link AccessCheck}, or reach cached content past it. The first rule looks
- * at a class as a whole: an endpoint with one method that calls the check and another that does not passes. This
- * catches the usual ways, not every one: a Vert.x route, a filter that answers or SQL on the index's tables, for
- * example, passes.
+ * No later code may answer a request without {@link AccessCheck}, reach cached content past it, or use SQL outside
+ * {@code app.store}. The first rule looks at a class as a whole: an endpoint with one method that calls the check and
+ * another that does not passes. This catches the usual ways, not every one: a filter that answers or SQL on the index's
+ * tables inside {@code app.store}, for example, passes. {@link RequestBoundaryTest} bans routes.
  *
  * <p>
  * An endpoint that serves no repository, such as a health check, is exempted by name in that rule, with
@@ -45,10 +51,19 @@ class AccessBoundaryTest {
                     .or(assignableTo(CacheIndex.class)))
             .because("cached content goes out through FillResponder only, which needs a grant (ADR-26)");
 
+    /** {@code SQLException} alone is allowed: a log line takes the SQL state from it. */
+    private static final ArchRule SQL_STAYS_IN_THE_STORE =
+            noClasses().that().resideOutsideOfPackage("de.vptr.nucleus.app.store").should()
+                    .dependOnClassesThat(resideInAnyPackage("java.sql..", "javax.sql..", "io.agroal..",
+                            "io.quarkus.agroal..", "org.postgresql..", "org.flywaydb..", "io.quarkus.flyway..")
+                            .and(not(equivalentTo(SQLException.class))))
+                    .because("only app.store reaches the database");
+
     @Test
     void productionCodeKeepsToTheBoundary() {
         Fence.assertProductionKeeps(ENDPOINTS_CHECK_ACCESS);
         Fence.assertProductionKeeps(CACHE_STAYS_BEHIND_THE_GRANT);
+        Fence.assertProductionKeeps(SQL_STAYS_IN_THE_STORE);
     }
 
     @Test
@@ -62,5 +77,13 @@ class AccessBoundaryTest {
     void ruleCatchesCacheUse() {
         Fence.assertCatches(CACHE_STAYS_BEHIND_THE_GRANT, AccessBoundaryFixture.class, "cacheFills", "blobRequest",
                 "blobReader", "blobStore", "cacheIndex", "cacheIndexViaSubtype");
+    }
+
+    @Test
+    void ruleCatchesSql() {
+        // sqlException is left out: that the rule does not report it is checked too.
+        Fence.assertCatches(SQL_STAYS_IN_THE_STORE, SqlFixture.class, "dataSource", "agroalDataSource", "connection",
+                "connectionViaInference", "driver", "migrations", "quarkusAgroal", "quarkusFlyway",
+                "sqlExceptionSubtype");
     }
 }
