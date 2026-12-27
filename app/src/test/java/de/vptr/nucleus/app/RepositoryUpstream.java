@@ -51,37 +51,37 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All those are below paths of {@code npm.example.org}. Two OCI repositories are on
- * {@code oci.example.org}: {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
- * {@code open/} with the mirror {@code /oci-open/}, both with denied images, a denied blob and a denied tag.
- * {@code oci-restricted} is under {@code private/} on {@code private.example.org} with the mirror
- * {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on {@code oci.example.org} with
- * the mirror {@code /oci-token/}, a login, and a token service on a server of its own on another port, which answers as
- * the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/},
- * which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/},
- * which needs a token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under
- * {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at
- * {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary directory.
+ * is not served yet. All those are below paths of {@code npm.example.org}. OCI repositories on {@code oci.example.org}
+ * are {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under {@code open/} with the mirror
+ * {@code /oci-open/}, both with denied images, a denied blob and a denied tag. {@code oci-restricted} is under
+ * {@code private/} on {@code private.example.org} with the mirror {@code /oci-private/}, which needs a token.
+ * {@code oci-token} is under {@code token/} on {@code oci.example.org} with the mirror {@code /oci-token/}, a login,
+ * and a token service on a server of its own on another port, which answers as the first does.
+ * {@code mixed.example.org} has {@code oci-mixed} at the root with the mirror {@code /oci-mixed/}, which everyone
+ * reads, {@code oci-mixed-private} under {@code private/} with the mirror {@code /oci-mixed-private/}, which needs a
+ * token as {@code oci-restricted} does, and the Maven repository {@code mixed-releases} under {@code maven/}, which
+ * lists only {@link #unlisted}. One manifest is denied by its digest. The web UI is at {@code ui.example.org}. A path
+ * without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
 
     /** The {@code publicUrl} of {@code npm}. */
     static final String NPM = "https://npm.example.org/npm/";
-    /** The host of the OCI repositories that everyone reads. */
+    /** A host whose OCI repositories everyone reads. */
     static final String OCI = "oci.example.org";
     /** The host of {@code oci-restricted}, with no repository at its root. */
     static final String OCI_PRIVATE = "private.example.org";
     /** The host with an open and a restricted OCI repository. */
     static final String OCI_MIXED = "mixed.example.org";
-    /** A blob that the open OCI repositories deny below the image {@code shared}. */
+    /** A blob that {@code oci} and {@code oci-open} deny below the image {@code shared}. */
     static final String DENIED_BLOB = Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).toString();
     /** A manifest whose content {@code deniedDigests} names. */
     static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
 
-    /** The login of {@code oci-token}. */
+    /** The password in the login of {@code oci-token}. */
     static final String PASSWORD = "planted-password";
 
     /** A request that the server got. */
@@ -231,8 +231,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         this.answer(path, exchange -> send(exchange, body, contentType));
     }
 
-    private static void send(final HttpExchange exchange, final byte[] body, final String... contentType)
-            throws IOException {
+    static void send(final HttpExchange exchange, final byte[] body, final String... contentType) throws IOException {
         for (final var type : contentType) {
             exchange.getResponseHeaders().add("Content-Type", type);
         }

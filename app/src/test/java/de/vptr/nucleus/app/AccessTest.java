@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -63,7 +62,7 @@ class AccessTest extends RepositoryTests {
 
     /** Whether the file is cached, exists, is missing, denied or none that nucleus serves makes no difference. */
     @ParameterizedTest
-    @CsvSource({ "none, 401 Unauthorized,", "wrong, 401 Unauthorized, unknown password",
+    @CsvSource({ "none, 401 Unauthorized,", "made-up, 401 Unauthorized, unknown password",
             "twice, 401 Unauthorized, the Authorization header is not one Basic login",
             "expired, 401 Unauthorized, token expired has expired",
             "unlisted, 403 Forbidden, token unlisted is not listed in access" })
@@ -78,7 +77,7 @@ class AccessTest extends RepositoryTests {
                 "com/example/denied/1.0/denied-1.0.jar", "com/example/a/maven-metadata.xml", "");
         this.upstream.forgetRequests();
         final var entries = this.entries();
-        final var fields = Stream.concat(Stream.of(FORWARDED), this.login(token).stream()).toList();
+        final var fields = Stream.concat(Stream.of(FORWARDED), Stream.of(this.login(token))).toList();
         final var headers = refusal(status);
         // As for every empty answer, a HEAD gets no length.
         final var headOnly = new HashMap<>(headers);
@@ -162,17 +161,6 @@ class AccessTest extends RepositoryTests {
         final var caching = String.valueOf(response.headers().get("cache-control"));
         assertTrue(Set.of("private", "no-store").contains(caching), caching);
         return new Capture(response.raw().replaceFirst("(?i)cache-control: private\r\n", ""));
-    }
-
-    /** The header field or fields with which a request of this kind logs in, if it does. */
-    private Optional<String> login(final String kind) {
-        return Optional.ofNullable(switch (kind) {
-            case "wrong" -> basic(RepositoryUpstream.token());
-            case "twice" -> basic(this.upstream.valid) + "\r\n" + basic(this.upstream.valid);
-            case "expired" -> basic(this.upstream.expired);
-            case "unlisted" -> basic(this.upstream.unlisted);
-            default -> null;
-        });
     }
 
     private static Map<String, String> refusal(final String status) {

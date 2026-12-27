@@ -61,10 +61,10 @@ public class AccessCheck {
      */
     public boolean admits(final RoutingContext context, final HttpHeaders headers, final List<Repository> repositories,
             final String address) {
-        final var refused =
-                this.rules.checkHost(repositories, headers.getRequestHeader(HttpHeaders.AUTHORIZATION), address);
-        // No repository can have this name.
-        refused.ifPresent(refusal -> this.refuse(context, refusal, "/v2/", Format.OCI, address));
+        final var refused = this.rules.checkHost(repositories, headers.getRequestHeader(HttpHeaders.AUTHORIZATION));
+        // The host as configured, never as requested. No repository can have this name.
+        refused.ifPresent(refusal -> this.refuse(context, refusal,
+                repositories.getFirst().publicUrl().getAuthority() + "/v2/", Format.OCI, address));
         return refused.isEmpty();
     }
 

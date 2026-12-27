@@ -155,7 +155,7 @@ class AccessRulesTest {
     @ParameterizedTest
     @MethodSource("hostsThatLetIn")
     void letsIntoTheVersionCheckOfHost(final List<Repository> repositories, final List<String> authorization) {
-        assertEquals(Optional.empty(), rules(ON_LAST_DAY).checkHost(repositories, authorization, ADDRESS));
+        assertEquals(Optional.empty(), rules(ON_LAST_DAY).checkHost(repositories, authorization));
     }
 
     static Stream<Arguments> hostsThatLetIn() {
@@ -177,7 +177,7 @@ class AccessRulesTest {
         final var open = repository("open", Repository.ANONYMOUS);
         for (final var repositories : List.of(List.of(RESTRICTED), List.of(open, RESTRICTED),
                 List.of(RESTRICTED, open))) {
-            assertEquals(Optional.of(refusal), rules(now).checkHost(repositories, authorization, ADDRESS));
+            assertEquals(Optional.of(refusal), rules(now).checkHost(repositories, authorization));
         }
     }
 

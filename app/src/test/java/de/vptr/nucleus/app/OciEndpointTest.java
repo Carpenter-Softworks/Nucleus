@@ -242,7 +242,7 @@ class OciEndpointTest extends RepositoryTests {
         assertBlob(CONTENT, AccessTest.restricted(client.response()));
     }
 
-    /** Without a token repository on the host for everyone, whatever is sent; with one for a token that opens it. */
+    /** For everyone on a host whose repositories need no token, whatever is sent; else for a token that opens one. */
     @ParameterizedTest
     @CsvSource({ "oci.example.org, none", "oci.example.org, bearer", "oci.example.org, made-up",
             "oci.example.org, valid", "oci.example.org, expired", "oci.example.org, unlisted",
@@ -303,7 +303,8 @@ class OciEndpointTest extends RepositoryTests {
         assertVersionCheck(client.response());
         assertEquals(
                 reason == null ? List.of()
-                        : Collections.nCopies(2, "WARN Refused a request for /v2/ from 203.0.113.7: " + reason),
+                        : Collections.nCopies(2,
+                                "WARN Refused a request for " + host + "/v2/ from 203.0.113.7: " + reason),
                 this.log.entries());
         assertEquals(List.of(), this.upstream.paths());
     }
@@ -322,18 +323,6 @@ class OciEndpointTest extends RepositoryTests {
         client.request("GET", "/v2/private/" + restricted, AccessTest.basic(this.upstream.valid));
         assertBlob(CONTENT, AccessTest.restricted(client.response()));
         assertEquals(List.of("/oci-mixed/v2/" + open, "/oci-mixed-private/v2/" + restricted), this.upstream.paths());
-    }
-
-    /** The header field with which a request of this kind logs in, if it does. */
-    private String[] login(final String kind) {
-        return switch (kind) {
-            case "made-up" -> new String[] { AccessTest.basic(RepositoryUpstream.token()) };
-            case "valid" -> new String[] { AccessTest.basic(this.upstream.valid) };
-            case "expired" -> new String[] { AccessTest.basic(this.upstream.expired) };
-            case "unlisted" -> new String[] { AccessTest.basic(this.upstream.unlisted) };
-            case "bearer" -> new String[] { "Authorization: Bearer made-up" };
-            default -> new String[0];
-        };
     }
 
     /** The one repository of this host is below a path. */
@@ -367,7 +356,7 @@ class OciEndpointTest extends RepositoryTests {
     }
 
     @Test
-    void failsIfTheUpstreamWantsToken() throws IOException {
+    void failsIfTheUpstreamAnswers401WithoutChallenge() throws IOException {
         final var path = path(CONTENT);
         this.upstream.refuse("/oci-root/v2/" + path, 401);
         final var client = this.connect(OCI);

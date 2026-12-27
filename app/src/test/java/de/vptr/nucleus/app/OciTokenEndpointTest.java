@@ -18,8 +18,6 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import com.sun.net.httpserver.HttpExchange;
-
 import de.vptr.nucleus.app.fill.LogCapture;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
@@ -40,24 +38,17 @@ class OciTokenEndpointTest extends RepositoryTests {
     private static final String BASIC =
             "Basic " + Base64.getEncoder().encodeToString(("reader:" + PASSWORD).getBytes(US_ASCII));
 
-    /** The registry answers 401 with this challenge, or with the usual one, unless the request has the token. */
+    /** The registry answers 401 with this challenge, unless it takes the token and the request has it. */
     private void publish(final String path, final String challenge, final boolean takesTheToken) {
         this.upstream.answer("/oci-token/v2/" + path, exchange -> {
             if (takesTheToken && ("Bearer " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                send(exchange, MANIFEST, TYPE);
+                RepositoryUpstream.send(exchange, MANIFEST, TYPE);
             } else {
                 exchange.getResponseHeaders().add("WWW-Authenticate", challenge);
                 exchange.sendResponseHeaders(401, -1);
                 exchange.close();
             }
         });
-    }
-
-    private static void send(final HttpExchange exchange, final byte[] body, final String type) throws IOException {
-        exchange.getResponseHeaders().add("Content-Type", type);
-        exchange.sendResponseHeaders(200, body.length);
-        exchange.getResponseBody().write(body);
-        exchange.close();
     }
 
     private String challenge(final String realm) {

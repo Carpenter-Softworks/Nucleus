@@ -249,7 +249,7 @@ class OciRepositoryTest {
     }
 
     @Test
-    void failsAtManifestThatWantsToken() throws Exception {
+    void failsAtManifestWith401WithoutChallenge() throws Exception {
         try (var server = serving(Map.of("/one" + TAG_PATH, status(401), "/two" + TAG_PATH, status(404)));
                 var repository = repository(1000, server.mirrors("/one/", "/two/"))) {
             final var failure = assertThrows(IOException.class, () -> repository.source(TAG).fetch());
@@ -411,7 +411,7 @@ class OciRepositoryTest {
         }
     }
 
-    /** A registry that wants a token says so with a 401, which is no word about the blob. */
+    /** A 401 without a challenge, or a 403, is no word about the blob. */
     @ParameterizedTest
     @ValueSource(ints = { 401, 403 })
     void failsAtAnotherStatus(final int status) throws Exception {
