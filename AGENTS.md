@@ -92,6 +92,10 @@ denied version. Checksum files of content that can change are never cached:
 Maven's metadata passes on no SHA-256, and none of it is sent before it is
 stored.
 
+PyPI's page names no `.metadata` without a digest that nucleus knows, and no
+file whose name is outside the grammar. A file without such a digest stays on
+the page, and the adapter refuses it before the download.
+
 Where `Accept` chooses between representations, the adapter chooses, and the
 representation is the last segment of the canonical path, after a segment `-`
 (`lodash/-/full`): each has its own entry, and one entry in `deniedPaths` covers
@@ -180,17 +184,21 @@ library's own text.
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
-mirror with `notFoundAtFallback`. Its message for any other status names the
-status. `UpstreamResponse.requireContent` reports the statuses this way for
-every adapter. It names a later mirror that sent content which can change in
-`UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
-`fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
-bytes: the fill cannot give such a read up, and a body of that size gets a
-minute. A fill takes everything of one resource from one mirror; a link in that
-mirror's document is fetched with `Mirror.get`, under the client's rules for the
-address, and with the login only if the mirror's own host sent that document
+mirror with `notFoundAtFallback`; `UpstreamResponse.notFound` chooses. Its
+message for any other status names the status. `UpstreamResponse.requireContent`
+reports the statuses this way for every adapter. It names a later mirror that
+sent content which can change in `UpstreamResponse.laterMirror`, for the log. A
+body that it reads whole inside `fetch`, as Maven's metadata, it allows at most
+`UpstreamClient.SMALL_BODY` bytes: the fill cannot give such a read up, and a
+body of that size gets a minute. Only the document that names a file, npm's and
+PyPI's, may be as large as the repository's largest file; it is read as a
+stream, and nothing checks the fill's time limit meanwhile (#101). A fill takes
+everything of one resource from one mirror; a link in that mirror's document is
+fetched with `Mirror.get`, under the client's rules for the address, and with
+the login only if the mirror's own host sent that document
 (`UpstreamAnswer.fromOrigin`) and the link lies below the mirror's URL or one of
-its `credentialPaths` (ADR-30).
+its `credentialPaths` (ADR-30). Where a format allows relative links, as PyPI
+does, they are resolved against the URL that answered, `UpstreamAnswer.url`.
 
 ## Parsing
 
@@ -200,21 +208,23 @@ the usual ways around them, not every one. A further format or compression gets
 its reader there, with a limit on the unpacked bytes and tests at each limit; a
 writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
-byte for byte. An archive whose content was read is never passed on, since a
-client can find entries in it that the reader did not see: read the one entry
-with `UnpackedEntry` and pack it anew with `PackedEntry`. Maven's metadata is
-read only to see that it is whole. Use nothing from a document or an archive
-until its end was reached without an exception. `Parsers.xml` returns only after
-the end of the document and refuses one only with a `RefusedDocumentException`,
-which names the reason and is logged as a security event. The parser of
-`Parsers.json` refuses with the same exception, at the call that runs into it.
-Both pass an exception of the stream on as it is. Look at the token before
-asking it for a value: `getIntValue` and its siblings refuse a token of another
-type, and a number too large for theirs, as JSON that is not well-formed, and
-`getValueAs…` gives a fallback without a word. The libraries' own exceptions can
-quote the document, those of Jackson's writer, Jackson's unchecked ones and
-those of the JDK's ZIP reader included: never log their messages or pass them
-on.
+byte for byte. JSON is rewritten with `RewrittenJson`, and one object is read
+with `JsonObjects`. HTML is only written, with `HtmlWriter`, and never read; it
+is held in memory and has a limit of its own. An archive whose content was read
+is never passed on, since a client can find entries in it that the reader did
+not see: read the one entry with `UnpackedEntry` and pack it anew with
+`PackedEntry`. Maven's metadata is read only to see that it is whole. Use
+nothing from a document or an archive until its end was reached without an
+exception. `Parsers.xml` returns only after the end of the document and refuses
+one only with a `RefusedDocumentException`, which names the reason and is logged
+as a security event. The parser of `Parsers.json` refuses with the same
+exception, at the call that runs into it. Both pass an exception of the stream
+on as it is. Look at the token before asking it for a value: `getIntValue` and
+its siblings refuse a token of another type, and a number too large for theirs,
+as JSON that is not well-formed, and `getValueAs…` gives a fallback without a
+word. The libraries' own exceptions can quote the document, those of Jackson's
+writer, Jackson's unchecked ones and those of the JDK's ZIP reader included:
+never log their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter`, or with
 `RewrittenXml` for XML, while the fill reads it, without a declared length and

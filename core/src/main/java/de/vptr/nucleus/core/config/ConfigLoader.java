@@ -124,7 +124,7 @@ public final class ConfigLoader {
         final var access = node.get("access");
         final var repository = new Repository(name, format, publicUrl, AccessLoader.access(access, tokenNames),
                 upstreams, node.find("quota").map(Quantities::size), freshness(node),
-                DeniedContent.paths(node.find("deniedPaths")));
+                DeniedContent.paths(node.find("deniedPaths"), format));
         AccessLoader.checkLogins(access, repository);
         return repository;
     }

@@ -195,10 +195,26 @@ repositories:
 
   pypi:
     format: pypi
-    publicUrl: https://pypi.example.org/
+    # The index that clients use: what pip takes as --index-url. The links to the
+    # files on a project's page are built from it. See "pip and uv" in
+    # operations.md before you change it, and for what clients need.
+    publicUrl: https://pypi.example.org/simple/
     access: [anonymous]
     upstreams:
-      - url: https://pypi.org/
+      # An index itself too, one that sends JSON. Not https://pypi.org/.
+      - url: https://pypi.org/simple/
+    # A file may take a 17th: the largest seen on pypi.org had 645 MB, which
+    # needs 11 GiB. A project's page counts as a file too.
+    quota: 50 GiB
+    # A project's page is fetched whole again after this time, and a new release
+    # shows up that much later.
+    ttl: 1 hour
+    # A project, in lower case with a single - for each run of -, _ and ., or one
+    # file with its metadata. A version takes an entry for each of its files.
+    deniedPaths:
+      - example-project
+      - compromised-project/compromised_project-1.4.2.tar.gz
+      - compromised-project/compromised_project-1.4.2-py3-none-any.whl
 
   # One OCI host, one repository per upstream. Docker Hub sits at the root; the
   # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).

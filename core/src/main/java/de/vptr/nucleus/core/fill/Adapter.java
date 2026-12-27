@@ -2,12 +2,15 @@ package de.vptr.nucleus.core.fill;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.upstream.MirrorHealth;
 import de.vptr.nucleus.core.upstream.Mirrors;
@@ -73,6 +76,23 @@ public abstract class Adapter implements Closeable {
     /** The health of the repository's mirrors, as {@link Mirrors#health} does. */
     public final List<MirrorHealth> health() {
         return this.mirrors.health();
+    }
+
+    /**
+     * A file that a document of the mirror links, advertised with the digests that the document names. The arguments of
+     * the request are those of {@link Mirrors.Mirror#get(URI, String, long, boolean)}; {@code fromOrigin} says whether
+     * the mirror's own host sent the document.
+     */
+    protected final UpstreamResponse download(final Mirrors.Mirror mirror, final URI url, final boolean fromOrigin,
+            final Set<Digest> digests) throws IOException {
+        final var answer = mirror.get(url, "*/*", this.largestFile, fromOrigin);
+        try {
+            UpstreamResponse.requireContent(mirror, answer);
+            return new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), digests);
+        } catch (final IOException | RuntimeException | Error e) {
+            answer.close();
+            throw e;
+        }
     }
 
     /** Closes every mirror's client, with the answers that are still open. */

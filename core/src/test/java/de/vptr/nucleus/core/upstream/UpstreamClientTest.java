@@ -122,6 +122,7 @@ class UpstreamClientTest {
                 var client = server.client();
                 var answer = client.get(server.url("up.test", "/a/b?c=d"), "text/html", 100)) {
             assertEquals(200, answer.status());
+            assertEquals(server.url("up.test", "/a/b?c=d"), answer.url());
             assertEquals(
                     String.join("\r\n", "GET /a/b?c=d HTTP/1.1", "Accept: text/html", "Accept-Encoding: identity",
                             "Host: up.test:" + server.port(), "Connection: keep-alive", "User-Agent: nucleus", "", ""),
@@ -169,6 +170,7 @@ class UpstreamClientTest {
                 var client = server.client();
                 var answer = client.get(server.url(), "*/*", 2)) {
             assertEquals(status, answer.status());
+            assertEquals(server.url(), answer.url());
             assertEquals("a, b", answer.headers().get("x-twice"));
             assertEquals(OptionalLong.of(0), answer.length());
             assertEquals("", text(answer));

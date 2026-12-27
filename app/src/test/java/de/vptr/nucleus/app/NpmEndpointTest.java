@@ -12,8 +12,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -77,22 +75,7 @@ class NpmEndpointTest extends RepositoryTests {
         client.request("GET", path, accept);
         assertDocument(content, type, client.response());
 
-        client.request("GET", path, accept, "Range: bytes=10-19");
-        final var part = client.response();
-        assertEquals("HTTP/1.1 206 Partial Content", part.status());
-        final var expected = new HashMap<>(headers(content, type));
-        expected.put("content-length", "10");
-        expected.put("content-range", "bytes 10-19/" + content.length);
-        assertEquals(expected, part.headers());
-        assertEquals(new String(content, StandardCharsets.US_ASCII).substring(10, 20), part.body());
-
-        client.request("GET", path, accept, "If-None-Match: " + Capture.tag(content));
-        final var unchanged = client.head();
-        assertEquals("HTTP/1.1 304 Not Modified", unchanged.status());
-        expected.remove("content-length");
-        expected.remove("content-range");
-        expected.remove("accept-ranges");
-        assertEquals(expected, unchanged.headers());
+        assertRangeAndCondition(client, path, accept, content, headers(content, type));
         assertEquals(List.of(path), this.upstream.paths());
     }
 
@@ -222,19 +205,6 @@ class NpmEndpointTest extends RepositoryTests {
         this.awaitLine("WARN Security event, no content: RefusedDocumentException: "
                 + "A name longer than the 10000 characters allowed; for ResourceKey[");
         assertEquals(List.of(), this.cached());
-    }
-
-    /** The paths of the cached entries. */
-    private List<String> cached() throws SQLException {
-        try (var connection = this.dataSource.getConnection();
-                var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT path FROM cache_entry ORDER BY path")) {
-            final var paths = new ArrayList<String>();
-            while (result.next()) {
-                paths.add(result.getString(1));
-            }
-            return paths;
-        }
     }
 
     private static String[] fields(final String field) {
