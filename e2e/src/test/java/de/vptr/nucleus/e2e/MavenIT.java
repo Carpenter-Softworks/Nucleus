@@ -1,7 +1,6 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,11 +54,11 @@ class MavenIT {
         final var library = published(new Library(dependency));
         final var libraries = List.of(library, dependency);
 
-        final List<Future<MavenClient.Build>> builds;
+        final List<Future<Execution>> builds;
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             builds = threads
-                    .invokeAll(CLIENTS.values()
-                            .stream().<Callable<MavenClient.Build>>map(
+                    .invokeAll(CLIENTS.values().stream()
+                            .<Callable<Execution>>map(
                                     client -> () -> client.build(Behaviour.PLAIN.segment(), library, Map.of(), "-C"))
                             .toList());
         }
@@ -124,13 +123,12 @@ class MavenIT {
     void readsRestrictedRepositoryWithTokenOnly(final String version) throws IOException, InterruptedException {
         final var library = published(new Library());
         final var client = client(version);
-        final var token = nucleus.token();
 
-        final var allowed = client.build(Nucleus.RESTRICTED, library, Map.of("NUCLEUS_TOKEN", token), "-C");
+        final var allowed = client.build(Nucleus.RESTRICTED, library, Map.of("NUCLEUS_TOKEN", nucleus.token()), "-C");
         // Maven 3 leaves the status out of its ordinary output.
         final var refused = client.build(Nucleus.RESTRICTED, library, Map.of(), "-X");
 
-        assertFalse(allowed.output().contains(token), version + ": the token was found");
+        nucleus.assertWithoutToken(version, allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
         assertNotEquals(0, refused.exitCode(), refused.output());
         assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),

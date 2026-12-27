@@ -21,10 +21,17 @@ import javax.net.ssl.SSLServerSocketFactory;
  * The upstream's main class, which runs in a container that has nothing but the JDK. It serves the files of a directory
  * over TLS, with the key of the {@code javax.net.ssl.keyStore} properties, one request for each connection. It appends
  * the {@code Host} and the path of every request to a record.
+ *
+ * <p>
+ * A path that names a directory gets the file {@link #INDEX} in it, as a package registry answers a name that also has
+ * paths below it. An escaped slash counts as a slash, which is how a registry is asked for {@code @scope%2fname}.
  */
 final class UpstreamServer {
 
     static final int PORT = 8443;
+
+    /** What a directory is answered with. */
+    static final String INDEX = "index.json";
 
     /** nucleus verifies a file up to this size before it answers, so only a larger one is served badly. */
     private static final int VERIFIED_FIRST = 64 * 1024;
@@ -81,7 +88,10 @@ final class UpstreamServer {
         final var slash = path.indexOf('/', 1);
         final var behaviour = Behaviour.valueOf(path.substring(1, slash).toUpperCase(Locale.ROOT));
         final var name = path.substring(slash + 1);
-        final var file = this.files.resolve(name);
+        var file = this.files.resolve(name.replace("%2f", "/"));
+        if (Files.isDirectory(file)) {
+            file = file.resolve(INDEX);
+        }
         if (behaviour == Behaviour.MOVED) {
             head(out, "302 Found\r\nLocation: https://files:" + PORT + "/" + Behaviour.PLAIN.segment() + "/" + name, 0);
         } else if (Files.isRegularFile(file)) {
@@ -101,7 +111,7 @@ final class UpstreamServer {
             return;
         }
         if (behaviour == Behaviour.CORRUPT) {
-            content[content.length / 2] ^= 1;
+            content[content.length - 1] ^= 1;
             half(content, out);
             out.write(content, content.length / 2, content.length - content.length / 2);
             return;

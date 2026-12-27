@@ -39,7 +39,7 @@ class NvdIT {
         final var update = client.update(Nucleus.nvd(Behaviour.PLAIN), Map.of());
 
         assertEquals(0, update.exitCode(), update.output());
-        assertEquals(feeds.cves(), update.cves(), update.output());
+        assertEquals(feeds.cves(), client.cves(update), update.output());
         for (final var feed : feeds.names()) {
             assertEquals(1, upstream.asked(Behaviour.PLAIN, feed), feed);
             // Once for dependency-check, and once by nucleus before the feed, to check it against.
@@ -69,7 +69,7 @@ class NvdIT {
         var last = client.update(Nucleus.nvd(Behaviour.INTERRUPTED), Map.of());
 
         assertNotEquals(0, last.exitCode(), last.output());
-        final var imported = last.cves();
+        final var imported = client.cves(last);
         for (final var feed : feeds.large()) {
             assertFalse(imported.contains(feeds.cve(feed)), last.output());
         }
@@ -81,7 +81,7 @@ class NvdIT {
         }
 
         assertEquals(0, last.exitCode(), last.output());
-        assertEquals(feeds.cves(), last.cves(), last.output());
+        assertEquals(feeds.cves(), client.cves(last), last.output());
         // Once cut off and once whole: nucleus kept nothing of the first.
         for (final var feed : feeds.large()) {
             assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, feed), feed);
@@ -95,7 +95,7 @@ class NvdIT {
         final var update = client.update(Nucleus.nvd(Behaviour.MOVED), Map.of());
 
         assertEquals(0, update.exitCode(), update.output());
-        assertEquals(feeds.cves(), update.cves(), update.output());
+        assertEquals(feeds.cves(), client.cves(update), update.output());
         final var requests = upstream.requests();
         for (final var feed : feeds.names()) {
             assertEquals(1, upstream.asked(Behaviour.MOVED, feed), feed);
@@ -107,17 +107,16 @@ class NvdIT {
     @Test
     void readsRestrictedRepositoryWithTokenOnly() throws IOException, InterruptedException {
         final var feeds = published(Nucleus.NVD_RESTRICTED_FILES, new Feeds());
-        final var token = nucleus.token();
 
-        final var allowed = client.update(Nucleus.NVD_RESTRICTED, Map.of("NUCLEUS_TOKEN", token));
+        final var allowed = client.update(Nucleus.NVD_RESTRICTED, Map.of("NUCLEUS_TOKEN", nucleus.token()));
         final var refused = client.update(Nucleus.NVD_RESTRICTED, Map.of());
 
-        assertFalse(allowed.output().contains(token), "the token was found");
+        nucleus.assertWithoutToken("dependency-check", allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
-        assertEquals(feeds.cves(), allowed.cves(), allowed.output());
+        assertEquals(feeds.cves(), client.cves(allowed), allowed.output());
         assertNotEquals(0, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("status code: 401"), refused.output());
-        assertEquals(Set.of(), refused.cves(), refused.output());
+        assertEquals(Set.of(), client.cves(refused), refused.output());
         nucleus.assertHidesToken("dependency-check", Nucleus.NVD_RESTRICTED + "/" + feeds.names().getFirst());
     }
 
@@ -139,7 +138,7 @@ class NvdIT {
         final var update = client.update(repository, Map.of());
 
         assertNotEquals(0, update.exitCode(), update.output());
-        assertEquals(Set.of(), update.cves(), update.output());
+        assertEquals(Set.of(), client.cves(update), update.output());
         // The feeds that dependency-check got cut off. It does not get to all of them: it gives up after the first, and
         // reports a download that it breaks off itself with another reason.
         final var failed =
