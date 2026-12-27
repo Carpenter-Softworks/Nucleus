@@ -136,7 +136,8 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path, or hands the request to the UI; a new format is added there. Clients
+and path, or hands the request to the UI; a new format is added there, and its
+bean, a `Repositories`, answers what the path below a repository names. Clients
 ask for a repository under `Repository.requestPath`, for OCI `/v2` and then the
 path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself and asks
 `AccessCheck.admits`, which asks for a login if any OCI repository on the host

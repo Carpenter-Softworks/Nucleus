@@ -11,6 +11,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
+import jakarta.ws.rs.core.HttpHeaders;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
@@ -34,6 +35,9 @@ public abstract class Repositories<T extends Adapter> {
     protected interface Opener<T> {
         T open(Repository repository) throws GeneralSecurityException, IOException;
     }
+
+    /** For a response whose representation the request's {@code Accept} chose. */
+    protected static final Map<String, String> BY_ACCEPT = Map.of(HttpHeaders.VARY, HttpHeaders.ACCEPT);
 
     private final Map<String, T> byName;
 

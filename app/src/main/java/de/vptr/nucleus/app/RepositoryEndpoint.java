@@ -1,7 +1,6 @@
 package de.vptr.nucleus.app;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -22,16 +21,12 @@ import de.vptr.nucleus.app.ui.UiPages;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
-import de.vptr.nucleus.core.maven.MavenFile;
-import de.vptr.nucleus.core.npm.NpmFile;
-import de.vptr.nucleus.core.pypi.PypiFile;
 import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Serves the content of the configured repositories, which the {@code Host} header and the path name. A checksum file
- * of Maven's metadata is answered with a checksum that is computed from the stored metadata. A GET method, which
- * Quarkus REST calls for HEAD too.
+ * Serves the content of the configured repositories, which the {@code Host} header and the path name. What the path
+ * below a repository names is up to its format's bean. A GET method, which Quarkus REST calls for HEAD too.
  *
  * <p>
  * On a host with an OCI repository, {@code /v2/} is answered as a registry does. If an OCI repository of the host needs
@@ -45,9 +40,6 @@ import io.vertx.ext.web.RoutingContext;
 @Path("")
 public class RepositoryEndpoint {
 
-    /** For a response whose representation the request's {@code Accept} chose. */
-    private static final Map<String, String> BY_ACCEPT = Map.of(HttpHeaders.VARY, HttpHeaders.ACCEPT);
-
     private final NucleusConfig config;
     private final AccessCheck access;
     private final MavenRepositories mavenRepositories;
@@ -56,15 +48,13 @@ public class RepositoryEndpoint {
     private final OciRepositories ociRepositories;
     private final P2Repositories p2Repositories;
     private final PypiRepositories pypiRepositories;
-    private final FillResponder responder;
     private final UiPages ui;
 
     /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
             final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
             final NvdRepositories nvdRepositories, final OciRepositories ociRepositories,
-            final P2Repositories p2Repositories, final PypiRepositories pypiRepositories, final FillResponder responder,
-            final UiPages ui) {
+            final P2Repositories p2Repositories, final PypiRepositories pypiRepositories, final UiPages ui) {
         this.config = config;
         this.access = access;
         this.mavenRepositories = mavenRepositories;
@@ -73,7 +63,6 @@ public class RepositoryEndpoint {
         this.ociRepositories = ociRepositories;
         this.p2Repositories = p2Repositories;
         this.pypiRepositories = pypiRepositories;
-        this.responder = responder;
         this.ui = ui;
     }
 
@@ -116,33 +105,12 @@ public class RepositoryEndpoint {
         final var below = path.substring(repository.requestPath().length());
         // An expression, so that it does not compile while a format is missing here.
         final Runnable sending = switch (repository.format()) {
-            case MAVEN -> () -> {
-                final var maven = this.mavenRepositories.get(repository.name());
-                MavenFile.of(below).ifPresentOrElse(file -> {
-                    final var resource = maven.resource(file);
-                    final var source = maven.source(file);
-                    file.computedChecksum().ifPresentOrElse(
-                            algorithm -> this.responder.sendChecksum(context, grant, resource, source, algorithm),
-                            () -> this.responder.send(context, grant, resource, source, Map.of()));
-                }, () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            };
-            case NPM -> () -> {
-                final var npm = this.npmRepositories.get(repository.name());
-                NpmFile.of(below, accept(headers)).ifPresentOrElse(
-                        file -> this.responder.send(context, grant, npm.resource(file), npm.source(file),
-                                file instanceof NpmFile.Metadata ? BY_ACCEPT : Map.of()),
-                        () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            };
+            case MAVEN -> () -> this.mavenRepositories.send(context, grant, repository.name(), below);
+            case NPM -> () -> this.npmRepositories.send(context, grant, repository.name(), below, accept(headers));
             case NVD -> () -> this.nvdRepositories.send(context, grant, repository.name(), below);
             case OCI -> () -> this.ociRepositories.send(context, grant, repository.name(), below);
             case P2 -> () -> this.p2Repositories.send(context, grant, repository.name(), below);
-            case PYPI -> () -> {
-                final var pypi = this.pypiRepositories.get(repository.name());
-                PypiFile.of(below, accept(headers)).ifPresentOrElse(
-                        file -> this.responder.send(context, grant, pypi.resource(file), pypi.source(file),
-                                file instanceof PypiFile.Page ? BY_ACCEPT : Map.of()),
-                        () -> FillResponder.refuse(context, Status.NOT_FOUND));
-            };
+            case PYPI -> () -> this.pypiRepositories.send(context, grant, repository.name(), below, accept(headers));
         };
         sending.run();
     }
