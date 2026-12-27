@@ -54,6 +54,11 @@ final class NpmPackage {
         return this.name;
     }
 
+    /** Returns the path under which nucleus caches the tarball. */
+    String cachedPath() {
+        return this.name + "/" + VERSION;
+    }
+
     /** Returns the path of the tarball in a repository. */
     String tarballPath() {
         return this.name + "/-/" + this.name.substring(this.name.indexOf('/') + 1) + "-" + VERSION + ".tgz";

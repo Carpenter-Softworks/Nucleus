@@ -26,14 +26,16 @@ import org.testcontainers.utility.MountableFile;
 /**
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
- * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm}, whose clients reach nucleus
- * through {@link Registry}.
+ * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
+ * clients reach nucleus through {@link Registry}.
  */
 final class Nucleus {
 
     static final String RESTRICTED = "restricted";
 
     static final String NVD_RESTRICTED = "nvd-restricted";
+
+    static final String NPM_RESTRICTED = "npm-restricted";
 
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
@@ -92,7 +94,7 @@ final class Nucleus {
         return "npm-" + behaviour.segment();
     }
 
-    /** Returns the token that reads {@link #RESTRICTED} and {@link #NVD_RESTRICTED}. */
+    /** Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED} and {@link #NPM_RESTRICTED}. */
     String token() {
         return this.token;
     }
@@ -130,15 +132,16 @@ final class Nucleus {
 
     /**
      * Asserts that nucleus refused a file after it had begun to answer with 200: a line that starts with the event and
-     * names the repository and the cached path, and no other status in the access log. The label names the client in a
-     * failure.
+     * names the repository and the cached path, and no other status in the access log. The file is what the client
+     * asked for, which need not be part of the cached path. The label names the client in a failure.
      */
     void assertCutOff(final String label, final String repository, final String file, final String cachedPath,
             final String event) throws InterruptedException {
         final var path = "path=" + cachedPath + "]";
         final var key = "ResourceKey[repository=" + repository + ",";
         final var request = "\"GET /" + repository + "/" + file + " HTTP/1.1\" ";
-        final var lines = this.logWith(path, request).lines().filter(line -> line.contains(file)).toList();
+        final var lines =
+                this.logWith(path, request).lines().filter(line -> line.contains(file) || line.contains(path)).toList();
         assertTrue(lines.stream().anyMatch(line -> line.contains(event) && line.contains(key) && line.contains(path)),
                 label + ": " + lines);
         final var answers = lines.stream().filter(line -> line.contains(request)).toList();
@@ -186,6 +189,7 @@ final class Nucleus {
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
                 upstreamAddress));
+        yaml.append(repository(NPM_RESTRICTED, "npm", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         return yaml.toString();
     }
 

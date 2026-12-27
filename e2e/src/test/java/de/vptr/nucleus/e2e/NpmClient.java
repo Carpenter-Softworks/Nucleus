@@ -2,6 +2,7 @@ package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +23,9 @@ final class NpmClient {
 
     private static final String CERTIFICATE = "/etc/registry.pem";
 
+    /** The variable of an install that holds the token in Base64, the password of its login. */
+    static final String PASSWORD_VARIABLE = "NUCLEUS_TOKEN_BASE64";
+
     private final GenericContainer<?> container;
     private final String service;
 
@@ -34,14 +38,23 @@ final class NpmClient {
         this.container.start();
     }
 
-    /** Installs a project that depends on these packages, with nucleus's repository as its registry. */
-    Install install(final String repository, final List<NpmPackage> packages) throws IOException, InterruptedException {
+    /**
+     * Installs a project that depends on these packages, with nucleus's repository as its registry. The environment is
+     * the install's own: with {@link #PASSWORD_VARIABLE} in it, the user's {@code .npmrc} has a login that names the
+     * variable, as operators are told to write it, and the token goes into no file.
+     */
+    Install install(final String repository, final List<NpmPackage> packages, final Map<String, String> environment)
+            throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
         final var home = directory + "/home";
         final var project = directory + "/project";
         // No audit, no funding message and no update check, which nucleus does not serve or which would leave the
         // network. One retry, and soon. pnpm takes only the registry and the cafile from this file, and the rest of
         // what it needs from the environment.
+        final var login = environment.containsKey(PASSWORD_VARIABLE) ? """
+                //%1$s/%2$s/:username=%3$s
+                //%1$s/%2$s/:_password=${%4$s}
+                """.formatted(Registry.ADDRESS, repository, Nucleus.USER, PASSWORD_VARIABLE) : "";
         this.container.copyFileToContainer(Transferable.of("""
                 registry=https://%s/%s/
                 cafile=%s
@@ -51,23 +64,35 @@ final class NpmClient {
                 fetch-retries=1
                 fetch-retry-mintimeout=1000
                 fetch-retry-maxtimeout=1000
-                """.formatted(Registry.ADDRESS, repository, CERTIFICATE)), home + "/.npmrc");
+                %s""".formatted(Registry.ADDRESS, repository, CERTIFICATE, login)), home + "/.npmrc");
         this.container.copyFileToContainer(Transferable.of("""
                 {"name":"probe","version":"1.0.0","dependencies":{%s}}
                 """.formatted(packages.stream().map(one -> "\"%s\":\"%s\"".formatted(one.name(), NpmPackage.VERSION))
                 .collect(Collectors.joining(",")))), project + "/package.json");
+        final var variables = new HashMap<>(environment);
+        variables.putAll(Map.of("HOME", home, "PNPM_HOME", home + "/pnpm", "pnpm_config_update_notifier", "false",
+                "pnpm_config_fetch_retries", "1", "pnpm_config_fetch_retry_mintimeout", "1000",
+                "pnpm_config_fetch_retry_maxtimeout", "1000"));
         final var command = ExecConfig.builder().command(new String[] { "timeout", "120", this.service, "install" })
-                .envVars(Map.of("HOME", home, "PNPM_HOME", home + "/pnpm", "pnpm_config_update_notifier", "false",
-                        "pnpm_config_fetch_retries", "1", "pnpm_config_fetch_retry_mintimeout", "1000",
-                        "pnpm_config_fetch_retry_maxtimeout", "1000"))
-                .workDir(project).build();
-        final var result = this.container.execInContainer(command);
-        return new Install(this.container, project, result.getExitCode(),
-                this.service + "\n" + result.getStdout() + result.getStderr());
+                .envVars(variables).workDir(project).build();
+        return Install.run(this.service, this.container, command, project);
     }
 
     /** A finished install: the client's exit code and output, which names the client first, and its project. */
-    record Install(GenericContainer<?> container, String project, int exitCode, String output) {
+    record Install(String service, GenericContainer<?> container, ExecConfig command, String project, int exitCode,
+            String output) {
+
+        private static Install run(final String service, final GenericContainer<?> container, final ExecConfig command,
+                final String project) throws IOException, InterruptedException {
+            final var result = container.execInContainer(command);
+            return new Install(service, container, command, project, result.getExitCode(),
+                    service + "\n" + result.getStdout() + result.getStderr());
+        }
+
+        /** Runs the same install once more, on the same project and cache. */
+        Install again() throws IOException, InterruptedException {
+            return run(this.service, this.container, this.command, this.project);
+        }
 
         /** Returns the SHA-256 of a file of an installed package, or nothing if it is not there. */
         Optional<String> sha256(final NpmPackage installed, final String file)
