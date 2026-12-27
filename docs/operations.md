@@ -105,6 +105,8 @@ you change the configuration.
   the mirror that sent it. For a `maven-metadata.xml` it can also mean that the
   upstream was just replacing the file and its checksum: a later request then
   works.
+- **A feed of the NVD that is damaged or was refused:** see
+  [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
@@ -578,12 +580,13 @@ line says why:
 - **"Security event" with "a damaged GZIP", or with "The content has" and two
   digests:** the feed cannot be unpacked, or unpacks to other content than its
   `.meta` names. If it stays that way, check the upstream by hand.
-- **"A GZIP header with optional fields", or "Larger than the 2147483648 bytes
-  allowed":** the file is not a GZIP as this version reads it, or it is larger
-  than 2 GiB, packed or unpacked. A mirror that packs the feeds itself can cause
-  the first, since `gzip` stores the name of a file it packs in the header; so
-  can a file that is no feed. If NVD's own files do it, a newer nucleus is
-  needed.
+- **"Security event" with "a GZIP that was refused":** the reason follows. "A
+  GZIP header with optional fields" is a file that this version does not read,
+  and "Larger than the 2147483648 bytes allowed" is one of more than 2 GiB,
+  packed or unpacked. A mirror that packs the feeds itself can cause the first
+  for every feed, since `gzip` stores the name of a file it packs in the header;
+  so can a file that is no feed. If NVD's own files do either, a newer nucleus
+  is needed.
 
 To check a feed by hand, compare the SHA-256 of its unpacked content with the
 `sha256` line of its `.meta`, case aside. That is not the digest that

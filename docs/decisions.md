@@ -1860,8 +1860,8 @@ Decision:
   and names another hash. If the feed declares another length than its `.meta`
   names, both are asked for once more, and then the download fails. A feed that
   declares none is refused once it is longer than that, or at its end. The
-  unpacked bytes are hashed as the feed arrives. Damage and a wrong hash are
-  security events.
+  unpacked bytes are hashed as the feed arrives. Damage, a wrong hash and a GZIP
+  that `GzipUnpacker` refuses are security events.
 - **A feed is passed on while it arrives**, held back and cut off as
   [ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)
   says: dependency-check 13.1.0, sent a feed that ended 64 KiB early, failed
@@ -1896,6 +1896,11 @@ Rejected:
 - **Reading optional header fields.** None of the 26 feeds has one: the first
   ten bytes of each were read on 2026-12-26. A header with one is refused as not
   read, not as damage.
+- **An ordinary failure for a GZIP that is refused.** Every refusal of the
+  `parse` package is a security event
+  ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
+  The price: a mirror that packs the feeds itself with `gzip` causes one for
+  each download, since `gzip` writes the file's name into the header.
 
 Consequences: if a new `.meta` is stored and its feed cannot be fetched, clients
 get a 502 although the previous feed is stored. The same happens while a mirror
