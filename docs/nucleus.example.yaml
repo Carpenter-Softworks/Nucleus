@@ -91,8 +91,8 @@ repositories:
     publicUrl: https://maven.example.org/
     # Who may read, required: [anonymous], or names from tokens. Not anonymous if an
     # upstream has credentials: anyone could read what that login can, private images
-    # of a Docker Hub account included. A login with readsOnlyPublic, as under
-    # dockerhub below, does not count. If an upstream has privateAddresses or a
+    # of a Docker Hub account included. A login with readsOnlyPublic, as the comment
+    # under dockerhub shows, does not count. If an upstream has privateAddresses or a
     # secret in its URL, anonymous opens that too.
     access: [anonymous]
     # Mirrors of the same content, in order. The next is asked only after a

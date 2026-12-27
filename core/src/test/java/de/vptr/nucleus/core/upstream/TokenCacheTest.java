@@ -90,7 +90,7 @@ class TokenCacheTest {
     /** A call whose fetch is held until {@link #release}. */
     private Call fetching() {
         final var call = this.call();
-        // Not until it is counted: the held source may read the counter again after that.
+        // Being counted is not enough: the held source may read the counter again after that.
         await(() -> Stream.of(call.thread().getStackTrace()).anyMatch(frame -> "hold".equals(frame.getMethodName())));
         return call;
     }

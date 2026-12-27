@@ -152,14 +152,16 @@ class TokenServiceTest {
     }
 
     /** The registry's 401 alone is no answer: whoever reads the health would think that the mirror works. */
-    @Test
-    void countsTheTokenServiceForTheHealthOfTheMirror() throws IOException, GeneralSecurityException {
+    @ParameterizedTest
+    @CsvSource({ "503, status 503", "403, status 403 to a request for a token" })
+    void countsTheTokenServiceForTheHealthOfTheMirror(final int status, final String reason)
+            throws IOException, GeneralSecurityException {
         final var at = Instant.parse("2026-12-27T00:00:00Z");
         final var host = "up.test:" + this.registry.port();
-        this.fromTokens = status(503);
+        this.fromTokens = status(status);
         try (var mirrors = new Mirrors(List.of(this.upstream()), TestUpstream::clientOf, InstantSource.fixed(at))) {
-            assertThrows(UpstreamUnavailableException.class, () -> mirrors.ask(READ));
-            final var failed = Optional.of(new MirrorHealth.Failure(at, this.tokenHost() + ": status 503"));
+            assertThrows(IOException.class, () -> mirrors.ask(READ));
+            final var failed = Optional.of(new MirrorHealth.Failure(at, this.tokenHost() + ": " + reason));
             assertEquals(List.of(new MirrorHealth(host, Optional.empty(), failed)), mirrors.health());
 
             this.fromTokens = file(GOOD);

@@ -173,10 +173,11 @@ defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
 the packaged application. An extension can bring a route of its own, which
 nothing checks: look for one before you add an extension.
 
-A mirror's line says only what a request showed: that an answer began, a refused
-login or a missing file included, or that the request failed before, for
-whatever reason. What goes wrong with a body later is not in it. A text shown
-from an exception names hosts and nothing else of a URL, and is cut.
+A mirror's line says only what a request showed: that an answer began (a refused
+login or a missing file included, a refusal by a registry's token service not),
+or that the request failed before, for whatever reason. What goes wrong with a
+body later is not in it. A text shown from an exception names hosts and nothing
+else of a URL, and is cut.
 
 ## Upstream fetches
 

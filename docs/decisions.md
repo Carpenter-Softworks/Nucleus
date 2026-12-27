@@ -2484,12 +2484,12 @@ Rejected:
   once.
 
 Consequences: on 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
-served a public image to `curl` without a token. Docker Hub, `ghcr.io`,
-`public.ecr.aws` and `registry.gitlab.com` did it with an anonymous token for
-the scope that nucleus names; the last has them made at `gitlab.com`. A registry
-is not served if its token service wants a scope of another form, if its realm
-has a query, or if it names a scheme without parameters before the Bearer
-challenge.
+served the manifest of a public image to `curl` without a token. Docker Hub,
+`ghcr.io`, `public.ecr.aws` and `registry.gitlab.com` did it with an anonymous
+token for the scope that nucleus names; the last has them made at `gitlab.com`.
+A registry is not served if its token service wants a scope of another form, if
+its realm has a query, or if it names a scheme without parameters before the
+Bearer challenge.
 
 Docker Hub and `quay.io` answer 401 also for an image that they do not have,
 with a token too, and `ghcr.io`'s token service a 403. So clients get a 502 for
@@ -2500,7 +2500,7 @@ refuses with a 403, or with a 401 without a Bearer challenge, is sent until then
 too. A refused realm asks no later mirror and permits no stale copy, so a
 registry that moves its token service stops its pulls, stored tags past their
 `ttl` included, until `tokenHost` follows. A fill can wait for up to three
-requests before its first byte, each with the limits of
+requests to each mirror before its first byte, each with the limits of
 [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to),
 and holds its place meanwhile, as
 [#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101) has it for
@@ -2666,11 +2666,12 @@ the header on or from the proxy's network. Neither gets a byte. Caddy sets no
 limit on guesses at the login, so the password is a random one, and each guess
 costs the proxy CPU time. A proof is replaced at both ends, with a restart of
 both. Health is lost at a restart, says nothing about a mirror that nobody
-asked, and counts a 404 and a refused login as answers. A listing reads the rows
-of one repository, and the page about the cache reads those of all. Another site
-can make the browser of somebody who is logged in run such a read; it gets
-nothing back, and the limits above bound what it costs. `quarkus-qute` brings
-one more build extension that devkit's checksums do not cover
+asked, and counts a 404 and a refused login as answers, but a refusal by a
+registry's token service as a failure. A listing reads the rows of one
+repository, and the page about the cache reads those of all. Another site can
+make the browser of somebody who is logged in run such a read; it gets nothing
+back, and the limits above bound what it costs. `quarkus-qute` brings one more
+build extension that devkit's checksums do not cover
 ([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
