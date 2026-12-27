@@ -8,10 +8,11 @@
 <p><a href="{page.start}">Start of the listing</a></p>
 {/if}
 <div class="scroll" role="region" aria-labelledby="listing" tabindex="0">
-<table>
+<table class="listing">
 <thead>
 <tr>
 <th scope="col">Name</th>
+<th scope="col">Denied</th>
 <th scope="col">Entries</th>
 <th scope="col">Size</th>
 <th scope="col">Latest fetch</th>
@@ -19,21 +20,20 @@
 <th scope="col">Content type</th>
 <th scope="col">SHA-256</th>
 <th scope="col">Last used, to the hour</th>
-<th scope="col">Denied</th>
 </tr>
 </thead>
 <tbody>
 {#for row in page.rows}
 <tr>
 <th scope="row">{#if row.link}<a href="{row.link}">{row.name}</a>{#else}{row.name}{/if}</th>
+<td>{row.denied}</td>
 <td>{row.entries}</td>
 <td class="nowrap">{row.size}</td>
 <td class="nowrap">{row.latestFetch}</td>
 <td>{row.verification}</td>
 <td>{row.contentType}</td>
-<td>{row.sha256}</td>
+<td class="digest">{row.sha256}</td>
 <td class="nowrap">{row.lastUsed}</td>
-<td>{row.denied}</td>
 </tr>
 {/for}
 </tbody>
