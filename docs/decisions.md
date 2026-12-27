@@ -1431,12 +1431,6 @@ one of the usual ways. All of them count the bytes, for an archive and for GZIP
 both as they arrive and unpacked, over all entries. They read a stream, except
 `GzipUnpacker`, which is handed the bytes
 ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
-The package also writes: `RewrittenXml` a document with changes, and
-`PackedEntry` an archive with one entry. Both are read as streams, have a limit
-on what they give out, and pass the exceptions of their source on unchanged. So
-do the readers: the JDK's XML reader wraps an exception of its stream in one of
-its own, and both it and the ZIP reader take an `EOFException` for the end of
-their input in places.
 The other limits are nesting, the length of names, numbers and strings,
 attributes per element, different names per XML document, the size of a single
 XML item such as an attribute or a comment, and entries per archive. The values
@@ -1466,12 +1460,28 @@ that is not valid UTF-8 is refused.
 An archive is never written to disk. It is refused if two entries have the same
 name, if it has none, or if an entry starts like a ZIP.
 
+The package also writes. `Parsers.jsonWriter` makes the writer for JSON,
+`RewrittenXml` is an XML document with changes, and `PackedEntry` an archive
+with one entry. The last two are streams that write while they are read.
+`RewrittenXml` has fixed limits for the document and for each item in it, so
+that this package can read again what was stored. `PackedEntry` takes the limit
+of its caller, which is the repository's largest file. The time of its entry is
+fixed: otherwise each refresh would give the same content other bytes and
+another `ETag`.
+
+An exception of the stream that is read is passed on as it is, by readers and
+writers alike, since its type decides whether a stale copy may stand in
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+The JDK does not do that by itself: its XML reader wraps the exception in one of
+its own, and both this reader and the one for ZIP take an `EOFException` for the
+end of their input in places.
+
 Rejected:
 
 - **Limits in the configuration file.** Nobody has needed one yet, and a key can
   still come later.
-- **A limit that each caller passes.** An adapter could forget it or choose it
-  too high.
+- **A limit that each caller passes to a reader.** An adapter could forget it or
+  choose it too high.
 - **Converting Jackson's exceptions in each caller.** An adapter could forget
   it.
 - **Converting them in the fill.** What the `parse` package promises would
@@ -1494,25 +1504,27 @@ in a JSON object are both passed on, and clients such as npm take the last one,
 so an adapter has to do the same or refuse. An XML attribute looked up by its
 local name can be one with a prefix.
 
-The directory at the end of a ZIP is not compared with the entries. An archive
-that is cut off or damaged after an entry looks complete, and entries that only
-the directory names are not seen, while a client may find them. A digest from
-the same upstream does not catch that, so an adapter that acts on an archive's
-content must not pass the original on as checked. `UnpackedEntry` and
-`PackedEntry` are for that: the adapter reads one entry and passes on an archive
-of its own.
+What follows the entries of a ZIP, its directory included, is read to the end of
+the stream but not looked at. An archive that is cut off or damaged there looks
+complete, unless the stream itself fails, and entries that only the directory
+names are not seen, while a client may find them. A digest from the same
+upstream does not catch that, so an adapter that acts on an archive's content
+must not pass the original on as checked. `UnpackedEntry` and `PackedEntry` are
+for that: the adapter reads one entry and passes on an archive of its own.
 
 A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
-document. For limits that the JDK's XML reader checks, only the code in its
-message is read, since the text around it quotes the document and is in the
-language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. For bytes
-that are invalid in a document's encoding the JDK also writes a line to stderr,
-which an `XMLReporter` does not stop; it names the byte and quotes no text. An
-upstream can cause one with each `maven-metadata.xml` that is fetched.
+document. More than the caller of `PackedEntry` allows is an ordinary
+`IOException`, since that limit says nothing about the document. For limits that
+the JDK's XML reader checks, only the code in its message is read, since the
+text around it quotes the document and is in the language of the machine.
+`FillLog` still withholds the messages of the libraries, a `ZipException` of the
+JDK's ZIP reader included. For bytes that are invalid in a document's encoding
+the JDK also writes a line to stderr, which an `XMLReporter` does not stop; it
+names the byte and quotes no text. An upstream can cause one with each
+`maven-metadata.xml` that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -1529,12 +1541,12 @@ method that a later `JsonParserDelegate` declares; the log still withholds their
 messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
 fails for such a method.
 
-XZ has no reader: the JDK has none, and every repository measured on 2026-12-27
-that offers XZ also offers the same document as a JAR
-([#19](https://github.com/Carpenter-Softworks/Nucleus/issues/19)). GZIP has
-one since [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a
-single member without optional header fields. The fence does not see every way
-around it: `Properties.loadFromXML`, for example, passes.
+XZ has no reader: the JDK has none, and of the seven p2 repositories measured on
+2026-12-27, each one that offers XZ also offers the same document as a JAR. A
+repository that offers XZ alone cannot be served. GZIP has one since
+[ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a single
+member without optional header fields. The fence does not see every way around
+it: `Properties.loadFromXML`, for example, passes.
 
 ## ADR-29: Maven metadata and snapshots, with checksums made from the stored metadata
 
