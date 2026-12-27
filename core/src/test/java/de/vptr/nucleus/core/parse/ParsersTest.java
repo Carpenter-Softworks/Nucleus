@@ -18,13 +18,17 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -46,6 +50,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonToken;
+
+import de.vptr.nucleus.core.upstream.BrokenBodyException;
 
 @SuppressWarnings("PMD.TooManyMethods") // one test for each limit and each refusal, and their helpers
 class ParsersTest {
@@ -374,7 +380,11 @@ class ParsersTest {
     }
 
     @Test
-    void xmlGivesTheResultOfTheReading() throws RefusedDocumentException {
+    void xmlGivesTheResultOfTheReading() throws IOException {
+        assertEquals("r", Parsers.xml(stream("<r><a/></r>"), reader -> {
+            reader.nextTag();
+            return reader.getLocalName();
+        }));
         assertEquals("r", Parsers.xml("<r><a/></r>".getBytes(UTF_8), reader -> {
             reader.nextTag();
             return reader.getLocalName();
@@ -414,6 +424,54 @@ class ParsersTest {
     @Test
     void invalidUtf8IsNotWellFormed() {
         assertRefused(NOT_WELL_FORMED, new ByteArrayInputStream(new byte[] { '<', 'r', '>', (byte) 0xff }), NOTHING);
+    }
+
+    @Test
+    void refusesBytesToo() {
+        final var document = "<!DOCTYPE r><r/>".getBytes(UTF_8);
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> Parsers.xml(document, NOTHING));
+        assertEquals("A DOCTYPE, which is not read", refusal.getMessage());
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void passesOnTheFailureOfTheStream(final IOException failure) {
+        final var document = new SequenceInputStream(stream("<r><a>text"), failing(failure));
+        assertSame(failure, assertThrows(IOException.class, () -> Parsers.xml(document, NOTHING)));
+    }
+
+    static Stream<IOException> passesOnTheFailureOfTheStream() {
+        return Stream.of(new BrokenBodyException("The connection was cut"), new InterruptedIOException("Interrupted"));
+    }
+
+    /** The JDK's reader takes this exception, after the root, for the end of the document. */
+    @Test
+    void passesOnTheFailureAfterTheRoot() {
+        final var failure = new EOFException("The archive was cut");
+        final var document = new SequenceInputStream(stream("<r></r>\n"), failing(failure));
+        assertSame(failure, assertThrows(IOException.class, () -> Parsers.xml(document, NOTHING)));
+    }
+
+    /** The JDK's reader closes the stream at the end of the document. */
+    @Test
+    void passesOnTheFailureToCloseTheStream() {
+        final var failure = new IOException("Not closed");
+        final var document = new FilterInputStream(stream("<r/>")) {
+            @Override
+            public void close() throws IOException {
+                throw failure;
+            }
+        };
+        assertSame(failure, assertThrows(IOException.class, () -> Parsers.xml(document, NOTHING)));
+    }
+
+    @Test
+    void readsTheSourceByteByByte() throws IOException {
+        try (var source = new SourceStream(stream("é"))) {
+            assertEquals(0xc3, source.read());
+            assertEquals(0xa9, source.read());
+            assertEquals(-1, source.read());
+        }
     }
 
     @Test
@@ -490,6 +548,21 @@ class ParsersTest {
 
     static InputStream stream(final String content) {
         return new ByteArrayInputStream(content.getBytes(UTF_8));
+    }
+
+    /** A stream that fails at every read. */
+    static InputStream failing(final IOException failure) {
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+                throw failure;
+            }
+        };
     }
 
     /** A document of the given size, made as it is read: the filler, over and over, between start and end. */
