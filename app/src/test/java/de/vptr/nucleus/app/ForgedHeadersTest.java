@@ -25,8 +25,8 @@ import io.quarkus.test.junit.TestProfile;
 @TestProfile(ForgedHeadersTest.UntrustedPeer.class)
 class ForgedHeadersTest extends LinkRequests {
 
-    private static final String REFUSAL = "The Host of this request matches no publicUrl in the nucleus configuration. "
-            + "X-Forwarded-Port, -Proto and -Ssl from a trusted proxy change its port.";
+    private static final String REFUSAL = "The Host of this request matches no publicUrl and no ui.host in the "
+            + "nucleus configuration. X-Forwarded-Port, -Proto and -Ssl from a trusted proxy change its port.";
 
     @ParameterizedTest
     @MethodSource("forgedHeaders")

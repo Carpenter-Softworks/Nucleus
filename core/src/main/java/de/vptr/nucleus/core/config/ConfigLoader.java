@@ -54,7 +54,7 @@ public final class ConfigLoader {
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests");
+        final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
         root.get("repositories").mapping().forEach((name, node) -> {
@@ -66,7 +66,21 @@ public final class ConfigLoader {
             repositories.add(repository);
         });
         return new NucleusConfig(repositories, tokens, store(root.get("store")),
-                DeniedContent.digests(root.find("deniedDigests")));
+                DeniedContent.digests(root.find("deniedDigests")), root.find("ui").map(node -> ui(node, repositories)));
+    }
+
+    // A trusted proxy's X-Forwarded-Port changes the port in Host, so the UI's host name must be no repository's.
+    private static Ui ui(final YamlNode node, final List<Repository> repositories) {
+        node.only("host", "proofSha256");
+        final var host = node.get("host");
+        final var ui = new Ui(allowedHost(host), AccessLoader.sha256(node.get("proofSha256")));
+        final var name = URI.create("https://" + ui.host()).getHost();
+        repositories.stream().filter(repository -> repository.publicUrl().getHost().equals(name)).findFirst()
+                .ifPresent(repository -> {
+                    throw host.error("is the host of the publicUrl of repository \"" + repository.name()
+                            + "\"; the UI needs one of its own");
+                });
+        return ui;
     }
 
     private static Store store(final YamlNode node) {

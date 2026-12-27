@@ -282,7 +282,7 @@ class StoreProducerTest {
         return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
                         repository("other", Optional.empty(), Set.of())),
-                List.of(), new Store(directory, quota), Set.of(DENIED));
+                List.of(), new Store(directory, quota), Set.of(DENIED), Optional.empty());
     }
 
     /** A store under the root, opened after the lock on the one before is released. */
