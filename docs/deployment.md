@@ -7,11 +7,10 @@ nucleus works behind any TLS proxy that does what the top of
 [A proxy of your own](#a-proxy-of-your-own).
 
 nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
-NVD's data feeds and, from registries that serve them without a token,
-[container images](operations.md#container-images) by tag and digest, with no
-container client tried yet; PyPI and p2 can be configured but are not served
-([Status](../README.md#status)). No image of nucleus is published: you build it
-yourself.
+NVD's data feeds and [container images](operations.md#container-images) by tag
+and digest, with no container client tried yet; PyPI and p2 can be configured
+but are not served ([Status](../README.md#status)). No image of nucleus is
+published: you build it yourself.
 
 ## Requirements
 

@@ -18,6 +18,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +27,10 @@ import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
-/** Every way a fetch can fail, with a password, a signed query and a path where they could be picked up. */
+/**
+ * Every way a fetch can fail, with a password, a token, a signed query, a path and a service where they could be picked
+ * up.
+ */
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamSecretsTest {
 
@@ -33,6 +38,10 @@ class UpstreamSecretsTest {
     private static final String QUERY = "planted-signature";
     private static final String PATH = "planted-path";
     private static final String TARGET = "/" + PATH + "?sig=" + QUERY;
+
+    private static final String TOKEN = "planted-token";
+    private static final String REALM = "planted-realm";
+    private static final String SERVICE = "planted-service";
 
     private final List<String> traces = new ArrayList<>();
     /** With {@code PORT} for the port of the server, which is another one each time. */
@@ -52,19 +61,21 @@ class UpstreamSecretsTest {
     /** Asks an upstream with a login, whose server gives these answers in turn, and keeps what fails. */
     private void fetchUrl(final String url, final String... responses) throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.inTurn(responses);
-                var client = new UpstreamClient(
-                        new Upstream(server.url("up.test", "/"),
-                                Optional.of(new Credentials("user", new Secret(PASSWORD), false)), Set.of(),
-                                Set.of("cdn.test:" + server.port(), "other.test:" + server.port(), "gone.test",
-                                        "private.test"),
-                                TestUpstream.loopback(), List.of(TestUpstream.certificate())),
-                        (host, cause) -> this.keep(cause, server.port()), host -> {
-                            if ("gone.test".equals(host)) {
-                                throw new UnknownHostException(host);
-                            }
-                            return new InetAddress[] { "private.test".equals(host) ? InetAddress.ofLiteral("10.0.0.1")
-                                    : TestUpstream.ADDRESS };
-                        }, TestUpstream.reading(Duration.ofSeconds(1)))) {
+                var client =
+                        new UpstreamClient(
+                                new Upstream(server.url("up.test", "/"),
+                                        Optional.of(new Credentials("user", new Secret(PASSWORD), false)), Set.of(),
+                                        Set.of("cdn.test:" + server.port(), "other.test:" + server.port(), "gone.test",
+                                                "private.test"),
+                                        TestUpstream.loopback(), List.of(TestUpstream.certificate()),
+                                        "up.test:" + server.port()),
+                                (host, cause) -> this.keep(cause, server.port()), host -> {
+                                    if ("gone.test".equals(host)) {
+                                        throw new UnknownHostException(host);
+                                    }
+                                    return new InetAddress[] { "private.test".equals(host)
+                                            ? InetAddress.ofLiteral("10.0.0.1") : TestUpstream.ADDRESS };
+                                }, TestUpstream.reading(Duration.ofSeconds(1)))) {
             final var target = URI.create(url.replace("PORT", Integer.toString(server.port())));
             try (var answer = client.get(target, "*/*", 7)) {
                 answer.body().readAllBytes();
@@ -127,6 +138,88 @@ class UpstreamSecretsTest {
             for (final var secret : List.of(PASSWORD, encoded(PASSWORD), encoded("user:" + PASSWORD), QUERY, PATH)) {
                 assertFalse(trace.contains(secret), trace);
             }
+        }
+    }
+
+    /** Asks a registry with a login, which has its tokens made at its own host, and keeps what fails. */
+    private void pull(final TestUpstream server) throws IOException, GeneralSecurityException {
+        final var upstream = new Upstream(server.url("up.test", "/"),
+                Optional.of(new Credentials("user", new Secret(PASSWORD), false)), Set.of(), Set.of(),
+                TestUpstream.loopback(), List.of(TestUpstream.certificate()), "up.test:" + server.port());
+        try (var mirrors = new Mirrors(List.of(upstream),
+                one -> new UpstreamClient(one, TestUpstream.IGNORE, TestUpstream.LOOPBACK,
+                        TestUpstream.reading(Duration.ofSeconds(1))));
+                var answer = mirrors.ask(mirror -> mirror.getForScope("repository:a:pull", PATH, "*/*", 7))) {
+            answer.body().readAllBytes();
+            this.messages.add("status " + answer.status());
+        } catch (final IOException e) {
+            this.keep(e, server.port());
+        }
+    }
+
+    /** A registry that gives this answer to every request. */
+    private void pull(final String response) throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(response)) {
+            this.pull(server);
+        }
+    }
+
+    /** A 401 whose challenge names this realm and the planted service. */
+    private static String asking(final String realm) {
+        return TestUpstream.asking("Bearer realm=\"" + realm + "\",service=\"" + SERVICE + "\"");
+    }
+
+    @Test
+    void noFailureOfTokenFlowShowsSecrets() throws IOException, GeneralSecurityException {
+        final String elsewhere;
+        try (var other = TestUpstream.answering(TestUpstream.file(""))) {
+            elsewhere = "up.test:" + other.port();
+            // The challenge, and each way to refuse its realm.
+            this.pull(TestUpstream.asking("Bearer realm=\"" + REALM + "\",realm=\"" + SERVICE + "\""));
+            this.pull(TestUpstream.asking("Basic, Bearer realm=" + REALM));
+            this.pull(asking(other.url("up.test", "/" + REALM + "?sig=" + QUERY).toString()));
+            this.pull(asking("https://up.test/" + REALM + " " + QUERY));
+            this.pull(asking("https://up.test/" + REALM + "#" + QUERY));
+            this.pull(asking("/" + REALM));
+            assertEquals(0, other.connections());
+        }
+        // From here on the realm is one that is asked.
+        final var token = TestUpstream.file("{\"token\":\"" + TOKEN + "\"}");
+        for (final var answers : List.of(List.of(TestUpstream.status(503)), List.of(TestUpstream.status(401)),
+                List.of(TestUpstream.response(200, "{", "Content-Length: 7")),
+                List.of(TestUpstream.file("{\"token\":\"" + TOKEN)),
+                List.of(TestUpstream.file("{\"token\":\"" + TOKEN + " x\"}")), List.of(token, TestUpstream.status(503)),
+                List.of(token, TestUpstream.file("too large")), List.of(token, asking("/" + REALM)))) {
+            this.pullWithTokenService(answers);
+        }
+
+        final var asked = "up.test:PORT: ";
+        final var answer = asked + "an answer to a request for a token ";
+        assertEquals(List.of(asked + "a Bearer challenge that cannot be read",
+                asked + "a Bearer challenge that cannot be read", elsewhere + ": a host that is not allowed",
+                "a token realm that is no URL", "up.test: a token realm with a fragment or a character outside ASCII",
+                "a URL without a host", asked + "status 503", asked + "status 401 to a request for a token",
+                asked + "SocketTimeoutException", answer + "that cannot be read", answer + "without a usable one",
+                asked + "status 503", asked + "a body larger than allowed", "status 401"), this.messages);
+        for (final var text : Stream.concat(this.messages.stream(), this.traces.stream()).toList()) {
+            for (final var secret : List.of(PASSWORD, encoded(PASSWORD), encoded("user:" + PASSWORD), TOKEN, REALM,
+                    SERVICE, QUERY, PATH)) {
+                assertFalse(text.contains(secret), text);
+            }
+        }
+    }
+
+    /** A registry that names itself in its challenge and then gives these answers. */
+    private void pullWithTokenService(final List<String> answers) throws IOException, GeneralSecurityException {
+        final var given = new AtomicInteger();
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var next = given.getAndIncrement();
+            // The Host header of the request holds the port.
+            TestUpstream.send(out,
+                    next == 0 ? asking("https://" + head.split("Host: ", 2)[1].split("\r\n", 2)[0] + "/" + REALM)
+                            : answers.get(next - 1));
+        })) {
+            this.pull(server);
         }
     }
 }

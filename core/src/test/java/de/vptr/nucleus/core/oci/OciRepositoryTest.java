@@ -24,6 +24,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -259,6 +260,27 @@ class OciRepositoryTest {
         }
     }
 
+    /** Whatever image and action the registry's challenge names. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void asksForTokenThatOnlyPullsTheImageOfTheFile(final boolean blob) throws Exception {
+        final var realm = new AtomicReference<String>();
+        try (var server = TestUpstream.byHead((head, out) -> {
+            final var path = TestUpstream.requested(head);
+            final var content = blob ? file(CONTENT) : typed(DOCUMENT, MANIFEST_TYPE);
+            TestUpstream.send(out, path.startsWith("/token") ? file("{\"token\":\"a-token\"}")
+                    : head.contains("Authorization: Bearer a-token\r\n") ? content
+                    : TestUpstream.asking("Bearer realm=\"" + realm.get() + "\",scope=\"repository:other:push,pull\""));
+        }); var repository = repository(server)) {
+            realm.set(server.url("localhost", "/token").toString());
+
+            repository.source(blob ? BLOB : TAG).fetch().close();
+
+            final var path = blob ? PATH : TAG_PATH;
+            assertEquals(List.of(path, "/token?scope=repository%3Alibrary%2Fapp%3Apull", path), paths(server));
+        }
+    }
+
     @Test
     void passesOnThatNoMirrorHasTheManifestAtHand() throws Exception {
         try (var server = serving(Map.of(TAG_PATH, status(503))); var repository = repository(server)) {
@@ -363,7 +385,8 @@ class OciRepositoryTest {
                         response(307, "", "Location: " + cdn.url("localhost", "/file"), "Content-Length: 0")))) {
             final var plain = server.mirrors().getFirst();
             final var allowing = new Upstream(plain.url(), plain.credentials(), plain.credentialPaths(),
-                    Set.of("localhost:" + cdn.port()), plain.privateAddresses(), plain.authorities());
+                    Set.of("localhost:" + cdn.port()), plain.privateAddresses(), plain.authorities(),
+                    plain.tokenHost());
             try (var repository = repository(10_000, List.of(allowing))) {
                 assertEquals(CONTENT, text(repository, BLOB));
             }

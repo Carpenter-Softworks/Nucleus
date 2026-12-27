@@ -96,6 +96,10 @@ repositories:
     # - caFile: an absolute path to PEM certificates that replace the public CAs
     #   for this upstream and its allowedHosts. If one of those is public, add its
     #   CA to the file.
+    # - tokenHost: the only host, as host or host:port, that a container registry's
+    #   tokens are asked for at; a login goes there too. By default the host of
+    #   url, and auth.docker.io for registry-1.docker.io. privateAddresses and
+    #   caFile hold for it too. See "Container images" in operations.md.
     upstreams:
       - url: https://repo.maven.apache.org/maven2/
       - url: https://maven-mirror.example.net/maven2/
@@ -186,8 +190,6 @@ repositories:
   # path of the others is their image-name prefix (oci.example.org/ghcr.io/...).
   # On Docker Hub, write library/ out: oci.example.org/library/alpine:3.
   # No publicUrl on this host, of any format, may begin with /v2/.
-  # dockerhub and ghcr wait for the token flow: their registries ask for a token,
-  # which nucleus does not fetch yet. See "Container images" in operations.md.
   dockerhub:
     format: oci
     publicUrl: https://oci.example.org/

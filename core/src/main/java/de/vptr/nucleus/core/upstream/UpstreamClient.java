@@ -50,6 +50,7 @@ import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
 import de.vptr.nucleus.core.config.Credentials;
+import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
 
 /** Fetches from one upstream and its allowed hosts. Safe for concurrent use. */
@@ -197,24 +198,30 @@ public final class UpstreamClient implements Closeable {
      *             if the answer cannot be used
      */
     public UpstreamAnswer get(final URI url, final String accept, final long maxBytes) throws IOException {
-        return this.fetch(url, accept, maxBytes, true);
+        return this.fetch(url, accept, maxBytes, this.credentials.map(UpstreamClient::basic));
     }
 
     /** As {@link #get}, but the login stays out, also after a redirect. */
     public UpstreamAnswer getWithoutLogin(final URI url, final String accept, final long maxBytes) throws IOException {
-        return this.fetch(url, accept, maxBytes, false);
+        return this.fetch(url, accept, maxBytes, Optional.empty());
     }
 
-    private UpstreamAnswer fetch(final URI url, final String accept, final long maxBytes, final boolean login)
+    /** As {@link #get}, with this Bearer token wherever the login would go, and without the login. */
+    UpstreamAnswer getWithToken(final URI url, final String accept, final long maxBytes, final Secret token)
             throws IOException {
+        return this.fetch(url, accept, maxBytes, Optional.of("Bearer " + token.reveal()));
+    }
+
+    private UpstreamAnswer fetch(final URI url, final String accept, final long maxBytes,
+            final Optional<String> authorization) throws IOException {
         final var start = System.nanoTime();
         var target = url;
         var atOrigin = true;
         for (var redirects = 0;; redirects++) {
             final var host = this.targets.check(target);
-            // Never true again after one request elsewhere, which could choose what the login is sent for.
+            // Never true again after one request elsewhere, which could choose what the login or token is sent for.
             atOrigin &= this.targets.isOrigin(host);
-            final var request = this.request(target, accept, atOrigin && login);
+            final var request = request(target, accept, atOrigin ? authorization : Optional.empty());
             final var timer =
                     Timeouts.cancelAfter(this.timeouts.answer().minusNanos(System.nanoTime() - start), request);
             try {
@@ -239,13 +246,11 @@ public final class UpstreamClient implements Closeable {
         }
     }
 
-    private HttpGet request(final URI target, final String accept, final boolean withLogin) {
+    private static HttpGet request(final URI target, final String accept, final Optional<String> authorization) {
         final var request = new HttpGet(target);
         request.setHeader(HttpHeaders.ACCEPT, accept);
         request.setHeader(HttpHeaders.ACCEPT_ENCODING, "identity");
-        if (withLogin) {
-            this.credentials.ifPresent(login -> request.setHeader(HttpHeaders.AUTHORIZATION, basic(login)));
-        }
+        authorization.ifPresent(value -> request.setHeader(HttpHeaders.AUTHORIZATION, value));
         return request;
     }
 

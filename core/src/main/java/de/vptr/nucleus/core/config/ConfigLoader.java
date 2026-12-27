@@ -137,7 +137,7 @@ public final class ConfigLoader {
     }
 
     private static Upstream upstream(final YamlNode node, final Map<String, String> environment) {
-        node.only("url", "credentials", "credentialPaths", "allowedHosts", "privateAddresses", "caFile");
+        node.only("url", "credentials", "credentialPaths", "allowedHosts", "privateAddresses", "caFile", "tokenHost");
         final var url = url(node.get("url"));
         return new Upstream(url, node.find("credentials").map(found -> credentials(found, environment)),
                 CredentialPaths.of(node),
@@ -147,11 +147,11 @@ public final class ConfigLoader {
                 node.find("privateAddresses")
                         .map(ranges -> ranges.list().stream().map(ConfigLoader::privateRange).toList())
                         .orElse(List.of()),
-                node.find("caFile").map(ConfigLoader::authorities).orElse(List.of()));
+                node.find("caFile").map(ConfigLoader::authorities).orElse(List.of()), TokenHosts.of(node, url));
     }
 
     /** A {@code host} or {@code host:port} in lower case, without {@code :443}. */
-    private static String allowedHost(final YamlNode node) {
+    static String allowedHost(final YamlNode node) {
         final var text = node.text();
         try {
             final var url = new URI("https://" + text);

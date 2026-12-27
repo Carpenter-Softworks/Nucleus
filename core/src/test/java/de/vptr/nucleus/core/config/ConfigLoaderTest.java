@@ -99,6 +99,7 @@ class ConfigLoaderTest {
             "must be an https URL with a valid host, without a final dot, and a valid port";
     private static final String BAD_HOST = ":7: repositories.npm.upstreams[0].allowedHosts[0]: "
             + "must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
+    private static final String BAD_TOKEN_HOST = BAD_HOST.replace("allowedHosts[0]", "tokenHost");
     private static final String PATHS_KEY = ":7: repositories.npm.upstreams[0].credentialPaths: ";
     private static final String BAD_CREDENTIAL_PATH = ":7: repositories.npm.upstreams[0].credentialPaths[0]: "
             + "must be a path on the upstream's host, such as /api/v4/projects/, with a leading slash, without an "
@@ -269,6 +270,14 @@ class ConfigLoaderTest {
                 arguments(withHost("files example.org"), BAD_HOST), arguments(withHost("files.example.org "), BAD_HOST),
                 arguments(withHost("files.example.org?a=b"), BAD_HOST),
                 arguments(withHost("files_1.example.org"), BAD_HOST), arguments(withHost("[fe80::1%25eth0]"), BAD_HOST),
+
+                // The host of the token service
+                arguments(withKey("tokenHost: https://auth.example.org"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: auth.example.org/token"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: bob@auth.example.org"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: auth.example.org:0"), BAD_TOKEN_HOST),
+                arguments(withKey("tokenHost: [auth.example.org]"),
+                        ":7: repositories.npm.upstreams[0].tokenHost: must be a single value"),
 
                 // Paths for the login
                 arguments(withKey("credentialPaths: /files/"), PATHS_KEY + "must be a list"),
@@ -672,6 +681,8 @@ class ConfigLoaderTest {
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
         final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
                 "[hunter2:x]", "[[hunter2]]").map(value -> withKey("allowedHosts: " + value));
+        final var tokenHosts = Stream.of("https://hunter2", "hunter2/x", "'hunter2 x'", "bob@hunter2", "[hunter2]")
+                .map(value -> withKey("tokenHost: " + value));
         final var paths = Stream.of("hunter2", "[hunter2]", "['/hunter2 x']", "[/hunter2?]", "[/a/../hunter2]",
                 "[[/hunter2]]", "{hunter2: x}").map(value -> withKey("credentialPaths: " + value));
         final var ranges = Stream.of("hunter2", "[hunter2]", "[hunter2/8]", "[10.0.0.0/hunter2]", "[[hunter2]]")
@@ -694,7 +705,7 @@ class ConfigLoaderTest {
                 Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
                         .map(value -> withRepositoryKey("deniedPaths: " + value)));
         return Stream
-                .of(tokens, denied, hosts, paths, ranges, authorities,
+                .of(tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
                         passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
                         freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
@@ -766,6 +777,26 @@ class ConfigLoaderTest {
         assertEquals(Set.of("files.example.org"), upstreamOf(this.load(yaml)).allowedHosts());
     }
 
+    /** The host of the URL, unless the registry is known to use another or the key names one. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            https://registry.example.org/          | ''                        | registry.example.org
+            https://Registry.Example.org:443/a/    | ''                        | registry.example.org
+            https://registry.example.org:8443/     | ''                        | registry.example.org:8443
+            https://[2001:DB8::1]/                 | ''                        | [2001:db8::1]
+            https://registry-1.docker.io/          | ''                        | auth.docker.io
+            https://Registry-1.Docker.io:443/      | ''                        | auth.docker.io
+            https://registry-1.docker.io.example/  | ''                        | registry-1.docker.io.example
+            https://registry-1.docker.io/          | registry-1.docker.io      | registry-1.docker.io
+            https://registry.gitlab.com/           | GitLab.com:443            | gitlab.com
+            https://registry.example.org/          | auth.example.org:5001     | auth.example.org:5001
+            """)
+    void namesTheHostOfTheTokenService(final String url, final String key, final String tokenHost) throws IOException {
+        final var more = key.isEmpty() ? "" : "\n        tokenHost: " + key;
+
+        assertEquals(tokenHost, upstreamOf(this.load(with(UPSTREAM_URL, url + more))).tokenHost());
+    }
+
     @Test
     void namesNoCredentialPathsByDefault() throws IOException {
         assertEquals(Set.of(), upstreamOf(this.load(VALID)).credentialPaths());
@@ -826,6 +857,7 @@ class ConfigLoaderTest {
         assertEquals("example-user", login.username());
         assertEquals("hunter2", login.password().reveal());
         assertTrue(login.readsOnlyPublic());
+        assertEquals("auth.docker.io", config.repositories().get(4).upstreams().getFirst().tokenHost());
         assertEquals(Set.of("/api/v4/projects/42/packages/npm/", "/api/v4/projects/43/packages/npm/"),
                 config.repositories().get(2).upstreams().getFirst().credentialPaths());
         final var nvd = config.repositories().get(8);

@@ -39,9 +39,8 @@ class UpstreamClientTest {
     /** A client with the real resolver and the given exceptions to the public addresses. */
     private static UpstreamClient realClient(final URI url, final List<AddressRange> permitted)
             throws GeneralSecurityException, IOException {
-        return new UpstreamClient(
-                new Upstream(url, Optional.empty(), Set.of(), Set.of(), permitted, List.of(TestUpstream.certificate())),
-                IGNORE, Duration.ofMinutes(1));
+        return new UpstreamClient(new Upstream(url, Optional.empty(), Set.of(), Set.of(), permitted,
+                List.of(TestUpstream.certificate()), url.getRawAuthority()), IGNORE, Duration.ofMinutes(1));
     }
 
     @Test

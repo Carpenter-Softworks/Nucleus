@@ -156,7 +156,9 @@ checks this yet. An adapter asks through `Mirrors`, which goes on to the next
 mirror only after an `UpstreamUnavailableException`, and whose identity, made
 from the first mirror alone, is the upstream in every cache key (ADR-25).
 Exception messages name hosts, never a path, a query, a header or the HTTP
-library's own text.
+library's own text. An adapter whose registry asks for a Bearer token uses
+`Mirror.getForScope` and names the least scope itself, never the challenge's. A
+token service's status never becomes a `FillException`.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a

@@ -19,7 +19,7 @@ import de.vptr.nucleus.core.config.Upstream;
 class UpstreamIdentityTest {
 
     private static Upstream mirror(final String url) {
-        return new Upstream(URI.create(url), Optional.empty(), Set.of(), Set.of(), List.of(), List.of());
+        return new Upstream(URI.create(url), Optional.empty(), Set.of(), Set.of(), List.of(), List.of(), "a.example");
     }
 
     /**
@@ -56,7 +56,8 @@ class UpstreamIdentityTest {
     void changesWithNothingElse() throws GeneralSecurityException {
         final var plain = TestUpstream.loggingIn("https://a.example/path/", "reader", "secret");
         final var full = new Upstream(plain.url(), Optional.of(new Credentials("reader", new Secret("secret"), true)),
-                Set.of("/files/"), Set.of("cdn.example"), TestUpstream.loopback(), List.of(TestUpstream.certificate()));
+                Set.of("/files/"), Set.of("cdn.example"), TestUpstream.loopback(), List.of(TestUpstream.certificate()),
+                "auth.example");
 
         assertEquals(UpstreamIdentity.of(plain), UpstreamIdentity.of(full));
     }

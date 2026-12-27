@@ -122,6 +122,6 @@ public final class OciRepository extends Adapter {
     /** The one way by which this class asks a registry. */
     private static UpstreamAnswer get(final Mirrors.Mirror mirror, final OciFile file, final String accept,
             final long maxBytes) throws IOException {
-        return mirror.get("v2/" + file.path(), accept, maxBytes);
+        return mirror.getForScope("repository:" + file.name() + ":pull", "v2/" + file.path(), accept, maxBytes);
     }
 }

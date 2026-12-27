@@ -8,8 +8,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import org.apache.hc.core5.http.HttpStatus;
 
 import de.vptr.nucleus.core.config.Upstream;
 
@@ -50,13 +53,16 @@ public final class Mirrors implements Closeable {
         /** The path of the URL and the upstream's {@code credentialPaths}. */
         private final List<String> loginPaths;
         private final UpstreamClient client;
+        private final TokenService tokens;
         private final boolean first;
 
-        private Mirror(final Upstream upstream, final UpstreamClient client, final boolean first) {
+        private Mirror(final Upstream upstream, final UpstreamClient client, final TokenService tokens,
+                final boolean first) {
             this.url = upstream.url();
             this.loginPaths =
                     Stream.concat(Stream.of(this.url.getRawPath()), upstream.credentialPaths().stream()).toList();
             this.client = client;
+            this.tokens = tokens;
             this.first = first;
         }
 
@@ -96,6 +102,32 @@ public final class Mirrors implements Closeable {
                     : this.client.getWithoutLogin(url, accept, maxBytes);
         }
 
+        /**
+         * As {@link #get(String, String, long)}, for a registry that may ask for a Bearer token. If the mirror's own
+         * host answers 401 with a Bearer challenge, a token for this scope is asked for at the upstream's
+         * {@code tokenHost} and the request is sent once more with it. The answer of that second request is returned,
+         * whatever it is. The scope that the challenge names is never used.
+         *
+         * @param scope
+         *            the least that the request needs, such as {@code repository:library/alpine:pull}
+         * @throws FetchDeniedException
+         *             also for a challenge that names a realm at any other host
+         */
+        public UpstreamAnswer getForScope(final String scope, final String path, final String accept,
+                final long maxBytes) throws IOException {
+            final var answer = this.get(path, accept, maxBytes);
+            if (answer.status() != HttpStatus.SC_UNAUTHORIZED || !answer.fromOrigin()) {
+                return answer;
+            }
+            final var challenge = Challenge.of(answer.headers().getOrDefault("www-authenticate", ""), this.host());
+            if (challenge.isEmpty()) {
+                return answer;
+            }
+            answer.close();
+            final var token = this.tokens.fetch(challenge.get(), scope);
+            return this.client.getWithToken(URI.create(this.url + path), accept, maxBytes, token);
+        }
+
         /** Never for a URL without a path, such as an opaque one. */
         private boolean isBelowLoginPath(final URI link) {
             final var written = link.getRawPath();
@@ -116,6 +148,8 @@ public final class Mirrors implements Closeable {
 
     private final String identity;
     private final List<Mirror> inOrder = new ArrayList<>();
+    /** Every client of the mirrors and of their token services. */
+    private final List<UpstreamClient> opened = new ArrayList<>();
 
     /**
      * Takes about 0.1 s, for the identity.
@@ -134,12 +168,26 @@ public final class Mirrors implements Closeable {
         this.identity = UpstreamIdentity.of(upstreams.getFirst());
         try {
             for (final var upstream : upstreams) {
-                this.inOrder.add(new Mirror(upstream, clients.of(upstream), this.inOrder.isEmpty()));
+                final var client = this.open(clients, upstream);
+                // The token service as an upstream of its own: the same login and rules, and no other host.
+                final var alone = new Upstream(URI.create("https://" + upstream.tokenHost() + "/"),
+                        upstream.credentials(), Set.of(), Set.of(), upstream.privateAddresses(), upstream.authorities(),
+                        upstream.tokenHost());
+                final var shared = TargetRules.hostAndPort(alone.url()).equals(TargetRules.hostAndPort(upstream.url()));
+                final var tokens = new TokenService(shared ? client : this.open(clients, alone), alone);
+                this.inOrder.add(new Mirror(upstream, client, tokens, this.inOrder.isEmpty()));
             }
         } catch (final GeneralSecurityException | IOException | RuntimeException | Error e) {
             this.close();
             throw e;
         }
+    }
+
+    private UpstreamClient open(final Clients clients, final Upstream upstream)
+            throws GeneralSecurityException, IOException {
+        final var client = clients.of(upstream);
+        this.opened.add(client);
+        return client;
     }
 
     /**
@@ -173,7 +221,7 @@ public final class Mirrors implements Closeable {
     /** Closes every client, with the answers that are still open. */
     @Override
     public void close() throws IOException {
-        closeAll(this.inOrder.stream().map(mirror -> mirror.client).iterator());
+        closeAll(this.opened.iterator());
     }
 
     /** Closes each of them, also after one has thrown. */

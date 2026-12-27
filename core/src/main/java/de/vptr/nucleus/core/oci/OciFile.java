@@ -52,6 +52,9 @@ public sealed interface OciFile permits OciFile.Blob, OciFile.Manifest {
      */
     String path();
 
+    /** The name of the image. */
+    String name();
+
     /**
      * The content of this digest, such as a layer or a configuration of an image.
      *
