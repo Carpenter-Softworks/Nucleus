@@ -47,7 +47,7 @@ Add to `.env`:
 - `PROXY_HOSTS`: the host of every `publicUrl`, separated by spaces. Caddy's own
   CA issues certificates for these names.
 - The tokens for upstreams that `nucleus.yaml` names, such as
-  `DOCKERHUB_TOKEN`. Compose reads `$` as a variable, so put a value that has
+  `NPM_INTERNAL_TOKEN`. Compose reads `$` as a variable, so put a value that has
   one in single quotes. Keep the database password to letters and digits.
 - `PROXY_ADDRESS`: this machine's IPv4 address in your own network. Without it,
   the proxy listens on every IPv4 address of the machine.
@@ -68,7 +68,9 @@ docker compose up -d --build --wait
 
 `docker compose up` does not notice a later change to `nucleus.yaml` or to the
 Caddyfile. Apply it with `docker compose restart nucleus proxy`. That reports no
-failed start, so run the [checks](#check-the-installation) after it.
+failed start, so run the [checks](#check-the-installation) after it. A change to
+`.env`, such as a new token for an upstream, needs `docker compose up -d --wait`
+instead: a restart keeps the old values.
 
 ### The database password
 

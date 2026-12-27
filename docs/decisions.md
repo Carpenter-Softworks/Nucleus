@@ -819,23 +819,25 @@ Context: an upstream, its DNS or a redirect can point nucleus at an address
 inside the operator's network. A check made before the HTTP client resolves the
 name again can be bypassed, which a probe of the JDK's client showed.
 
-Decision: every upstream has one `UpstreamClient` in `core`, built on Apache
-HttpClient 5, whose resolver hook returns only checked addresses. A name with
-any address outside the public internet is refused, unless that upstream's
-`privateAddresses` permit it. Only https and the hosts named for the upstream
-are fetched from, with defaults for well-known registries; redirects are
-followed by hand, at most five, with each hop checked. Credentials go to the
-origin of `url` only, and stay dropped once a redirect left it. There is no
-global switch. Permitted addresses and CA certificates hold for all hosts of
-their upstream, since a private registry can hand downloads to private storage.
+Decision: every upstream has an `UpstreamClient` in `core`, and another for a
+token service at another host. It is built on Apache HttpClient 5, and its
+resolver hook returns only checked addresses. A name with any address outside
+the public internet is refused, unless that upstream's `privateAddresses` permit
+it. Only https and the hosts named for the upstream are fetched from, with
+defaults for well-known registries; redirects are followed by hand, at most
+five, with each hop checked. Credentials go to the origin of `url` and to
+`tokenHost` only, and stay dropped once a redirect left it. There is no global
+switch. Permitted addresses and CA certificates hold for all hosts of their
+upstream, since a private registry can hand downloads to private storage.
 
-Everything up to the head of the final answer has to arrive within a minute, and
-a body within the time a fill may take, or within a minute if it may hold at
-most 1 MiB, as Maven's checksum files, signatures and metadata do
+For each request, everything up to the head of the final answer has to arrive
+within a minute, and a body within the time a fill may take, or within a minute
+if it may hold at most 1 MiB, as Maven's checksum files, signatures and metadata
+do
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 A timer on a platform thread then cancels the request. A limit for each read
-alone would never end a server that sends one byte at a time, or interim
-answers without a pause.
+alone would never end a server that sends one byte at a time, or interim answers
+without a pause.
 
 For the order of mirrors
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
@@ -847,7 +849,7 @@ and at a body that breaks off.
 
 A token service is fetched like anything else, at one host: the upstream's
 `tokenHost`. Credentials go to that host, never because a challenge names
-another, and a cached token is bound to its mirror, service, scope and expiry
+another, and a token never leaves its mirror
 ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 Rejected:
@@ -2152,11 +2154,11 @@ the lock into `BlobStore`.
 Context: a container client asks a registry for `/v2/`, then for a manifest by
 tag or by digest, and then for what that manifest names, each by its digest
 ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
-fixes content; only a tag can change. Most registries answer a first request
-with a challenge for a Bearer token, also for public images: seven of the eight
-that were asked on 2026-12-27. No client was run against nucleus for this entry,
-and no valid login was tried at a registry: what it says about clients was read
-or is understood, and the Premise names it.
+fixes content; only a tag can change. Most registries answer that first request
+with a challenge for a Bearer token: seven of the eight that were asked on
+2026-12-27. No client was run against nucleus for this entry, and no valid login
+was tried at a registry: what it says about clients was read or is understood,
+and the Premise names it.
 
 Decision:
 
@@ -2221,27 +2223,28 @@ Decision:
   request once more with it. A second 401 is the answer. The token goes where
   the login may go, never to a download host.
 - **The token service** is asked with a GET, at one host: the upstream's
-  `tokenHost`, by default the host of its `url`, and `auth.docker.io` for Docker
-  Hub. A login in `credentials` goes there too. A realm at any other host gets
-  no connection, and an answer that came after a redirect to another host is not
-  used; both are security events.
+  `tokenHost`, by default the host and port of its `url`, `auth.docker.io` for
+  Docker Hub and `gitlab.com` for `registry.gitlab.com`. A login in
+  `credentials` goes there too. A realm at any other host, or one with a query,
+  which could name a scope of the registry's choice, gets no connection, and an
+  answer that came after a redirect to another host is not used; both are
+  security events.
 - **A failure of the token service counts as the mirror's**: no answer, a 5xx or
   a 429 lead to the next mirror and permit a stale copy
   ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
   Any other status does neither, and none says that the content is gone.
-- **Tokens are kept in memory**, by mirror, scope and what the challenge named,
-  for the time that the token service says, but at least a minute and at most an
-  hour, and at most 256 per mirror. Fills that need the same one share its
-  fetch.
+- **A token is used again** for the same mirror, scope and challenge, for the
+  time that the token service says, but at least a minute and at most an hour.
+  It is held in memory alone, at most 256 per mirror, and fills that need the
+  same one share its fetch.
 - **`readsOnlyPublic`** in an upstream's `credentials` is the operator's
-  declaration that the login reads only what everyone can and is there for the
-  registry's pull limit. If every login of a repository has it, the repository
-  may be `anonymous`
+  declaration that the login reads only what everyone can. If every login of a
+  repository has it, the repository may be `anonymous`
   ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
 - **`/v2/`** asks for a login if any OCI repository on the host needs a token,
-  and answers 200 to a token that opens one of them. If all of them are
-  anonymous, it is a 200 for everyone. It gives no grant: each repository still
-  asks for itself.
+  and answers 200 to a token that opens one of those and 403 to any other valid
+  one. If all are anonymous, it is a 200 for everyone. It gives no grant: each
+  repository still asks for itself.
 
 Rejected:
 
@@ -2267,8 +2270,8 @@ Rejected:
   given.
 - **A URL for the token service** in the configuration. The challenge names the
   rest. Nor the hosts of `allowedHosts`: a list for downloads would then decide
-  where a login goes, and one written without the token service would end tokens
-  without a word.
+  where a login goes, and one written without the token service would end
+  tokens.
 - **A token from any realm, if no login is sent.** An upstream would then choose
   whom nucleus asks, and an operator who adds a login later would find that
   pulls stop.
@@ -2299,21 +2302,35 @@ Rejected:
 Consequences: on 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
 served a public image to `curl` without a token. Docker Hub, `ghcr.io`,
 `public.ecr.aws` and `registry.gitlab.com` did it with an anonymous token for
-the scope that nucleus names; the last needs `tokenHost: gitlab.com`. A registry
-whose token service wants a scope of another form is not served.
+the scope that nucleus names; the last has them made at `gitlab.com`. A registry
+is not served if its token service wants a scope of another form, if its realm
+has a query, or if it names a scheme without parameters before the Bearer
+challenge.
 
 Docker Hub and `quay.io` answer 401 also for an image that they do not have,
 with a token too, and `ghcr.io`'s token service a 403. So clients get a 502 for
 it, `whenRemoved` does not apply, and each such request costs up to three
 requests to the registry and its token service. A login that was withdrawn works
-until its tokens expire or nucleus restarts. The login also goes to the registry
-itself, with each request for which nucleus holds no token. `tokenHost` and
-`readsOnlyPublic` are no part of the upstream's identity, so stored content
-stays when they change. nucleus takes the operator's word for `readsOnlyPublic`,
-also after the secret behind it was replaced by one that reads more.
+until its tokens expire or nucleus restarts. A cached token that a registry
+refuses with a 403, or with a 401 without a Bearer challenge, is sent until then
+too. A refused realm asks no later mirror and permits no stale copy, so a
+registry that moves its token service stops its pulls, stored tags past their
+`ttl` included, until `tokenHost` follows. A fill can wait for up to three
+requests before its first byte, each with the limits of
+[ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to),
+and holds its place meanwhile, as
+[#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101) has it for
+npm. The login also goes to the registry itself, with each request for which
+nucleus holds no token. `tokenHost` and `readsOnlyPublic` are no part of the
+upstream's identity, so stored content stays when they change. nucleus takes the
+operator's word for `readsOnlyPublic`, also after the secret behind it was
+replaced by one that reads more.
 
 `mcr.microsoft.com` sent the download of a blob to a host of the region, which
-an operator lists in `allowedHosts`, as the two of `registry.k8s.io` are.
+an operator lists in `allowedHosts`, as the two of `registry.k8s.io` are. Those
+of `public.ecr.aws` and `registry.gitlab.com` are defaults, from one pull each.
+ECR's is a generated name of a CDN. When one changes, blobs of that registry get
+a 502 until the operator lists the new host.
 
 A client's HEAD of a tag costs the upstream nothing while the tag is fresh, and
 one GET of the manifest once it is older than `ttl`. Docker Hub counts that GET
@@ -2350,8 +2367,8 @@ while the old one is still stored, as for all content that can change
 
 Clients are understood to ask `/v2/` first whether to send a login. On a host
 with open and restricted repositories, one without a login is understood to stop
-there, and so not to read the open ones either. So each kind gets a host of its
-own.
+there, and so not to read the open ones either. So `docs/operations.md` advises
+a host for each kind.
 
 After a refusal a client can go on to the registry itself, if it is set up with
 nucleus as a mirror: `docs/operations.md` names set-ups that are understood to
@@ -2362,12 +2379,14 @@ against the digest they asked for, treat a response that is cut off as failed,
 and accept all four media types whatever they asked for. They decide by `/v2/`
 whether to send a login. Docker Hub, `ghcr.io` and `quay.io` answer a request
 that needs a token with a 401 and a Bearer challenge at the default `tokenHost`,
-also one with a Basic login (measured with a made-up one).
+also one with a Basic login (measured with a made-up one). `public.ecr.aws` and
+`registry.gitlab.com` do so for one without a login.
 **Guard:** watcher: none was run against nucleus; run each by hand before the
 README names it as supported, until
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
 gate. For the registries, the two commands under "Container images" in
-`docs/operations.md`, by hand before the defaults in `TokenHosts` change.
+`docs/operations.md`, by hand before the defaults in `TokenHosts` change. They
+send no login, so nothing watches that part.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 

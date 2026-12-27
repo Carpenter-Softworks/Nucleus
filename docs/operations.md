@@ -75,7 +75,14 @@ you change the configuration.
 - **A host that is not allowed:** the upstream sends downloads to a host that is
   not in its `allowedHosts`. Registries move to other hosts now and then. Check
   with the registry's documentation that the host is theirs, then add it. A list
-  replaces the known hosts, so name those you still need as well.
+  replaces the [known
+  hosts](../core/src/main/java/de/vptr/nucleus/core/config/DownloadHosts.java),
+  so name those you still need as well.
+- **A token realm:** the challenge of a container registry named a place to get
+  a token that nucleus does not ask. If it is `at another host than tokenHost`,
+  see `tokenHost` under [Container images](#container-images); `allowedHosts`
+  does not help. For any other reason no setting permits it, and none permits `a
+  request for a token that led to another host`.
 - **An address that is not public:** the upstream's name points into a private
   network. That is right for a registry of your own: add the address to
   `privateAddresses`. If it starts with `64:ff9b:`, your network reaches IPv4
@@ -92,9 +99,10 @@ you change the configuration.
   never as the connection shows it. For a public one, something may be
   intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
-  redirected to a URL that nucleus never fetches, or the document of an npm
-  registry names one as the link to a tarball. A host name with an underscore
-  counts as none. No setting permits it.
+  redirected to a URL that nucleus never fetches, the document of an npm
+  registry names one as the link to a tarball, or a container registry as the
+  place to get a token. A host name with an underscore counts as none. No
+  setting permits it.
 - **Content that does not match its digest:** fetch the file and its checksum
   files from the publisher's own server. An npm registry has no such files: the
   digest is in the package's document, under `dist` of the version. That of a
@@ -133,9 +141,11 @@ you change the configuration.
   value than an object, such as an array, and one with a second value after the
   object. For a container image it is a manifest, refused for the same reasons
   as npm's documents and with the same exceptions, and the line names the
-  mirror's host. For Maven's and npm's metadata and for the tag of an image,
-  clients get a stored copy instead of the 502 where [the answer takes longer
-  than five seconds](#when-an-upstream-fails). No setting raises a limit.
+  mirror's host. It can also be the answer of the registry's token service,
+  whose host the line then names. For Maven's and npm's metadata and for the tag
+  of an image, clients get a stored copy instead of the 502 where [the answer
+  takes longer than five seconds](#when-an-upstream-fails). No setting raises a
+  limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -407,8 +417,7 @@ repository anonymous that ever had an upstream with `credentials`,
 A repository can be `anonymous` although its upstreams have `credentials`, if
 each of these logins has `readsOnlyPublic: true`, as in the
 [example](nucleus.example.yaml). With it you declare that the login can read
-only what everyone can, and is there for the registry's pull limit. nucleus
-cannot check that.
+only what everyone can. nucleus cannot check that.
 
 For Docker Hub, a personal access token with the permission "Repo Public
 Read-only" is such a login: by
@@ -422,9 +431,6 @@ What can go wrong:
   nucleus can read them.
 - A broader secret is put later into the same variable or file. nucleus cannot
   notice that.
-- You open a repository that still holds private images that were fetched with
-  that login. Stop nucleus and delete its entries first, with the
-  [`DELETE` for a repository](#after-a-mirror-turned-out-to-be-compromised).
 - Everyone who reaches nucleus uses up the login's pull limit.
 
 ## npm and pnpm
@@ -564,28 +570,31 @@ nucleus serves manifests, by tag and by digest, and blobs:
   is refused also where it is harmless, unless it is `e30=`, the empty object
   `{}`, and no setting lets it through.
 
-**A registry that asks for a token is asked for one,** anonymously or with the
-login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
+**nucleus fetches a token where a registry asks for one,** anonymously or with
+the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
 `mcr.microsoft.com` and `registry.k8s.io` served public images without a token,
-and Docker Hub, `ghcr.io` and `public.ecr.aws` asked for one. A login goes to
-the registry and to its token service at `tokenHost`, and to no other host. No
-valid login was tried. Leave it out for public images at `quay.io`: on that day
-it answered a made-up one with a 401 also for an image that it serves without
-any. A repository with a login can be `anonymous` only if the login
-[reads only public content](#a-login-that-reads-only-public-content).
+and Docker Hub, `ghcr.io`, `public.ecr.aws` and `registry.gitlab.com` asked for
+one. A login goes to the registry and to its token service at `tokenHost`, and
+to no other host. No valid login was tried. Set none for public images at
+`quay.io`: on that day it answered a made-up one with a 401 also for an image
+that it serves without any. A repository with a login can be `anonymous` only if
+the login [reads only public content](#a-login-that-reads-only-public-content).
 
-nucleus keeps a token in memory for as long as the token service says, at least
-a minute and at most an hour. So a login that was withdrawn at the registry can
-work that long, or until nucleus is restarted.
+nucleus uses a token for as long as the token service says, at least a minute
+and at most an hour. So a login that was withdrawn at the registry can work that
+long, or until nucleus is restarted. If the registry answers such a token with a
+403, or with a 401 that asks for no token, nucleus still sends it until then:
+restart nucleus after you changed what the login may read.
 
 - **`tokenHost`.** nucleus asks for a token only at this host: by default the
-  host of `url`, and `auth.docker.io` for Docker Hub. Set it for a registry
-  whose challenge names another host, as `registry.gitlab.com` names
-  `gitlab.com`: write `tokenHost: gitlab.com`, or with a port as `host:port`. A
-  login then goes to that host too. Until it is set, such a request ends in a
-  502 and the log has a [security event](#security-events-from-fetching) that
-  names the host asked for, such as `gitlab.com:443: a host that is not
-  allowed`.
+  host and port of `url`, `auth.docker.io` for Docker Hub and `gitlab.com` for
+  `registry.gitlab.com`. Set it for another registry whose challenge names a
+  host of its own, as `tokenHost: auth.example.org`, or with a port as
+  `host:port`. A login then goes to that host too, so check first that it is the
+  registry's. Until it is set, such a request ends in a 502, without asking a
+  later mirror or serving a stored copy, and the log has a [security
+  event](#security-events-from-fetching) that names the host asked for, such as
+  `auth.example.org:443: a token realm at another host than tokenHost`.
 - **What a registry asks for.** This shows the challenge, with its `realm`,
   whose host `tokenHost` has to be, and its `service`:
 
@@ -595,26 +604,30 @@ work that long, or until nucleus is restarted.
   ```
 
   This gets an anonymous token there and prints only the status of a request
-  with it, which should be 200. Put the realm, the service and an image of the
-  registry into it. It asks with a HEAD, which Docker Hub does not count as a
-  pull:
+  with it, which should be 200. For another registry, change the first two
+  lines. It asks with a HEAD, which Docker Hub does not count as a pull:
 
   ```sh
-  image=library/alpine
+  registry=registry-1.docker.io image=library/alpine tag=latest
   realm=https://auth.docker.io/token service=registry.docker.io
   token=$(curl -sS "$realm?service=$service&scope=repository:$image:pull" |
-    sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p')
+    sed -nE 's/.*"(access_)?token" *: *"([^"]*)".*/\2/p')
+  oci=application/vnd.oci.image docker=application/vnd.docker.distribution
   printf 'Authorization: Bearer %s\n' "$token" |
     curl -sS -I -o /dev/null -w '%{http_code}\n' -H @- \
-      -H 'Accept: application/vnd.oci.image.index.v1+json' \
-      "https://registry-1.docker.io/v2/$image/manifests/latest"
+      -H "Accept: $oci.index.v1+json, $oci.manifest.v1+json" \
+      -H "Accept: $docker.manifest.list.v2+json, $docker.manifest.v2+json" \
+      "https://$registry/v2/$image/manifests/$tag"
   unset token
   ```
 
 - **Download hosts.** On that day `mcr.microsoft.com` sent blobs to a host of
   the region (`westeurope.data.mcr.microsoft.com`), and `registry.k8s.io` sent
   manifests and blobs to other hosts. List them in `allowedHosts`; the log names
-  a host that was refused. The hosts of `quay.io` are known to nucleus.
+  a host that was refused. nucleus knows those of Docker Hub, `ghcr.io`,
+  `public.ecr.aws`, `quay.io` and `registry.gitlab.com`, as they were in
+  December 2026. If such a registry moves its downloads, its blobs get a 502
+  until you list the new host.
 - **An image that Docker Hub or `quay.io` does not have** gets a 401 there, also
   with an anonymous token, and so a 502 here, as measured on that day. `ghcr.io`
   gave no token for one: its token service answered 403. An image that is
@@ -629,10 +642,11 @@ work that long, or until nucleus is restarted.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
   password of a login, with any user name. On a host where any image repository
   needs a token, `/v2/` asks for a login and accepts a token that opens one of
-  them. A client without a login is understood to stop there, so it does not get
-  the open images of that host either, and one that has nucleus as a mirror may
-  go on to the registry itself. So give the repositories that need a token a
-  host of their own. Not tried with any client.
+  those. A client without a login, or with a token that opens none of those, is
+  understood to stop there, so it does not get the open images of that host
+  either, and one that has nucleus as a mirror may go on to the registry itself.
+  So give the repositories that need a token a host of their own. Not tried with
+  any client.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
   Docker Hub counts each such download of a manifest as a pull, also when
@@ -670,9 +684,9 @@ and, for containerd, its source. No client was run against nucleus yet.
   not use `[[registry.mirror]]`, after which the registry itself is tried last.
   Not tried.
 
-As a second line, let a firewall allow only nucleus to reach the registries and
-their download hosts. That also holds for a client that somebody set up
-differently.
+As a second line, let a firewall allow only nucleus to reach the registries,
+their token services and their download hosts. That also holds for a client that
+somebody set up differently.
 
 ## When an upstream fails
 
@@ -729,7 +743,8 @@ does not lead to the copy: clients get a 502, and a line that starts with "No
 content" or "Security event" says why. If that answer takes longer than five
 seconds, clients get the copy and only the line tells. After a 401 or 403, check
 the login of that upstream and, for an npm tarball, whether its link gets the
-login: see [npm and pnpm](#npm-and-pnpm).
+login: see [npm and pnpm](#npm-and-pnpm). The token service of a container
+registry counts as part of the mirror, and the line then names its host.
 
 ## Reading the web UI
 
@@ -1068,12 +1083,14 @@ files are still served.
   the id of the mirror, and the proxy has to pass `Authorization` on. By
   default, Maven asks without a login first, so the access log always shows
   some. For a container image, the name may not begin with the path of the
-  `publicUrl` that you meant, so that the repository at the root answered.
+  `publicUrl` that you meant, so that the repository at the root answered. On a
+  host where any image repository needs a token, `/v2/` answers this also to a
+  client that wants an open image: see [Container images](#container-images).
 - **A 403 with a line "Refused a request":** the token works, but the
-  repository's `access` does not name it. In a line for `/v2/`, no image
-  repository of the host that needs a token names it. If the line is about "the
-  UI", the request came without the proxy's proof: see
-  [The web UI](deployment.md#the-web-ui).
+  repository's `access` does not name it. If the line names a host with `/v2/`,
+  no image repository there that needs a token names it. If the line is about
+  "the UI", the request came without the proxy's proof: see [The web
+  UI](deployment.md#the-web-ui).
 - **Any other 403:** a [deny rule](#denying-a-package-or-a-file) names the file
   or its content, or the proxy refused the client, as the one in the Traefik
   example does outside its address range.
@@ -1105,10 +1122,13 @@ files are still served.
   `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN`, or `NAME_UNKNOWN` for a path that nucleus
   does not serve. It is empty for a HEAD, and if the path does not begin with
   `/v2` and the path of an OCI repository's `publicUrl`.
-- **A 502 for a container image with "status 401" in the log:** the registry
-  wants a login, or does not have the image: Docker Hub answers 401 for one that
-  does not exist. With "to a request for a token", its token service refused.
-  See [Container images](#container-images).
+- **A 502 for a container image with "status 401" or "to a request for a token"
+  in the log:** the registry does not have the image, or the login in
+  `credentials` may not read it or no longer works. For an image that does not
+  exist, Docker Hub and `quay.io` answer 401, and the token service of `ghcr.io`
+  403. A login that no longer works stops public images too. Without
+  `credentials` nucleus asks for them anonymously, but then fetches everything
+  again. See [Container images](#container-images).
 - **A 502 for a `maven-metadata.xml` or one of its checksum files:** the log
   says why. See [Security events](#security-events-from-fetching) for a document
   that was refused or has no checksum, and
@@ -1177,6 +1197,9 @@ A refusal with "larger than allowed" has one of these causes:
 - **A `maven-metadata.xml` or the manifest of a container image** has more than
   1 MiB. No quota changes that either. The largest `maven-metadata.xml` measured
   on Maven Central had 66 KB, for 1956 versions.
+- **The answer of a registry's token service** has more than 64 KiB, or a
+  registry's challenge (`a WWW-Authenticate field larger than allowed`) more
+  than 4096 characters. No quota changes that, and the line names the host.
 
 ## One nucleus per store
 
