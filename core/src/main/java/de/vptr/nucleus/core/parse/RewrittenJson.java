@@ -56,11 +56,24 @@ public final class RewrittenJson extends InputStream {
         this.edit = edit;
     }
 
+    /**
+     * Copies the token that the parser is at, and leaves the parser there. A number is written by its text. An edit
+     * that holds back a part of the document copies it with this to a generator of its own.
+     */
+    public static void copy(final JsonParser parser, final JsonGenerator generator) throws IOException {
+        if (parser.currentToken().isNumeric()) {
+            // By its text: as a value, 1E400 or -0 would come out changed.
+            generator.writeNumber(parser.getText());
+        } else {
+            generator.copyCurrentEvent(parser);
+        }
+    }
+
     @Override
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         var read = this.ready.read(buffer, offset, length);
         while (read < 0 && !this.ended) {
-            this.copy();
+            this.copyNext();
             // The generator passes its output on in blocks, so most tokens add nothing here.
             if (this.written.size() > 0) {
                 this.size += this.written.size();
@@ -89,19 +102,14 @@ public final class RewrittenJson extends InputStream {
     }
 
     /** Copies the next token, unless the edit deals with it. */
-    private void copy() throws IOException {
+    private void copyNext() throws IOException {
         final var first = !this.parser.hasCurrentToken();
         final var token = this.parser.nextToken();
         if (first) {
             JsonObjects.requireObject(token);
         }
         if (!this.edit.apply(this.parser, this.generator)) {
-            if (token.isNumeric()) {
-                // By its text: as a value, 1E400 or -0 would come out changed.
-                this.generator.writeNumber(this.parser.getText());
-            } else {
-                this.generator.copyCurrentEvent(this.parser);
-            }
+            copy(this.parser, this.generator);
         }
         if (this.parser.getParsingContext().inRoot()) {
             JsonObjects.requireEnd(this.parser);

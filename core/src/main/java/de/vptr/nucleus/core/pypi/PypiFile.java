@@ -50,7 +50,7 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
         }
         final var metadata = file.endsWith(Metadata.SUFFIX);
         final var filename = metadata ? file.substring(0, file.length() - Metadata.SUFFIX.length()) : file;
-        if (!Distribution.FILENAME.matcher(filename).matches()) {
+        if (!Distribution.isFilename(filename)) {
             return Optional.empty();
         }
         return Optional.of(metadata ? new Metadata(project, filename) : new Distribution(project, filename));
@@ -112,11 +112,16 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
 
         private static final Pattern FILENAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._+!-]*+(?<!\\.metadata)");
 
+        /** Whether this is the name of a distribution file. */
+        static boolean isFilename(final String name) {
+            return FILENAME.matcher(name).matches();
+        }
+
         /** Refuses a project or a file name outside the grammar, and a project that is not normalised. */
         public Distribution {
             // The page's constructor has the checks of a project.
             new Page(project, true);
-            if (!FILENAME.matcher(filename).matches()) {
+            if (!isFilename(filename)) {
                 throw new IllegalArgumentException("Not the name of a PyPI distribution file");
             }
         }
