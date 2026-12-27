@@ -9,18 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
 
-import jakarta.inject.Inject;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import de.vptr.nucleus.app.store.IndexTables;
-import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -31,24 +24,7 @@ import io.quarkus.test.junit.TestProfile;
 @TestProfile(ForgedHeadersTest.UntrustedPeer.class)
 @WithTestResource(value = RepositoryUpstream.class, scope = TestResourceScope.RESTRICTED_TO_CLASS)
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-class NpmLinksTest extends LinkRequests {
-
-    @SuppressWarnings("NullAway.Init") // Set by the test resource, see RepositoryUpstream.inject.
-    RepositoryUpstream upstream;
-
-    @Inject
-    AgroalDataSource dataSource;
-
-    @BeforeEach
-    void open() throws SQLException {
-        IndexTables.empty(this.dataSource);
-        this.upstream.reset();
-    }
-
-    @AfterEach
-    void close() throws SQLException {
-        IndexTables.empty(this.dataSource);
-    }
+class NpmLinksTest extends RepositoryLinkRequests {
 
     @ParameterizedTest
     @MethodSource("forgedHeaders")
