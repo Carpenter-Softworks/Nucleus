@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
@@ -44,6 +43,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.FillLimits;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.DenyRules;
@@ -72,18 +72,9 @@ class NpmFillTest {
         }
     }
 
-    /** All of the content, whose length was declared. */
     private static String content(final CacheFills fills, final NpmRepository repository, final NpmFile file)
             throws IOException {
-        try (var request = fills.request(repository.resource(file), "client", repository.source(file));
-                var reader = request.open()) {
-            final var buffer = ByteBuffer.allocate(Math.toIntExact(reader.description().length()));
-            while (buffer.hasRemaining()) {
-                reader.read(buffer);
-            }
-            assertEquals(-1, reader.read(ByteBuffer.allocate(1)));
-            return new String(buffer.array(), StandardCharsets.UTF_8);
-        }
+        return TestFills.content(fills, repository.resource(file), repository.source(file));
     }
 
     private static void serveTarball(final Map<String, String> files, final TestUpstream server)

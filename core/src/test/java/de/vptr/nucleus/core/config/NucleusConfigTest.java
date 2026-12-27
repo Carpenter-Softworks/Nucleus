@@ -91,6 +91,29 @@ class NucleusConfigTest {
                 config.find(List.of("example.org"), path).map(repository -> repository.publicUrl().toString()));
     }
 
+    @ParameterizedTest
+    @CsvSource({ "oci.example.org, 2", "OCI.Example.ORG:443, 2", "oci.example.org:8443, 1", "oci.example.org., 0",
+            "npm.example.org, 0", "evil.example.com, 0" })
+    void findsTheOciRepositoriesOfOneHost(final String host, final int count) {
+        final var root = repository(Format.OCI, "https://oci.example.org/");
+        final var nested = repository(Format.OCI, "https://oci.example.org/ghcr.io/");
+        final var other = repository(Format.OCI, "https://oci.example.org:8443/");
+        final var config = new NucleusConfig(List.of(root, repository(Format.NPM, "https://oci.example.org/npm/"),
+                nested, other, repository(Format.NPM, "https://npm.example.org/")), List.of(), STORE, Set.of());
+        final var expected = switch (count) {
+            case 2 -> List.of(root, nested);
+            case 1 -> List.of(other);
+            default -> List.<Repository>of();
+        };
+        assertEquals(expected, config.ociOn(List.of(host)));
+    }
+
+    @Test
+    void findsNoOciRepositoryForMissingAndRepeatedHost() {
+        assertEquals(List.of(), CONFIG.ociOn(List.of()));
+        assertEquals(List.of(), CONFIG.ociOn(List.of("oci.example.org:8443", "oci.example.org:8443")));
+    }
+
     @Test
     void findsNothingForMissingAndRepeatedHost() {
         assertEquals(Optional.empty(), CONFIG.find(List.of(), "/"));

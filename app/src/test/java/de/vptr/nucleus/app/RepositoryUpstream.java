@@ -50,14 +50,22 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * repository {@code restricted} with the mirror {@code /restricted/}, which needs a token, the NVD repository
  * {@code nvd} with the mirror {@code /nvd/}, a denied feed and a denied {@code .meta}, the npm repository {@code npm}
  * with the mirror {@code /npm/}, a denied scope, package and version, and the repository {@code pypi} of a format that
- * is not served yet. All are below paths of {@code npm.example.org}. A path without an answer gets a 404. All files are
- * in a temporary directory.
+ * is not served yet. All those are below paths of {@code npm.example.org}. The OCI repositories are on
+ * {@code oci.example.org}: {@code oci} at the root with the mirror {@code /oci-root/}, {@code oci-open} under
+ * {@code open/} with the mirror {@code /oci-open/}, both with denied images and a denied blob, and
+ * {@code oci-restricted} under {@code private/} with the mirror {@code /oci-private/}, which needs a token. A path
+ * without an answer gets a 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
 
     /** The {@code publicUrl} of {@code npm}. */
     static final String NPM = "https://npm.example.org/npm/";
+    /** The host of the OCI repositories. */
+    static final String OCI = "oci.example.org";
+    /** A blob that the open OCI repositories deny below the image {@code shared}. */
+    static final String DENIED_BLOB =
+            "sha256:" + Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).hex();
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
 
@@ -337,6 +345,27 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     sha256: '%s'
                     expires: %s
                 """;
+        final var denied = "[banned, walled, 'shared/blobs/%s']".formatted(DENIED_BLOB);
+        final var oci = """
+                  oci:
+                    format: oci
+                    publicUrl: https://oci.example.org/
+                    access: [anonymous]
+                    deniedPaths: %s
+                    upstreams:
+                %s  oci-open:
+                    format: oci
+                    publicUrl: https://oci.example.org/open/
+                    access: [anonymous]
+                    deniedPaths: %s
+                    upstreams:
+                %s  oci-restricted:
+                    format: oci
+                    publicUrl: https://oci.example.org/private/
+                    access: [valid, second, expired]
+                    upstreams:
+                %s""".formatted(denied, upstream.formatted("oci-root"), denied, upstream.formatted("oci-open"),
+                upstream.formatted("oci-private"));
         return Files.writeString(this.directory.resolve("nucleus.yaml"), """
                 repositories:
                   releases:
@@ -375,13 +404,13 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                     publicUrl: https://npm.example.org/pypi/
                     access: [anonymous]
                     upstreams:
-                %sstore:
+                %s%sstore:
                   directory: '%s'
                   quota: 1 GiB
                 tokens:
                 %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                 upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                upstream.formatted("pypi"), this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
+                upstream.formatted("pypi"), oci, this.store(), token.formatted("valid", hash(this.valid), "9999-12-31"),
                 token.formatted("second", hash(this.second), "9999-12-31"),
                 token.formatted("expired", hash(this.expired), "2000-01-01"),
                 token.formatted("unlisted", hash(this.unlisted), "9999-12-31")));

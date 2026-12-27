@@ -1,8 +1,11 @@
 package de.vptr.nucleus.core.fill;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +34,19 @@ public final class TestFills {
         return new CacheFills(BlobStore.open(root, index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0),
                 new DenyRules(Set.of(denied), Map.of())), FillLimits.defaults(), (key, cause) -> {
                 }, Thread::startVirtualThread);
+    }
+
+    /** All of the content, whose length was declared, as UTF-8 text. */
+    public static String content(final CacheFills fills, final Resource resource, final ContentSource source)
+            throws IOException {
+        try (var request = fills.request(resource, "client", source); var reader = request.open()) {
+            final var buffer = ByteBuffer.allocate(Math.toIntExact(reader.description().length()));
+            while (buffer.hasRemaining()) {
+                reader.read(buffer);
+            }
+            assertEquals(-1, reader.read(ByteBuffer.allocate(1)));
+            return new String(buffer.array(), StandardCharsets.UTF_8);
+        }
     }
 
     /** Why a request for the resource got no content. */

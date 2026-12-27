@@ -42,6 +42,12 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
                 .max(Comparator.comparingInt(repository -> repository.requestPath().length()));
     }
 
+    /** The repositories of the format {@code oci} whose host is the one {@code Host} value, as in {@link #find}. */
+    public List<Repository> ociOn(final List<String> hostHeaders) {
+        return this.repositories.stream()
+                .filter(repository -> repository.format() == Format.OCI && names(hostHeaders, repository)).toList();
+    }
+
     /**
      * The most bytes that one file of the repository may have. It is so small that {@code fillsPerUpstream} downloads
      * of that size, and one file more, fit into the store's quota and into the repository's own.

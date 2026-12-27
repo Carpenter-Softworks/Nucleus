@@ -61,7 +61,15 @@ abstract class RepositoryTests {
     }
 
     WireClient connect() throws IOException {
-        final var client = new WireClient(this.url.getPort());
+        return this.closedAfterTheTest(new WireClient(this.url.getPort()));
+    }
+
+    /** A client whose requests name this host. */
+    WireClient connect(final String host) throws IOException {
+        return this.closedAfterTheTest(new WireClient(this.url.getPort(), host));
+    }
+
+    private WireClient closedAfterTheTest(final WireClient client) {
         this.clients.add(client);
         return client;
     }

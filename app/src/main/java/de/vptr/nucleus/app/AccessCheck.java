@@ -1,6 +1,7 @@
 package de.vptr.nucleus.app;
 
 import java.time.InstantSource;
+import java.util.Map;
 import java.util.Optional;
 
 import jakarta.inject.Singleton;
@@ -12,13 +13,21 @@ import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.core.access.AccessRules;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.access.Refusal;
+import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.oci.OciError;
 import io.vertx.ext.web.RoutingContext;
 
-/** Lets a request read a repository, or answers it with a refusal. */
+/**
+ * Lets a request read a repository, or answers it with a refusal, which has a registry's error document for a
+ * repository of the format {@code oci}.
+ */
 @Singleton
 public class AccessCheck {
+
+    private static final Map<Status, OciError> OCI_ERRORS =
+            Map.of(Status.UNAUTHORIZED, OciError.UNAUTHORIZED, Status.FORBIDDEN, OciError.DENIED);
 
     private final AccessRules rules;
     private final FillLog log;
@@ -43,7 +52,9 @@ public class AccessCheck {
                 if (status == Status.UNAUTHORIZED) {
                     context.response().putHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"nucleus\"");
                 }
-                FillResponder.refuse(context, status);
+                FillResponder.answer(context, status,
+                        Optional.ofNullable(repository.format() == Format.OCI ? OCI_ERRORS.get(status) : null)
+                                .map(OciError::json));
                 yield Optional.empty();
             }
         };
