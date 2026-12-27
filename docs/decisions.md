@@ -1045,8 +1045,9 @@ failure that takes longer than five seconds, such as a 403, a wrong digest or a
 removal, is logged but does not reach the client, and during the pause nobody
 finds out. New content above 64 KiB is not streamed while an old copy can stand
 in. A dead first mirror delays each refresh and each file that is not stored by
-its timeout. Stored release files and timestamped snapshot files are not asked
-for again, so a takedown does not reach them; stopping those takes a deny rule
+its timeout. Stored release files, timestamped snapshot files and images by
+digest are not asked for again, so a takedown does not reach them; stopping
+those takes a deny rule
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
 stored NVD feed is not asked for again under its date either, and is served for
 as long as its `.meta` is
@@ -2189,11 +2190,11 @@ read before it is refused, and is a 502 instead of a 403 if it would not be
 served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
-some Windows base images are understood to have, and every image that embeds
-more than an empty object. How many do was not counted. A member named `urls` or
-`data` refuses a manifest wherever it is, also inside an annotation. The
-`mediaType` in a document is not compared with its content type; by digest, a
-wrong type stays until the entry is evicted or deleted. A manifest above 1 MiB
+some Windows base images are understood to have, and every image with a member
+`data` other than `e30=`. How many have one was not counted. A member named
+`urls` or `data` refuses a manifest wherever it is, also inside an annotation.
+The `mediaType` in a document is not compared with its content type; by digest,
+a wrong type stays until the entry is evicted or deleted. A manifest above 1 MiB
 is not served, though the specification expects registries to take pushes of at
 least 4 MB. A rule in `deniedPaths` for an image also covers the images whose
 names begin with it and a slash. The first-use history grows by a row for each

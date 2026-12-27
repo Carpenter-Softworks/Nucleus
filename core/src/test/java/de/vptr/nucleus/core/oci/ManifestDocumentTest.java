@@ -15,7 +15,7 @@ class ManifestDocumentTest {
 
     private static final String NOT_AN_OBJECT = "not a manifest that is one JSON object";
     private static final String URLS = "a manifest with a member \"urls\"";
-    private static final String DATA = "a manifest with content in a member \"data\"";
+    private static final String DATA = "a manifest with a member \"data\" other than \"e30=\"";
 
     private static Optional<String> refusal(final String document) {
         return ManifestDocument.refusal(document.getBytes(UTF_8));

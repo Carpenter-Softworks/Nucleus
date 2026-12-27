@@ -28,9 +28,9 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  *
  * <p>
  * A manifest is passed on as it is too. It is read whole and checked to be one of a media type that is asked for, a
- * JSON document to its end, which has no member {@code urls} and embeds no content. By digest it never changes and is
- * checked against that digest; by tag it is content that can change, kept for the repository's freshness, which nothing
- * vouches for.
+ * JSON document to its end, which has no member {@code urls} and embeds no content but an empty object. By digest it
+ * never changes and is checked against that digest; by tag it is content that can change, kept for the repository's
+ * freshness, which nothing vouches for.
  */
 public final class OciRepository extends Adapter {
 

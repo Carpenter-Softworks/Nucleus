@@ -12,7 +12,7 @@ import de.vptr.nucleus.core.parse.Parsers;
 
 /**
  * What a manifest has to be to be served: one JSON object, followed by nothing, without a member named {@code urls} at
- * any depth, and without one named {@code data} that holds more than an empty object. A client fetches a layer with
+ * any depth, and without one named {@code data} other than {@link #EMPTY_OBJECT}. A client fetches a layer with
  * {@code urls} from where they say, past the cache, and takes what {@code data} embeds without asking for it, so that
  * neither this check nor a deny rule sees it. The clients' JSON library matches the names of members without regard to
  * case. Nothing else of the document is looked at.
@@ -51,7 +51,7 @@ final class ManifestDocument {
                     return Optional.of("a manifest with a member \"urls\"");
                 }
                 if (DATA.matcher(name).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
-                    return Optional.of("a manifest with content in a member \"data\"");
+                    return Optional.of("a manifest with a member \"data\" other than \"e30=\"");
                 }
             }
         }

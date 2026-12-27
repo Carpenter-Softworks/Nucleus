@@ -169,8 +169,8 @@ Clients then get a 403.
   both, such as
   `https://oci.example.org/v2/quay.io/example-org/example-image/manifests/1.4.2`.
   A digest has a path too, `<image>/manifests/sha256:<hex>` or
-  `<image>/blobs/sha256:<hex>`, but a rule for it leaves the tags with the same
-  content open: use `deniedDigests`.
+  `<image>/blobs/sha256:<hex>`, but a rule for it leaves the same content open
+  under tags and other names: use `deniedDigests`.
 - **`deniedDigests` adds the same file under other paths and in other
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
@@ -192,12 +192,12 @@ Clients then get a 403.
   content as well.
 
 The paths are those in the log, which are not always those of the URLs. This
-finds the path and the digest of what nucleus has stored, and of release files
-and timestamped snapshot files that it once had, but not a digest that was
-replaced as under
-[Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
-that one is in the column `note` of `first_use`. Save it as `find.sql` and run
-it with `psql -X -f find.sql`:
+finds the path and the digest of what nucleus has stored, and of content that
+never changes, such as release files, timestamped snapshot files and images by
+digest, that it once had, but not a digest that was replaced as under [Accepting
+changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate): that one
+is in the column `note` of `first_use`. Save it as `find.sql` and run it with
+`psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -508,14 +508,14 @@ nucleus serves manifests, by tag and by digest, and blobs:
   tag.
 - **Some manifests are refused** with a 502, and the log line names the reason:
   one that names external URLs for its content (`a manifest with a member
-  "urls"`), one that carries other content inside itself (`a manifest with
-  content in a member "data"`), one of the old schema 1 (`not the media type of
-  a manifest`), one that is not one JSON object that nucleus can read (`not a
-  manifest that is one JSON object`), and one [above 1
+  "urls"`), one that carries other content inside itself (`a manifest with a
+  member "data" other than "e30="`), one of the old schema 1 (`not the media
+  type of a manifest`), one that is not one JSON object that nucleus can read
+  (`not a manifest that is one JSON object`), and one [above 1
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past nucleus, its deny rules and its log. Embedded content
-  is refused also where it is harmless, unless it is the empty object `{}`, and
-  no setting lets it through.
+  is refused also where it is harmless, unless it is `e30=`, the empty object
+  `{}`, and no setting lets it through.
 
 **Only a registry that serves the image without a token works now.** On
 2026-12-27, `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did that for
@@ -576,8 +576,8 @@ and, for containerd, its source. No client was run against nucleus yet.
   [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
   not a `host`, after which the registry itself is used. For a repository under
   a path, write `server = "https://oci.example.org/v2/quay.io"` and
-  `override_path = true`: containerd otherwise puts `/v2` after the path, which
-  gets a 404. Not tried.
+  `override_path = true`: containerd otherwise puts `/v2` after the path. Not
+  tried.
 - **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
   [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
   such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do

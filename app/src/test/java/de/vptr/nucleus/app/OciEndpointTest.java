@@ -239,7 +239,7 @@ class OciEndpointTest extends RepositoryTests {
         assertBlob(CONTENT, AccessTest.restricted(client.response()));
     }
 
-    /** For everyone, whatever is sent. */
+    /** For everyone, whatever is sent, also where the only repository needs a token. */
     @ParameterizedTest
     @ValueSource(strings = { "", "bearer", "made-up", "valid" })
     void answersTheVersionCheck(final String login) throws IOException {
@@ -249,26 +249,26 @@ class OciEndpointTest extends RepositoryTests {
             case "bearer" -> new String[] { "Authorization: Bearer made-up" };
             default -> new String[0];
         };
-        final var client = this.connect(OCI);
-        client.request("GET", "/v2/", fields);
-        assertVersionCheck(client.response());
-        client.request("HEAD", "/v2/", fields);
-        final var head = client.head();
-        assertEquals("HTTP/1.1 200 OK", head.status());
-        assertEquals(Map.of("cache-control", "no-store", "docker-distribution-api-version", "registry/2.0"),
-                head.headers());
-        // Nothing of a body follows the HEAD.
-        client.request("GET", "/v2/", fields);
-        assertEquals("HTTP/1.1 200 OK", client.response().status());
+        for (final var host : List.of(OCI, OCI_PRIVATE)) {
+            final var client = this.connect(host);
+            client.request("GET", "/v2/", fields);
+            assertVersionCheck(client.response());
+            client.request("HEAD", "/v2/", fields);
+            final var head = client.head();
+            assertEquals("HTTP/1.1 200 OK", head.status());
+            assertEquals(Map.of("cache-control", "no-store", "docker-distribution-api-version", "registry/2.0"),
+                    head.headers());
+            // Nothing of a body follows the HEAD.
+            client.request("GET", "/v2/", fields);
+            assertEquals("HTTP/1.1 200 OK", client.response().status());
+        }
         assertEquals(List.of(), this.log.entries());
     }
 
-    /** The one repository of this host is below a path and needs a token. */
+    /** The one repository of this host is below a path. */
     @Test
-    void answersTheVersionCheckOfHostWithNoRepositoryAtItsRoot() throws IOException {
+    void knowsNoImageWhereNoRepositoryFits() throws IOException {
         final var client = this.connect(OCI_PRIVATE);
-        client.request("GET", "/v2/");
-        assertVersionCheck(client.response());
         client.request("GET", "/v2/library/alpine/manifests/3");
         final var response = client.response();
         assertEquals("HTTP/1.1 404 Not Found", response.status());

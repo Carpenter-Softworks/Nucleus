@@ -241,6 +241,9 @@ class OciManifestEndpointTest extends RepositoryTests {
         final var client = this.connect(OCI);
         client.request("GET", "/v2/" + path);
         assertDocument("403 Forbidden", DENIED, client.response());
+        if (byTag) { // the first case: a rule is logged once an hour
+            this.awaitLine("WARN Security event");
+        }
         assertEquals(0, this.entries());
     }
 
