@@ -15,8 +15,8 @@ import com.fasterxml.jackson.core.JsonParser;
  *
  * <p>
  * The document is one JSON object. That it was, and that nothing followed it, is known only at the end of this stream:
- * use nothing from it before. Exceptions of the upstream's stream, of the parser and of the edit leave as they are. No
- * byte beyond the given limit leaves this stream, which fails instead.
+ * use nothing from it before. Exceptions of the upstream's stream, of the parser and of the edit leave as they are, and
+ * every later read fails too. No byte beyond the given limit leaves this stream, which fails instead.
  */
 public final class RewrittenJson extends InputStream {
 
@@ -47,6 +47,8 @@ public final class RewrittenJson extends InputStream {
     /** What was written and not yet read. */
     private InputStream ready = InputStream.nullInputStream();
     private boolean ended;
+    /** Set while a token is copied, and so still set after a copy that failed. */
+    private boolean copying;
 
     /** Gives out at most {@code maxBytes} bytes. */
     public RewrittenJson(final InputStream document, final long maxBytes, final Edit edit) throws IOException {
@@ -73,7 +75,12 @@ public final class RewrittenJson extends InputStream {
     public int read(final byte[] buffer, final int offset, final int length) throws IOException {
         var read = this.ready.read(buffer, offset, length);
         while (read < 0 && !this.ended) {
+            if (this.copying) {
+                throw new IOException("The document could not be rewritten");
+            }
+            this.copying = true;
             this.copyNext();
+            this.copying = false;
             // The generator passes its output on in blocks, so most tokens add nothing here.
             if (this.written.size() > 0) {
                 this.size += this.written.size();

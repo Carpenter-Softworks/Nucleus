@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 class HtmlWriterTest {
 
@@ -18,9 +20,15 @@ class HtmlWriterTest {
     }
 
     @Test
-    void appendsWhatAnotherWriterHolds() throws IOException {
-        final var part = new HtmlWriter(100).text("<é>");
-        assertEquals("a&lt;é&gt;", written(new HtmlWriter(100).markup("a").append(part)));
+    void takesTextAsLongAsAllowedAndNoLonger() throws IOException {
+        final var most = "a".repeat(HtmlWriter.MAX_TEXT);
+        final var html = new HtmlWriter(HtmlWriter.MAX_BYTES).text(most).attribute("a", most);
+        assertEquals(most + " a=\"" + most + "\"", written(html));
+        for (final Executable write : List.<Executable>of(() -> html.text(most + "a"),
+                () -> html.attribute("a", most + "a"))) {
+            final var failure = assertThrows(IOException.class, write);
+            assertEquals("A text of the HTML document is larger than allowed", failure.getMessage());
+        }
     }
 
     @Test
@@ -31,7 +39,6 @@ class HtmlWriterTest {
         assertEquals("The HTML document is larger than allowed", failure.getMessage());
         assertEquals("é&lt;", written(html));
         assertThrows(IOException.class, () -> new HtmlWriter(5).markup("é").text("<"));
-        assertThrows(IOException.class, () -> new HtmlWriter(5).append(html));
     }
 
     @Test

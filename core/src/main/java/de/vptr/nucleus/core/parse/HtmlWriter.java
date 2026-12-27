@@ -7,13 +7,19 @@ import java.io.IOException;
 
 /**
  * Writes HTML in UTF-8, up to a limit. Markup is written as given, so only fixed text of nucleus's own may be markup;
- * everything else goes through {@link #text} or {@link #attribute}, which escape it. A write that would pass the limit
- * fails and writes nothing. nucleus only writes HTML and never reads it.
+ * everything else goes through {@link #text} or {@link #attribute}, which escape it and take at most {@link #MAX_TEXT}
+ * characters at once. A write that would pass the limit fails. nucleus only writes HTML and never reads it.
  */
 public final class HtmlWriter {
 
     /** The most that any writer gives out. */
     public static final long MAX_BYTES = 16L << 20;
+
+    /**
+     * The most characters of one text or value, before escaping: escaping multiplies them, and the limit in bytes is
+     * checked only after that.
+     */
+    public static final int MAX_TEXT = 64 << 10;
 
     private final ByteArrayOutputStream written = new ByteArrayOutputStream();
     private final long maxBytes;
@@ -30,17 +36,15 @@ public final class HtmlWriter {
 
     /** Writes a text between tags. */
     public HtmlWriter text(final String text) throws IOException {
+        if (text.length() > MAX_TEXT) {
+            throw new IOException("A text of the HTML document is larger than allowed");
+        }
         return this.markup(escaped(text));
     }
 
     /** Writes a space and {@code name="value"} inside a start tag. The name is markup, the value is escaped. */
     public HtmlWriter attribute(final String name, final String value) throws IOException {
         return this.markup(" " + name + "=\"").text(value).markup("\"");
-    }
-
-    /** Writes what another writer holds. */
-    public HtmlWriter append(final HtmlWriter part) throws IOException {
-        return this.write(part.toByteArray());
     }
 
     /** All that was written. */

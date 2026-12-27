@@ -1,8 +1,11 @@
 package de.vptr.nucleus.core.pypi;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
 import java.util.Optional;
 import java.util.SequencedSet;
@@ -11,9 +14,9 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.parse.HtmlWriter;
 
 /**
- * The HTML page of a project, built from the upstream's JSON page. The first read reads the whole JSON page, which
- * {@code project-status} at its end makes necessary, and holds the HTML. A page that cannot be read or built gives no
- * byte. Exceptions of the upstream's stream and of the parser leave as they are.
+ * The HTML page of a project, built from the upstream's JSON page. The first read reads the whole JSON page and holds
+ * the HTML: {@code project-status} may stand at its end, and only the last {@code files} of a page counts. A page that
+ * cannot be read or built gives no byte. Exceptions of the upstream's stream and of the parser leave as they are.
  */
 final class HtmlPage extends InputStream {
 
@@ -51,7 +54,7 @@ final class HtmlPage extends InputStream {
                 throw new IOException("The page could not be built");
             }
             this.started = true;
-            this.html = Optional.of(new ByteArrayInputStream(this.build()));
+            this.html = Optional.of(this.build());
         }
         return this.html.get().read(buffer, offset, length);
     }
@@ -68,19 +71,26 @@ final class HtmlPage extends InputStream {
         this.page.close();
     }
 
-    private byte[] build() throws IOException {
+    private InputStream build() throws IOException {
         final var listing = ProjectPage.read(this.page, () -> new HtmlWriter(this.maxBytes), this::anchor);
-        final var html = new HtmlWriter(this.maxBytes).markup("""
-                <!DOCTYPE html>
-                <html>
-                  <head>
-                    <meta name="pypi:repository-version" content="1.4">
-                """);
-        meta(html, "pypi:project-status", listing.status());
-        meta(html, "pypi:project-status-reason", listing.reason());
+        final var files = listing.files().toByteArray();
+        final var tail = "  </body>\n</html>\n".getBytes(UTF_8);
+        // The head gets what the list and the tail leave, so that one limit holds for all three.
+        final var head =
+                new HtmlWriter(Math.min(this.maxBytes, HtmlWriter.MAX_BYTES) - files.length - tail.length).markup("""
+                        <!DOCTYPE html>
+                        <html>
+                          <head>
+                            <meta name="pypi:repository-version" content="1.4">
+                        """);
+        meta(head, "pypi:project-status", listing.status());
+        meta(head, "pypi:project-status-reason", listing.reason());
         final var title = "Links for " + this.project;
-        return html.markup("    <title>").text(title).markup("</title>\n  </head>\n  <body>\n    <h1>").text(title)
-                .markup("</h1>\n").append(listing.files()).markup("  </body>\n</html>\n").toByteArray();
+        head.markup("    <title>").text(title).markup("</title>\n  </head>\n  <body>\n    <h1>").text(title)
+                .markup("</h1>\n");
+        return new SequenceInputStream(
+                new SequenceInputStream(new ByteArrayInputStream(head.toByteArray()), new ByteArrayInputStream(files)),
+                new ByteArrayInputStream(tail));
     }
 
     private void anchor(final HtmlWriter html, final FileEntry file) throws IOException {

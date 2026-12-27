@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -24,6 +25,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import de.vptr.nucleus.core.parse.HtmlWriter;
 
 class HtmlPageTest {
 
@@ -76,6 +79,29 @@ class HtmlPageTest {
             final var failure = assertThrows(IOException.class, html::read);
             assertEquals("The HTML document is larger than allowed", failure.getMessage());
         }
+    }
+
+    @Test
+    void holdsOneLimitForTheWholePageAboveTheWritersMost() throws IOException {
+        final var longest = "&".repeat(HtmlWriter.MAX_TEXT);
+        final var entry =
+                "{\"filename\":\"kept-1.0.tar.gz\",\"provenance\":\"" + "a".repeat(HtmlWriter.MAX_TEXT) + "\"}";
+        final var files = page(Collections.nCopies(255, entry).toArray(String[]::new));
+        // The list stays below the most by less than the reason in the head takes.
+        final var size = written(files).length();
+        assertTrue(size <= HtmlWriter.MAX_BYTES && size > HtmlWriter.MAX_BYTES - 5 * HtmlWriter.MAX_TEXT);
+        final var upstream =
+                files.substring(0, files.length() - 1) + ",\"project-status\":{\"reason\":\"" + longest + "\"}}";
+        final var failure = assertThrows(IOException.class, () -> written(upstream));
+        assertEquals("The HTML document is larger than allowed", failure.getMessage());
+    }
+
+    @Test
+    void refusesValueThatIsTooLong() {
+        final var entry = "{\"filename\":\"kept-1.0.tar.gz\",\"requires-python\":\""
+                + "&".repeat(HtmlWriter.MAX_TEXT + 1) + "\"}";
+        final var failure = assertThrows(IOException.class, () -> written(page(entry)));
+        assertEquals("A text of the HTML document is larger than allowed", failure.getMessage());
     }
 
     @Test

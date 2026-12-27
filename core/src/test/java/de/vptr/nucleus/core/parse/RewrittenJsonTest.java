@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
@@ -111,6 +112,22 @@ class RewrittenJsonTest {
             throw refusal;
         })) {
             assertSame(refusal, assertThrows(IOException.class, rewritten::readAllBytes));
+        }
+    }
+
+    @Test
+    void failsEveryReadAfterOneThatFailed() throws IOException {
+        final var refusals = new AtomicInteger();
+        final RewrittenJson.Edit once = (_, _) -> {
+            if (refusals.getAndIncrement() == 0) {
+                throw new IOException("refused");
+            }
+            return false;
+        };
+        try (var rewritten = new RewrittenJson(stream("{\"files\":[1]}"), Long.MAX_VALUE, once)) {
+            assertThrows(IOException.class, rewritten::readAllBytes);
+            final var again = assertThrows(IOException.class, rewritten::readAllBytes);
+            assertEquals("The document could not be rewritten", again.getMessage());
         }
     }
 
