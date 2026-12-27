@@ -2150,8 +2150,9 @@ Decision:
 - **A manifest is read whole inside the fill**, to its end and at most 1 MiB,
   with the JSON reader of
   [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits),
-  and is passed on byte for byte. None of it is sent before it is stored, so
-  its digest is known when the response begins.
+  and is passed on byte for byte. What that reader refuses is a security event.
+  None of it is sent before it is stored, so its digest is known when the
+  response begins.
 - **A tag** is content that can change, with the repository's `ttl`, `maxStale`
   and `whenRemoved`
   ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)),

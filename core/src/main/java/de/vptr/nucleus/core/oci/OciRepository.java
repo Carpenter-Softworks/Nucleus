@@ -100,9 +100,10 @@ public final class OciRepository extends Adapter {
             type = manifestType(mirror, answer.contentType().orElse(""));
             document = answer.body().readAllBytes();
         }
-        final var refusal = ManifestDocument.refusal(document);
-        if (refusal.isPresent()) {
-            throw new IOException(mirror.host() + ": " + refusal.get());
+        try {
+            ManifestDocument.check(document);
+        } catch (final IOException e) {
+            throw new IOException(mirror.host() + ": not a manifest that is served", e);
         }
         final var digest = manifest.digest();
         return new UpstreamResponse(new ByteArrayInputStream(document), OptionalLong.empty(), Optional.of(type),

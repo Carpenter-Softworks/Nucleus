@@ -2,13 +2,13 @@ package de.vptr.nucleus.core.oci;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 /**
  * What a manifest has to be to be served: one JSON object, followed by nothing, without a member named {@code urls} at
@@ -30,32 +30,30 @@ final class ManifestDocument {
     }
 
     /**
-     * Why the document is refused, empty if it is not. The reason is a fixed text: nothing of the document or of the
-     * parser's failure is in it.
+     * Throws for a document that is refused, with a fixed text: nothing of the document is in it.
+     *
+     * @throws RefusedDocumentException
+     *             if the parser refuses it
      */
-    static Optional<String> refusal(final byte[] document) {
-        // Reading in a method of its own: JaCoCo does not see through a try with resources that has two returns.
+    static void check(final byte[] document) throws IOException {
         try (var parser = Parsers.json(new ByteArrayInputStream(document))) {
-            return refusal(parser);
-        } catch (final IOException _) { // its message can quote the document
-            return Optional.of("not a manifest that is one JSON object");
+            Parsers.requireObject(parser.nextToken());
+            while (!parser.getParsingContext().inRoot()) {
+                if (parser.nextToken() == JsonToken.FIELD_NAME) {
+                    checkMember(parser);
+                }
+            }
+            Parsers.requireEnd(parser);
         }
     }
 
-    private static Optional<String> refusal(final JsonParser parser) throws IOException {
-        Parsers.requireObject(parser.nextToken());
-        while (!parser.getParsingContext().inRoot()) {
-            if (parser.nextToken() == JsonToken.FIELD_NAME) {
-                final var name = parser.currentName();
-                if (URLS.matcher(name).matches()) {
-                    return Optional.of("a manifest with a member \"urls\"");
-                }
-                if (DATA.matcher(name).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
-                    return Optional.of("a manifest with a member \"data\" other than \"e30=\"");
-                }
-            }
+    private static void checkMember(final JsonParser parser) throws IOException {
+        final var name = parser.currentName();
+        if (URLS.matcher(name).matches()) {
+            throw new IOException("A member \"urls\"");
         }
-        Parsers.requireEnd(parser);
-        return Optional.empty();
+        if (DATA.matcher(name).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
+            throw new IOException("A member \"data\" other than \"e30=\"");
+        }
     }
 }

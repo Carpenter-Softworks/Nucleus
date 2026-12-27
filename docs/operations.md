@@ -131,10 +131,11 @@ you change the configuration.
   `<name>/<version>`. Three answers are no such event for npm, and their lines
   start with "No content": one that is empty, one that starts with another JSON
   value than an object, such as an array, and one with a second value after the
-  object. For the metadata of both formats, clients get a stored copy instead of
-  the 502 where
-  [the answer takes longer than five seconds](#when-an-upstream-fails). No
-  setting raises a limit.
+  object. For a container image it is a manifest, refused for the same reasons
+  as npm's documents and with the same exceptions, and the line names the
+  mirror's host. For Maven's and npm's metadata and for the tag of an image,
+  clients get a stored copy instead of the 502 where [the answer takes longer
+  than five seconds](#when-an-upstream-fails). No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -526,11 +527,11 @@ nucleus serves manifests, by tag and by digest, and blobs:
   Signatures that are attached as the tag `sha256-<hex>` are served like any
   tag.
 - **Some manifests are refused** with a 502, and the log line names the reason:
-  one that names external URLs for its content (`a manifest with a member
-  "urls"`), one that carries other content inside itself (`a manifest with a
-  member "data" other than "e30="`), one of the old schema 1 (`not the media
-  type of a manifest`), one that is not one JSON object that nucleus can read
-  (`not a manifest that is one JSON object`), and one [above 1
+  one that names external URLs for its content (`A member "urls"`), one that
+  carries other content inside itself (`A member "data" other than "e30="`), one
+  of the old schema 1 (`not the media type of a manifest`), one that is not one
+  JSON object that nucleus can read ([a security
+  event](#security-events-from-fetching) in most cases), and one [above 1
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past nucleus, its deny rules and its log. Embedded content
   is refused also where it is harmless, unless it is `e30=`, the empty object

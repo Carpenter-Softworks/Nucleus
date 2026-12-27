@@ -115,11 +115,13 @@ class OciManifestEndpointTest extends RepositoryTests {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = { "application/json | {}", "text/html | <html><body>Sign in</body></html>",
-            "application/vnd.oci.image.manifest.v1+json | {\"schemaVersion\":2}<html></html>",
-            "application/vnd.oci.image.manifest.v1+json | {\"layers\":[{\"urls\":[\"https://example.org/l\"]}]}",
-            "application/vnd.oci.image.index.v1+json | {\"manifests\":[{\"size\":2,\"data\":\"W10=\"}]}" })
-    void refusesWhatIsNoManifest(final String type, final String document) throws IOException, SQLException {
+    @CsvSource(delimiter = '|', value = { "No content | application/json | {}",
+            "No content | text/html | <html><body>Sign in</body></html>",
+            "Security event, no content | application/vnd.oci.image.manifest.v1+json | {}<html></html>",
+            "No content | application/vnd.oci.image.manifest.v1+json | {\"layers\":[{\"urls\":[\"https://example.org/l\"]}]}",
+            "No content | application/vnd.oci.image.index.v1+json | {\"manifests\":[{\"size\":2,\"data\":\"W10=\"}]}" })
+    void refusesWhatIsNoManifest(final String event, final String type, final String document)
+            throws IOException, SQLException {
         final var path = image() + "/manifests/latest";
         this.upstream.publish("/oci-root/v2/" + path, document.getBytes(US_ASCII), type);
         final var client = this.connect(OCI);
@@ -128,7 +130,7 @@ class OciManifestEndpointTest extends RepositoryTests {
         assertEquals("HTTP/1.1 502 Bad Gateway", response.status());
         assertEquals(REFUSED, response.headers());
         assertEquals("", response.body());
-        this.awaitLine("WARN No content");
+        this.awaitLine("WARN " + event + ": ");
         assertEquals(0, this.entries());
     }
 

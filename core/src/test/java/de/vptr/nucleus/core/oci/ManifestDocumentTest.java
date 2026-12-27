@@ -1,9 +1,11 @@
 package de.vptr.nucleus.core.oci;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.Optional;
+import java.io.IOException;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -11,14 +13,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
+
 class ManifestDocumentTest {
 
-    private static final String NOT_AN_OBJECT = "not a manifest that is one JSON object";
-    private static final String URLS = "a manifest with a member \"urls\"";
-    private static final String DATA = "a manifest with a member \"data\" other than \"e30=\"";
+    private static final String URLS = "A member \"urls\"";
+    private static final String DATA = "A member \"data\" other than \"e30=\"";
 
-    private static Optional<String> refusal(final String document) {
-        return ManifestDocument.refusal(document.getBytes(UTF_8));
+    private static void check(final String document) throws IOException {
+        ManifestDocument.check(document.getBytes(UTF_8));
+    }
+
+    private static void assertRefused(final String reason, final String document) {
+        assertEquals(reason, assertThrows(IOException.class, () -> check(document)).getMessage());
     }
 
     private static String nested(final int depth) {
@@ -36,18 +43,33 @@ class ManifestDocumentTest {
     @ParameterizedTest
     @MethodSource("served")
     void acceptsOneObject(final String document) {
-        assertEquals(Optional.empty(), refusal(document));
-    }
-
-    private static Stream<String> noObjects() {
-        return Stream.of("", " ", "[]", "[{}]", "\"text\"", "1", "null", "{}{}", "{} x", "{}]", "{\"a\":1", "{\"data\"",
-                "{\"data\":", "{\"data\":\"e30=\"", "{\"a\":{}", "{\"a\"", "<html></html>", nested(101));
+        assertDoesNotThrow(() -> check(document));
     }
 
     @ParameterizedTest
-    @MethodSource("noObjects")
-    void refusesWhatIsNotOneObject(final String document) {
-        assertEquals(Optional.of(NOT_AN_OBJECT), refusal(document));
+    @ValueSource(strings = { "", " ", "[]", "[{}]", "\"text\"", "1", "null" })
+    void refusesWhatIsNoObject(final String document) {
+        assertRefused("The document is not a JSON object", document);
+    }
+
+    @Test
+    void refusesSecondValue() {
+        assertRefused("More follows the document", "{}{}");
+    }
+
+    /** As the parser refuses it, by which the log knows a security event. */
+    @ParameterizedTest
+    @ValueSource(strings = { "{} x", "{}]", "{\"a\":1", "{\"data\"", "{\"data\":", "{\"data\":\"e30=\"", "{\"a\":{}",
+            "{\"a\"", "<html></html>" })
+    void passesRefusalOfTheParserOn(final String document) {
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(document));
+        assertEquals("JSON that is not well-formed", refusal.getMessage());
+    }
+
+    @Test
+    void refusesDeepNesting() {
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(nested(101)));
+        assertEquals("Objects and arrays nested deeper than the 100 allowed", refusal.getMessage());
     }
 
     /** As the parser decodes the name, at every depth and at every occurrence. */
@@ -57,7 +79,7 @@ class ManifestDocumentTest {
             "{\"urlſ\":1}", "{\"\\u0075rls\":1}", "{\"a\":{\"urls\":1,\"urls\":2}}",
             "{\"a\":1,\"layers\":[{},{\"urls\":[]}]}" })
     void refusesExternalUrls(final String document) {
-        assertEquals(Optional.of(URLS), refusal(document));
+        assertRefused(URLS, document);
     }
 
     /** Only the empty object passes, in its one usual spelling; clients also decode an array of numbers. */
@@ -69,12 +91,12 @@ class ManifestDocumentTest {
             "{\"data\":\"e30=\",\"data\":\"W10=\"}",
             "{\"config\":{\"data\":\"e30=\"},\"layers\":[{},{\"data\":\"W10=\"}]}" })
     void refusesEmbeddedContent(final String document) {
-        assertEquals(Optional.of(DATA), refusal(document));
+        assertRefused(DATA, document);
     }
 
     /** The empty object hides nothing that comes after it. */
     @Test
     void refusesExternalUrlsAfterEmptyObject() {
-        assertEquals(Optional.of(URLS), refusal("{\"config\":{\"data\":\"e30=\",\"urls\":[]}}"));
+        assertRefused(URLS, "{\"config\":{\"data\":\"e30=\",\"urls\":[]}}");
     }
 }

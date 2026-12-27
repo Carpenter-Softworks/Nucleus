@@ -5,7 +5,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.response;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
 import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -219,17 +219,17 @@ class OciRepositoryTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|',
-            value = { "{}{} | not a manifest that is one JSON object",
-                    "{\"urls\":[]} | a manifest with a member \"urls\"",
-                    "{\"data\":\"W10=\"} | a manifest with a member \"data\" other than \"e30=\"" })
+    @CsvSource(delimiter = '|', value = { "{ | RefusedDocumentException: JSON that is not well-formed",
+            "[] | IOException: The document is not a JSON object", "{\"urls\":[]} | IOException: A member \"urls\"",
+            "{\"data\":\"W10=\"} | IOException: A member \"data\" other than \"e30=\"" })
     void refusesDocumentThatIsNoServedManifest(final String document, final String reason) throws Exception {
         try (var server = serving(Map.of(TAG_PATH, typed(document, MANIFEST_TYPE)));
                 var repository = repository(server)) {
             final var failure = assertThrows(IOException.class, () -> repository.source(TAG).fetch());
 
-            assertEquals("localhost:" + server.port() + ": " + reason, failure.getMessage());
-            assertNull(failure.getCause());
+            assertEquals("localhost:" + server.port() + ": not a manifest that is served", failure.getMessage());
+            final var cause = assertInstanceOf(IOException.class, failure.getCause());
+            assertEquals(reason, cause.getClass().getSimpleName() + ": " + cause.getMessage());
         }
     }
 
