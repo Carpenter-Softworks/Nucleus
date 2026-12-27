@@ -69,13 +69,15 @@ would let a stale copy stand in. A format's bean closes its clients in
 
 Adapters answer requests for content through `FillResponder`, which adds the
 headers against active content (ADR-25). `AccessBoundaryTest` checks this for
-cached content only. `Answer` in `core` decides ranges, conditions and HEAD, and
-it alone sets the header fields in `Answer.HEADERS`. Content that is not
-verified yet is always sent whole; a GET of it gets an `ETag` that matches
-nothing later (ADR-20). An adapter passes on the upstream's content type, or
-sets its own where the format defines one, and no other upstream header. It
-treats every upstream status but 200 as no content, a 206 included. Closing the
-body it hands over must not read the rest.
+cached content only. A header field made from the content's digest, and the body
+of a refusal, come from the `Dialect` given to `FillResponder.send`: an adapter
+never hashes content for a header (ADR-35). `Answer` in `core` decides ranges,
+conditions and HEAD, and it alone sets the header fields in `Answer.HEADERS`.
+Content that is not verified yet is always sent whole; a GET of it gets an
+`ETag` that matches nothing later (ADR-20). An adapter passes on the upstream's
+content type, or sets its own where the format defines one, and no other
+upstream header. It treats every upstream status but 200 as no content, a 206
+included. Closing the body it hands over must not read the rest.
 
 An adapter maps every spelling of a resource that a client can send to one
 canonical path, percent-decoded and without a leading slash: deny rules and the
@@ -123,7 +125,10 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path; a new format is added there.
+and path; a new format is added there. Clients ask for a repository under
+`Repository.requestPath`, for OCI `/v2` and then the path of `publicUrl`.
+`RepositoryEndpoint` answers `/v2/` itself, without `AccessCheck`: that answer
+names no repository (ADR-35).
 
 Endpoints only read; one that accepts a write method is an exception named and
 justified in `RequestBoundaryTest`. That test catches the usual ways to break
@@ -176,12 +181,13 @@ the usual ways around them, not every one. A further format or compression gets
 its reader there, with a limit on the unpacked bytes and tests at each limit; a
 writer is made there too, since the fence bans Jackson's factories everywhere
 else. Parse only what has to be read or rewritten; everything else is passed on
-byte for byte. Maven's metadata is read only to see that it is whole. Use
-nothing from a document or an archive until its end was reached without an
-exception. `Parsers.xml` returns only after the end of the document and refuses
-one only with a `RefusedDocumentException`, which names the reason and is logged
-as a security event. The exceptions of `Parsers.json` and of the JDK's ZIP
-reader can quote the document: never log their messages or pass them on.
+byte for byte. Maven's metadata is read only to see that it is whole, and an
+image's manifest also to see that it names no external URL. Use nothing from a
+document or an archive until its end was reached without an exception.
+`Parsers.xml` returns only after the end of the document and refuses one only
+with a `RefusedDocumentException`, which names the reason and is logged as a
+security event. The exceptions of `Parsers.json` and of the JDK's ZIP reader can
+quote the document: never log their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter` while the fill reads
 it, without a declared length and without the upstream's digests, and it fails

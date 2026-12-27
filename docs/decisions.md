@@ -2056,3 +2056,140 @@ hangs, Docker kills the process, which is safe like a crash.
 entries.
 **Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
 the lock into `BlobStore`.
+
+## ADR-35: OCI images, pulled by tag and digest
+
+**Status:** Proposed
+**Date:** 2026-12-27
+
+Context: a container client asks a registry for `/v2/`, then for a manifest by
+tag or by digest, and then for what that manifest names, each by its digest
+([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
+fixes content; only a tag can change. Most registries answer a first request
+with a challenge for a token, and that flow is no part of this entry yet. No
+client was run against nucleus for it: what it says about clients is from the
+specification and their documentation, and the Premise names it.
+
+Decision:
+
+- **Served** are `/v2/`, manifests by tag and by digest, and blobs by digest:
+  `<name>/manifests/<tag or digest>` and `<name>/blobs/<digest>`, with names and
+  tags as the specification writes them and digests as `sha256:` or `sha512:`
+  with lower-case hex. Everything else gets a 404 without asking the upstream:
+  lists of tags, the catalogue, uploads and the referrers API.
+- **The repository's path follows `/v2/`.** The path of `publicUrl` is the start
+  of the image name, as in `oci.example.org/ghcr.io/owner/image`, so clients
+  ask below `/v2/ghcr.io/`. Repositories of other formats may share the host. A
+  `publicUrl` on top of `/v2/` on a host with an OCI repository stops the start,
+  since requests for images arrive there.
+- **The name goes to the upstream as the client sent it.** `library/` is never
+  added: on 2026-12-27 Docker Hub, asked with a token for each name, answered
+  `library/nginx` with a 200 and `nginx` with a 401.
+- **One representation.** nucleus asks for an index or an image manifest, in the
+  OCI and in the Docker form, and serves what comes, with its content type,
+  whatever the client's `Accept` names. Any other type is refused.
+- **A manifest is read whole inside the fill**, to its end and at most 1 MiB,
+  with the JSON reader of
+  [ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits),
+  and is passed on byte for byte. None of it is sent before it is stored, so
+  its digest is known when the response begins.
+- **A tag** is content that can change, with the repository's `ttl`, `maxStale`
+  and `whenRemoved`
+  ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)),
+  and its entry holds the manifest. It is `UNVERIFIED`
+  ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)): what an
+  upstream sends with a body does not vouch for it
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+  **Content by digest** is checked against the digest in its path, `VERIFIED`
+  and immutable, and records its first use
+  ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+- **`Docker-Content-Digest`** is the digest that the client asked for, or for a
+  tag the SHA-256 that nucleus computed of what it stored. The upstream's field
+  is not passed on.
+- **Refusals** with 401, 403 and 404 carry the specification's JSON errors.
+  `FillResponder` takes their text, and the field made from the digest, from
+  the `Dialect` of the format.
+- **A manifest that names URLs for its content** is refused: one with a member
+  `urls`, at any depth and in any case. Such a layer would be fetched from
+  elsewhere, past the cache, the deny rules
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)) and
+  the log.
+- **The referrers API is not served**
+  ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). A client
+  that gets a 404 there is understood to ask for the tag `sha256-<hex>` instead,
+  which is a tag like any other.
+- **`/v2/`** is a 200 for everyone on a host with an OCI repository. It names no
+  repository, so no access check applies to it.
+
+Rejected:
+
+- **A tag that points to a digest**, with the manifest stored once. A tag that
+  is not stored would cost two requests instead of one, a new pointer whose
+  manifest cannot be fetched would fail where the old manifest could stand in,
+  and what it saves, the download of a manifest that did not change, a refresh
+  with a condition saves too
+  ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)).
+- **The upstream's `Docker-Content-Digest` as the check of a tag.** It arrives
+  with the body it would vouch for.
+- **A representation per `Accept`**, as for npm's metadata
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+  Two entries and two digests for one tag, for clients that nobody named. Nor a
+  404 for a client whose `Accept` leaves the stored type out: that would be
+  decided after the fill.
+- **An endpoint class of its own for `/v2/`.** It would be matched by the raw
+  path, not by the one that `PathFilter` checked.
+- **Only OCI repositories on a host with one.** Nothing needs it once the paths
+  on top of `/v2/` are refused.
+- **Passing a manifest with external URLs on**, or fetching those layers through
+  nucleus. Clients ask such a URL themselves.
+- **The referrers API as content that can change.** Its answer can come in
+  pages, of which only the first would be cached. Nor an empty list: it would
+  call a signed image unsigned.
+- **Content by digest without a first use.** The digest already fixes it, but
+  the store knows only content that can change and content that records one.
+
+Consequences: a registry that asks for a token gives a 502 until nucleus
+fetches tokens. On 2026-12-27 `mcr.microsoft.com`, `quay.io` and
+`registry.k8s.io` served a public image to `curl` without one, and Docker Hub,
+`ghcr.io` and `public.ecr.aws` did not. `mcr.microsoft.com` sent the download of
+a blob to a host of the region, which an operator lists in `allowedHosts`, as
+the two of `registry.k8s.io` are.
+
+A client's HEAD of a tag costs the upstream nothing while the tag is fresh, and
+one GET of the manifest once it is older than `ttl`. Docker Hub counts that GET
+as a pull: on 2026-12-27, for a client without a login, a GET of a manifest took
+one of 100 an hour, and neither a HEAD nor a GET answered with a 304 took any.
+So a tag in steady use costs six pulls an hour at the default `ttl`, where the
+client's own HEAD would cost none. A longer `ttl` lowers that, which is why the
+example configuration sets an hour for Docker Hub, and a refresh with a
+condition would end it.
+A tag and the digest it stands for are two entries, so a client that asks for
+a tag and then for its digest makes nucleus fetch that manifest twice.
+
+Images of schema 1 are refused, and so is every image with a layer by URL,
+which some Windows base images are understood to have. A member named `urls`
+refuses a manifest wherever it is, also inside an annotation. The `mediaType` in
+a document is not compared with its content type. A manifest above 1 MiB is not
+served. A rule in `deniedPaths` for an image also covers the images whose names
+begin with it and a slash. The first-use history grows by a row for each name
+and digest. An upstream whose images lie below a path after its own `/v2/` is
+not reached, since the name follows the upstream's URL and `v2/` directly.
+
+A tag whose new manifest is refused gets a 502 while the old one is still
+stored, as for all content that can change
+([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)). A repository
+that needs a token answers a pull without one with a 401 and a Basic challenge.
+Clients are understood to ask `/v2/` first whether to send a login, and there
+nothing asks them for one yet, so some may not send it.
+
+After a refusal a client can go on to the registry itself, if it is set up with
+nucleus as a mirror: `docs/operations.md` names the set-up of each client that
+is understood to prevent it, and a firewall as the second line. None was tried.
+
+**Premise:** docker, containerd, podman, crane and skopeo check what they get
+against the digest they asked for, treat a response that is cut off as failed,
+and accept all four media types whatever they asked for.
+**Guard:** watcher: none was run against nucleus; run each by hand before the
+README names it as supported, until
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
+gate.
