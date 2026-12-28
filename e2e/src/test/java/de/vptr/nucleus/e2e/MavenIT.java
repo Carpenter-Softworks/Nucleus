@@ -135,7 +135,7 @@ class MavenIT {
         assertEquals(FAILED, refused.exitCode(), refused.output());
         assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),
                 refused.output());
-        nucleus.assertHidesToken(version, Nucleus.RESTRICTED + "/" + library.jarPath());
+        nucleus.assertHidesToken(version, Nucleus.RESTRICTED, library.jarPath());
     }
 
     private static MavenClient client(final String version) {

@@ -5,6 +5,10 @@ mirror = "https://github.com/gregor-dietrich/devkit.git"
 version = "v0.16.0"
 commit = "2fe1c8bad0a8ce7339e09ba1df14b7efbb4a4419"
 
+# Images that `make e2e-images` builds on this machine. They are never pushed.
+[pins]
+first-party = ["localhost/nucleus-e2e"]
+
 # Methods that only tests reach. A new entry goes into this array: TOML allows
 # no [[java.unused-methods.accepted]] table beside it.
 [java.unused-methods]

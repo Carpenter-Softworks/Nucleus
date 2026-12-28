@@ -10,8 +10,8 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
 
 /**
- * The container that runs {@link UpstreamServer}, as {@code upstream} and {@code files}, with a key and a certificate
- * made for this run.
+ * The container that runs {@link UpstreamServer}, as {@code upstream}, {@code files} and {@code outside}, with a key
+ * and a certificate made for this run.
  */
 final class Upstream {
 
@@ -23,10 +23,10 @@ final class Upstream {
     private final String certificate;
 
     Upstream(final Network network) throws IOException, InterruptedException {
-        final var key = TlsKey.of("upstream", "files");
+        final var key = TlsKey.of("upstream", "files", "outside");
         this.certificate = key.certificate();
         this.container = key.server(network, UpstreamServer.class, FILES, RECORD)
-                .withNetworkAliases("upstream", "files")
+                .withNetworkAliases("upstream", "files", "outside")
                 .waitingFor(Wait.forSuccessfulCommand("bash -c ': </dev/tcp/127.0.0.1/" + UpstreamServer.PORT + "'"));
         Containers.start(this.container);
     }
@@ -52,6 +52,23 @@ final class Upstream {
     String address() {
         return this.container.getContainerInfo().getNetworkSettings().getNetworks().values().iterator().next()
                 .getIpAddress();
+    }
+
+    /** What {@link #whilePaused} runs. */
+    @FunctionalInterface
+    interface Action<T> {
+        T run() throws IOException, InterruptedException;
+    }
+
+    /** Runs the action while the container is paused, so that nothing that asks it gets an answer. */
+    <T> T whilePaused(final Action<T> action) throws IOException, InterruptedException {
+        final var docker = this.container.getDockerClient();
+        docker.pauseContainerCmd(this.container.getContainerId()).exec();
+        try {
+            return action.run();
+        } finally {
+            docker.unpauseContainerCmd(this.container.getContainerId()).exec();
+        }
     }
 
     /** Returns the server's certificate as PEM. */

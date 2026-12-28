@@ -2010,7 +2010,7 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm, pnpm, pip and uv.
+dependency-check, npm, pnpm, pip, uv and the p2 director.
 
 Decision:
 
@@ -2023,7 +2023,8 @@ Decision:
   internal network in which the host has no address. Testcontainers starts them.
   The tests reach them through Docker only.
 - `e2e/compose.images.yaml` lists every image by digest, where `make lint`
-  checks it. `make e2e-images` pulls them. The tests never pull.
+  checks it, except those built here (below). `make e2e-images` pulls and builds
+  them. The tests never pull.
 - The upstream is one small server on the JDK. The first segment of a path says
   how it behaves: well, with a wrong byte, cut off, cut off once, or with a
   redirect.
@@ -2046,6 +2047,14 @@ Decision:
   through the same pipe. Both come from one image, uv's with Python. The
   upstream gives a path that ends in a slash the type of a JSON page, since
   nucleus takes a page only with it.
+- No published image with the p2 director was found. `make e2e-images` builds
+  one from the pinned JRE image and the Equinox starter kit of Eclipse 4.42,
+  which is pinned by its SHA-256. Such an image has a tag below
+  `localhost/nucleus-e2e` and no digest of its own; `ImagesTest` checks that it
+  starts from an image of the list. The director lists and installs from p2
+  repositories that the tests generate
+  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)),
+  over the same TLS pipe, since p2 turns `http` into `https`.
 
 Rejected:
 
@@ -2057,6 +2066,10 @@ Rejected:
 - **A recorded part of Maven Central.** It would run real plugins, but its bytes
   have to be fetched, checked and renewed, and each CI run would depend on
   Central. A client that cannot do without, such as Tycho, reopens this.
+- **An image with the director in a registry of our own.** It would have a
+  digest, but someone has to publish it and keep it current.
+- **The archive of the Eclipse platform for the director.** It is of the same
+  release, but has 87 MB instead of 18, and each CI run downloads it.
 - **nginx for the good files.** One more image, and nothing about it is tested.
 - **The upstream in the test's own JVM.** The network would need a way to the
   host.
@@ -2098,7 +2111,12 @@ stale page. Token challenges of an upstream are tested below the client only
 hook does not run these tests, so only CI stops a regression that they alone
 find. Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
-the images pinned before. The tests need Docker Engine 28.
+the images pinned before. The tests need Docker Engine 28. Each CI run builds
+the director's image anew, so it fails while `archive.eclipse.org` is down. The
+director asks once for a bundle that was cut off and does not try again. Its own
+checks would refuse the bundle too, so that test switches them off, and a direct
+install of the same wrong byte then succeeds. For each install the director also
+sends one `HEAD /` to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.
@@ -2712,11 +2730,11 @@ qualifier, are served.
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed
 download.
-**Guard:** watcher: a run by hand with the p2 director against the packaged
-application, made for this entry on 2026-12-27 with that of Eclipse 4.42 and
-repeated before a new major version of a client is supported, until
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs it as a
-gate.
+**Guard:** watcher: `P2DirectorIT`, which runs the p2 director of Eclipse 4.42
+against the packaged application in `make e2e`
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+It installs a bundle only: before a new major version of p2 is supported, this
+test runs it and a feature and a binary are installed by hand.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 

@@ -193,7 +193,7 @@ class PypiIT {
         assertEquals(1, refused.exitCode(), refused.output());
         final var unauthorized = PypiClient.PIP.equals(client) ? "401 Client Error: Unauthorized" : "401 Unauthorized";
         assertTrue(refused.output().contains(unauthorized), refused.output());
-        nucleus.assertHidesToken(client, Nucleus.PYPI_RESTRICTED + "/" + made.wheelPath());
+        nucleus.assertHidesToken(client, Nucleus.PYPI_RESTRICTED, made.wheelPath());
     }
 
     private static PypiClient client(final String name) {

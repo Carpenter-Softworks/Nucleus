@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
@@ -28,6 +29,9 @@ import org.testcontainers.utility.MountableFile;
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
  * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
  * clients reach nucleus through {@link Registry}, and for PyPI {@link #pypi} and {@link #PYPI_RESTRICTED}, likewise.
+ *
+ * <p>
+ * For p2 it has {@link #p2}, whose clients reach it through {@link Registry} too.
  */
 final class Nucleus {
 
@@ -101,6 +105,16 @@ final class Nucleus {
         return "pypi-" + behaviour.segment();
     }
 
+    /** Returns the name of the p2 repository whose upstream behaves this way. */
+    static String p2(final Behaviour behaviour) {
+        return "p2-" + behaviour.segment();
+    }
+
+    /** Returns how a line of the access log shows a GET of this path in a repository, and its status. */
+    static String request(final String repository, final String path, final int status) {
+        return "\"GET /" + repository + "/" + path + " HTTP/1.1\" " + status + " ";
+    }
+
     /** Returns the token that reads the restricted repositories. */
     String token() {
         return this.token;
@@ -157,12 +171,11 @@ final class Nucleus {
     }
 
     /**
-     * Asserts that the log holds the token in no form, nor the user name. The download is the request that carried the
-     * token, as repository and file: without its line, the log was read too early. The label names the client in a
-     * failure.
+     * Asserts that the log holds the token in no form, nor the user name. The file of the repository is what was asked
+     * for with the token: without its line, the log was read too early. The label names the client in a failure.
      */
-    void assertHidesToken(final String label, final String download) throws InterruptedException {
-        final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
+    void assertHidesToken(final String label, final String repository, final String file) throws InterruptedException {
+        final var line = request(repository, file, 200);
         final var log = this.logWith(line);
         assertTrue(log.contains(line), label + ": " + line);
         this.assertWithoutToken(label, log);
@@ -202,6 +215,7 @@ final class Nucleus {
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(pypi(behaviour), "pypi", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(p2(behaviour), "p2", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
@@ -226,6 +240,6 @@ final class Nucleus {
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
                 """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format,
-                "npm".equals(format) || "pypi".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
+                Set.of("npm", "pypi", "p2").contains(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
     }
 }
