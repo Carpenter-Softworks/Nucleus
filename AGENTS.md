@@ -1,7 +1,7 @@
 # nucleus
 
 A self-hosted pull-through cache for Maven, PyPI, npm, OCI/Docker, NVD data
-feeds and Eclipse p2, published by Carpenter Softworks under
+feeds, Eclipse p2 and apt, published by Carpenter Softworks under
 AGPL-3.0-or-later. Java 25 on Quarkus. It is pre-alpha.
 
 Read `docs/decisions.md` before proposing a design: it records what is
@@ -88,7 +88,8 @@ segments of the path, so that one entry in `deniedPaths` covers them, and
 `docs/operations.md` shows what the paths of its format look like. It passes on
 the SHA-256 that the format names for exactly these bytes, so that denied
 content is refused before it is downloaded, and from one source only: `Digester`
-takes several values of one algorithm as alternatives. Metadata may still list a
+takes several values of one algorithm as alternatives, which only apt's recorded
+digests may be. Metadata may still list a
 denied version. Checksum files of content that can change are never cached:
 `FillResponder.sendChecksum` computes them from the stored content (ADR-29).
 Maven's metadata passes on no SHA-256, and none of it is sent before it is
@@ -115,6 +116,16 @@ directory of its repository last, after a segment `-`
 (`plugins/org.example.core/1.2.0.v1/-/releases/2026-12`), so that a deny rule
 names no directory. Its checksums are those of the stored `artifacts` document
 of that directory (ADR-36).
+
+An apt index is cached by its hash, also when it is asked for by name: the name
+is looked up in the stored `InRelease`. A `.deb` is cached under its package and
+version, with its whole path after a segment `-`. Its SHA-256 comes from the
+`Packages` indexes that passed through nucleus (`ListedDigests`), where several
+values are alternatives. One that no index named is cached under the same path
+and `/unverified`, as content that can change, and claims no first use (ADR-38).
+Index patches, and a `Packages` in a compression that nucleus does not read, are
+a 404: a client that used them would never ask for the index that nucleus learns
+from.
 
 ## Configuration
 
@@ -220,7 +231,7 @@ does, they are resolved against the URL that answered, `UpstreamAnswer.url`.
 
 ## Parsing
 
-XML, JSON, ZIP and GZIP from an upstream are read only with the readers of
+XML, JSON, ZIP, GZIP and XZ from an upstream are read only with the readers of
 `core`'s `parse` package, which have limits (ADR-28). `ParserFenceTest` catches
 the usual ways around them, not every one. A further format or compression gets
 its reader there, with a limit on the unpacked bytes and tests at each limit; a
@@ -258,8 +269,9 @@ element's name at any depth, since p2's parser loses its place inside a
 `<child>`, and refuse names with a prefix, which it ignores.
 
 A document of any size that is parsed on a request's thread, with the
-`FillResponder.read` that takes a reading, keeps a processor busy: bound how
-many are parsed at once, as `P2Repository.listed` does.
+`FillResponder.read` that takes a reading, keeps a processor busy: read it in
+one of the `ParsePlaces`, which all formats share, as `P2Repository.listed`
+does. apt's `Packages` are read so, with `PackagesReader`.
 
 ## Deployment
 
@@ -349,10 +361,11 @@ tests alone do not count.
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
   asks for (`ImagesTest` holds `e2e` to the same image), and that
   `testcontainers.version` in `e2e/pom.xml` is the version the Quarkus BOM
-  manages. Renovate (`renovate.json`) proposes each bump as one pull request
-  moving `devkit.toml` and both parent versions; copying the new `devkitw`, the
-  upgrade steps in `.devkit/README.md`, these checks and those of the deployment
-  (see "Deployment") stay by hand on that pull request.
+  manages. Once devkit's license list has `0BSD` (devkit #546), the bump drops
+  the poms' own entries for it. Renovate (`renovate.json`) proposes each bump as
+  one pull request moving `devkit.toml` and both parent versions; copying the
+  new `devkitw`, the upgrade steps in `.devkit/README.md`, these checks and
+  those of the deployment (see "Deployment") stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

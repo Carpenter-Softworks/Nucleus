@@ -7,10 +7,10 @@ nucleus works behind any TLS proxy that does what the top of
 [A proxy of your own](#a-proxy-of-your-own).
 
 nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
-PyPI projects, NVD's data feeds, Eclipse p2 repositories and [container
-images](operations.md#container-images) by tag and digest, with no container
-client tried yet ([Status](../README.md#status)). No image of nucleus is
-published: you build it yourself.
+PyPI projects, NVD's data feeds, Eclipse p2 repositories, the packages of apt
+repositories and [container images](operations.md#container-images) by tag and
+digest, with no container client tried yet ([Status](../README.md#status)). No
+image of nucleus is published: you build it yourself.
 
 ## Requirements
 
@@ -556,6 +556,11 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 ```
+
+nucleus reads each new `Packages` of an apt repository once. For the largest
+measured, with 64,755 packages, that takes about a second and some 30 MB, and up
+to 65 MB more for one that was packed with `xz -9`. At most half as many are
+read at once as there are processors.
 
 ## Long waits
 

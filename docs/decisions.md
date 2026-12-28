@@ -692,7 +692,9 @@ npm's package documents are exempt too, and its minimum for tarballs is fixed
 The same holds for p2's documents and artifacts
 ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)).
 The tags of OCI images are exempt as well
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)), and so are apt's
+`InRelease` and a package that no index named yet
+([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -1441,8 +1443,8 @@ the JDK's XML reader opens the files and URLs that a document names. Its default
 limits do not fit either: they refuse the metadata of every Eclipse release
 measured, because they count each `&lt;` and `&amp;` and stop at 100,000.
 
-Decision: only `core`'s `parse` package makes readers for XML, JSON, ZIP and
-GZIP, and `ParserFenceTest` fails when other production code makes its own in
+Decision: only `core`'s `parse` package makes readers for XML, JSON, ZIP, GZIP
+and XZ, and `ParserFenceTest` fails when other production code makes its own in
 one of the usual ways. All of them count the bytes, for an archive and for GZIP
 both as they arrive and unpacked, over all entries. They read a stream, except
 `GzipUnpacker`, which is handed the bytes
@@ -1557,12 +1559,19 @@ method that a later `JsonParserDelegate` declares; the log still withholds their
 messages, and a test that compares `RefusingParser` with `JsonParserDelegate`
 fails for such a method.
 
-XZ has no reader: the JDK has none, and of the seven p2 repositories measured on
-2026-12-27, each one that offers XZ also offers the same document as a JAR. A
-repository that offers XZ alone cannot be served. GZIP has one since
-[ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), for a single
-member without optional header fields. The fence does not see every way around
-it: `Properties.loadFromXML`, for example, passes.
+XZ is read with `org.tukaani:xz`, since the JDK has no reader, and only for
+apt's `Packages`
+([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
+It is not used for p2: of the seven repositories measured on 2026-12-27, each
+one that offers XZ also offers the same document as a JAR. A p2 repository that
+offers XZ alone cannot be served. `GzipUnpacker`, since
+[ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), takes a single
+GZIP member without optional header fields. `PackagesReader` takes any, since
+the indexes of public apt repositories have both. It bounds only what it unpacks
+to, since it reads stored content, which is no longer than the repository's
+largest file. It refuses more than 64 empty GZIP members in a row: the JDK's
+reader calls itself for each, and some thousands overflow the stack. The fence
+does not see every way around it: `Properties.loadFromXML`, for example, passes.
 
 ## ADR-29: Maven metadata and snapshots, with checksums made from the stored metadata
 
@@ -2640,7 +2649,9 @@ Decision:
 Rejected:
 
 - **A reader for XZ.** The JDK has none. A library would serve only an upstream
-  without a JAR, of which none was found.
+  without a JAR, of which none was found. There is a library since
+  [ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass),
+  and this reason still holds.
 - **Serving each form that the upstream's `p2.index` names.** Whether a document
   needs a change is known only at its end, so every form would have to be
   unpacked and packed again, XZ included.
@@ -2808,3 +2819,105 @@ it only from a site that asks for a login.
 **Guard:** watcher: the checks of the UI in `docs/deployment.md`, run after
 every change in `deploy/` or to the proxy's sites, and after every devkit bump.
 That no other site sends the proof is seen only by reading those sites.
+
+## ADR-38: apt repositories, with checksums recorded from the indexes that pass
+
+**Status:** Proposed
+**Date:** 2026-12-28
+
+Context: an apt client fetches `InRelease`, which is signed and lists the
+SHA-256 of every index. From there it fetches `Packages`, which lists the
+SHA-256 of every `.deb`, and then the `.deb` files
+([#26](https://github.com/Carpenter-Softworks/Nucleus/issues/26)). It checks
+each step itself. A request for a `.deb` names neither the suite nor the index,
+so nucleus cannot tell from it which digest the file must have. After an
+unchanged `InRelease`, apt does not ask for `Packages` again. Measured on
+2026-12-28 in 16 public repositories: all have an `InRelease`, of at most 256
+KB, and each of 297,414 packages has a SHA-256. Debian offers the indexes of its
+updates and security suites as XZ alone.
+
+Decision:
+
+- **Served are** `InRelease`, every file that it lists, the same files under
+  `by-hash`, and `*.deb` in any directory, for suites below `dists/` and for
+  flat repositories.
+- **`InRelease` can change** and nothing vouches for it, so it is `UNVERIFIED`.
+  A fill reads it whole and refuses what is not a clearsigned text with a
+  `SHA256` section, such as a web page. nucleus does not check the signature.
+- **An index never changes.** It is cached by its hash, also when it is asked
+  for by name: nucleus looks the name up in the stored `InRelease`. So both ways
+  share one entry. If the upstream declares another length than `InRelease`
+  names, it has moved on, and that is no security event. Another hash is one.
+- **The digest of a `.deb` comes from a `Packages` that passed.** Before nucleus
+  first sends one, it reads it from the cache and records the digest of each
+  file in PostgreSQL. A `.deb` with such a digest is checked against it, never
+  changes, and its first use is recorded. Several digests for one file are
+  alternatives.
+- **A `.deb` without a recorded digest is served all the same,** under a key of
+  its own that ends in `/unverified`. It counts as content that can change, with
+  the repository's `ttl`, and claims no first use.
+- **What nucleus would learn nothing from is a 404:** index patches
+  (`Packages.diff/`), and a `Packages` in another compression than GZIP or XZ.
+  apt then takes the full index, or the next compression. It prefers bzip2 to
+  GZIP where both are listed, as docker.com does.
+- **A `.deb` is cached under** `<package>/<version>/-/<its whole path>`, both
+  taken from its file name, so that one deny rule covers it in every suite.
+- **At most half as many `Packages` are parsed at once as there are
+  processors,** together with the look-ups of
+  [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one).
+
+Rejected:
+
+- **Looking each `.deb` up in the indexes, as for p2.** The operator would have
+  to list every index, and a forgotten suite would be a 404. The largest index
+  measured has 64,755 packages and takes about a second as XZ, for each package
+  that is not stored.
+- **Passing every `.deb` on without a digest.** A bad first download would reach
+  every client until it is evicted, and `deniedDigests` could act only at the
+  end of a download.
+- **A 404 for a `.deb` without a recorded digest.** With an emptied database,
+  clients that have current lists would get no package until the suite changes,
+  which can take months, and `apt-get update` would not help.
+- **Checking the signature of `InRelease` in nucleus.** It needs a library for
+  OpenPGP, keys in the configuration, and an outage at each change of a key that
+  the operator misses. A replayed old file would still pass.
+- **Replacing a recorded digest by a later one.** A forged index could displace
+  the right digest for good, since the genuine index is recorded already.
+- **`Release` with `Release.gpg`.** No repository needed it, and the pair can
+  disagree.
+- **Source packages and the installer's files**
+  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)), **and
+  index patches**
+  ([#130](https://github.com/Carpenter-Softworks/Nucleus/issues/130)), for now.
+- **A `Last-Modified`**
+  ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). apt sends
+  no `If-None-Match`, so it downloads each `InRelease` again: 231 KB for
+  Debian's three suites.
+
+Consequences: a stored `.deb` is not always a checked one: the web UI and
+`cache_entry` show which. A wrong one is served until its `ttl` is over, and apt
+refuses it. A forged `InRelease` from a hostile or later mirror is refused by
+apt and not by nucleus. Until the next refresh, updates fail. A forged index can
+also add a digest, and a wrong `.deb` that fits it can claim the first use: the
+right file is then refused until the operator accepts it
+([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+A client with `[trusted=yes]` checks nothing.
+
+The XZ library is under 0BSD, which devkit's list of licenses lacks, so the poms
+of `core` and `app` add it until that list has it. The digests are never
+deleted. An index of 64,755 packages takes 32 MB and about a second to record.
+The two tables can be emptied together at any time, and packages are then
+unchecked until their index passes again. The first client of a new `Packages`
+waits until nucleus has all of it. `Valid-Until` is not looked at: a stored
+`InRelease` that is past it makes apt fail, which is the purpose of that field.
+Without `by-hash`, an index that nobody fetched yet can fail for a `ttl` after
+the upstream moved on. In a flat repository whose source line names a directory
+(`deb URL dir/`), the packages are never matched with their digests, since they
+lie relative to the URL and nucleus cannot see where that ends.
+
+**Premise:** apt asks for the full `Packages` when an index patch or a
+compression is a 404, and checks each file itself.
+**Guard:** watcher: a run by hand with apt 3.0.4, made for this entry on
+2026-12-28 and repeated before a new major version of a client is supported,
+until [#26](https://github.com/Carpenter-Softworks/Nucleus/issues/26) runs it as
+a gate.
