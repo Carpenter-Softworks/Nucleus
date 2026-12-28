@@ -172,7 +172,7 @@ class AptIT {
 
         final var refused = Nucleus.request(repository, indexes.get(0)) + "404 ";
         assertTrue(nucleus.logWith(refused).contains(refused), refused);
-        // nucleus has to see how it starts.
+        // Its path does not say what it is, so nucleus gets all of it before the 404.
         assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(0)));
         assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(1)));
         assertOnlyChecked(repository, made);
