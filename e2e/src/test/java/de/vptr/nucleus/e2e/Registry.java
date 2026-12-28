@@ -6,9 +6,9 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 
 /**
- * The container that runs {@link TlsPipe}, as {@code registry}: the address under which the clients of a package
- * registry reach nucleus, whose links to them are {@code https}. Container clients reach the image repositories by
- * further names of it, since a registry is a host. Its key is made for this run.
+ * The container that runs {@link TlsPipe}, as {@code registry}: the address under which clients reach nucleus that
+ * follow its links, which are {@code https}. Container clients reach the image repositories by further names of it,
+ * since a registry is a host. Its key is made for this run.
  */
 final class Registry {
 

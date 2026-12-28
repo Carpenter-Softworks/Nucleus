@@ -130,7 +130,7 @@ class OciMirrorIT {
         assertEquals(setUp.kind == Kind.DOCKER_OLDER ? 1 : 0,
                 stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), pull.output());
         if (setUp.kind == Kind.DOCKER_OLDER) {
-            stack.nucleus().assertHidesToken(setUp.name(), image.layerPath());
+            stack.nucleus().assertHidesToken(setUp.name(), "v2", image.layerPath().replaceFirst("^v2/", ""));
         }
         stack.nucleus().assertWithoutToken(setUp.name(), pull.output());
     }

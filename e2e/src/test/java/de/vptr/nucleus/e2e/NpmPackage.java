@@ -5,7 +5,6 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Random;
 
 /**
  * A version of an npm package that no other test has, as a registry holds it: its documents and its tarball, which has
@@ -20,17 +19,14 @@ final class NpmPackage {
     /** The member with the random content. */
     private static final String MEMBER = "content.bin";
 
-    private static final int CONTENT = 128 * 1024;
-
     private final String name;
     private final Behaviour behaviour;
-    private final byte[] content = new byte[CONTENT];
+    private final byte[] content = Library.random();
     private final byte[] tarball;
 
     private NpmPackage(final String name, final Behaviour behaviour) {
         this.name = name;
         this.behaviour = behaviour;
-        new Random().nextBytes(this.content);
         this.tarball = this.pack();
     }
 

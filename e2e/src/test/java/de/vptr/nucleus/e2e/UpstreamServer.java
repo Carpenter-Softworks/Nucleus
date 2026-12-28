@@ -31,7 +31,9 @@ import javax.net.ssl.SSLServerSocketFactory;
  *
  * <p>
  * A path that names a directory gets the file {@link #INDEX} in it, as a package registry answers a name that also has
- * paths below it. An escaped slash counts as a slash, which is how a registry is asked for {@code @scope%2fname}.
+ * paths below it. An escaped slash counts as a slash, which is how a registry is asked for {@code @scope%2fname}. The
+ * answer to a path that ends in a slash has the type of a Python index's JSON page: nucleus takes a project's page only
+ * with it, and asks for one with such a path, as for no other file.
  *
  * <p>
  * A path that begins with {@code /v2/} has no {@link Behaviour}: there it stands in for a registry that a client asks
@@ -204,6 +206,8 @@ final class UpstreamServer {
             if (direct) {
                 status += "\r\nDocker-Content-Digest: sha256:" + Library.checksum("SHA-256", content);
             }
+        } else if (path.endsWith("/")) {
+            status += "\r\nContent-Type: application/vnd.pypi.simple.v1+json";
         }
         head(out, status, content.length);
         if (!headOnly) {

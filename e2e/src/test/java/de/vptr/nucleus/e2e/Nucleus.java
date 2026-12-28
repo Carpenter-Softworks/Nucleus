@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
@@ -28,8 +29,18 @@ import org.testcontainers.utility.MountableFile;
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
  * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
- * clients reach nucleus through {@link Registry}. For container images it has {@link #oci} and {@link #OCI_DENIED} and,
- * on further hosts, {@link #OCI_RESTRICTED}, {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
+ * clients reach nucleus through {@link Registry}, and for PyPI {@link #pypi} and {@link #PYPI_RESTRICTED}, likewise.
+ *
+ * <p>
+ * For p2 it has {@link #p2}, whose clients reach it through {@link Registry} too.
+ *
+ * <p>
+ * {@link #P2_DENIED} is a p2 repository that denies the bundle {@link #DENIED_BUNDLE}, and {@link #MAVEN_DENIED} a
+ * Maven repository that denies it under its Maven coordinates.
+ *
+ * <p>
+ * For container images it has {@link #oci} and {@link #OCI_DENIED} and, on further hosts, {@link #OCI_RESTRICTED},
+ * {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
  */
 final class Nucleus {
 
@@ -38,6 +49,17 @@ final class Nucleus {
     static final String NVD_RESTRICTED = "nvd-restricted";
 
     static final String NPM_RESTRICTED = "npm-restricted";
+
+    static final String PYPI_RESTRICTED = "pypi-restricted";
+
+    /** A p2 repository with a deny rule, over the upstream that answers well. */
+    static final String P2_DENIED = "p2-denied";
+
+    /** A Maven repository with a deny rule, over the upstream that answers well. */
+    static final String MAVEN_DENIED = "maven-denied";
+
+    /** The id of the bundle that {@link #P2_DENIED} and {@link #MAVEN_DENIED} deny. */
+    static final String DENIED_BUNDLE = P2Site.ID_PREFIX + "denied";
 
     /** Denies every image below {@code denied/}. */
     static final String OCI_DENIED = "oci-denied";
@@ -111,15 +133,27 @@ final class Nucleus {
         return "npm-" + behaviour.segment();
     }
 
+    /** Returns the name of the PyPI repository whose upstream behaves this way. */
+    static String pypi(final Behaviour behaviour) {
+        return "pypi-" + behaviour.segment();
+    }
+
+    /** Returns the name of the p2 repository whose upstream behaves this way. */
+    static String p2(final Behaviour behaviour) {
+        return "p2-" + behaviour.segment();
+    }
+
     /** Returns the name of the OCI repository on {@link Registry#IMAGES} whose upstream behaves this way. */
     static String oci(final Behaviour behaviour) {
         return "oci-" + behaviour.segment();
     }
 
-    /**
-     * Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED}, {@link #NPM_RESTRICTED},
-     * {@link #OCI_RESTRICTED} and {@link #MIRROR_RESTRICTED}.
-     */
+    /** Returns how a line of the access log shows a GET of this path in a repository, and its status. */
+    static String request(final String repository, final String path, final int status) {
+        return "\"GET /" + repository + "/" + path + " HTTP/1.1\" " + status + " ";
+    }
+
+    /** Returns the token that reads the restricted repositories. */
     String token() {
         return this.token;
     }
@@ -189,12 +223,11 @@ final class Nucleus {
     }
 
     /**
-     * Asserts that the log holds the token in no form, nor the user name. The download is the request that carried the
-     * token, as repository and file: without its line, the log was read too early. The label names the client in a
-     * failure.
+     * Asserts that the log holds the token in no form, nor the user name. The file of the repository is what was asked
+     * for with the token: without its line, the log was read too early. The label names the client in a failure.
      */
-    void assertHidesToken(final String label, final String download) throws InterruptedException {
-        final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
+    void assertHidesToken(final String label, final String repository, final String file) throws InterruptedException {
+        final var line = request(repository, file, 200);
         final var log = this.logWith(line);
         assertTrue(log.contains(line), label + ": " + line);
         this.assertWithoutToken(label, log);
@@ -233,12 +266,19 @@ final class Nucleus {
             yaml.append(repository(behaviour.segment(), "maven", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(pypi(behaviour), "pypi", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(p2(behaviour), "p2", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
+        yaml.append(repository(P2_DENIED, "p2", Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
+                .append("    deniedPaths: [plugins/%s]%n".formatted(DENIED_BUNDLE));
+        yaml.append(repository(MAVEN_DENIED, "maven", Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
+                .append("    deniedPaths: [%s]%n".formatted(P2Site.mavenDirectory(DENIED_BUNDLE)));
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
                 upstreamAddress));
         yaml.append(repository(NPM_RESTRICTED, "npm", Behaviour.PLAIN, plain, "ci", upstreamAddress));
+        yaml.append(repository(PYPI_RESTRICTED, "pypi", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(imageRepositories(upstreamAddress));
         return yaml.toString();
     }
@@ -278,7 +318,7 @@ final class Nucleus {
 
     private static String repository(final String name, final String format, final Behaviour behaviour,
             final String path, final String access, final String upstreamAddress) {
-        final var host = "npm".equals(format) ? Registry.ADDRESS : "nucleus:8080";
+        final var host = Set.of("npm", "pypi", "p2").contains(format) ? Registry.ADDRESS : "nucleus:8080";
         return repository(name, format, "https://" + host + "/" + name + "/", behaviour, path, access, upstreamAddress);
     }
 

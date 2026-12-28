@@ -148,8 +148,8 @@ class OciIT {
                 || refused.output().contains("unauthorized"), refused.output());
         stack.nucleus().assertWithoutToken(kind.name(), allowed.output());
         stack.assertPulled(kind, allowed, image);
-        stack.nucleus().assertHidesToken(kind.name(),
-                image.layerPath().replaceFirst("^v2/", "v2/" + Nucleus.OCI_RESTRICTED + "/"));
+        stack.nucleus().assertHidesToken(kind.name(), "v2/" + Nucleus.OCI_RESTRICTED,
+                image.layerPath().replaceFirst("^v2/", ""));
     }
 
     /**
