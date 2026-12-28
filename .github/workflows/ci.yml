@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     # devkitw bounds each git command where timeout(1) is found, not the job or what git starts.
     # DEVKIT_MAVEN_MIRROR stays unset on purpose: devkit's default mirror list applies.
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       # No later step pushes, so the token stays away from the build code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
