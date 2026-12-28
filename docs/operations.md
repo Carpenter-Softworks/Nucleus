@@ -335,14 +335,17 @@ A rule does not reach
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
 - Tycho, for a bundle whose p2 repository names its Maven coordinates and the
-  Maven repository that it is from. Tycho then asks the Maven repositories of
-  the build first, Maven Central among them, and takes the bundle if one has
-  that version with the same checksum. nucleus's p2 repository is not asked for
-  it. Deny it in the Maven repository too, or run Maven with
-  `-Dtycho.p2.transport.mavenmirror.enabled=false`: a bundle that is denied then
-  fails the build. A bundle that p2 delivers is still downloaded from Maven as
-  well. By Tycho's source, it asks the repositories of Maven's settings, not
-  those of the pom, and a property of that name in the pom has no effect;
+  Maven repository that it is from. Tycho looks for it in the repositories of
+  Maven's settings first, Maven Central among them, and does not ask nucleus's
+  p2 repository for it if one has the same file. So deny the bundle in nucleus's
+  Maven repositories too, by the path of its Maven coordinates, and leave builds
+  no other Maven repository. Maven's option
+  `-Dtycho.p2.transport.mavenmirror.enabled=false` is not enough. It turns off
+  only that first look, and has no effect as a property in the pom. Tycho can
+  still download the bundle as a Maven dependency, from the repositories of the
+  pom too;
+- Tycho, for a bundle that the bundle pool of an Eclipse installation on the
+  same machine has. Tycho takes it from there and does not ask nucleus for it;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.

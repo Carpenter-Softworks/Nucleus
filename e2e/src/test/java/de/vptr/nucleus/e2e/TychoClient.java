@@ -29,26 +29,26 @@ final class TychoClient {
         this.container = new GenericContainer<>(DockerImageName.parse(Images.of("tycho"))).withNetwork(network)
                 .withCopyToContainer(Transferable.of(registry.certificate()), CERTIFICATE)
                 .withCommand("sleep", "infinity");
-        Containers.start(this.container);
+        this.container.start();
         DirectorClient.trust(this.container, this.password, "registry", CERTIFICATE);
     }
 
     /** Returns where a build stores a bundle of the site, below its local repository. */
     static String stored(final P2Site site) {
-        final var name = site.id() + "-" + site.version() + ".jar";
-        return "p2/osgi/bundle/" + site.id() + "/" + site.version() + "/" + name;
+        final var name = site.id() + "-" + P2Site.VERSION + ".jar";
+        return "p2/osgi/bundle/" + site.id() + "/" + P2Site.VERSION + "/" + name;
     }
 
     /**
-     * Verifies a plugin that requires the site's bundle, which it gets from this p2 repository of nucleus, with the
-     * Maven repository under {@link Behaviour#PLAIN} as the mirror of Maven Central. The directory of the result is the
-     * build's local repository.
+     * Verifies a plugin that requires the site's bundle, which it gets from this p2 repository of nucleus, with this
+     * Maven repository of nucleus as the mirror of Maven Central. The directory of the result is the build's local
+     * repository.
      */
-    Execution build(final String repository, final P2Site site, final String... options)
+    Execution build(final String maven, final String repository, final P2Site site, final String... options)
             throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
         final var local = directory + "/repository";
-        this.write(directory, site.id(),
+        this.write(directory, maven, site.id(),
                 "https://" + Registry.ADDRESS + "/" + repository + "/" + site.directory() + "/");
         final var script = """
                 local=$1 project=$2
@@ -66,7 +66,7 @@ final class TychoClient {
     }
 
     /** Writes the settings and the project. Maven takes the seeded files for missing unless the mirror is central. */
-    private void write(final String directory, final String bundle, final String url) {
+    private void write(final String directory, final String maven, final String bundle, final String url) {
         this.copy("""
                 <settings>
                   <mirrors>
@@ -77,7 +77,7 @@ final class TychoClient {
                     </mirror>
                   </mirrors>
                 </settings>
-                """.formatted(Behaviour.PLAIN.segment()), directory + "/settings.xml");
+                """.formatted(maven), directory + "/settings.xml");
         this.copy("""
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                   <modelVersion>4.0.0</modelVersion>

@@ -2029,7 +2029,7 @@ Decision:
   how it behaves: well, with a wrong byte, cut off, cut off once, or with a
   redirect.
 - The tests generate all content. Maven fetches it as a build extension, which
-  needs no plugin, so nothing of Maven Central has to be stored.
+  needs no plugin, so for it nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
   candidate.
 - dependency-check 13.1.0 updates its database from NVD feeds that the tests
@@ -2053,11 +2053,11 @@ Decision:
 - Tycho 5.0.4 builds a plugin that requires a generated bundle. Its image is
   built too, from the pinned image of Maven 3.9: a build of the smallest Tycho
   project stores Tycho and all its plugins in a local repository, 135 JARs from
-  Maven Central. Each test starts with a copy of that repository. The plugins
-  are pinned by version, and Maven checks each file against the checksum on
-  Central, which is what
+  Maven Central. Each build starts with a copy of that repository. The plugins
+  are pinned by version, which
   [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
-  accepts for the project's own build.
+  accepts for the project's own build. Maven also checks each file against the
+  checksum on Central.
 
 Rejected:
 
@@ -2701,27 +2701,26 @@ Consequences: an upstream that offers a document as XZ alone is not served. p2's
 own transport goes by `Last-Modified` alone. So it downloads the documents from
 nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
 keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
-`ETag`. It also asks the build's Maven repositories first for a bundle whose
-Maven coordinates the document names, so a deny rule for p2 does not cover that
-([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
-tests it). A deny rule on a directory covers its documents, and so the artifacts
-that are not stored yet, but not stored ones. A feature, a binary and a source
-bundle each have an id of their own. A document and the upstream can disagree
-for a `ttl`: a file that the upstream replaced is refused until the document is
-fetched again, and one that left the document gets a 404 unless it is stored. A
-version republished with other bytes fails at the client's own check while
-nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
-artifact that is not stored costs one read of its directory's document. One
-client can take all places for these reads, which delays new p2 artifacts for
-the others, and each request that waits holds one of the 1024 places for readers
-until its client leaves. The look-up of a client that left ends at its first
-read. An installed Eclipse looks for updates at the original site, and the
-statistics host no longer hears of downloads. Clients of one repository can see
-the `publicUrl` of another. Metadata has no digest, so a mirror that lies in a
-document is believed, as with Maven's. An update of the JDK can bring another
-zlib, which packs the same document into other bytes. Only artifacts at the
-three default paths with a version of three numbers, with or without a
-qualifier, are served.
+`ETag`. It also asks Maven repositories first for a bundle whose Maven
+coordinates and repository the document names, so a deny rule for p2 does not
+cover that (`TychoIT` tests it). A deny rule on a directory covers its
+documents, and so the artifacts that are not stored yet, but not stored ones. A
+feature, a binary and a source bundle each have an id of their own. A document
+and the upstream can disagree for a `ttl`: a file that the upstream replaced is
+refused until the document is fetched again, and one that left the document gets
+a 404 unless it is stored. A version republished with other bytes fails at the
+client's own check while nucleus still holds the old bytes, and nucleus logs
+nothing. Each request for an artifact that is not stored costs one read of its
+directory's document. One client can take all places for these reads, which
+delays new p2 artifacts for the others, and each request that waits holds one of
+the 1024 places for readers until its client leaves. The look-up of a client
+that left ends at its first read. An installed Eclipse looks for updates at the
+original site, and the statistics host no longer hears of downloads. Clients of
+one repository can see the `publicUrl` of another. Metadata has no digest, so a
+mirror that lies in a document is believed, as with Maven's. An update of the
+JDK can bring another zlib, which packs the same document into other bytes. Only
+artifacts at the three default paths with a version of three numbers, with or
+without a qualifier, are served.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed

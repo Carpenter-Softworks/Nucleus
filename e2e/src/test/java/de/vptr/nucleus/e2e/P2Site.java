@@ -14,10 +14,13 @@ import java.util.stream.Collectors;
  */
 final class P2Site {
 
-    private static final String VERSION = "1.2.0.v1";
+    static final String VERSION = "1.2.0.v1";
 
     /** What the id of every generated bundle starts with. */
     static final String ID_PREFIX = "org.example.";
+
+    /** The group of the Maven coordinates that the documents can name. */
+    private static final String GROUP = "org.example";
 
     /** Where the types of repositories are, which the documents name. */
     private static final String TYPES = "org.eclipse.equinox.internal.p2";
@@ -66,7 +69,7 @@ final class P2Site {
 
     /**
      * A repository whose documents are JARs, whose bundle has this id and whose documents name Maven coordinates of it.
-     * The group is the directory, so that no other site has the same coordinates.
+     * The artifact is the id, so another site with the same id has the same coordinates.
      */
     static P2Site withCoordinates(final String id) {
         return new P2Site(id, true, true, true);
@@ -102,10 +105,6 @@ final class P2Site {
 
     String id() {
         return this.id;
-    }
-
-    String version() {
-        return VERSION;
     }
 
     /** Returns the line with which the director lists the bundle. */
@@ -162,7 +161,7 @@ final class P2Site {
                   <artifactId>%s</artifactId>
                   <version>%s</version>
                 </project>
-                """.formatted(this.directory, this.id, VERSION);
+                """.formatted(GROUP, this.id, VERSION);
         final var metadata = """
                 <metadata>
                   <groupId>%1$s</groupId>
@@ -172,14 +171,24 @@ final class P2Site {
                     <versions><version>%3$s</version></versions>
                   </versioning>
                 </metadata>
-                """.formatted(this.directory, this.id, VERSION);
-        return Library.withChecksums(Map.of(this.mavenPath(), this.bundle, this.mavenFile(".pom"),
-                pom.getBytes(StandardCharsets.UTF_8), this.directory + "/" + this.id + "/maven-metadata.xml",
-                metadata.getBytes(StandardCharsets.UTF_8)));
+                """.formatted(GROUP, this.id, VERSION);
+        return Library.withChecksums(
+                Map.of(this.mavenPath(), this.bundle, this.mavenFile(".pom"), pom.getBytes(StandardCharsets.UTF_8),
+                        this.mavenMetadataPath(), metadata.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Returns the path of the metadata that lists the bundle's version, below the root of that Maven repository. */
+    String mavenMetadataPath() {
+        return mavenDirectory(this.id) + "/maven-metadata.xml";
+    }
+
+    /** Returns the directory of all versions of the bundle with this id, below the root of that Maven repository. */
+    static String mavenDirectory(final String id) {
+        return GROUP.replace('.', '/') + "/" + id;
     }
 
     private String mavenFile(final String extension) {
-        return this.directory + "/" + this.id + "/" + VERSION + "/" + this.id + "-" + VERSION + extension;
+        return mavenDirectory(this.id) + "/" + VERSION + "/" + this.id + "-" + VERSION + extension;
     }
 
     /** The properties by which Tycho finds the bundle in a Maven repository, or nothing. */
@@ -189,7 +198,7 @@ final class P2Site {
                 <property name='maven-artifactId' value='%s'/>
                 <property name='maven-version' value='%s'/>
                 <property name='maven-repository' value='central'/>
-                """.formatted(this.directory, this.id, VERSION) : "";
+                """.formatted(GROUP, this.id, VERSION) : "";
     }
 
     private void put(final Map<String, byte[]> files, final String name, final String document) {
