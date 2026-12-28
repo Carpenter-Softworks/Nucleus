@@ -88,6 +88,10 @@ class UiStatusTest extends LinkRequests {
                                 "none of its own", "10 minutes", "7 days"),
                         List.of("pypi", "pypi", "https://npm.example.org/pypi/", "anonymous", "none of its own",
                                 "10 minutes", "7 days"),
+                        List.of("apt", "apt", "https://npm.example.org/apt/", "anonymous", "none of its own",
+                                "10 minutes", "7 days"),
+                        List.of("apt-restricted", "apt", "https://npm.example.org/apt-restricted/", "needs a token",
+                                "none of its own", "10 minutes", "7 days"),
                         List.of("oci", "oci", "https://oci.example.org/", "anonymous", "none of its own", "10 minutes",
                                 "7 days"),
                         List.of("oci-open", "oci", "https://oci.example.org/open/", "anonymous", "none of its own",
@@ -107,7 +111,8 @@ class UiStatusTest extends LinkRequests {
                         List.of("releases", host + " (2 of 2)", NOTHING, ""), List.of("restricted", host, NOTHING, ""),
                         List.of("nvd", host, NOTHING, ""), List.of("npm", host, NOTHING, ""),
                         List.of("p2", host, NOTHING, ""), List.of("p2-restricted", host, NOTHING, ""),
-                        List.of("pypi", host, NOTHING, ""), List.of("oci", host, NOTHING, ""),
+                        List.of("pypi", host, NOTHING, ""), List.of("apt", host, NOTHING, ""),
+                        List.of("apt-restricted", host, NOTHING, ""), List.of("oci", host, NOTHING, ""),
                         List.of("oci-open", host, NOTHING, ""), List.of("oci-restricted", host, NOTHING, ""),
                         List.of("oci-token", host, NOTHING, ""), List.of("oci-mixed", host, NOTHING, ""),
                         List.of("oci-mixed-private", host, NOTHING, ""), List.of("mixed-releases", host, NOTHING, "")),
@@ -124,13 +129,13 @@ class UiStatusTest extends LinkRequests {
 
         final var page = this.page();
         assertTrue(page.contains("<p>Downloads from upstreams: 0 running, "), page);
+        // The mirrors that no request reached are left out: the lines of them all are checked above.
         assertEquals(
                 List.of(List.of("releases", host + " (1 of 2)", "", "last failed at T: " + host + ": status 503"),
                         List.of("releases", host + " (2 of 2)", "last answered at T", ""),
-                        List.of("restricted", host, NOTHING, ""), List.of("nvd", host, NOTHING, ""),
-                        List.of("npm", host, "last answered at T", ""), List.of("p2", host, NOTHING, ""),
-                        List.of("p2-restricted", host, NOTHING, ""), List.of("pypi", host, NOTHING, "")),
-                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(16, 24));
+                        List.of("npm", host, "last answered at T", "")),
+                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(18, 28).stream()
+                        .filter(row -> !NOTHING.equals(row.get(2))).toList());
         final var times = TIME.matcher(page).results().map(UiStatusTest::instant).toList();
         assertEquals(3, times.size());
         for (final var time : times) {
