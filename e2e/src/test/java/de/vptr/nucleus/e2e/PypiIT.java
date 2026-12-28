@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.testcontainers.containers.Network;
 
 /** Real pip and real uv against nucleus, with projects that the tests generate. */
 class PypiIT {
@@ -32,20 +33,28 @@ class PypiIT {
     /** What uv prints when nucleus cuts off a response that it reads. */
     private static final String UV_CUT_OFF = "end of file before message length reached";
 
+    /** What pip prints when a file does not have the digest that the page names. */
+    private static final String PIP_WRONG_DIGEST = "DO NOT MATCH THE HASHES";
+
+    /** What uv prints when a file does not have the digest that the page names. */
+    private static final String UV_WRONG_DIGEST = "Hash mismatch for ";
+
     /** The clients by their name. */
     private static final Map<String, PypiClient> CLIENTS = new LinkedHashMap<>();
 
+    private static Network network;
     private static Upstream upstream;
     private static Nucleus nucleus;
 
     @BeforeAll
     static void start() throws IOException, InterruptedException {
         // As in MavenIT, Ryuk removes the containers and the network.
-        final var network = IsolatedNetwork.create();
+        network = IsolatedNetwork.create();
         upstream = new Upstream(network);
         nucleus = new Nucleus(network, upstream);
         final var registry = new Registry(network);
-        clients().forEach(name -> CLIENTS.put(name, new PypiClient(network, name, registry)));
+        clients().forEach(
+                name -> CLIENTS.put(name, new PypiClient(network, name, Registry.ADDRESS, registry.certificate())));
     }
 
     static List<String> clients() {
@@ -106,6 +115,28 @@ class PypiIT {
     @MethodSource("clients")
     void cutsOffMetadataThatTheUpstreamCutsShort(final String client) throws IOException, InterruptedException {
         assertCutOff(client, Behaviour.TRUNCATED, true, BROKEN);
+    }
+
+    /**
+     * Each client checks the digests of the page itself, as ADR-34 assumes. nucleus lets no whole file with a wrong
+     * byte through, so the client asks the upstream here. The files are whole and valid, and the page names a wrong
+     * digest for one of them: a damaged wheel would fail as an archive before uv compares its digest.
+     */
+    @ParameterizedTest
+    @MethodSource("clients")
+    void clientChecksDigestsItself(final String client) throws IOException, InterruptedException {
+        final var direct = new PypiClient(network, client, "upstream:" + UpstreamServer.PORT, upstream.certificate());
+        for (final var ofMetadata : List.of(false, true)) {
+            final var made = PypiPackage.of(Behaviour.PLAIN);
+            made.filesWithWrongDigest(ofMetadata).forEach(upstream::publish);
+
+            final var install = direct.install(Behaviour.PLAIN.segment(), made, Optional.empty());
+
+            assertEquals(1, install.exitCode(), install.output());
+            assertTrue(install.output().contains(PypiClient.PIP.equals(client) ? PIP_WRONG_DIGEST : UV_WRONG_DIGEST),
+                    install.output());
+            assertEquals(Optional.empty(), install.sha256(direct.pathOf(made.installedMember())), install.output());
+        }
     }
 
     /**

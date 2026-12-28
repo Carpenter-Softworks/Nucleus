@@ -2342,16 +2342,15 @@ for the headers against active content
 **Premise:** pip and uv ask for a file under the link in the page and for its
 metadata under that link with `.metadata`, check both against the digests of the
 page, and fail on a response that is cut off.
-**Guard:** watcher: `PypiIT` for the links and for a response that is cut off,
-of a wheel and of its metadata file, with one version of each client
+**Guard:** watcher: `PypiIT` for the links, for the digests and for a response
+that is cut off, the last two of a wheel and of its metadata file, with one
+version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
-It cannot show that a client checks the digests, since nucleus lets no whole
-file with a wrong byte through: that was tried by hand with pip 25.1.1 and
-26.2.2 and uv 0.14.0, against a server made for it. Before a new major version
-of pip or a new minor version of uv is supported, run it with that version, and
-by hand an install of a wheel and of a metadata file with a wrong byte from such
-a server, one with a client that takes the HTML page, one from a source
-distribution, and `uv sync --locked`.
+For the digests the clients ask the upstream itself, since nucleus lets no whole
+file with a wrong byte through. Before a new major version of pip or a new minor
+version of uv is supported, run it with that version, and by hand an install
+with a client that takes the HTML page, one from a source distribution, and
+`uv sync --locked`.
 
 ## ADR-35: OCI images, pulled by tag and digest
 

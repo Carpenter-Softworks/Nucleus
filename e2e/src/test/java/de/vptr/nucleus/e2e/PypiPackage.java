@@ -107,13 +107,28 @@ final class PypiPackage {
 
     /** Returns the files of the upstream by their paths: the page of the project, the wheel and its metadata file. */
     Map<String, byte[]> files() {
+        return this.filesNaming(this.wheelSha256(), this.metadataSha256());
+    }
+
+    /** Returns the same files, but the page names a wrong digest for the metadata file, or else for the wheel. */
+    Map<String, byte[]> filesWithWrongDigest(final boolean ofMetadata) {
+        final var wrong = this.memberSha256();
+        return ofMetadata ? this.filesNaming(this.wheelSha256(), wrong)
+                : this.filesNaming(wrong, this.metadataSha256());
+    }
+
+    private Map<String, byte[]> filesNaming(final String wheelDigest, final String metadataDigest) {
         final var page = """
                 {"meta":{"api-version":"1.0"},"name":"%s","files":[{"filename":"%s",\
                 "url":"https://upstream:%d/%s/%s","hashes":{"sha256":"%s"},"core-metadata":{"sha256":"%s"}}]}"""
                 .formatted(this.name, this.filename(), UpstreamServer.PORT, this.behaviour.segment(), this.wheelPath(),
-                        this.wheelSha256(), Library.checksum("SHA-256", this.metadata));
+                        wheelDigest, metadataDigest);
         return Map.of(this.pagePath() + UpstreamServer.INDEX, page.getBytes(StandardCharsets.US_ASCII),
                 this.wheelPath(), this.wheel, this.metadataPath(), this.metadata);
+    }
+
+    private String metadataSha256() {
+        return Library.checksum("SHA-256", this.metadata);
     }
 
     private String filename() {

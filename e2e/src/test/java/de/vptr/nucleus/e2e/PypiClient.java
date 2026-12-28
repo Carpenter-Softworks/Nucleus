@@ -13,8 +13,8 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * pip or uv, in a container that stays up, both from the image of uv. Each {@link #install} has a project and a home
- * directory of its own, and so a cache of its own. It reaches nucleus through {@link Registry}, and trusts its
- * certificate.
+ * directory of its own, and so a cache of its own. It asks one host for its index and trusts only that host's
+ * certificate: {@link Registry} for nucleus, or the upstream itself.
  */
 final class PypiClient {
 
@@ -25,20 +25,21 @@ final class PypiClient {
     /** The file in an install's directory in which pip reports what it downloaded. */
     static final String REPORT = "report.json";
 
-    private static final String CERTIFICATE = "/etc/registry.pem";
+    private static final String CERTIFICATE = "/etc/index.pem";
 
     /** The mode of {@code ~/.netrc}, a regular file with rw-------, as operators are told to set it. */
     private static final int FOR_ITS_OWNER = 0b1_000_000_110_000_000;
 
     private final GenericContainer<?> container;
     private final String client;
+    private final String address;
 
-    /** Takes the client's command, {@link #PIP} or {@link #UV}. */
-    PypiClient(final Network network, final String client, final Registry registry) {
+    /** Takes the client's command, {@link #PIP} or {@link #UV}, and the host and port of the index. */
+    PypiClient(final Network network, final String client, final String address, final String certificate) {
         this.client = client;
+        this.address = address;
         this.container = new GenericContainer<>(DockerImageName.parse(Images.of(UV))).withNetwork(network)
-                .withCopyToContainer(Transferable.of(registry.certificate()), CERTIFICATE)
-                .withCommand("sleep", "infinity");
+                .withCopyToContainer(Transferable.of(certificate), CERTIFICATE).withCommand("sleep", "infinity");
         this.container.start();
     }
 
@@ -48,16 +49,16 @@ final class PypiClient {
     }
 
     /**
-     * Installs a project with nucleus's repository as its only index: pip into a directory of its own, uv as the one
-     * dependency of a project that has no build system, so that nothing is built. A token goes where operators are told
-     * to put it, into pip's {@code ~/.netrc} and into uv's environment.
+     * Installs a project with a repository of the host as its only index: pip into a directory of its own, uv as the
+     * one dependency of a project that has no build system, so that nothing is built. A token goes where operators are
+     * told to put it, into pip's {@code ~/.netrc} and into uv's environment.
      */
     Execution install(final String repository, final PypiPackage requested, final Optional<String> token)
             throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
         final var home = directory + "/home";
         final var project = directory + "/project";
-        final var index = "https://" + Registry.ADDRESS + "/" + repository + "/";
+        final var index = "https://" + this.address + "/" + repository + "/";
         final var variables = new HashMap<String, String>();
         variables.put("HOME", home);
         final String[] command;
@@ -71,7 +72,7 @@ final class PypiClient {
                     machine %s
                     login %s
                     password %s
-                    """.formatted(Registry.ADDRESS.substring(0, Registry.ADDRESS.indexOf(':')), Nucleus.USER, one),
+                    """.formatted(this.address.substring(0, this.address.indexOf(':')), Nucleus.USER, one),
                     FOR_ITS_OWNER), home + "/.netrc"));
             // The command starts in the project's directory, which has to exist by then.
             this.container.copyFileToContainer(Transferable.of(""), project + "/" + REPORT);
