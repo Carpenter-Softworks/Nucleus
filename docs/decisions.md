@@ -1109,6 +1109,8 @@ is neither looked up nor fetched. Content with a denied digest is refused before
 its download if the upstream announces that digest and no other SHA-256 as an
 alternative, otherwise at its end, and never claims the first-use history
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
+If the upstream announces several and a rule names one of them, nobody gets any
+of the content before its end was checked.
 
 A rule removes nothing, as a raised minimum does not
 ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so what is

@@ -43,6 +43,7 @@ public final class StagedBlob implements Closeable {
     private final Digester digester;
     private final Space space;
     private final DenyRules rules;
+    private final boolean mayBeDenied;
     private final Space.Reservation reservation;
     private final FileChannel channel;
     private final AtomicLong size = new AtomicLong();
@@ -66,9 +67,18 @@ public final class StagedBlob implements Closeable {
         this.digester = new Digester(advertised);
         this.space = space;
         this.rules = rules;
+        this.mayBeDenied = rules.ruleFor(advertised).isPresent();
         this.reservation = space.reservation(resource.key().repository());
         this.file = staged;
         this.channel = FileChannel.open(staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    }
+
+    /**
+     * Whether a rule names one of the digests advertised, which are alternatives. The content is then shown to nobody
+     * before {@link #publish} has returned.
+     */
+    public boolean mayBeDenied() {
+        return this.mayBeDenied;
     }
 
     /**

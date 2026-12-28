@@ -250,7 +250,8 @@ Clients then get a 403.
   epoch of a version (`1:`). Where a file name does hold a colon, only the
   package can be denied. A digest is refused before the download if it is the
   only one that nucleus has on record for the file, from a `Packages` that
-  passed or from the file's first use, otherwise only at its end. An index is
+  passed or from the file's first use, otherwise only at its end. If it is one
+  of several on record, clients get nothing of the file before that. An index is
   cached by its hash, so a rule for its name covers nothing, and one for its
   directory works. If a list is asked for by its name, nucleus reads the
   `InRelease` before it refuses the list. A source package has several packages,

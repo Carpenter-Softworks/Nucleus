@@ -15,8 +15,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -27,6 +29,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.stream.Stream;
 
@@ -121,6 +124,29 @@ class DeniedFillTest {
         assertEquals(Optional.empty(), cache.index().find(TestCache.JAR.key()));
         assertEquals(1, upstream.fetches());
         assertTold(cache, LARGE);
+    }
+
+    /** A rule names one of two alternatives: which of them arrives shows only at the end. */
+    @Test
+    void nobodyGetsAnyOfContentThatMayBeDenied() throws Exception {
+        final var other = Contents.corrupted(LARGE);
+        final var cache = new TestCache(this.root).restartedWith(denying(LARGE));
+        final var upstream =
+                new FedUpstream(OptionalLong.of(LARGE.length), Contents.sha256(LARGE), Contents.sha256(other));
+        final var request = cache.request(upstream);
+        final var head = cache.describing(TestCache.JAR, upstream);
+        TestCache.await(() -> cache.fills().pendingRequests() == 2);
+        upstream.send(LARGE);
+        upstream.end();
+
+        assertEquals(Reason.DENIED, request.failure(FillException.class).reason());
+        assertArrayEquals(new byte[0], request.received());
+        assertDenial(assertThrows(ExecutionException.class, head::get), LARGE);
+        cache.awaitFillsOver();
+        final ContentSource genuine = () -> new UpstreamResponse(new ByteArrayInputStream(other),
+                OptionalLong.of(other.length), Optional.empty(), upstream.fetch().advertised());
+        assertServed(cache, TestCache.JAR, genuine, false, other);
+        cache.assertNothingLeft();
     }
 
     @ParameterizedTest

@@ -219,7 +219,8 @@ final class Fetcher {
                         + " bytes, which is below zero");
             }
             // A method of its own: JaCoCo does not see through a try with resources that has two returns.
-            return this.receive(resource.key(), response, staged, fill, start, stale.isEmpty());
+            return this.receive(resource.key(), response, staged, fill, start,
+                    stale.isEmpty() && !staged.mayBeDenied());
         }
     }
 
