@@ -353,16 +353,25 @@ A rule does not reach
 
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
-  mirror can go on to the registry itself once nucleus refuses: see
+  mirror go on to the registry itself once nucleus refuses or fails: see
   [Keeping a denied image out](#keeping-a-denied-image-out);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
-- Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
-  asks the build's own Maven repositories for it first. Deny it there too, or
-  run Maven with `-Dtycho.p2.transport.mavenmirror.enabled=false`. By Tycho's
-  source, a property of that name in the pom has no effect;
+- Tycho, for a bundle whose p2 repository names its Maven coordinates and the
+  Maven repository that it is from. Tycho looks for it in the repositories of
+  Maven's settings first, Maven Central among them, and does not ask nucleus's
+  p2 repository for it if one has the same file. So deny the bundle in nucleus's
+  Maven repositories too, by the path of its Maven coordinates, and leave builds
+  no other Maven repository. Maven's option
+  `-Dtycho.p2.transport.mavenmirror.enabled=false` is not enough. It turns off
+  only that first look, and has no effect as a property in the pom. Tycho can
+  still download the bundle as a Maven dependency, from the repositories of the
+  pom too;
+- Tycho, for a bundle that a bundle pool of the Eclipse Installer or of an
+  Eclipse workspace holds for the user who runs the build. Tycho can take the
+  same file from there;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.
@@ -482,7 +491,8 @@ can be anything:
 ```
 
 For npm and pnpm, see [npm and pnpm](#npm-and-pnpm), for pip and uv, [pip and
-uv](#pip-and-uv), and for apt, [apt](#apt).
+uv](#pip-and-uv), and for apt, [apt](#apt). For docker and other container
+clients, see [Container images](#container-images).
 
 dependency-check's command line takes any user name as `--nvdUser` and the token
 as `--nvdPassword`. The token is then an argument of its Java process, which
@@ -651,8 +661,8 @@ name it.
 Set the clients up as the [README](../README.md#status) shows. pip also takes
 the repository's `publicUrl` as `--index-url` or in `PIP_INDEX_URL`, and uv in
 `UV_DEFAULT_INDEX`. The `url` of an upstream is an index itself too, such as
-`https://pypi.org/simple/`, and not `https://pypi.org/`. Tried with pip 25.1.1
-and 22.1.2 and uv 0.14.0.
+`https://pypi.org/simple/`, and not `https://pypi.org/`. Tried with pip 26.2.2,
+25.1.1 and 22.1.2 and uv 0.14.0.
 
 nucleus serves the pages of projects, their files and the metadata of those
 files. It asks every upstream for the JSON page of a project (PEP 691). A client
@@ -867,13 +877,25 @@ restart nucleus after you changed what the login may read.
   in Harbor or the prefix of another nucleus. Clients write it as part of the
   image name.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
-  password of a login, with any user name. On a host where any image repository
+  password of a login, with any user name: `docker login oci.example.org` or
+  `podman login oci.example.org`. crane reads it from its input with
+  `crane auth login -u any --password-stdin oci.example.org`, and stores it
+  without asking nucleus. `ctr` with `-u any` asks for it. Do not write it on
+  the command line, as in `-u any:TOKEN`: other users of the machine can read it
+  there. `ctr` sends the login to every host that asks for one, the registry
+  itself included, if it goes on to that. On a host where any image repository
   needs a token, `/v2/` asks for a login and accepts a token that opens one of
-  those. A client without a login, or with a token that opens none of those, is
-  understood to stop there, so it does not get the open images of that host
-  either, and one that has nucleus as a mirror may go on to the registry itself.
-  So give the repositories that need a token a host of their own. Not tried with
-  any client.
+  those. Docker's older image store asks there first and stops without a login,
+  so it does not get the open images of that host either. Installations from
+  before Docker 29 can still have it: `docker info` then names no
+  `driver-type: io.containerd.snapshotter.v1` under "Storage Driver". The new
+  store, containerd, podman and crane read the open images there without a
+  login. If you have clients with the older store, give the repositories that
+  need a token a host of their own.
+- **A download that breaks off while nucleus fetches the layer** is continued by
+  docker and containerd. podman and crane fail: crane does not ask again, and
+  podman asks for the rest and refuses the whole layer that nucleus sends then.
+  Pull again. Not tried with skopeo, which uses podman's library.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
   Docker Hub counts each such download of a manifest as a pull, also when
@@ -889,27 +911,35 @@ restart nucleus after you changed what the login may read.
 
 ### Keeping a denied image out
 
-After a refusal, a client that is set up with nucleus as a mirror can go on to
-the registry itself. These set-ups are taken from the clients' own documentation
-and, for containerd, its source. No client was run against nucleus yet.
+After a refusal, a client that is set up with nucleus as a mirror goes on to the
+registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
+in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
+also do so after a 502 for a manifest that nucleus refuses, and while nucleus is
+down. The [end-to-end
+tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
+run each set-up below, containerd with `ctr` alone.
 
 - **Every client: name images by nucleus's host,** as above. The client then has
-  nothing to go on to. Not tried.
+  nothing to go on to.
 - **docker:**
   [`registry-mirrors`](https://docs.docker.com/docker-hub/image-library/mirror/)
-  covers Docker Hub only, and the page does not say what follows a refusal. Do
-  not rely on it to keep an image out. Not tried.
+  covers Docker Hub only, and docker goes past it after each refusal. Do not use
+  it to keep an image out. Give the mirror a repository at the root of its host:
+  one below a path was not tried. It has to be `anonymous`: docker's new image
+  store sends a mirror no login at all, so it never uses one that needs a token.
+  The older store sends it the login for Docker Hub. Do not put a nucleus token
+  in the place of that login: `docker login` sends it to Docker Hub.
 - **containerd:** make nucleus the `server` in
   [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
   not a `host`, after which the registry itself is used. For a repository under
   a path, write `server = "https://oci.example.org/v2/quay.io"` and
-  `override_path = true`: containerd otherwise puts `/v2` after the path. Not
-  tried.
+  `override_path = true`: containerd otherwise puts `/v2` after the path. `ctr`
+  reads the file only with `--hosts-dir`, and goes to the registry without it.
 - **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
   [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
   such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do
   not use `[[registry.mirror]]`, after which the registry itself is tried last.
-  Not tried.
+  Tried with podman only.
 
 As a second line, let a firewall allow only nucleus to reach the registries,
 their token services and their download hosts. That also holds for a client that
@@ -1247,8 +1277,8 @@ upstream is down.
 p2 itself downloads the documents again whenever it loads a repository, since it
 compares only `Last-Modified`, which nucleus does not send. They come from the
 store. For each, p2 logs the warning "Server returned lastModified <= 0", which
-needs nothing done. The p2 director of Eclipse 4.42 was tried; Tycho was not,
-nor was a repository that needs a token.
+needs nothing done. The p2 director of Eclipse 4.42 and Tycho 5.0.4 are tested
+with nucleus; a repository that needs a token was not tried.
 
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for
@@ -1533,7 +1563,8 @@ files are still served.
   some. For a container image, the name may not begin with the path of the
   `publicUrl` that you meant, so that the repository at the root answered. On a
   host where any image repository needs a token, `/v2/` answers this also to a
-  client that wants an open image: see [Container images](#container-images).
+  client that wants an open image, and most then ask for the image all the same:
+  see [Container images](#container-images).
 - **A 403 with a line "Refused a request":** the token works, but the
   repository's `access` does not name it. If the line names a host with `/v2/`,
   no image repository there that needs a token names it. If the line is about

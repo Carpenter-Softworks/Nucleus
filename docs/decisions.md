@@ -2025,7 +2025,8 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm, pnpm and apt.
+dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho, the clients for
+container images and apt.
 
 Decision:
 
@@ -2038,13 +2039,15 @@ Decision:
   internal network in which the host has no address. Testcontainers starts them.
   The tests reach them through Docker only.
 - `e2e/compose.images.yaml` lists every image by digest, where `make lint`
-  checks it. `make e2e-images` pulls them. The tests never pull.
+  checks it, except those built here (below). `make e2e-images` pulls and builds
+  them. The tests never pull.
 - The upstream is one small server on the JDK. The first segment of a path says
   how it behaves: well, with a wrong byte in every file or in one of several,
-  cut off, cut off once, with a redirect, or with a 503 from the second request
-  on.
+  cut off, cut off once, with a redirect, with a 503 from the second request on,
+  with a challenge for a token, or with the second half held back until the test
+  releases it.
 - The tests generate all content. Maven fetches it as a build extension, which
-  needs no plugin, so nothing of Maven Central has to be stored.
+  needs no plugin, so for it nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
   candidate.
 - dependency-check 13.1.0 updates its database from NVD feeds that the tests
@@ -2054,17 +2057,59 @@ Decision:
 - npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
   They follow the links that nucleus builds from `publicUrl`, which is `https`,
-  so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
-  the bytes in both directions unread and ends both connections when one ends,
-  so a response that nucleus cuts off reaches the client cut off.
+  so a small TLS pipe on the JDK stands in front of nucleus for them, and for
+  the clients for images. It copies the bytes in both directions unread and ends
+  both connections when one ends, so a response that nucleus cuts off reaches
+  the client cut off.
+- pip 26.2.2 and uv 0.14.0 install wheels that the tests generate
+  ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)),
+  through the same pipe. Both come from one image, uv's with Python. The
+  upstream gives a path that ends in a slash the type of a JSON page, since
+  nucleus takes a page only with it.
+- No published image with the p2 director was found. `make e2e-images` builds
+  one from the pinned JRE image and the Equinox starter kit of Eclipse 4.42,
+  which is pinned by its SHA-256. Such an image has a tag below
+  `localhost/nucleus-e2e` and no digest of its own; `ImagesTest` checks that it
+  starts from an image of the list. The director lists and installs from p2
+  repositories that the tests generate
+  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)),
+  over the same TLS pipe, since p2 turns `http` into `https`.
+- Tycho 5.0.4 builds a plugin that requires a generated bundle. Its image is
+  built too, from the pinned image of Maven 3.9: a build of the smallest Tycho
+  project stores Tycho and all its plugins in a local repository, 135 JARs from
+  Maven Central. Each build starts with a copy of that repository. The plugins
+  are pinned by version, which
+  [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
+  accepts for the project's own build. Maven also checks each file against the
+  checksum on Central.
 - apt 3.0.4 of Debian 13 updates from suites that the tests generate and
   installs packages that they build with `dpkg-deb`
   ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
   A key made for the run signs the suites, with the JDK's own cryptography, so
   no OpenPGP library is needed. apt itself checks the signature.
+- docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
+  podman 6.2.1 and crane 0.22.1 pull images that the tests generate
+  ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
+  stands in for Docker Hub and for another registry, so that a request past
+  nucleus is recorded.
+- **No client is privileged** or gets a capability, a device or a security
+  option, and `OciIT` checks its own. docker may then not unpack a layer. Its
+  pull counts as good if the refusal to unpack is its only error: it begins to
+  unpack only after its own check of the layer's digest, as a test shows with a
+  wrong layer that does not come through nucleus. For the other clients the
+  tests check the content themselves.
+- **Concurrent misses** are tested with two image clients. The upstream holds
+  the rest of a layer back until both have written a part of it to their disks,
+  so the requests overlap for certain, and it has to be asked once.
 
 Rejected:
 
+- **Privileged containers for docker, containerd and podman.** Their pulls would
+  end without an error, but where Docker runs as root, as it does by default,
+  such a container is root on the machine of everyone who runs the tests. What
+  it adds is the unpacking, which nucleus has no part in. The capability to
+  mount alone is hardly less.
+- **skopeo beside podman.** It reads registries with the same library.
 - **Tests in `app`, in every `make test`.** Each push would take longer and need
   the images of all clients.
 - **A compose file instead of Testcontainers.** It needs no dependency, but a
@@ -2072,26 +2117,36 @@ Rejected:
   output has to be read.
 - **A recorded part of Maven Central.** It would run real plugins, but its bytes
   have to be fetched, checked and renewed, and each CI run would depend on
-  Central. A client that cannot do without, such as Tycho, reopens this.
+  Central. Tycho cannot do without real plugins, so for it alone each CI run
+  does; nothing of them is recorded.
+- **A list of the SHA-256 of Tycho's plugins.** Every update of Tycho would need
+  a new one.
+- **An image with the director in a registry of our own.** It would have a
+  digest, but someone has to publish it and keep it current.
+- **The archive of the Eclipse platform for the director.** It is of the same
+  release, but has 87 MB instead of 18, and each CI run downloads it.
 - **nginx for the good files.** One more image, and nothing about it is tested.
 - **The upstream in the test's own JVM.** The network would need a way to the
   host.
 - **An internal network without the isolated mode.** Its containers reach what
   listens on the host.
-- **Quarkus's own TLS listener for npm and pnpm.** It needs no code, but the
-  tests would then run a listener that the baseline deployment does not use
+- **Quarkus's own TLS listener.** It needs no code, but the tests would then run
+  a listener that the baseline deployment does not use
   ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
 - **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
   these tests would also depend on what Caddy does with a response.
+- **pypiserver as the upstream of pip and uv.** It sends HTML alone, which
+  nucleus does not read.
 
 Consequences: every client tested here treats a response that nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
-one of them stops. No real Maven plugin is run. Neither are the TLS proxy
-([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
-`deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
-tested below the client only: a Maven build cannot prove that two requests
-overlapped or trigger an eviction reliably, and one that is killed is only a
-closed connection. Stale responses do not apply to releases
+one of them stops. Besides Tycho's, no real Maven plugin is run. Nor are the TLS
+proxy ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
+`deploy/Dockerfile`. Concurrent misses are tested with images alone, since a
+Maven build cannot prove that two requests overlapped. Clients that leave and
+eviction are tested below the client only: no client triggers an eviction
+reliably, and one that is killed is only a closed connection. Stale responses do
+not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 dependency-check runs with `--updateonly`, and with its version check, hosted
 suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each of
@@ -2101,15 +2156,31 @@ damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. apt is tested over plain HTTP and with suites. Not
-tested with it are flat repositories, a package that no index named, a redirect
-to another host, a download that is cut short every time, and a list that is
-past its `Valid-Until`. Token challenges of an upstream are tested below the
-client only ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
-hook does not run these tests, so only CI stops a regression that they alone
-find. Nothing proposes newer images of the clients, the gap that
+from elsewhere is tested. Allowed one retry, pip and uv both get a wheel that
+was cut off once within the one install. pip asks for the rest of it, and
+nucleus answers with the whole file
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a wheel
+that is cut off every time, uv asked four times. Both take JSON and install
+wheels, so neither the HTML page nor a source distribution is tested, nor is a
+stale page. docker unpacked and ran an image from nucleus only by hand, on
+2026-12-28, with its new image store; with the older one that was not tried.
+podman runs only with a variable of its own that is not documented and that a
+later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
+The text of docker's refusal can change with its image, and the tests of good
+pulls then fail. apt is tested over plain HTTP and with suites. Not tested with
+it are flat repositories, a package that no index named, a redirect to another
+host, a download that is cut short every time, and a list that is past its
+`Valid-Until`. The push hook does not run these tests, so only CI stops a
+regression that they alone find. Nothing proposes newer images of the clients,
+the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
-the images pinned before. The tests need Docker Engine 28.
+the images pinned before. The tests need Docker Engine 28. Each CI run builds
+the images of the director and of Tycho anew, so it fails while
+`archive.eclipse.org` or Maven Central is down. The director asks once for a
+bundle that was cut off and does not try again. Its own checks would refuse the
+bundle too, so that test switches them off, and a direct install of the same
+wrong byte then succeeds. For each install the director also sends one `HEAD /`
+to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.
@@ -2353,25 +2424,29 @@ for the headers against active content
 **Premise:** pip and uv ask for a file under the link in the page and for its
 metadata under that link with `.metadata`, check both against the digests of the
 page, and fail on a response that is cut off.
-**Guard:** watcher:
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) is to run both
-clients against the packaged application. For this entry that was done by hand,
-with content that was whole. A wrong digest and a response that is cut off were
-tried with both against a server made for it, not through nucleus.
+**Guard:** watcher: `PypiIT` for the links, for the digests and for a response
+that is cut off, the last two of a wheel and of its metadata file, with one
+version of each client
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+For the digests the clients ask the upstream itself, since nucleus lets no whole
+file with a wrong byte through. Before a new major version of pip or a new minor
+version of uv is supported, run it with that version, and by hand an install
+with a client that takes the HTML page, one from a source distribution, and
+`uv sync --locked`.
 
 ## ADR-35: OCI images, pulled by tag and digest
 
 **Status:** Proposed
 **Date:** 2026-12-27
 
-Context: a container client asks a registry for `/v2/`, then for a manifest by
-tag or by digest, and then for what that manifest names, each by its digest
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
-fixes content; only a tag can change. Most registries answer that first request
-with a challenge for a Bearer token: seven of the eight that were asked on
-2026-12-27. No client was run against nucleus for this entry, and no valid login
-was tried at a registry: what it says about clients was read or is understood,
-and the Premise names it.
+Context: a container client can ask a registry for `/v2/` first. It asks for a
+manifest by tag or by digest, and then for what that manifest names, each by its
+digest ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A
+digest fixes content; only a tag can change. Most registries answer that first
+request with a challenge for a Bearer token: seven of the eight that were asked
+on 2026-12-27. The clients were run against nucleus a day later
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+No valid login was tried at a registry.
 
 Decision:
 
@@ -2491,9 +2566,9 @@ Rejected:
 - **No open repository with a login**, as before. An open mirror of Docker Hub
   would have to run without one, at the limit for anonymous clients. Nor asking
   without the login first: a second request for each file.
-- **A 200 at `/v2/` for everyone.** Clients are understood to send no login
-  then. Nor refusing a host with open and restricted repositories at the start:
-  clients with a login can use it.
+- **A 200 at `/v2/` for everyone.** Some clients ask there first, and
+  are understood to send no login then. Nor refusing a host with open and
+  restricted repositories at the start: clients with a login can use it.
 - **A 404 for an image that a registry answers with 401.** A login that stopped
   working would look like a removal and delete stored tags.
 - **Only OCI repositories on a host with one.** Nothing needs it once the paths
@@ -2578,28 +2653,45 @@ A tag whose new manifest is refused, also one from a later mirror, gets a 502
 while the old one is still stored, as for all content that can change
 ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
 
-Clients are understood to ask `/v2/` first whether to send a login. On a host
-with open and restricted repositories, one without a login is understood to stop
-there, and so not to read the open ones either. So `docs/operations.md` advises
-a host for each kind.
+By their source, docker's older image store, podman and crane ask `/v2/` first,
+and containerd and docker's new store never do for a pull. On a host with open
+and restricted repositories, only the older store stops there without a login,
+and so does not read the open ones either. The others ask for the image all the
+same. So `docs/operations.md` advises a host for each kind where docker's older
+store is in use.
 
-After a refusal a client can go on to the registry itself, if it is set up with
-nucleus as a mirror: `docs/operations.md` names set-ups that are understood to
-prevent it, and a firewall as the second line. None was tried.
+After a refusal with a 401 or a 403, a client that is set up with nucleus as a
+mirror goes on to the registry itself. By the clients' source, a 5xx or no
+answer has the same effect. docker does so with both stores, containerd with a
+`host` and podman with a `registry.mirror`. With nucleus in the place of the
+registry, as `server` for containerd and as `location` for podman, a denied
+image stayed out. `docs/operations.md` names these set-ups, and a firewall as
+the second line. docker has none for its `registry-mirrors`, and its new store
+sends a mirror no login, so a mirror of Docker Hub has to be `anonymous`. The
+older store sends it the login for Docker Hub, which nucleus refuses without
+logging it.
+
+A layer that breaks off while nucleus fetches it is sent whole to a client that
+asks for the rest
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). docker and
+containerd take it, the older store with a third request. podman fails for it,
+and crane does not ask again: they need a second pull. skopeo reads registries
+with podman's library, and this was not tried with it.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
 against the digest they asked for, treat a response that is cut off as failed,
-and accept all four media types whatever they asked for. They decide by `/v2/`
-whether to send a login. Docker Hub, `ghcr.io` and `quay.io` answer a request
-that needs a token with a 401 and a Bearer challenge at the default `tokenHost`,
-also one with a Basic login (measured with a made-up one). `public.ecr.aws` and
-`registry.gitlab.com` do so for one without a login.
-**Guard:** watcher: none was run against nucleus; run each by hand before the
-README names it as supported, until
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
-gate. For the registries, the two commands under "Container images" in
-`docs/operations.md`, by hand before the defaults in `TokenHosts` change. They
-send no login, so nothing watches that part.
+and accept all four media types whatever they asked for. Docker Hub, `ghcr.io`
+and `quay.io` answer a request that needs a token with a 401 and a Bearer
+challenge at the default `tokenHost`, also one with a Basic login (measured with
+a made-up one). `public.ecr.aws` and `registry.gitlab.com` do so for one without
+a login.
+**Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
+crane, with images of the OCI types: those of Docker's own types were not tried.
+They see the digest check with a layer alone. skopeo was run by hand on
+2026-12-28 and has no watcher, so the README does not name it. For the
+registries, the two commands under "Container images" in `docs/operations.md`,
+by hand before the defaults in `TokenHosts` change. They send no login, so
+nothing watches that part.
 
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 
@@ -2699,35 +2791,35 @@ Consequences: an upstream that offers a document as XZ alone is not served. p2's
 own transport goes by `Last-Modified` alone. So it downloads the documents from
 nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
 keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
-`ETag`. It also asks the build's Maven repositories first for a bundle whose
-Maven coordinates the document names, so a deny rule for p2 does not cover that.
-A deny rule on a directory covers its documents, and so the artifacts that are
-not stored yet, but not stored ones. A feature, a binary and a source bundle
-each have an id of their own. A document and the upstream can disagree for a
-`ttl`: a file that the upstream replaced is refused until the document is
-fetched again, and one that left the document gets a 404 unless it is stored. A
-version republished with other bytes fails at the client's own check while
-nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
-artifact that is not stored costs one read of its directory's document. One
-client can take all places for these reads, which delays new p2 artifacts and
-apt indexes for the others, and each request that waits holds one of the 1024
-places for readers until its client leaves. The look-up of a client that left
-ends at its first read. An installed Eclipse looks for updates at the original
-site, and the statistics host no longer hears of downloads. Clients of one
-repository can see the `publicUrl` of another. Metadata has no digest, so a
-mirror that lies in a document is believed, as with Maven's. An update of the
-JDK can bring another zlib, which packs the same document into other bytes. Only
-artifacts at the three default paths with a version of three numbers, with or
-without a qualifier, are served.
+`ETag`. It also asks Maven repositories first for a bundle whose Maven
+coordinates and repository the document names, so a deny rule for p2 does not
+cover that (`TychoIT` tests it). A deny rule on a directory covers its
+documents, and so the artifacts that are not stored yet, but not stored ones. A
+feature, a binary and a source bundle each have an id of their own. A document
+and the upstream can disagree for a `ttl`: a file that the upstream replaced is
+refused until the document is fetched again, and one that left the document gets
+a 404 unless it is stored. A version republished with other bytes fails at the
+client's own check while nucleus still holds the old bytes, and nucleus logs
+nothing. Each request for an artifact that is not stored costs one read of its
+directory's document. One client can take all places for these reads, which
+delays new p2 artifacts and apt indexes for the others, and each request that
+waits holds one of the 1024 places for readers until its client leaves. The
+look-up of a client that left ends at its first read. An installed Eclipse looks
+for updates at the original site, and the statistics host no longer hears of
+downloads. Clients of one repository can see the `publicUrl` of another.
+Metadata has no digest, so a mirror that lies in a document is believed, as with
+Maven's. An update of the JDK can bring another zlib, which packs the same
+document into other bytes. Only artifacts at the three default paths with a
+version of three numbers, with or without a qualifier, are served.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed
 download.
-**Guard:** watcher: a run by hand with the p2 director against the packaged
-application, made for this entry on 2026-12-27 with that of Eclipse 4.42 and
-repeated before a new major version of a client is supported, until
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs it as a
-gate.
+**Guard:** watcher: `P2DirectorIT`, which runs the p2 director of Eclipse 4.42
+against the packaged application in `make e2e`
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+It installs a bundle only: before a new major version of p2 is supported, this
+test runs it and a feature and a binary are installed by hand.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 

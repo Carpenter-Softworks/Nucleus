@@ -2,7 +2,6 @@ package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -18,6 +17,9 @@ import org.junit.jupiter.api.Test;
  * each test reads a repository that no other test reads.
  */
 class NvdIT {
+
+    /** dependency-check's exit code for a failure. That of the time limit is 124. */
+    private static final int FAILED = 8;
 
     private static Upstream upstream;
     private static Nucleus nucleus;
@@ -46,7 +48,7 @@ class NvdIT {
             assertEquals(2, upstream.asked(Behaviour.PLAIN, Feeds.meta(feed)), feed);
         }
         // dependency-check asks for it first, and nucleus answers with a 404 of its own.
-        final var missing = Nucleus.request(Nucleus.nvd(Behaviour.PLAIN), "cache.properties") + "404 ";
+        final var missing = Nucleus.request(Nucleus.nvd(Behaviour.PLAIN), "cache.properties", 404);
         assertTrue(nucleus.logWith(missing).contains(missing), missing);
         assertEquals(0, upstream.asked(Behaviour.PLAIN, "cache.properties"));
     }
@@ -68,7 +70,7 @@ class NvdIT {
 
         var last = client.update(Nucleus.nvd(Behaviour.INTERRUPTED), Map.of());
 
-        assertNotEquals(0, last.exitCode(), last.output());
+        assertEquals(FAILED, last.exitCode(), last.output());
         final var imported = client.cves(last);
         for (final var feed : feeds.large()) {
             assertFalse(imported.contains(feeds.cve(feed)), last.output());
@@ -114,7 +116,7 @@ class NvdIT {
         nucleus.assertWithoutToken("dependency-check", allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
         assertEquals(feeds.cves(), client.cves(allowed), allowed.output());
-        assertNotEquals(0, refused.exitCode(), refused.output());
+        assertEquals(FAILED, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("status code: 401"), refused.output());
         assertEquals(Set.of(), client.cves(refused), refused.output());
         nucleus.assertHidesToken("dependency-check", Nucleus.NVD_RESTRICTED, feeds.names().getFirst());
@@ -137,7 +139,7 @@ class NvdIT {
 
         final var update = client.update(repository, Map.of());
 
-        assertNotEquals(0, update.exitCode(), update.output());
+        assertEquals(FAILED, update.exitCode(), update.output());
         assertEquals(Set.of(), client.cves(update), update.output());
         // The feeds that dependency-check got cut off. It does not get to all of them: it gives up after the first, and
         // reports a download that it breaks off itself with another reason.

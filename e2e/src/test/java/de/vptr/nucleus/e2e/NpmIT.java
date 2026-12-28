@@ -197,7 +197,6 @@ class NpmIT {
      */
     private static long downloads(final String repository, final NpmPackage installed, final int expected)
             throws InterruptedException {
-        final var request = Nucleus.request(repository, installed.tarballPath()) + "200 ";
-        return nucleus.logLines(request, expected);
+        return nucleus.logLines(Nucleus.request(repository, installed.tarballPath(), 200), expected);
     }
 }

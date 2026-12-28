@@ -109,10 +109,12 @@ class MirrorsTest {
     @Test
     void goesOnAfterErrorStatusAndRefusedConnection() throws IOException, GeneralSecurityException {
         final var gone = TestUpstream.answering(file("gone"));
-        gone.close();
         try (var busy = TestUpstream.answering(response(503, "", "Content-Length: 0"));
                 var last = TestUpstream.answering(file("three"));
                 var mirrors = mirrors(mirrorAt(gone, "/"), mirrorAt(busy, "/"), mirrorAt(last, "/"))) {
+            // Not before: one of the others could get its port.
+            gone.close();
+
             assertEquals("200 three", mirrors.ask(READ));
             assertEquals(1, busy.requests().size());
         }
@@ -135,12 +137,14 @@ class MirrorsTest {
     void recordsWhatEachMirrorLastDid() throws IOException, GeneralSecurityException {
         final var at = Instant.parse("2026-01-02T03:04:05Z");
         final var gone = TestUpstream.answering(file("gone"));
-        gone.close();
         try (var busy = TestUpstream.answering(status(503));
                 var missing = TestUpstream.answering(status(404));
                 var unasked = TestUpstream.answering(file("unasked"));
                 var mirrors = mirrors(InstantSource.fixed(at), mirrorAt(gone, "/"), mirrorAt(busy, "/"),
                         mirrorAt(missing, "/"), mirrorAt(unasked, "/"))) {
+            // Not before: one of the others could get its port.
+            gone.close();
+
             assertEquals("404 ", mirrors.ask(READ));
 
             final var refused = "up.test:" + gone.port() + ": HttpHostConnectException";

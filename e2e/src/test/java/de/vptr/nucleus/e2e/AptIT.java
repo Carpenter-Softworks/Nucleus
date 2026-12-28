@@ -128,7 +128,7 @@ class AptIT {
         assertTrue(install.output().replace("%20", " ").contains(APT_CUT_OFF), install.output());
         assertInstalled(install, made);
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.path()));
-        assertEquals(2, nucleus.logLines(Nucleus.request(repository, made.path()) + "200 ", 2));
+        assertEquals(2, nucleus.logLines(Nucleus.request(repository, made.path(), 200), 2));
         nucleus.assertCutOff("apt", repository, made.path(), made.cachedPath(), "No content: BrokenBodyException");
     }
 
@@ -151,7 +151,7 @@ class AptIT {
         assertEquals(2, upstream.asked(Behaviour.PLAIN, suite.inRelease()));
         assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(0)));
         // apt asked for the patches, and nucleus answered without asking the upstream.
-        final var patches = Nucleus.request(repository, indexes.get(1)) + "404 ";
+        final var patches = Nucleus.request(repository, indexes.get(1), 404);
         assertTrue(nucleus.logWith(patches).contains(patches), patches);
         assertTrue(upstream.requests().stream().noneMatch(line -> line.contains(suite.directory() + "Packages.diff/")),
                 "the upstream was asked for patches");
@@ -170,7 +170,7 @@ class AptIT {
 
         assertInstalled(client(repository, suite), made);
 
-        final var refused = Nucleus.request(repository, indexes.get(0)) + "404 ";
+        final var refused = Nucleus.request(repository, indexes.get(0), 404);
         assertTrue(nucleus.logWith(refused).contains(refused), refused);
         // Its path does not say what it is, so nucleus gets all of it before the 404.
         assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(0)));
@@ -214,7 +214,7 @@ class AptIT {
         assertInstalled(client(repository, suite), made);
         assertInstalled(client(repository, suite), made);
 
-        final var missing = Nucleus.request(repository, index) + "404 ";
+        final var missing = Nucleus.request(repository, index, 404);
         assertTrue(nucleus.logWith(missing).contains(missing), missing);
     }
 
@@ -247,7 +247,7 @@ class AptIT {
         assertEquals(100, install.exitCode(), install.output());
         assertTrue(install.output().contains("403  Forbidden"), install.output());
         assertEquals(Optional.empty(), install.sha256(denied.installedFile()), install.output());
-        final var refused = Nucleus.request(repository, denied.path()) + "403 ";
+        final var refused = Nucleus.request(repository, denied.path(), 403);
         assertTrue(nucleus.logWith(refused).contains(refused), install.output());
         assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
         assertEquals(0, upstream.asked(Behaviour.PLAIN, denied.path()));
