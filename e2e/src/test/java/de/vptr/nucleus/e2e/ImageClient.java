@@ -48,6 +48,9 @@ final class ImageClient {
 
     private static final String CONTAINERD = "/run/docker/containerd/containerd.sock";
 
+    /** Where containerd's {@code hosts.toml} files are, one directory for each registry. */
+    private static final String HOSTS = "/etc/containerd/certs.d";
+
     private final Kind kind;
     private final GenericContainer<?> container;
 
@@ -78,6 +81,34 @@ final class ImageClient {
         return this.container;
     }
 
+    /**
+     * Sets what containerd or podman does for images of this registry, from the next pull on: the content of a
+     * {@code hosts.toml} or of a file in {@code registries.conf.d}.
+     */
+    void configure(final String registry, final String configuration) {
+        this.container.copyFileToContainer(Transferable.of(configuration), this.kind == Kind.CONTAINERD
+                ? HOSTS + "/" + registry + "/hosts.toml" : "/etc/containers/registries.conf.d/e2e.conf");
+    }
+
+    /** Logs in to a registry with the client's own command, which containerd has none of. */
+    Execution login(final Login login) throws IOException, InterruptedException {
+        final var directory = "/work/" + UUID.randomUUID();
+        this.run("mkdir", "-p", directory);
+        final var command = switch (this.kind) {
+            case DOCKER, DOCKER_OLDER -> "docker login";
+            case PODMAN -> "podman --root $0/root --runroot $0/run --tmpdir $0/libpod login --authfile $0/config.json";
+            case CRANE -> "/ko-app/crane auth login";
+            case CONTAINERD -> throw new IllegalArgumentException("ctr has no login");
+        };
+        final var words = new String[] { "timeout", "60", "sh", "-c",
+                "printf %s \"$PASSWORD\" | " + command + " -u \"$1\" --password-stdin \"$2\"", directory, login.user(),
+                login.registry() };
+        return Execution.of(this.kind.label, this.container,
+                ExecConfig.builder().command(words).envVars(Map.of("PASSWORD", login.password(), "DOCKER_CONFIG",
+                        directory, "_CONTAINERS_USERNS_CONFIGURED", "done", "STORAGE_DRIVER", "vfs")).build(),
+                directory);
+    }
+
     /** Pulls an image, which containerd and crane only fetch. */
     Execution pull(final String reference, final Optional<Login> login) throws IOException, InterruptedException {
         final var id = UUID.randomUUID().toString();
@@ -98,7 +129,7 @@ final class ImageClient {
                 yield environment;
             }
             case CONTAINERD -> {
-                command.addAll(List.of("ctr", "-a", CONTAINERD, "-n", id, "content", "fetch"));
+                command.addAll(List.of("ctr", "-a", CONTAINERD, "-n", id, "content", "fetch", "--hosts-dir", HOSTS));
                 login.ifPresent(one -> command.addAll(List.of("-u", one.user() + ":" + one.password())));
                 command.add(reference);
                 yield environment;
@@ -106,7 +137,7 @@ final class ImageClient {
             case PODMAN -> {
                 // Storage and state of its own: a second command that finds those of a first one crashes.
                 command.addAll(List.of("podman", "--root", directory + "/root", "--runroot", directory + "/run",
-                        "--tmpdir", directory + "/libpod", "pull", "--retry", "1", "--retry-delay", "1s"));
+                        "--tmpdir", directory + "/libpod", "pull"));
                 login.ifPresent(_ -> command.addAll(List.of("--authfile", config)));
                 command.add(reference);
                 // The first is podman's own and undocumented: without it podman wants a user namespace, which an
@@ -140,9 +171,11 @@ final class ImageClient {
         final var hex = image.layerDigest().substring("sha256:".length());
         return switch (this.kind) {
             // A Docker Engine keeps nothing of a layer that it cannot unpack: the containerd image store removes it
-            // soon after the pull, the older store never has it. Either says this only after its own check of the
-            // digest, and each pull downloads anew.
-            case DOCKER, DOCKER_OLDER -> pull.output().contains(hex.substring(0, 12) + ": Download complete");
+            // soon after the pull, the older store never has it. But either begins to unpack only after its own check
+            // of the digest, so the refusal proves that check. The older store does not name the layer, which is the
+            // image's only one. Its line "Download complete" proves nothing by its absence: it can be left out.
+            case DOCKER -> this.pulled(pull) && pull.output().contains(image.layerDigest() + ") to ");
+            case DOCKER_OLDER -> this.pulled(pull);
             case CONTAINERD -> this.stored(pull, image.layerDigest()).equals(Optional.of(hex));
             case PODMAN -> this.run("find", pull.directory() + "/root/vfs/dir", "-name", OciImage.MEMBER, "-exec",
                     "sha256sum", "{}", "+").contains(image.memberSha256());
@@ -150,9 +183,23 @@ final class ImageClient {
         };
     }
 
+    /**
+     * Returns whether the client is writing more than 1 MiB of a file now, or did and kept it. Only a test with a layer
+     * of that size can ask this. containerd writes in steps of 1 MiB.
+     */
+    boolean receives() throws IOException, InterruptedException {
+        final var directory = this.kind == Kind.CONTAINERD
+                ? "/var/lib/docker/containerd/daemon/io.containerd.content.v1.content/ingest" : "/work";
+        return !this.run("find", directory, "-type", "f", "-size", "+1024k").isEmpty();
+    }
+
+    /**
+     * Three attempts for each layer instead of five, since the older store waits longer before each: the second asks
+     * for the rest of a layer that broke off, and only the third for all of it.
+     */
     private void daemon(final List<String> options) {
         final var flags = Stream.concat(
-                Stream.of("--iptables=false", "--ip6tables=false", "--bridge=none", "--max-download-attempts=2"),
+                Stream.of("--iptables=false", "--ip6tables=false", "--bridge=none", "--max-download-attempts=3"),
                 options.stream()).toArray(String[]::new);
         this.container.withCreateContainerCmdModifier(command -> command.withEntrypoint("dockerd")).withCommand(flags)
                 .waitingFor(Wait.forSuccessfulCommand("docker info"));

@@ -306,6 +306,12 @@ Only `make e2e-images` pulls. The first segment of a path tells the upstream how
 to behave: a new failure is a new `Behaviour`. A test of a refused download
 shows that the client got a 200 that was cut off, not a 502.
 
+No client is privileged or gets a capability, a device or a security option:
+`OciIT` checks its own. So a docker pull ends with a refusal to unpack, and
+`ImageClient.pulled` says what a good one looks like. The upstream answers a
+path that begins with `/v2/` as the registry itself, so a request there went
+past nucleus.
+
 ## Gates
 
 - Run `make hooks` once per clone and after each devkit bump.
