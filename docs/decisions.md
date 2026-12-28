@@ -2729,7 +2729,8 @@ download.
 **Guard:** watcher: `P2DirectorIT`, which runs the p2 director of Eclipse 4.42
 against the packaged application in `make e2e`
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
-A new major version of p2 is supported once this test runs it.
+It installs a bundle only: before a new major version of p2 is supported, this
+test runs it and a feature and a binary are installed by hand.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 

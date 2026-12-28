@@ -8,8 +8,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Random;
-import java.util.UUID;
 import java.util.zip.GZIPOutputStream;
 
 /**
@@ -25,28 +23,25 @@ final class NpmPackage {
     /** The member with the random content. */
     private static final String MEMBER = "content.bin";
 
-    private static final int CONTENT = 128 * 1024;
-
     private static final int BLOCK = 512;
 
     private final String name;
     private final Behaviour behaviour;
-    private final byte[] content = new byte[CONTENT];
+    private final byte[] content = Library.random();
     private final byte[] tarball;
 
     private NpmPackage(final String name, final Behaviour behaviour) {
         this.name = name;
         this.behaviour = behaviour;
-        new Random().nextBytes(this.content);
         this.tarball = this.pack();
     }
 
     static NpmPackage unscoped(final Behaviour behaviour) {
-        return new NpmPackage(unique("p"), behaviour);
+        return new NpmPackage(Library.unique("p"), behaviour);
     }
 
     static NpmPackage scoped(final Behaviour behaviour) {
-        return new NpmPackage("@" + unique("s") + "/" + unique("p"), behaviour);
+        return new NpmPackage("@" + Library.unique("s") + "/" + Library.unique("p"), behaviour);
     }
 
     String name() {
@@ -95,10 +90,6 @@ final class NpmPackage {
         return Map.of(this.name + "/" + UpstreamServer.INDEX, document.getBytes(StandardCharsets.US_ASCII),
                 this.name + "/" + VERSION + "/" + UpstreamServer.INDEX, version.getBytes(StandardCharsets.US_ASCII),
                 this.tarballPath(), this.tarball);
-    }
-
-    private static String unique(final String prefix) {
-        return prefix + UUID.randomUUID().toString().replace("-", "");
     }
 
     /** A gzipped tar, in the ustar format, of the manifest and the member below {@code package/}. */

@@ -23,11 +23,9 @@ final class Library {
 
     private static final String VERSION = "1.0";
 
-    private static final int CONTENT = 128 * 1024;
-
-    private final String artifactId = "a" + UUID.randomUUID().toString().replace("-", "");
+    private final String artifactId = unique("a");
     private final byte[] pom;
-    private final byte[] jar = jar();
+    private final byte[] jar = zip(Map.of("content", random()));
 
     Library(final Library... dependencies) {
         this.pom = """
@@ -81,13 +79,26 @@ final class Library {
         return "probe/" + this.artifactId + "/" + VERSION + "/" + this.artifactId + "-" + VERSION + extension;
     }
 
-    private static byte[] jar() {
-        final var content = new byte[CONTENT];
+    /** Returns a name with this prefix that nothing else has. */
+    static String unique(final String prefix) {
+        return prefix + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** Returns random content above the 64 KiB up to which nucleus verifies before it answers. */
+    static byte[] random() {
+        final var content = new byte[128 * 1024];
         new Random().nextBytes(content);
+        return content;
+    }
+
+    /** Returns a ZIP of these entries. */
+    static byte[] zip(final Map<String, byte[]> entries) {
         final var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
-            zip.putNextEntry(new ZipEntry("content"));
-            zip.write(content);
+            for (final var entry : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue());
+            }
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }

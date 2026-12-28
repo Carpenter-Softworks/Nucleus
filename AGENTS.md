@@ -298,17 +298,18 @@ the application first; CI runs `make -o install e2e` right after `make test`,
 which built it. nucleus, PostgreSQL, the upstream and the clients share one
 network without a way out. `IsolatedNetwork` makes it, and `IsolationIT` proves
 that such a network has none: do not weaken it, and do not publish ports or
-expose host ports. The tests reach a container through exec, logs and file
-copies only. Copy files in, never mount them. A client that follows links built
-from `publicUrl` reaches nucleus through `Registry`, which ends TLS and changes
-nothing.
+expose host ports. The tests reach a container only through exec, logs, file
+copies and a pause. Copy files in, never mount them. A client that follows links
+built from `publicUrl` reaches nucleus through `Registry`, which ends TLS and
+changes nothing.
 
 Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
 Only `make e2e-images` pulls. It also builds the images whose service has a
 `build`, from an image of the list and a download pinned by its SHA-256, or, for
 Tycho's plugins, by version (ADR-32). The first segment of a path tells the
-upstream how to behave: a new failure is a new `Behaviour`. A test of a refused
-download shows that the client got a 200 that was cut off, not a 502.
+upstream how to behave: a new failure is a new `Behaviour`, except an upstream
+that answers nothing at all, which is `Upstream.whilePaused`. A test of a
+refused download shows that the client got a 200 that was cut off, not a 502.
 
 ## Gates
 
@@ -326,8 +327,8 @@ download shows that the client got a 200 that was cut off, not a 502.
   through Quarkus Dev Services.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
-  builds the application and pulls missing images first, and needs Docker
-  Engine 28 with Compose. `make coverage` does not run these tests.
+  builds the application, pulls missing images and builds its own first, and
+  needs Docker Engine 28 with Compose. `make coverage` does not run these tests.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

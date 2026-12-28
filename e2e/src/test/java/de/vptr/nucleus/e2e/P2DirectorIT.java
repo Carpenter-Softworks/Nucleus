@@ -26,7 +26,7 @@ class P2DirectorIT {
     private static final int FAILED = 13;
 
     /** The request in a line of nucleus's access log. */
-    private static final Pattern REQUEST = Pattern.compile("\"(?<request>[A-Z]+ \\S+) HTTP/1\\.1\" ");
+    private static final Pattern REQUEST = Pattern.compile("\"([A-Z]+ \\S+) HTTP/1\\.1\" ");
 
     /** What the director prints for a download that ends before its declared length. */
     private static final String CUT_OFF = "IOException: fixed content-length: ";
@@ -58,6 +58,7 @@ class P2DirectorIT {
 
         assertEquals(Set.of(site.unit()), units(direct), direct.output());
         assertEquals(units(direct), units(through), through.output());
+        assertServed(site.directory() + "/content" + (packed ? ".jar" : ".xml"), through);
         assertStayedBelow(REPOSITORY, before, 0);
         // nucleus passes the index on and serves no XZ, so p2 has to go on to the JAR.
         assertEquals(packed, requests().stream().skip(before).anyMatch(request -> request.endsWith("/content.xml.xz")),
@@ -93,6 +94,8 @@ class P2DirectorIT {
 
         assertEquals(Set.of(covered.unit()), units(through), through.output());
         assertEquals(outside, askedOutside(), through.output());
+        // The director could also ask the upstream itself, which nucleus's log would not show.
+        assertServed(covered.directory() + "/content.jar", through);
         assertStayedBelow(REPOSITORY, before, 0);
 
         // Without nucleus the director asks the other host, so the record would show it.
@@ -129,14 +132,12 @@ class P2DirectorIT {
         final var site = P2Site.packed().published(upstream);
         final var url = through(REPOSITORY, site.directory());
         assertInstalled(director.install(url, site.id()), site);
-        final var asked = upstream.requests();
         final var before = requests().size();
 
-        // A request to a paused upstream hangs: the director's time limit ends the run then.
+        // A paused upstream answers nothing, so the install fails if nucleus lacks a file.
         final var second = upstream.whilePaused(() -> director.install(url, site.id()));
 
         assertInstalled(second, site);
-        assertEquals(asked, upstream.requests(), second.output());
         assertStayedBelow(REPOSITORY, before, 1);
     }
 
@@ -162,6 +163,11 @@ class P2DirectorIT {
         assertEquals(0, install.exitCode(), install.output());
         assertEquals(Optional.of(site.sha256()), install.sha256(DirectorClient.installed(site.fileName())),
                 install.output());
+    }
+
+    /** Asserts that the director got this file from nucleus. */
+    private static void assertServed(final String path, final Execution run) throws InterruptedException {
+        assertTrue(nucleus.logLines(Nucleus.request(REPOSITORY, path, 200), 1) > 0, run.output());
     }
 
     /** Returns the requests that nucleus's access log shows. */
@@ -203,7 +209,6 @@ class P2DirectorIT {
         assertEquals(Optional.empty(), install.sha256(DirectorClient.installed(site.fileName())), install.output());
         nucleus.assertCutOff("p2 director", repository, site.bundlePath(), site.cachedPath(), event);
         assertStayedBelow(repository, before, 1);
-        final var request = "\"GET /" + repository + "/" + site.bundlePath() + " HTTP/1.1\" 200 ";
-        assertEquals(1, nucleus.logLines(request, 1), install.output());
+        assertEquals(1, nucleus.logLines(Nucleus.request(repository, site.bundlePath(), 200), 1), install.output());
     }
 }
