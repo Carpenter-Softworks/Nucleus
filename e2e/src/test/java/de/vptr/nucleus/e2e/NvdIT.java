@@ -117,7 +117,7 @@ class NvdIT {
         assertNotEquals(0, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("status code: 401"), refused.output());
         assertEquals(Set.of(), client.cves(refused), refused.output());
-        nucleus.assertHidesToken("dependency-check", Nucleus.NVD_RESTRICTED + "/" + feeds.names().getFirst());
+        nucleus.assertHidesToken("dependency-check", Nucleus.NVD_RESTRICTED, feeds.names().getFirst());
     }
 
     /** Publishes a set of feeds in a directory of the upstream, which is empty or ends in a slash. */
