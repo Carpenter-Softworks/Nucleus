@@ -79,6 +79,7 @@ final class AptSuite {
     private final String architecture;
     private final boolean byHash;
     private final List<Index> files;
+    private final boolean copies;
 
     /**
      * A suite whose index has these files, for an architecture as {@code dpkg} names it.
@@ -87,9 +88,19 @@ final class AptSuite {
      *            whether the {@code InRelease} tells clients to ask for indexes by their hashes
      */
     AptSuite(final String architecture, final boolean byHash, final Index... files) {
+        this(architecture, byHash, List.of(files), true);
+    }
+
+    private AptSuite(final String architecture, final boolean byHash, final List<Index> files, final boolean copies) {
         this.architecture = architecture;
         this.byHash = byHash;
-        this.files = List.of(files);
+        this.files = files;
+        this.copies = copies;
+    }
+
+    /** Returns a suite like this one, of its own name, whose archive lacks the copies of its indexes by hash. */
+    AptSuite withoutByHashCopies() {
+        return new AptSuite(this.architecture, this.byHash, this.files, false);
     }
 
     String name() {
@@ -126,7 +137,9 @@ final class AptSuite {
             final var file = this.directory() + index.file;
             final var hashed = file.substring(0, file.lastIndexOf('/') + 1) + "by-hash/SHA256/" + sha256(content);
             upstream.publish(file, content);
-            upstream.publish(hashed, content);
+            if (this.copies) {
+                upstream.publish(hashed, content);
+            }
             paths.add(this.byHash ? hashed : file);
         }
         final var release = """

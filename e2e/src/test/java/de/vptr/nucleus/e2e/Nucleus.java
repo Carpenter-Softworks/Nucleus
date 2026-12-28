@@ -63,8 +63,11 @@ final class Nucleus {
 
     private static final String CERTIFICATES = "/etc/nucleus/ca.pem";
 
-    /** So short that a test can wait it out and see nucleus ask for an {@code InRelease} again. */
-    private static final String APT_TTL = "    ttl: 1 second\n";
+    /**
+     * So short that a test can wait it out and see nucleus ask for an {@code InRelease} again, and long enough that it
+     * does not pass within one update: nucleus cuts times to whole seconds.
+     */
+    private static final String APT_TTL = "    ttl: 5 seconds\n";
 
     private final String token;
     private final GenericContainer<?> database;
@@ -170,7 +173,7 @@ final class Nucleus {
             final String event) throws InterruptedException {
         final var path = "path=" + cachedPath + "]";
         final var key = "ResourceKey[repository=" + repository + ",";
-        final var request = "\"GET /" + repository + "/" + file + " HTTP/1.1\" ";
+        final var request = request(repository, file);
         final var lines =
                 this.logWith(path, request).lines().filter(line -> line.contains(file) || line.contains(path)).toList();
         assertTrue(lines.stream().anyMatch(line -> line.contains(event) && line.contains(key) && line.contains(path)),
@@ -182,11 +185,10 @@ final class Nucleus {
 
     /**
      * Asserts that the log holds the token in no form, nor the user name. The download is the request that carried the
-     * token, as repository and file: without its line, the log was read too early. The label names the client in a
-     * failure.
+     * token: without its line, the log was read too early. The label names the client in a failure.
      */
-    void assertHidesToken(final String label, final String download) throws InterruptedException {
-        final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
+    void assertHidesToken(final String label, final String repository, final String file) throws InterruptedException {
+        final var line = request(repository, file) + "200 ";
         final var log = this.logWith(line);
         assertTrue(log.contains(line), label + ": " + line);
         this.assertWithoutToken(label, log);
@@ -202,6 +204,11 @@ final class Nucleus {
                 base64(USER + ":" + this.token), "the SHA-256 of the token",
                 Library.checksum("SHA-256", this.token.getBytes(StandardCharsets.US_ASCII)))
                 .forEach((form, value) -> assertFalse(text.contains(value), label + ": " + form + " was found"));
+    }
+
+    /** How the line of nucleus's access log about a request for a file starts, up to the status. */
+    static String request(final String repository, final String file) {
+        return "\"GET /" + repository + "/" + file + " HTTP/1.1\" ";
     }
 
     static String base64(final String text) {

@@ -36,7 +36,10 @@ final class UpstreamServer {
     /** What a directory is answered with. */
     static final String INDEX = "index.json";
 
-    /** nucleus verifies a file up to this size before it answers, so only a larger one is served badly. */
+    /**
+     * nucleus verifies a file up to this size before it answers, so a smaller one gets no wrong byte and is not cut
+     * off.
+     */
     private static final int VERIFIED_FIRST = 64 * 1024;
 
     private final Path files;

@@ -1,6 +1,7 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -25,8 +26,11 @@ class AptIT {
 
     private static final int CONTENT = 128 * 1024;
 
+    /** What apt prints when nucleus cuts off a response that it reads. */
+    private static final String APT_CUT_OFF = "Error reading from server. Remote end closed connection";
+
     /** Longer than the {@code ttl} of the apt repositories, so that nucleus asks for an {@code InRelease} again. */
-    private static final Duration PAST_TTL = Duration.ofMillis(1500);
+    private static final Duration PAST_TTL = Duration.ofMillis(5500);
 
     private static Network network;
     private static Upstream upstream;
@@ -45,6 +49,8 @@ class AptIT {
         key = new ClearSigned();
         builder = new AptClient(network);
         architecture = builder.architecture();
+        assertEquals("3.0.4", builder.version(),
+                "ADR-32 and ADR-38 in docs/decisions.md name apt's version: change them with the image");
     }
 
     /** The second client finds everything in the store: the upstream is asked for the list that can change alone. */
@@ -76,10 +82,7 @@ class AptIT {
                 after.subList(before, after.size()));
     }
 
-    /**
-     * nucleus cuts off the package with the wrong byte after a 200, and apt gets the others, whose requests it had
-     * already sent behind the first.
-     */
+    /** nucleus cuts off the package with the wrong byte after a 200, and apt still gets the others. */
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException, GeneralSecurityException {
         final var repository = Nucleus.apt(Behaviour.SPOILED);
@@ -94,6 +97,8 @@ class AptIT {
         final var install = client.install(spoiled, first, second);
 
         assertEquals(100, install.exitCode(), install.output());
+        assertTrue(install.output().contains(APT_CUT_OFF), install.output());
+        assertFalse(install.output().contains("Hash Sum mismatch"), install.output());
         assertEquals(Optional.empty(), install.sha256(AptClient.ARCHIVES + spoiled.fileName()), install.output());
         assertEquals(Optional.empty(), install.sha256(spoiled.installedFile()), install.output());
         for (final var other : List.of(first, second)) {
@@ -115,10 +120,15 @@ class AptIT {
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, made);
 
-        assertInstalled(client(repository, suite), made);
+        final var client = client(repository, suite);
+        client.reportDownloads();
+        assertSucceeded(client.update());
+        final var install = client.install(made);
 
+        assertTrue(install.output().replace("%20", " ").contains(APT_CUT_OFF), install.output());
+        assertInstalled(install, made);
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.path()));
-        assertEquals(2, nucleus.logLines(request(repository, made.path(), 200), 2));
+        assertEquals(2, nucleus.logLines(Nucleus.request(repository, made.path()) + "200 ", 2));
         nucleus.assertCutOff("apt", repository, made.path(), made.cachedPath(), "No content: BrokenBodyException");
     }
 
@@ -134,14 +144,14 @@ class AptIT {
         assertSucceeded(client.update());
 
         Thread.sleep(PAST_TTL);
-        final var index = suite.publish(upstream, key, first, second).getFirst();
+        final var indexes = suite.publish(upstream, key, first, second);
         assertSucceeded(client.update());
 
         assertInstalled(client.install(second), second);
         assertEquals(2, upstream.asked(Behaviour.PLAIN, suite.inRelease()));
-        assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
+        assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(0)));
         // apt asked for the patches, and nucleus answered without asking the upstream.
-        final var patches = "\"GET /" + repository + "/" + suite.directory() + "Packages.diff/";
+        final var patches = Nucleus.request(repository, indexes.get(1)) + "404 ";
         assertTrue(nucleus.logWith(patches).contains(patches), patches);
         assertTrue(upstream.requests().stream().noneMatch(line -> line.contains(suite.directory() + "Packages.diff/")),
                 "the upstream was asked for patches");
@@ -160,7 +170,7 @@ class AptIT {
 
         assertInstalled(client(repository, suite), made);
 
-        final var refused = request(repository, indexes.get(0), 404);
+        final var refused = Nucleus.request(repository, indexes.get(0)) + "404 ";
         assertTrue(nucleus.logWith(refused).contains(refused), refused);
         // nucleus has to see how it starts.
         assertEquals(1, upstream.asked(Behaviour.PLAIN, indexes.get(0)));
@@ -179,10 +189,48 @@ class AptIT {
         Thread.sleep(PAST_TTL);
         assertInstalled(client(repository, suite), made);
 
-        // Asked again, and answered with a 503.
+        // Asked again, and answered with a 503: nucleus says that it serves what it has.
+        final var stored = "Refresh failed, serving the copy of";
+        final var log = nucleus.logWith(stored, suite.inRelease());
+        assertTrue(
+                log.lines().anyMatch(line -> line.contains(stored) && line.contains("path=" + suite.inRelease() + "]")),
+                log);
         assertEquals(2, upstream.asked(Behaviour.UNAVAILABLE, suite.inRelease()));
         assertEquals(1, upstream.asked(Behaviour.UNAVAILABLE, index));
         assertEquals(1, upstream.asked(Behaviour.UNAVAILABLE, made.path()));
+    }
+
+    /**
+     * The {@code InRelease} tells clients to ask for indexes by their hashes, and the archive has no copies there: apt
+     * gets a 404 for the hash and asks by name.
+     */
+    @Test
+    void installsWithoutByHashCopies() throws IOException, InterruptedException, GeneralSecurityException {
+        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var made = built("p");
+        final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ).withoutByHashCopies();
+        final var index = suite.publish(upstream, key, made).getFirst();
+
+        assertInstalled(client(repository, suite), made);
+        assertInstalled(client(repository, suite), made);
+
+        final var missing = Nucleus.request(repository, index) + "404 ";
+        assertTrue(nucleus.logWith(missing).contains(missing), missing);
+    }
+
+    /** nucleus does not check the signature of an {@code InRelease}: apt does, and takes nothing from a wrong one. */
+    @Test
+    void aptRefusesAnotherKey() throws IOException, InterruptedException, GeneralSecurityException {
+        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
+        final var index = suite.publish(upstream, new ClearSigned(), built("p")).getFirst();
+
+        final var update = client(repository, suite).update();
+
+        assertEquals(100, update.exitCode(), update.output());
+        assertTrue(update.output().contains("OpenPGP signature verification failed"), update.output());
+        assertTrue(update.output().contains("which is needed to verify signature"), update.output());
+        assertEquals(0, upstream.asked(Behaviour.PLAIN, index), update.output());
     }
 
     @Test
@@ -199,7 +247,7 @@ class AptIT {
         assertEquals(100, install.exitCode(), install.output());
         assertTrue(install.output().contains("403  Forbidden"), install.output());
         assertEquals(Optional.empty(), install.sha256(denied.installedFile()), install.output());
-        final var refused = request(repository, denied.path(), 403);
+        final var refused = Nucleus.request(repository, denied.path()) + "403 ";
         assertTrue(nucleus.logWith(refused).contains(refused), install.output());
         assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
         assertEquals(0, upstream.asked(Behaviour.PLAIN, denied.path()));
@@ -224,7 +272,7 @@ class AptIT {
         assertEquals(100, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("401  Unauthorized"), refused.output());
         assertEquals(before, upstream.requests(), refused.output());
-        nucleus.assertHidesToken("apt", Nucleus.APT_RESTRICTED + "/" + made.path());
+        nucleus.assertHidesToken("apt", Nucleus.APT_RESTRICTED, made.path());
     }
 
     /** A new client of the suite. */
@@ -244,11 +292,6 @@ class AptIT {
         final var content = new byte[CONTENT];
         new Random().nextBytes(content);
         return content;
-    }
-
-    /** How the line of nucleus's access log about a request starts. */
-    private static String request(final String repository, final String path, final int status) {
-        return "\"GET /" + repository + "/" + path + " HTTP/1.1\" " + status + " ";
     }
 
     /** nucleus has one entry for the package: the one under the key of content that it checked. */

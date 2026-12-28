@@ -76,6 +76,20 @@ final class AptClient {
         return this.run("dpkg", "--print-architecture").strip();
     }
 
+    /**
+     * Makes apt also print what its download method reports, with {@code %20} for a space. Only that says why apt tries
+     * a download again.
+     */
+    void reportDownloads() {
+        this.container.copyFileToContainer(Transferable.of("Debug::pkgAcquire::Worker \"true\";\n"),
+                "/etc/apt/apt.conf.d/e2e-report");
+    }
+
+    /** Returns the version of apt that the client runs. */
+    String version() throws IOException, InterruptedException {
+        return this.run("dpkg-query", "--show", "--showformat=${Version}", "apt");
+    }
+
     /** Returns a package of this name that installs the content as {@link AptPackage#installedFile}. */
     AptPackage build(final String name, final byte[] content) throws IOException, InterruptedException {
         final var directory = "/build/" + name;
