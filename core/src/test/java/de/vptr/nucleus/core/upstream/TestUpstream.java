@@ -86,6 +86,7 @@ public final class TestUpstream implements Closeable {
     private final AtomicInteger connections = new AtomicInteger();
     private final Semaphore ended = new Semaphore(0);
     private final CountDownLatch closed = new CountDownLatch(1);
+    private final Thread accepting;
 
     /** A server that answers every request as the handler does. */
     TestUpstream(final Handler handler) throws IOException {
@@ -95,7 +96,7 @@ public final class TestUpstream implements Closeable {
     private TestUpstream(final Exchange exchange) throws IOException {
         this.exchange = exchange;
         this.socket = KEY.context().getServerSocketFactory().createServerSocket(0, 50, ADDRESS);
-        Thread.ofVirtual().start(this::accept);
+        this.accepting = Thread.ofVirtual().start(this::accept);
     }
 
     /** A server that answers each path with what is given for it, and every other with a 404. */
@@ -335,6 +336,12 @@ public final class TestUpstream implements Closeable {
     public void close() throws IOException {
         this.closed.countDown();
         this.socket.close();
+        try {
+            // Until it has ended, it can still accept a connection, which would then be answered.
+            this.accepting.join();
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
         for (final var connection : this.accepted) {
             connection.close();
         }
