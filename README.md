@@ -107,7 +107,7 @@ later, and node 22.22.2 or later with npm (the Markdown gate). `make test` needs
 a running Docker daemon: `app`'s tests start PostgreSQL through Quarkus Dev
 Services. The first run also needs curl, tar and `sha256sum` or `shasum`, to
 fetch and verify the pinned tools. `make e2e` needs Docker Engine 28 or later
-with Compose, and the internet for the first pull of its images. See
+with Compose, and the internet to pull and build its images. See
 `.devkit/README.md` (after the first `make` run) for the full list.
 
 ## Documentation

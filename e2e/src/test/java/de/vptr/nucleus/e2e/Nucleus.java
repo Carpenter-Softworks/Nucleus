@@ -28,6 +28,9 @@ import org.testcontainers.utility.MountableFile;
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
  * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
  * clients reach nucleus through {@link Registry}.
+ *
+ * <p>
+ * For p2 it has {@link #p2}, whose clients reach it through {@link Registry} too.
  */
 final class Nucleus {
 
@@ -92,6 +95,11 @@ final class Nucleus {
     /** Returns the name of the npm repository whose upstream behaves this way. */
     static String npm(final Behaviour behaviour) {
         return "npm-" + behaviour.segment();
+    }
+
+    /** Returns the name of the p2 repository whose upstream behaves this way. */
+    static String p2(final Behaviour behaviour) {
+        return "p2-" + behaviour.segment();
     }
 
     /** Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED} and {@link #NPM_RESTRICTED}. */
@@ -195,6 +203,10 @@ final class Nucleus {
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
         }
+        for (final var behaviour : Behaviour.values()) {
+            yaml.append(repository(p2(behaviour), "p2", behaviour, behaviour.segment() + "/", "anonymous",
+                    upstreamAddress));
+        }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
@@ -217,6 +229,6 @@ final class Nucleus {
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
                 """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format,
-                "npm".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
+                "npm".equals(format) || "p2".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
     }
 }
