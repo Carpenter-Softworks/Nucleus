@@ -2010,7 +2010,7 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm and pnpm.
+dependency-check, npm, pnpm, pip and uv.
 
 Decision:
 
@@ -2041,6 +2041,11 @@ Decision:
   so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
   the bytes in both directions unread and ends both connections when one ends,
   so a response that nucleus cuts off reaches the client cut off.
+- pip 26.2.2 and uv 0.14.0 install wheels that the tests generate
+  ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)),
+  through the same pipe. Both come from one image, uv's with Python. The
+  upstream gives a path that ends in a slash the type of a JSON page, since
+  nucleus takes a page only with it.
 
 Rejected:
 
@@ -2062,6 +2067,8 @@ Rejected:
   ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
 - **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
   these tests would also depend on what Caddy does with a response.
+- **pypiserver as the upstream of pip and uv.** It sends HTML alone, which
+  nucleus does not read.
 
 Consequences: every client tested here treats a response that nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
@@ -2080,8 +2087,14 @@ damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. Token challenges of an upstream are tested below the
-client only ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
+from elsewhere is tested. Allowed one retry, pip and uv both get a wheel that
+was cut off once within the one install. pip asks for the rest of it, and
+nucleus answers with the whole file
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a wheel
+that is cut off every time, uv asked four times. Both take JSON and install
+wheels, so neither the HTML page nor a source distribution is tested, nor is a
+stale page. Token challenges of an upstream are tested below the client only
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
 hook does not run these tests, so only CI stops a regression that they alone
 find. Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
@@ -2329,11 +2342,14 @@ for the headers against active content
 **Premise:** pip and uv ask for a file under the link in the page and for its
 metadata under that link with `.metadata`, check both against the digests of the
 page, and fail on a response that is cut off.
-**Guard:** watcher:
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) is to run both
-clients against the packaged application. For this entry that was done by hand,
-with content that was whole. A wrong digest and a response that is cut off were
-tried with both against a server made for it, not through nucleus.
+**Guard:** watcher: `PypiIT` for the links and for a response that is cut off,
+of a wheel and of its metadata file, with one version of each client
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+It cannot show that a client checks the digests, since nucleus cuts off a file
+with a wrong byte: that was tried by hand with pip 25.1.1 and uv 0.14.0, against
+a server made for it. Before a new major version of a client is supported, run
+it with that version, and by hand an install with a client that takes the HTML
+page, one from a source distribution, and `uv sync --locked`.
 
 ## ADR-35: OCI images, pulled by tag and digest
 
