@@ -24,7 +24,7 @@ final class Images {
     private Images() {
     }
 
-    /** Returns the image of a service, as tag and digest. */
+    /** Returns the image of a service, as tag and digest, or as tag alone if it is built on this machine. */
     static String of(final String service) {
         final var reference = all().get(service);
         if (reference == null || reference.isEmpty()) {
