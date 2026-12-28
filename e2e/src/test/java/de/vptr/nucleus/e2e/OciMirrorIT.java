@@ -109,12 +109,9 @@ class OciMirrorIT {
 
         stack.assertPulled(setUp, pull, image);
         assertTrue(asked(DOCKER_HUB, image), pull.output());
-        final var older = setUp.kind == Kind.DOCKER_OLDER;
-        if (!older) {
-            // The older store stops at /v2/, and asks the mirror for no image.
-            stack.assertAnswered("", image, 401);
-        }
-        assertEquals(older, stack.nucleus().logLines(refusal, older ? (int) before + 1 : 0) > before, pull.output());
+        // nucleus logs the refusal of a login before it answers.
+        stack.assertAnswered("", image, 401);
+        assertEquals(setUp.kind == Kind.DOCKER_OLDER, stack.nucleus().logLines(refusal, 0) > before, pull.output());
         final var log = stack.nucleus().log();
         assertFalse(log.contains(user) || log.contains(password) || log.contains(Nucleus.base64(user + ":" + password)),
                 "the login for Docker Hub was found");

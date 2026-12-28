@@ -28,8 +28,8 @@ import org.testcontainers.utility.MountableFile;
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
  * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
- * clients reach nucleus through {@link Registry}. For container images it has {@link #oci} and, on further hosts,
- * {@link #OCI_DENIED}, {@link #OCI_RESTRICTED}, {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
+ * clients reach nucleus through {@link Registry}. For container images it has {@link #oci} and {@link #OCI_DENIED} and,
+ * on further hosts, {@link #OCI_RESTRICTED}, {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
  */
 final class Nucleus {
 

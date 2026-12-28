@@ -834,15 +834,16 @@ restart nucleus after you changed what the login may read.
   `crane auth login -u any --password-stdin oci.example.org`, and stores it
   without asking nucleus. `ctr` with `-u any` asks for it. Do not write it on
   the command line, as in `-u any:TOKEN`: other users of the machine can read it
-  there. `ctr` sends the login to every host that its `hosts.toml` names. On a
-  host where any image repository needs a token, `/v2/` asks for a login and
-  accepts a token that opens one of those. Docker's older image store asks there
-  first and stops without a login, so it does not get the open images of that
-  host either. Installations from before Docker 29 can still have it:
-  `docker info` then names no `driver-type: io.containerd.snapshotter.v1` under
-  "Storage Driver". The new store, containerd, podman and crane read the open
-  images there without a login. If you have clients with the older store, give
-  the repositories that need a token a host of their own.
+  there. `ctr` sends the login to every host that asks for one, the registry
+  itself included, if it goes on to that. On a host where any image repository
+  needs a token, `/v2/` asks for a login and accepts a token that opens one of
+  those. Docker's older image store asks there first and stops without a login,
+  so it does not get the open images of that host either. Installations from
+  before Docker 29 can still have it: `docker info` then names no
+  `driver-type: io.containerd.snapshotter.v1` under "Storage Driver". The new
+  store, containerd, podman and crane read the open images there without a
+  login. If you have clients with the older store, give the repositories that
+  need a token a host of their own.
 - **A download that breaks off while nucleus fetches the layer** is continued by
   docker and containerd. podman and crane fail: crane does not ask again, and
   podman asks for the rest and refuses the whole layer that nucleus sends then.
@@ -864,9 +865,9 @@ restart nucleus after you changed what the login may read.
 
 After a refusal, a client that is set up with nucleus as a mirror goes on to the
 registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
-in it and podman 6.2.1 did so after a 403 and after a 401. By their source,
-other failures have the same effect, such as a 502 for a manifest that nucleus
-refuses, or nucleus being down. The [end-to-end
+in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
+also do so after a 502 for a manifest that nucleus refuses, and while nucleus is
+down. The [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run each set-up below, containerd with `ctr` alone.
 

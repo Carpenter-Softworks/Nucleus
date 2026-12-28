@@ -2589,15 +2589,15 @@ same. So `docs/operations.md` advises a host for each kind where docker's older
 store is in use.
 
 After a refusal with a 401 or a 403, a client that is set up with nucleus as a
-mirror goes on to the registry itself. By the clients' source, other failures
-have the same effect. docker does so with both stores, containerd with a `host`
-and podman with a `registry.mirror`. With nucleus in the place of the registry,
-as `server` for containerd and as `location` for podman, a denied image stayed
-out. `docs/operations.md` names these set-ups, and a firewall as the second
-line. docker has none for its `registry-mirrors`, and its new store sends a
-mirror no login, so a mirror of Docker Hub has to be `anonymous`. The older
-store sends it the login for Docker Hub, which nucleus refuses without logging
-it.
+mirror goes on to the registry itself. By the clients' source, a 5xx or no
+answer has the same effect. docker does so with both stores, containerd with a
+`host` and podman with a `registry.mirror`. With nucleus in the place of the
+registry, as `server` for containerd and as `location` for podman, a denied
+image stayed out. `docs/operations.md` names these set-ups, and a firewall as
+the second line. docker has none for its `registry-mirrors`, and its new store
+sends a mirror no login, so a mirror of Docker Hub has to be `anonymous`. The
+older store sends it the login for Docker Hub, which nucleus refuses without
+logging it.
 
 A layer that breaks off while nucleus fetches it is sent whole to a client that
 asks for the rest
@@ -2615,10 +2615,11 @@ a made-up one). `public.ecr.aws` and `registry.gitlab.com` do so for one without
 a login.
 **Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
 crane, with images of the OCI types: those of Docker's own types were not tried.
-skopeo was run by hand on 2026-12-28 and has no watcher, so the README does not
-name it. For the registries, the two commands under "Container images" in
-`docs/operations.md`, by hand before the defaults in `TokenHosts` change. They
-send no login, so nothing watches that part.
+They see the digest check with a layer alone. skopeo was run by hand on
+2026-12-28 and has no watcher, so the README does not name it. For the
+registries, the two commands under "Container images" in `docs/operations.md`,
+by hand before the defaults in `TokenHosts` change. They send no login, so
+nothing watches that part.
 
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 

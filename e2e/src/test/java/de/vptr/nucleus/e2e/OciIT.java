@@ -48,6 +48,8 @@ class OciIT {
                     + (byDigest ? "@" + image.indexDigest() : ":" + OciImage.TAG);
 
             stack.assertPulled(kind, stack.client(kind).pull(reference, Optional.empty()), image);
+            // crane keeps nothing between pulls, so nucleus answers this one, from its store.
+            stack.assertPulled(Kind.CRANE, stack.client(Kind.CRANE).pull(reference, Optional.empty()), image);
 
             assertEquals(1, stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), kind.name() + " " + reference);
         }
