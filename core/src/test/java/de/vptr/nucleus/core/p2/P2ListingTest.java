@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 
@@ -87,12 +88,12 @@ class P2ListingTest {
     @Test
     void runsNoMoreLookUpsAtOnceThanThereArePlaces() throws Exception {
         final var bytes = jar("artifacts.xml", listing("sha-256", "a")).getBytes(ISO_8859_1);
-        final var reading = new CountDownLatch(P2Repository.LOOKUPS);
+        final var reading = new CountDownLatch(ParsePlaces.COUNT);
         final var open = new CountDownLatch(1);
         final var lookUps = new ArrayList<FutureTask<Optional<ListedArtifact>>>();
         try (var server = serving(Map.of()); var repository = repository(server)) {
             try {
-                for (var i = 0; i < P2Repository.LOOKUPS; i++) {
+                for (var i = 0; i < ParsePlaces.COUNT; i++) {
                     final var lookUp =
                             new FutureTask<>(() -> repository.listed(ARTIFACT, new Held(bytes, reading, open)));
                     lookUps.add(lookUp);
@@ -122,7 +123,7 @@ class P2ListingTest {
     @Test
     void givesThePlaceBackIfTheLookUpFails() throws Exception {
         try (var server = serving(Map.of()); var repository = repository(server)) {
-            for (var i = 0; i <= P2Repository.LOOKUPS; i++) {
+            for (var i = 0; i <= ParsePlaces.COUNT; i++) {
                 assertThrows(RefusedDocumentException.class,
                         () -> repository.listed(ARTIFACT, InputStream.nullInputStream()));
             }

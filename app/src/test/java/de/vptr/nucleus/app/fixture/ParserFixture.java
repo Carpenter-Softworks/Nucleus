@@ -27,6 +27,7 @@ import jakarta.json.Json;
 
 import org.apache.hc.client5.http.entity.compress.ContentCodecRegistry;
 import org.apache.hc.client5.http.entity.compress.ContentCoding;
+import org.tukaani.xz.XZInputStream;
 import org.xml.sax.InputSource;
 
 import com.fasterxml.jackson.core.JsonFactory;
@@ -92,6 +93,10 @@ public final class ParserFixture {
 
     public static Object inflaterOutput(final OutputStream target) {
         return new InflaterOutputStream(target);
+    }
+
+    public static Object xzStream(final InputStream content) throws IOException {
+        return new XZInputStream(content);
     }
 
     public static Object unpackedEntity() {

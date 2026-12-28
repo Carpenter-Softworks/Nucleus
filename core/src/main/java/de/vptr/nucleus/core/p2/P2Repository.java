@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.concurrent.Semaphore;
 import java.util.zip.ZipException;
 
 import de.vptr.nucleus.core.config.Repository;
@@ -20,6 +19,7 @@ import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.PackedEntry;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.parse.RewrittenXml;
 import de.vptr.nucleus.core.parse.UnpackedEntry;
@@ -51,15 +51,6 @@ public final class P2Repository extends Adapter {
 
     /** The most an index may hold: a few lines. */
     private static final int MAX_INDEX = 64 * 1024;
-
-    /** How many look-ups in artifacts documents run at once. */
-    static final int LOOKUPS = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
-    /**
-     * A look-up parses a whole document, up to about 50 ms of CPU for a large one, on a request's virtual thread.
-     * Without a bound, some dozens of them at once keep every carrier thread busy, and no other request gets a turn. It
-     * is one for all repositories, since they share the processors.
-     */
-    private static final Semaphore PLACES = new Semaphore(LOOKUPS, true);
 
     private final Locations locations;
     private final LeftOutListener leftOut;
@@ -121,14 +112,13 @@ public final class P2Repository extends Adapter {
      */
     public Optional<ListedArtifact> listed(final P2File.Artifact artifact, final InputStream artifactsJar)
             throws IOException {
-        PLACES.acquireUninterruptibly();
-        // Buffered, since the ZIP reader asks for only 512 bytes at a time.
-        try (var document = unpacked("The stored artifacts document", new BufferedInputStream(artifactsJar),
-                artifact.listing().entry())) {
-            return Parsers.xml(document, reader -> ListedArtifact.find(reader, artifact));
-        } finally {
-            PLACES.release();
-        }
+        return ParsePlaces.run(() -> {
+            // Buffered, since the ZIP reader asks for only 512 bytes at a time.
+            try (var document = unpacked("The stored artifacts document", new BufferedInputStream(artifactsJar),
+                    artifact.listing().entry())) {
+                return Parsers.xml(document, reader -> ListedArtifact.find(reader, artifact));
+            }
+        });
     }
 
     private static Optional<String> laterMirror(final Mirrors.Mirror mirror) {
