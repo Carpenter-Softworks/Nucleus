@@ -2010,7 +2010,7 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm, pnpm, pip, uv and the p2 director.
+dependency-check, npm, pnpm, pip, uv, the p2 director and Tycho.
 
 Decision:
 
@@ -2029,7 +2029,7 @@ Decision:
   how it behaves: well, with a wrong byte, cut off, cut off once, or with a
   redirect.
 - The tests generate all content. Maven fetches it as a build extension, which
-  needs no plugin, so nothing of Maven Central has to be stored.
+  needs no plugin, so for it nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
   candidate.
 - dependency-check 13.1.0 updates its database from NVD feeds that the tests
@@ -2055,6 +2055,14 @@ Decision:
   repositories that the tests generate
   ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)),
   over the same TLS pipe, since p2 turns `http` into `https`.
+- Tycho 5.0.4 builds a plugin that requires a generated bundle. Its image is
+  built too, from the pinned image of Maven 3.9: a build of the smallest Tycho
+  project stores Tycho and all its plugins in a local repository, 135 JARs from
+  Maven Central. Each build starts with a copy of that repository. The plugins
+  are pinned by version, which
+  [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
+  accepts for the project's own build. Maven also checks each file against the
+  checksum on Central.
 
 Rejected:
 
@@ -2065,7 +2073,10 @@ Rejected:
   output has to be read.
 - **A recorded part of Maven Central.** It would run real plugins, but its bytes
   have to be fetched, checked and renewed, and each CI run would depend on
-  Central. A client that cannot do without, such as Tycho, reopens this.
+  Central. Tycho cannot do without real plugins, so for it alone each CI run
+  does; nothing of them is recorded.
+- **A list of the SHA-256 of Tycho's plugins.** Every update of Tycho would need
+  a new one.
 - **An image with the director in a registry of our own.** It would have a
   digest, but someone has to publish it and keep it current.
 - **The archive of the Eclipse platform for the director.** It is of the same
@@ -2085,8 +2096,8 @@ Rejected:
 
 Consequences: every client tested here treats a response that nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
-one of them stops. No real Maven plugin is run. Neither are the TLS proxy
-([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
+one of them stops. Besides Tycho's, no real Maven plugin is run. Nor are the TLS
+proxy ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
 `deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
 tested below the client only: a Maven build cannot prove that two requests
 overlapped or trigger an eviction reliably, and one that is killed is only a
@@ -2112,11 +2123,12 @@ hook does not run these tests, so only CI stops a regression that they alone
 find. Nothing proposes newer images of the clients, the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28. Each CI run builds
-the director's image anew, so it fails while `archive.eclipse.org` is down. The
-director asks once for a bundle that was cut off and does not try again. Its own
-checks would refuse the bundle too, so that test switches them off, and a direct
-install of the same wrong byte then succeeds. For each install the director also
-sends one `HEAD /` to the host, outside the repository's path.
+the images of the director and of Tycho anew, so it fails while
+`archive.eclipse.org` or Maven Central is down. The director asks once for a
+bundle that was cut off and does not try again. Its own checks would refuse the
+bundle too, so that test switches them off, and a direct install of the same
+wrong byte then succeeds. For each install the director also sends one `HEAD /`
+to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.
@@ -2706,26 +2718,26 @@ Consequences: an upstream that offers a document as XZ alone is not served. p2's
 own transport goes by `Last-Modified` alone. So it downloads the documents from
 nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
 keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
-`ETag`. It also asks the build's Maven repositories first for a bundle whose
-Maven coordinates the document names, so a deny rule for p2 does not cover that.
-A deny rule on a directory covers its documents, and so the artifacts that are
-not stored yet, but not stored ones. A feature, a binary and a source bundle
-each have an id of their own. A document and the upstream can disagree for a
-`ttl`: a file that the upstream replaced is refused until the document is
-fetched again, and one that left the document gets a 404 unless it is stored. A
-version republished with other bytes fails at the client's own check while
-nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
-artifact that is not stored costs one read of its directory's document. One
-client can take all places for these reads, which delays new p2 artifacts for
-the others, and each request that waits holds one of the 1024 places for readers
-until its client leaves. The look-up of a client that left ends at its first
-read. An installed Eclipse looks for updates at the original site, and the
-statistics host no longer hears of downloads. Clients of one repository can see
-the `publicUrl` of another. Metadata has no digest, so a mirror that lies in a
-document is believed, as with Maven's. An update of the JDK can bring another
-zlib, which packs the same document into other bytes. Only artifacts at the
-three default paths with a version of three numbers, with or without a
-qualifier, are served.
+`ETag`. It also asks Maven repositories first for a bundle whose Maven
+coordinates and repository the document names, so a deny rule for p2 does not
+cover that (`TychoIT` tests it). A deny rule on a directory covers its
+documents, and so the artifacts that are not stored yet, but not stored ones. A
+feature, a binary and a source bundle each have an id of their own. A document
+and the upstream can disagree for a `ttl`: a file that the upstream replaced is
+refused until the document is fetched again, and one that left the document gets
+a 404 unless it is stored. A version republished with other bytes fails at the
+client's own check while nucleus still holds the old bytes, and nucleus logs
+nothing. Each request for an artifact that is not stored costs one read of its
+directory's document. One client can take all places for these reads, which
+delays new p2 artifacts for the others, and each request that waits holds one of
+the 1024 places for readers until its client leaves. The look-up of a client
+that left ends at its first read. An installed Eclipse looks for updates at the
+original site, and the statistics host no longer hears of downloads. Clients of
+one repository can see the `publicUrl` of another. Metadata has no digest, so a
+mirror that lies in a document is believed, as with Maven's. An update of the
+JDK can bring another zlib, which packs the same document into other bytes. Only
+artifacts at the three default paths with a version of three numbers, with or
+without a qualifier, are served.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed

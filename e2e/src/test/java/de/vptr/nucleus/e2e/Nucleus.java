@@ -32,6 +32,10 @@ import org.testcontainers.utility.MountableFile;
  *
  * <p>
  * For p2 it has {@link #p2}, whose clients reach it through {@link Registry} too.
+ *
+ * <p>
+ * {@link #P2_DENIED} is a p2 repository that denies the bundle {@link #DENIED_BUNDLE}, and {@link #MAVEN_DENIED} a
+ * Maven repository that denies it under its Maven coordinates.
  */
 final class Nucleus {
 
@@ -42,6 +46,15 @@ final class Nucleus {
     static final String NPM_RESTRICTED = "npm-restricted";
 
     static final String PYPI_RESTRICTED = "pypi-restricted";
+
+    /** A p2 repository with a deny rule, over the upstream that answers well. */
+    static final String P2_DENIED = "p2-denied";
+
+    /** A Maven repository with a deny rule, over the upstream that answers well. */
+    static final String MAVEN_DENIED = "maven-denied";
+
+    /** The id of the bundle that {@link #P2_DENIED} and {@link #MAVEN_DENIED} deny. */
+    static final String DENIED_BUNDLE = P2Site.ID_PREFIX + "denied";
 
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
@@ -218,6 +231,10 @@ final class Nucleus {
             yaml.append(repository(p2(behaviour), "p2", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
+        yaml.append(repository(P2_DENIED, "p2", Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
+                .append("    deniedPaths: [plugins/%s]%n".formatted(DENIED_BUNDLE));
+        yaml.append(repository(MAVEN_DENIED, "maven", Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
+                .append("    deniedPaths: [%s]%n".formatted(P2Site.mavenDirectory(DENIED_BUNDLE)));
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
                 upstreamAddress));

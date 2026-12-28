@@ -334,10 +334,19 @@ A rule does not reach
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
-- Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
-  asks the build's own Maven repositories for it first. Deny it there too, or
-  run Maven with `-Dtycho.p2.transport.mavenmirror.enabled=false`. By Tycho's
-  source, a property of that name in the pom has no effect;
+- Tycho, for a bundle whose p2 repository names its Maven coordinates and the
+  Maven repository that it is from. Tycho looks for it in the repositories of
+  Maven's settings first, Maven Central among them, and does not ask nucleus's
+  p2 repository for it if one has the same file. So deny the bundle in nucleus's
+  Maven repositories too, by the path of its Maven coordinates, and leave builds
+  no other Maven repository. Maven's option
+  `-Dtycho.p2.transport.mavenmirror.enabled=false` is not enough. It turns off
+  only that first look, and has no effect as a property in the pom. Tycho can
+  still download the bundle as a Maven dependency, from the repositories of the
+  pom too;
+- Tycho, for a bundle that a bundle pool of the Eclipse Installer or of an
+  Eclipse workspace holds for the user who runs the build. Tycho can take the
+  same file from there;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.
@@ -1209,8 +1218,8 @@ upstream is down.
 p2 itself downloads the documents again whenever it loads a repository, since it
 compares only `Last-Modified`, which nucleus does not send. They come from the
 store. For each, p2 logs the warning "Server returned lastModified <= 0", which
-needs nothing done. The p2 director of Eclipse 4.42 was tried; Tycho was not,
-nor was a repository that needs a token.
+needs nothing done. The p2 director of Eclipse 4.42 and Tycho 5.0.4 are tested
+with nucleus; a repository that needs a token was not tried.
 
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for

@@ -2,7 +2,7 @@
 # started: `make e2e-images` pulls or builds these images, `make lint` checks the pins, and the tests
 # take their references from here through Images, except Ryuk's, which testcontainers.properties
 # repeats. An image below localhost/nucleus-e2e has no digest: `make e2e-images` builds it here, from
-# an image of this list and a pinned download.
+# an image of this list and a download pinned by its SHA-256 or its version.
 services:
   ryuk:
     image: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
@@ -29,4 +29,8 @@ services:
   p2-director:
     image: localhost/nucleus-e2e/p2-director:4.42
     build: p2-director
+    pull_policy: build
+  tycho:
+    image: localhost/nucleus-e2e/tycho:5.0.4
+    build: tycho
     pull_policy: build

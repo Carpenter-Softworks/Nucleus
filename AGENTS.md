@@ -286,8 +286,10 @@ compiles with `-Werror`, and `shellcheck` on the scripts is run by hand.
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties` and `e2e/compose.images.yaml`, and
 the JRE's in the latter and in `e2e/p2-director/Dockerfile`: change them
-together, which `ImagesTest` checks. A security release of JDK 25 moves
-`deploy/Dockerfile`, both files in `e2e` and `.github/download_jdk.sh`.
+together, which `ImagesTest` checks. The digest of Maven 3.9 is also in
+`e2e/tycho/Dockerfile`, which it checks too. A security release of JDK 25 moves
+`deploy/Dockerfile`, `e2e/compose.images.yaml`, `e2e/p2-director/Dockerfile` and
+`.github/download_jdk.sh`.
 
 ## End-to-end tests
 
@@ -303,11 +305,11 @@ changes nothing.
 
 Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
 Only `make e2e-images` pulls. It also builds the images whose service has a
-`build`, from an image of the list and a download pinned by its SHA-256. The
-first segment of a path tells the upstream how to behave: a new failure is a new
-`Behaviour`, except an upstream that answers nothing at all, which is
-`Upstream.whilePaused`. A test of a refused download shows that the client got a
-200 that was cut off, not a 502.
+`build`, from an image of the list and a download pinned by its SHA-256, or, for
+Tycho's plugins, by version (ADR-32). The first segment of a path tells the
+upstream how to behave: a new failure is a new `Behaviour`, except an upstream
+that answers nothing at all, which is `Upstream.whilePaused`. A test of a
+refused download shows that the client got a 200 that was cut off, not a 502.
 
 ## Gates
 

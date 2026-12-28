@@ -58,7 +58,12 @@ final class Library {
 
     /** Returns the files of the release, checksums included, by their paths in a repository. */
     Map<String, byte[]> files() {
-        return Stream.of(Map.entry(this.pomPath(), this.pom), Map.entry(this.jarPath(), this.jar))
+        return withChecksums(Map.of(this.pomPath(), this.pom, this.jarPath(), this.jar));
+    }
+
+    /** Returns these files of a repository and the SHA-1 file of each. */
+    static Map<String, byte[]> withChecksums(final Map<String, byte[]> files) {
+        return files.entrySet().stream()
                 .flatMap(file -> Stream.of(file,
                         Map.entry(file.getKey() + ".sha1",
                                 checksum("SHA-1", file.getValue()).getBytes(StandardCharsets.US_ASCII))))
