@@ -1319,6 +1319,11 @@ A failed update has one of these causes:
   got no list from the archive and has none that is within `maxStale`. Its log
   names the reason. Nothing is wrong with the signature, and apt keeps the lists
   it has.
+- **A timeout at the first update after the archive changed:** nucleus sends
+  nothing of a `Packages` until it has all of it, and apt waits 30 seconds. It
+  asks again several times, while nucleus goes on with the download. If that is
+  not enough, raise `Acquire::http::Timeout` and `Acquire::https::Timeout` in
+  the client's configuration, or run the update again.
 - **`Hash Sum mismatch` for a package:** apt got other bytes than its list
   names. If the path ends in `/unverified`, wait for the `ttl` or delete that
   entry. Otherwise the archive published the version again with other bytes: see

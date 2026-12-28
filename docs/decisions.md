@@ -2019,7 +2019,7 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm and pnpm.
+dependency-check, npm, pnpm and apt.
 
 Decision:
 
@@ -2034,8 +2034,9 @@ Decision:
 - `e2e/compose.images.yaml` lists every image by digest, where `make lint`
   checks it. `make e2e-images` pulls them. The tests never pull.
 - The upstream is one small server on the JDK. The first segment of a path says
-  how it behaves: well, with a wrong byte, cut off, cut off once, or with a
-  redirect.
+  how it behaves: well, with a wrong byte in every file or in one of several,
+  cut off, cut off once, with a redirect, or with a 503 from the second request
+  on.
 - The tests generate all content. Maven fetches it as a build extension, which
   needs no plugin, so nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
@@ -2050,6 +2051,11 @@ Decision:
   so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
   the bytes in both directions unread and ends both connections when one ends,
   so a response that nucleus cuts off reaches the client cut off.
+- apt 3.0.4 of Debian 13 updates from suites that the tests generate and
+  installs packages that they build with `dpkg-deb`
+  ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
+  A key made for the run signs the suites, with the JDK's own cryptography, so
+  no OpenPGP library is needed. apt itself checks the signature.
 
 Rejected:
 
@@ -2089,7 +2095,9 @@ damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. Token challenges of an upstream are tested below the
+from elsewhere is tested. apt is tested over plain HTTP, with suites and not
+with flat repositories, and nothing tests a list that is past its `Valid-Until`.
+Token challenges of an upstream are tested below the
 client only ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
 hook does not run these tests, so only CI stops a regression that they alone
 find. Nothing proposes newer images of the clients, the gap that
@@ -2917,7 +2925,7 @@ lie relative to the URL and nucleus cannot see where that ends.
 
 **Premise:** apt asks for the full `Packages` when an index patch or a
 compression is a 404, and checks each file itself.
-**Guard:** watcher: a run by hand with apt 3.0.4, made for this entry on
-2026-12-28 and repeated before a new major version of a client is supported,
-until [#26](https://github.com/Carpenter-Softworks/Nucleus/issues/26) runs it as
-a gate.
+**Guard:** watcher: `AptIT` for the first half, with index patches and with
+bzip2. The second half was seen by hand with apt 3.0.4 on 2026-12-28, since
+nucleus refuses a wrong file before apt can: repeat that before a new major
+version of apt is supported.
