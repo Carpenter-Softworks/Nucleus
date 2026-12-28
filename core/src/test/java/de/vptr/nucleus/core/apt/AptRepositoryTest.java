@@ -283,16 +283,4 @@ class AptRepositoryTest {
             }
         }
     }
-
-    /** One of them may be denied, which shows only once the content is whole. */
-    @Test
-    void declaresNoLengthForPackageWithSeveralDigests() throws Exception {
-        final var other = Digest.sha256Of(new byte[0]);
-        try (var server = serving(Map.of("/pool/a_1.0_all.deb", file(CONTENT)));
-                var repository = repository(server);
-                var response = repository.source(DEB, Set.of(DIGEST, other)).fetch()) {
-            assertEquals(OptionalLong.empty(), response.length());
-            assertEquals(Set.of(DIGEST, other), response.advertised());
-        }
-    }
 }

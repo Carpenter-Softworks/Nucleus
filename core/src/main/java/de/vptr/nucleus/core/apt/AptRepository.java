@@ -138,13 +138,11 @@ public final class AptRepository extends Adapter {
      * Where a fill gets the package from: the first mirror that answers.
      *
      * @param digests
-     *            those on record for it, empty if there is none. With several, no length is declared, since one of them
-     *            may be denied, which shows only once the content is whole
+     *            those on record for it, empty if there is none; several are alternatives
      */
     public ContentSource source(final AptFile.Deb deb, final Set<Digest> digests) {
         return () -> this.ask(mirror -> this.passedOn(mirror, deb.upstreamPath(),
-                answer -> new UpstreamResponse(answer.body(),
-                        digests.size() > 1 ? OptionalLong.empty() : answer.length(), answer.contentType(), digests,
+                answer -> new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), digests,
                         digests.isEmpty() ? laterMirror(mirror) : Optional.empty())));
     }
 

@@ -321,15 +321,17 @@ class AptEndpointTest extends RepositoryTests {
         this.assertRefused("HTTP/1.1 404 Not Found", "/apt/" + directory + byHash("Translation-en.bz2", translation));
     }
 
-    /** apt asks by name after a 404 by hash. */
-    @Test
-    void servesIndexByNameAfterTheMirrorLackedItByHash() throws IOException {
+    /** apt asks by name after a 404 by hash, and another client asks the other way round. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void servesIndexAfterTheMirrorLackedItsOtherPath(final boolean byHash) throws IOException {
         final var suite = this.publish(CONTENT);
-        this.upstream.refuse(suite.hashed(), 404);
+        final var missing = byHash ? suite.hashed() : suite.named();
+        this.upstream.refuse(missing, 404);
 
-        this.assertRefused("HTTP/1.1 404 Not Found", suite.hashed());
+        this.assertRefused("HTTP/1.1 404 Not Found", missing);
         final var client = this.connect();
-        client.request("GET", suite.named());
+        client.request("GET", byHash ? suite.named() : suite.hashed());
         assertContent(suite.index, client.response());
     }
 
