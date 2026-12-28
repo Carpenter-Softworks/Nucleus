@@ -136,7 +136,8 @@ one against the request.
 endpoints take the path from it. An encoded slash in a request path is refused,
 except the one directly after a scope (`@scope%2fname`), which `RequestPath`
 decodes for every repository. `RepositoryEndpoint` finds the repository by host
-and path, or hands the request to the UI; a new format is added there. Clients
+and path, or hands the request to the UI; a new format is added there, and its
+bean, a `Repositories`, answers what the path below a repository names. Clients
 ask for a repository under `Repository.requestPath`, for OCI `/v2` and then the
 path of `publicUrl`. `RepositoryEndpoint` answers `/v2/` itself and asks
 `AccessCheck.admits`, which asks for a login if any OCI repository on the host
@@ -188,14 +189,15 @@ else of a URL, and is cut.
 ## Upstream fetches
 
 Every request to an upstream goes through `UpstreamClient` in `core`'s
-`upstream` package, never another HTTP client or a socket (ADR-21). No test
-checks this yet. An adapter asks through `Mirrors`, which goes on to the next
-mirror only after an `UpstreamUnavailableException`, and whose identity, made
-from the first mirror alone, is the upstream in every cache key (ADR-25).
-Exception messages name hosts, never a path, a query, a header or the HTTP
-library's own text. An adapter whose registry asks for a Bearer token uses
-`Mirror.getForScope` and names the least scope itself, never the challenge's. A
-token service's status never becomes a `FillException`.
+`upstream` package, never another HTTP client or a socket (ADR-21).
+`UpstreamFenceTest` catches the usual ways around it, not every one. An adapter
+asks through `Mirrors`, which goes on to the next mirror only after an
+`UpstreamUnavailableException`, and whose identity, made from the first mirror
+alone, is the upstream in every cache key (ADR-25). Exception messages name
+hosts, never a path, a query, a header or the HTTP library's own text. An
+adapter whose registry asks for a Bearer token uses `Mirror.getForScope` and
+names the least scope itself, never the challenge's. A token service's status
+never becomes a `FillException`.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a

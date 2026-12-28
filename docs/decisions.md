@@ -831,6 +831,8 @@ five, with each hop checked. Credentials go to the origin of `url` and to
 `tokenHost` only, and stay dropped once a redirect left it. There is no global
 switch. Permitted addresses and CA certificates hold for all hosts of their
 upstream, since a private registry can hand downloads to private storage.
+`UpstreamFenceTest` fails when production code outside `core`'s `upstream`
+package connects in one of the usual ways.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute

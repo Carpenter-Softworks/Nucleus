@@ -21,21 +21,15 @@ import de.vptr.nucleus.core.oci.OciRepository;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
 
-/**
- * The configured repositories of the OCI format, see {@link Repositories}. It also answers the requests for their
- * files, since a registry's answers have header fields and error documents of their own.
- */
+/** The configured repositories of the OCI format, see {@link Repositories}. */
 @Singleton
 @Startup
 public final class OciRepositories extends Repositories<OciRepository> {
 
-    private final FillResponder responder;
-
     OciRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
         super(config, Format.OCI, repository -> new OciRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()));
-        this.responder = responder;
+                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
     }
 
     /**
