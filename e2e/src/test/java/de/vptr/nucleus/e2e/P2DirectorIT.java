@@ -58,7 +58,7 @@ class P2DirectorIT {
 
         assertEquals(Set.of(site.unit()), units(direct), direct.output());
         assertEquals(units(direct), units(through), through.output());
-        assertServed(site.directory() + "/content" + (packed ? ".jar" : ".xml"), through);
+        assertServed(site.directory() + "/content.jar", through);
         assertStayedBelow(REPOSITORY, before, 0);
         // nucleus passes the index on and serves no XZ, so p2 has to go on to the JAR.
         assertEquals(packed, requests().stream().skip(before).anyMatch(request -> request.endsWith("/content.xml.xz")),
@@ -96,6 +96,7 @@ class P2DirectorIT {
         assertEquals(outside, askedOutside(), through.output());
         // The director could also ask the upstream itself, which nucleus's log would not show.
         assertServed(covered.directory() + "/content.jar", through);
+        assertServed(covered.directory() + "/artifacts.jar", through);
         assertStayedBelow(REPOSITORY, before, 0);
 
         // Without nucleus the director asks the other host, so the record would show it.
@@ -134,7 +135,7 @@ class P2DirectorIT {
         assertInstalled(director.install(url, site.id()), site);
         final var before = requests().size();
 
-        // A paused upstream answers nothing, so the install fails if nucleus lacks a file.
+        // A paused upstream answers nothing, so the install fails if nucleus lacks a document or the bundle.
         final var second = upstream.whilePaused(() -> director.install(url, site.id()));
 
         assertInstalled(second, site);

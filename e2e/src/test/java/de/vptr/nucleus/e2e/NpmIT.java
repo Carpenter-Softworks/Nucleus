@@ -145,7 +145,7 @@ class NpmIT {
         assertEquals(1, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains(NPM.equals(client) ? "npm error code E401" : "ERR_PNPM_FETCH_401"),
                 refused.output());
-        nucleus.assertHidesToken(client, Nucleus.NPM_RESTRICTED + "/" + made.tarballPath());
+        nucleus.assertHidesToken(client, Nucleus.NPM_RESTRICTED, made.tarballPath());
     }
 
     private static NpmClient client(final String service) {

@@ -176,12 +176,11 @@ final class Nucleus {
     }
 
     /**
-     * Asserts that the log holds the token in no form, nor the user name. The download is the request that carried the
-     * token, as repository and file: without its line, the log was read too early. The label names the client in a
-     * failure.
+     * Asserts that the log holds the token in no form, nor the user name. The file of the repository is what was asked
+     * for with the token: without its line, the log was read too early. The label names the client in a failure.
      */
-    void assertHidesToken(final String label, final String download) throws InterruptedException {
-        final var line = "\"GET /" + download + " HTTP/1.1\" 200 ";
+    void assertHidesToken(final String label, final String repository, final String file) throws InterruptedException {
+        final var line = request(repository, file, 200);
         final var log = this.logWith(line);
         assertTrue(log.contains(line), label + ": " + line);
         this.assertWithoutToken(label, log);
