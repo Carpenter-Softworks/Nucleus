@@ -2062,8 +2062,8 @@ Rejected:
   host.
 - **An internal network without the isolated mode.** Its containers reach what
   listens on the host.
-- **Quarkus's own TLS listener for npm and pnpm.** It needs no code, but the
-  tests would then run a listener that the baseline deployment does not use
+- **Quarkus's own TLS listener.** It needs no code, but the tests would then run
+  a listener that the baseline deployment does not use
   ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
 - **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
   these tests would also depend on what Caddy does with a response.
@@ -2345,11 +2345,13 @@ page, and fail on a response that is cut off.
 **Guard:** watcher: `PypiIT` for the links and for a response that is cut off,
 of a wheel and of its metadata file, with one version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
-It cannot show that a client checks the digests, since nucleus cuts off a file
-with a wrong byte: that was tried by hand with pip 25.1.1 and uv 0.14.0, against
-a server made for it. Before a new major version of a client is supported, run
-it with that version, and by hand an install with a client that takes the HTML
-page, one from a source distribution, and `uv sync --locked`.
+It cannot show that a client checks the digests, since nucleus lets no whole
+file with a wrong byte through: that was tried by hand with pip 25.1.1 and
+26.2.2 and uv 0.14.0, against a server made for it. Before a new major version
+of pip or a new minor version of uv is supported, run it with that version, and
+by hand an install of a wheel and of a metadata file with a wrong byte from such
+a server, one with a client that takes the HTML page, one from a source
+distribution, and `uv sync --locked`.
 
 ## ADR-35: OCI images, pulled by tag and digest
 
