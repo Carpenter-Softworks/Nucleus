@@ -23,7 +23,7 @@ final class DirectorClient {
 
     private static final String UPSTREAM_CERTIFICATE = "/etc/upstream.pem";
 
-    private static final String TRUST_STORE = "/etc/trust.p12";
+    static final String TRUST_STORE = "/etc/trust.p12";
 
     /** Where a run installs to, below its directory. */
     private static final String DESTINATION = "destination";
@@ -39,8 +39,8 @@ final class DirectorClient {
                 .withCopyToContainer(Transferable.of(upstream.certificate()), UPSTREAM_CERTIFICATE)
                 .withCommand("sleep", "infinity");
         Containers.start(this.container);
-        this.trust("registry", REGISTRY_CERTIFICATE);
-        this.trust("upstream", UPSTREAM_CERTIFICATE);
+        trust(this.container, this.password, "registry", REGISTRY_CERTIFICATE);
+        trust(this.container, this.password, "upstream", UPSTREAM_CERTIFICATE);
     }
 
     /** Returns where an installation has a bundle, below the directory of its run. */
@@ -92,9 +92,11 @@ final class DirectorClient {
                 ExecConfig.builder().command(command.toArray(String[]::new)).envVars(environment).build(), directory);
     }
 
-    private void trust(final String alias, final String certificate) throws IOException, InterruptedException {
-        final var result = this.container.execInContainer("keytool", "-importcert", "-noprompt", "-alias", alias,
-                "-file", certificate, "-keystore", TRUST_STORE, "-storetype", "PKCS12", "-storepass", this.password);
+    /** Adds the certificate in a file of the container to its {@link #TRUST_STORE}, which this makes if need be. */
+    static void trust(final GenericContainer<?> container, final String password, final String alias,
+            final String certificate) throws IOException, InterruptedException {
+        final var result = container.execInContainer("keytool", "-importcert", "-noprompt", "-alias", alias, "-file",
+                certificate, "-keystore", TRUST_STORE, "-storetype", "PKCS12", "-storepass", password);
         if (result.getExitCode() != 0) {
             throw new IllegalStateException("keytool failed: " + result.getStdout() + result.getStderr());
         }

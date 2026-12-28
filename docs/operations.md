@@ -334,10 +334,15 @@ A rule does not reach
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
   clients no other way out prevents that;
-- Tycho, for a bundle whose p2 repository names its Maven coordinates. Tycho
-  asks the build's own Maven repositories for it first. Deny it there too, or
-  run Maven with `-Dtycho.p2.transport.mavenmirror.enabled=false`. By Tycho's
-  source, a property of that name in the pom has no effect;
+- Tycho, for a bundle whose p2 repository names its Maven coordinates and the
+  Maven repository that it is from. Tycho then asks the Maven repositories of
+  the build first, Maven Central among them, and takes the bundle if one has
+  that version with the same checksum. nucleus's p2 repository is not asked for
+  it. Deny it in the Maven repository too, or run Maven with
+  `-Dtycho.p2.transport.mavenmirror.enabled=false`: a bundle that is denied then
+  fails the build. A bundle that p2 delivers is still downloaded from Maven as
+  well. By Tycho's source, it asks the repositories of Maven's settings, not
+  those of the pom, and a property of that name in the pom has no effect;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.
@@ -1209,8 +1214,8 @@ upstream is down.
 p2 itself downloads the documents again whenever it loads a repository, since it
 compares only `Last-Modified`, which nucleus does not send. They come from the
 store. For each, p2 logs the warning "Server returned lastModified <= 0", which
-needs nothing done. The p2 director of Eclipse 4.42 was tried; Tycho was not,
-nor was a repository that needs a token.
+needs nothing done. The p2 director of Eclipse 4.42 and Tycho 5.0.4 are tested
+with nucleus; a repository that needs a token was not tried.
 
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for

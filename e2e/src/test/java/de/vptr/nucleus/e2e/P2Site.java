@@ -16,7 +16,8 @@ import java.util.zip.ZipOutputStream;
 /**
  * A p2 repository that no other test has, in a directory of its own, since the tests share an upstream and count its
  * requests by path. It holds one bundle with random content above the 64 KiB up to which nucleus verifies before it
- * answers, and the {@code content} and {@code artifacts} documents, each as a JAR or each as plain XML.
+ * answers, and the {@code content} and {@code artifacts} documents, each as a JAR or each as plain XML. The documents
+ * can name Maven coordinates of the bundle, under which {@link #mavenFiles} has it.
  */
 final class P2Site {
 
@@ -38,12 +39,19 @@ final class P2Site {
             """;
 
     private final String directory = newDirectory();
-    private final String id = ID_PREFIX + "b" + UUID.randomUUID().toString().replace("-", "");
+    private final String id;
     private final byte[] bundle;
     private final boolean packed;
+    private final boolean named;
 
     private P2Site(final boolean packed, final boolean readable) {
+        this(newId(), packed, readable, false);
+    }
+
+    private P2Site(final String id, final boolean packed, final boolean readable, final boolean named) {
+        this.id = id;
         this.packed = packed;
+        this.named = named;
         this.bundle = readable ? this.bundle() : random();
     }
 
@@ -65,6 +73,14 @@ final class P2Site {
         return new P2Site(true, false);
     }
 
+    /**
+     * A repository whose documents are JARs, whose bundle has this id and whose documents name Maven coordinates of it.
+     * The group is the directory, so that no other site has the same coordinates.
+     */
+    static P2Site withCoordinates(final String id) {
+        return new P2Site(id, true, true, true);
+    }
+
     /** Returns a name for a directory that no other has. */
     static String newDirectory() {
         return "r" + UUID.randomUUID().toString().replace("-", "");
@@ -83,12 +99,26 @@ final class P2Site {
         return files;
     }
 
+    private static String newId() {
+        return ID_PREFIX + "b" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** Puts the files of the repository into the upstream. */
+    P2Site published(final Upstream upstream) {
+        this.files().forEach(upstream::publish);
+        return this;
+    }
+
     String directory() {
         return this.directory;
     }
 
     String id() {
         return this.id;
+    }
+
+    String version() {
+        return VERSION;
     }
 
     /** Returns the line with which the director lists the bundle. */
@@ -128,6 +158,53 @@ final class P2Site {
         return files;
     }
 
+    /** Returns the path of the bundle below the root of the Maven repository that {@link #mavenFiles} returns. */
+    String mavenPath() {
+        return this.mavenFile(".jar");
+    }
+
+    /**
+     * Returns the files of a Maven repository that has the bundle under the coordinates that the documents name, by
+     * their paths in it: the bundle, a POM and the metadata that lists the version, with their checksums.
+     */
+    Map<String, byte[]> mavenFiles() {
+        final var pom = """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>%s</groupId>
+                  <artifactId>%s</artifactId>
+                  <version>%s</version>
+                </project>
+                """.formatted(this.directory, this.id, VERSION);
+        final var metadata = """
+                <metadata>
+                  <groupId>%1$s</groupId>
+                  <artifactId>%2$s</artifactId>
+                  <versioning>
+                    <release>%3$s</release>
+                    <versions><version>%3$s</version></versions>
+                  </versioning>
+                </metadata>
+                """.formatted(this.directory, this.id, VERSION);
+        return Library.withChecksums(Map.of(this.mavenPath(), this.bundle, this.mavenFile(".pom"),
+                pom.getBytes(StandardCharsets.UTF_8), this.directory + "/" + this.id + "/maven-metadata.xml",
+                metadata.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private String mavenFile(final String extension) {
+        return this.directory + "/" + this.id + "/" + VERSION + "/" + this.id + "-" + VERSION + extension;
+    }
+
+    /** The properties by which Tycho finds the bundle in a Maven repository, or nothing. */
+    private String coordinates() {
+        return this.named ? """
+                <property name='maven-groupId' value='%s'/>
+                <property name='maven-artifactId' value='%s'/>
+                <property name='maven-version' value='%s'/>
+                <property name='maven-repository' value='central'/>
+                """.formatted(this.directory, this.id, VERSION) : "";
+    }
+
     private void put(final Map<String, byte[]> files, final String name, final String document) {
         final var path = this.directory + "/" + name;
         if (this.packed) {
@@ -146,6 +223,7 @@ final class P2Site {
                   <units size='1'>
                     <unit id='%2$s' version='%3$s'>
                       <update id='%2$s' range='[0.0.0,%3$s)' severity='0'/>
+                      %5$s
                       <provides size='3'>
                         <provided namespace='org.eclipse.equinox.p2.iu' name='%2$s' version='%3$s'/>
                         <provided namespace='osgi.bundle' name='%2$s' version='%3$s'/>
@@ -161,7 +239,8 @@ final class P2Site {
                     </unit>
                   </units>
                 </repository>
-                """.formatted(this.directory, this.id, VERSION, TYPES);
+                """.formatted(this.directory, this.id, VERSION, TYPES,
+                this.named ? "<properties size='4'>" + this.coordinates() + "</properties>" : "");
     }
 
     private String artifacts() {
@@ -174,7 +253,8 @@ final class P2Site {
                   </mappings>
                   <artifacts size='1'>
                     <artifact classifier='osgi.bundle' id='%2$s' version='%3$s'>
-                      <properties size='3'>
+                      <properties size='%6$d'>
+                        %7$s
                         <property name='artifact.size' value='%4$d'/>
                         <property name='download.size' value='%4$d'/>
                         <property name='download.checksum.sha-256' value='%5$s'/>
@@ -182,7 +262,8 @@ final class P2Site {
                     </artifact>
                   </artifacts>
                 </repository>
-                """.formatted(this.directory, this.id, VERSION, this.bundle.length, this.sha256());
+                """.formatted(this.directory, this.id, VERSION, this.bundle.length, this.sha256(), this.named ? 7 : 3,
+                this.coordinates());
     }
 
     private static String compositeDocument(final String kind, final String type, final List<String> children) {

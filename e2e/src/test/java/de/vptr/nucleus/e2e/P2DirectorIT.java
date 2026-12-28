@@ -50,7 +50,7 @@ class P2DirectorIT {
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     void listsWhatTheUpstreamHas(final boolean packed) throws IOException, InterruptedException {
-        final var site = published(packed ? P2Site.packed() : P2Site.plain());
+        final var site = (packed ? P2Site.packed() : P2Site.plain()).published(upstream);
         final var direct = director.list(direct(Behaviour.PLAIN, site.directory()));
         final var before = requests().size();
 
@@ -66,7 +66,7 @@ class P2DirectorIT {
 
     @Test
     void installsTheUpstreamsBytes() throws IOException, InterruptedException {
-        final var site = published(P2Site.packed());
+        final var site = P2Site.packed().published(upstream);
         final var direct = director.install(direct(Behaviour.PLAIN, site.directory()), site.id());
         final var before = requests().size();
 
@@ -80,8 +80,8 @@ class P2DirectorIT {
     /** A child that no configured repository covers is not asked for, by nucleus or by the director. */
     @Test
     void keepsCompositeChildrenInside() throws IOException, InterruptedException {
-        final var covered = published(P2Site.packed());
-        final var uncovered = published(P2Site.packed());
+        final var covered = P2Site.packed().published(upstream);
+        final var uncovered = P2Site.packed().published(upstream);
         final var composite = P2Site.newDirectory();
         P2Site.composite(composite, List.of(direct(Behaviour.PLAIN, covered.directory()), "https://outside:"
                 + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/" + uncovered.directory() + "/"))
@@ -109,7 +109,7 @@ class P2DirectorIT {
     /** Without p2's own checks, only a transfer that p2 takes for failed keeps the bundle out. */
     @Test
     void installsWrongByteWithoutNucleus() throws IOException, InterruptedException {
-        final var site = published(P2Site.unreadable());
+        final var site = P2Site.unreadable().published(upstream);
 
         final var install = director.installUnchecked(direct(Behaviour.CORRUPT, site.directory()), site.id());
 
@@ -126,7 +126,7 @@ class P2DirectorIT {
 
     @Test
     void installsFromTheStoreWhileTheUpstreamIsSilent() throws IOException, InterruptedException {
-        final var site = published(P2Site.packed());
+        final var site = P2Site.packed().published(upstream);
         final var url = through(REPOSITORY, site.directory());
         assertInstalled(director.install(url, site.id()), site);
         final var asked = upstream.requests();
@@ -138,11 +138,6 @@ class P2DirectorIT {
         assertInstalled(second, site);
         assertEquals(asked, upstream.requests(), second.output());
         assertStayedBelow(REPOSITORY, before, 1);
-    }
-
-    private static P2Site published(final P2Site site) {
-        site.files().forEach(upstream::publish);
-        return site;
     }
 
     private static String direct(final Behaviour behaviour, final String directory) {
@@ -197,7 +192,7 @@ class P2DirectorIT {
      */
     private static void assertCutOff(final Behaviour behaviour, final String event)
             throws IOException, InterruptedException {
-        final var site = published(P2Site.unreadable());
+        final var site = P2Site.unreadable().published(upstream);
         final var repository = Nucleus.p2(behaviour);
         final var before = requests().size();
 
