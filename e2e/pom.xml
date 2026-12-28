@@ -39,23 +39,6 @@
 
   <build>
     <plugins>
-      <!-- The XZ library of the apt tests is under 0BSD, which asks for less than any license that devkit
-           allows, so its list lacks it. core has the same. Both go once devkit's list has it
-           (devkit #546). -->
-      <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>license-maven-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>add-third-party</id>
-            <configuration>
-              <includedLicenses combine.children="append">
-                <includedLicense>0BSD</includedLicense>
-              </includedLicenses>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>

@@ -2097,9 +2097,10 @@ damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. apt is tested over plain HTTP, with suites and not
-with flat repositories, and nothing tests a list that is past its `Valid-Until`.
-Token challenges of an upstream are tested below the
+from elsewhere is tested. apt is tested over plain HTTP and with suites. Not
+tested with it are flat repositories, a package that no index named, a redirect
+to another host, a download that is cut short every time, and a list that is
+past its `Valid-Until`. Token challenges of an upstream are tested below the
 client only ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
 hook does not run these tests, so only CI stops a regression that they alone
 find. Nothing proposes newer images of the clients, the gap that
@@ -2953,6 +2954,7 @@ URL and nucleus cannot see where that ends.
 **Premise:** apt asks for the full `Packages` when an index patch or a
 compression is a 404, and checks each file itself.
 **Guard:** watcher: `AptIT` for the first half, with index patches and with
-bzip2. The second half was seen by hand with apt 3.0.4 on 2026-12-28, since
-nucleus refuses a wrong file before apt can: repeat that before a new major
-version of apt is supported.
+bzip2, and for the signature of an `InRelease`, which apt checks. That apt
+refuses a package with other bytes than its list names was seen by hand with apt
+3.0.4 on 2026-12-28: repeat that before a new major version of apt is supported.
+It matters for a package under `/unverified`, which nucleus serves unchecked.
