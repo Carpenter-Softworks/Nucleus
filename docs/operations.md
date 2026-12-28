@@ -344,8 +344,9 @@ A rule does not reach
   only that first look, and has no effect as a property in the pom. Tycho can
   still download the bundle as a Maven dependency, from the repositories of the
   pom too;
-- Tycho, for a bundle that the bundle pool of an Eclipse installation on the
-  same machine has. Tycho takes it from there and does not ask nucleus for it;
+- Tycho, for a bundle that a bundle pool of the Eclipse Installer or of an
+  Eclipse workspace holds for the user who runs the build. Tycho can take the
+  same file from there;
 - metadata, which can still list a denied version. A client that picks it fails
   until its user pins another one. A PyPI page lists a denied file too, and pip
   does not fall back to another version.

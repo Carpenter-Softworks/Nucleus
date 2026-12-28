@@ -24,7 +24,9 @@ class TychoIT {
     /** Tycho leaves a file without a byte where the download of a bundle failed. */
     private static final Optional<String> NOTHING = Optional.of(Library.checksum("SHA-256", new byte[0]));
 
-    /** Without it, Tycho takes a bundle from a Maven repository where the documents name its coordinates. */
+    /**
+     * Without it, Tycho takes a bundle from a Maven repository where the documents name its coordinates and repository.
+     */
     private static final String FROM_P2 = "-Dtycho.p2.transport.mavenmirror.enabled=false";
 
     private static Upstream upstream;
@@ -84,9 +86,11 @@ class TychoIT {
         assertEquals(1, nucleus.logLines(fromMaven, 1), build.output());
         assertEquals(0, nucleus.logLines(fromP2, 0), build.output());
 
-        assertRefused(tycho.build(MAVEN, Nucleus.P2_DENIED, site, FROM_P2), site, 1);
+        final var flagged = tycho.build(MAVEN, Nucleus.P2_DENIED, site, FROM_P2);
+
+        assertRefused(flagged, site, 1);
         // The build with the flag did not ask Maven: the line is the first build's.
-        assertEquals(1, nucleus.logLines(fromMaven, 1));
+        assertEquals(1, nucleus.logLines(fromMaven, 1), flagged.output());
 
         final var refused = tycho.build(Nucleus.MAVEN_DENIED, Nucleus.P2_DENIED, site);
 
