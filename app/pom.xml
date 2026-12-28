@@ -126,9 +126,7 @@
               org.checkstyle.google.suppressionfilter.config=${maven.multiModuleProjectDirectory}/checkstyle-suppressions.xml</propertyExpansion>
           </configuration>
         </plugin>
-        <!-- The XZ library of core is under 0BSD, which asks for less than any license that devkit
-             allows, so its list lacks it. app inherits nothing from core, so it says so itself, as core does, until
-             devkit's list has it (devkit #546). -->
+        <!-- The root's entry for the license of the XZ library, which app gets through core. -->
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>license-maven-plugin</artifactId>

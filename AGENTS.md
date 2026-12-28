@@ -87,13 +87,12 @@ accepts. The package, and where the format allows it the version, are leading
 segments of the path, so that one entry in `deniedPaths` covers them, and
 `docs/operations.md` shows what the paths of its format look like. It passes on
 the SHA-256 that the format names for exactly these bytes, so that denied
-content is refused before it is downloaded, and from one source only: `Digester`
-takes several values of one algorithm as alternatives, which only apt's recorded
-digests may be. Metadata may still list a
-denied version. Checksum files of content that can change are never cached:
-`FillResponder.sendChecksum` computes them from the stored content (ADR-29).
-Maven's metadata passes on no SHA-256, and none of it is sent before it is
-stored.
+content is refused before it is downloaded, and from one source only, apt's
+indexes excepted: `Digester` takes several values of one algorithm as
+alternatives. Metadata may still list a denied version. Checksum files of
+content that can change are never cached: `FillResponder.sendChecksum` computes
+them from the stored content (ADR-29). Maven's metadata passes on no SHA-256,
+and none of it is sent before it is stored.
 
 PyPI's page names no `.metadata` without a digest that nucleus knows, and no
 file whose name is outside the grammar. A file without such a digest stays on
@@ -121,11 +120,13 @@ An apt index is cached by its hash, also when it is asked for by name: the name
 is looked up in the stored `InRelease`. A `.deb` is cached under its package and
 version, with its whole path after a segment `-`. Its SHA-256 comes from the
 `Packages` indexes that passed through nucleus (`ListedDigests`), where several
-values are alternatives. One that no index named is cached under the same path
-and `/unverified`, as content that can change, and claims no first use (ADR-38).
-Index patches, and a `Packages` in a compression that nucleus does not read, are
-a 404: a client that used them would never ask for the index that nucleus learns
-from.
+values are alternatives. If no index names one, the digest of its first use
+counts. A package with neither is cached under the same path and `/unverified`,
+as content that can change, and claims no first use (ADR-38). A 404 of an index
+is not remembered, since its name and its hash are two paths upstream and one
+entry here. Index patches, and a `Packages` in a compression that nucleus does
+not read, are a 404: a client that used them would never ask for the index that
+nucleus learns from.
 
 ## Configuration
 
@@ -213,11 +214,12 @@ never becomes a `FillException`.
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
 unwrapped, since their type is what permits a stale copy (ADR-23). It reports a
 404 or 410 of the first mirror with `FillException.notFound` and one of a later
-mirror with `notFoundAtFallback`; `UpstreamResponse.notFound` chooses. Its
-message for any other status names the status. `UpstreamResponse.requireContent`
-reports the statuses this way for every adapter. It names a later mirror that
-sent content which can change in `UpstreamResponse.laterMirror`, for the log. A
-body that it reads whole inside `fetch`, as Maven's metadata, it allows at most
+mirror with `notFoundAtFallback`; `UpstreamResponse.notFound` chooses. An apt
+index is always the latter, so that nothing is remembered. The message for any
+other status names the status. `UpstreamResponse.requireContent` reports the
+statuses this way for every adapter. It names a later mirror that sent content
+which can change in `UpstreamResponse.laterMirror`, for the log. A body that it
+reads whole inside `fetch`, as Maven's metadata, it allows at most
 `UpstreamClient.SMALL_BODY` bytes: the fill cannot give such a read up, and a
 body of that size gets a minute. Only the document that names a file, npm's and
 PyPI's, may be as large as the repository's largest file; it is read as a
@@ -271,7 +273,8 @@ element's name at any depth, since p2's parser loses its place inside a
 A document of any size that is parsed on a request's thread, with the
 `FillResponder.read` that takes a reading, keeps a processor busy: read it in
 one of the `ParsePlaces`, which all formats share, as `P2Repository.listed`
-does. apt's `Packages` are read so, with `PackagesReader`.
+does. apt's `Packages` are read so, with `PackagesReader`. An `InRelease`, of at
+most 1 MiB, needs no place.
 
 ## Deployment
 
@@ -361,11 +364,12 @@ tests alone do not count.
   `app/src/test/resources/testcontainers.properties` is the one Testcontainers
   asks for (`ImagesTest` holds `e2e` to the same image), and that
   `testcontainers.version` in `e2e/pom.xml` is the version the Quarkus BOM
-  manages. Once devkit's license list has `0BSD` (devkit #546), the bump drops
-  the poms' own entries for it. Renovate (`renovate.json`) proposes each bump as
-  one pull request moving `devkit.toml` and both parent versions; copying the
-  new `devkitw`, the upgrade steps in `.devkit/README.md`, these checks and
-  those of the deployment (see "Deployment") stay by hand on that pull request.
+  manages. It checks that the BOM still does not manage `xz`, and once devkit's
+  license list has `0BSD`, it drops the poms' own entries for it. Renovate
+  (`renovate.json`) proposes each bump as one pull request moving `devkit.toml`
+  and both parent versions; copying the new `devkitw`, the upgrade steps in
+  `.devkit/README.md`, these checks and those of the deployment (see
+  "Deployment") stay by hand on that pull request.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

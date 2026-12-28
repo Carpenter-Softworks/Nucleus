@@ -120,13 +120,16 @@ you change the configuration.
   directory, and a file that was replaced a short while ago fails until that
   document is fetched again: see [Eclipse p2](#eclipse-p2). For an apt
   repository it is in the `Packages` of the suite, or in `InRelease` for an
-  index. That of a container image is in the path. If one of them does not match
-  there either, the published checksum is wrong, and no setting admits the file.
-  Otherwise the copy of a mirror is damaged or replaced: tell its operator. The
-  line names the first mirror, also where one of the others sent the file; only
-  for an NVD feed does the reason start with the mirror that sent it. For a
-  `maven-metadata.xml` it can also mean that the upstream was just replacing the
-  file and its checksum: a later request then works.
+  index. If the `Packages` there names the digest that arrived, the package was
+  published again: the new list has to pass nucleus first, so run
+  `apt-get update` once the `ttl` is over. That of a container image is in the
+  path. If one of them does not match there either, the published checksum is
+  wrong, and no setting admits the file. Otherwise the copy of a mirror is
+  damaged or replaced: tell its operator. The line names the first mirror, also
+  where one of the others sent the file; only for an NVD feed does the reason
+  start with the mirror that sent it. For a `maven-metadata.xml` it can also
+  mean that the upstream was just replacing the file and its checksum: a later
+  request then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -159,18 +162,18 @@ you change the configuration.
   mirror for `<project>/` with `Accept: application/vnd.pypi.simple.v1+json`.
   For p2 it is one of the documents of a repository, or a JAR that does not hold
   it. That line names the first mirror too. For apt it is a `Packages` that
-  cannot be unpacked or exceeds a limit; apt then tries it in another
-  compression. For a container image it is a
-  manifest, refused for the same reasons as npm's documents, and the line names
-  the mirror's host. It can also be the answer of the registry's token service,
-  whose host the line then names. Not every refusal is such an event. For npm,
-  PyPI and a container image the line starts with "No content" if the answer is
-  empty, starts with another JSON value than an object, such as an array, or has
-  a second value after the object. For PyPI it also does if the answer is not
-  sent as that type, as a web page is not, or if its `files` is no list of
-  objects. For p2 it does if a JAR is only damaged, and it then names the mirror
-  that sent it. For the metadata of Maven, npm, PyPI and p2 and for the tag of
-  an image, clients get a stored copy
+  cannot be unpacked or exceeds a limit, and it stays refused until the archive
+  publishes another one. apt then tries another compression, if the archive has
+  one. For a container image it is a manifest, refused for the same reasons as
+  npm's documents, and the line names the mirror's host. It can also be the
+  answer of the registry's token service, whose host the line then names. Not
+  every refusal is such an event. For npm, PyPI and a container image the line
+  starts with "No content" if the answer is empty, starts with another JSON
+  value than an object, such as an array, or has a second value after the
+  object. For PyPI it also does if the answer is not sent as that type, as a web
+  page is not, or if its `files` is no list of objects. For p2 it does if a JAR
+  is only damaged, and it then names the mirror that sent it. For an `InRelease`
+  of apt it always does. For content that can change, clients get a stored copy
   instead of the 502 where [the answer takes longer than five
   seconds](#when-an-upstream-fails). No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
@@ -241,9 +244,14 @@ Clients then get a 403.
   every architecture, suite and archive of the repository. Copy the name from
   the file, since it can differ from what apt shows: the file leaves out the
   epoch of a version (`1:`). Where a file name does hold a colon, only the
-  package can be denied. A source package has several packages, each with an
-  entry of its own. The path of the URL, such as `pool/main/f/foo`, is accepted
-  as a rule and covers nothing.
+  package can be denied. A digest is refused before the download if it is the
+  only one that nucleus has on record for the file, from a `Packages` that
+  passed or from the file's first use, otherwise only at its end. An index is
+  cached by its hash, so a rule for its name covers nothing, and one for its
+  directory works. If a list is asked for by its name, nucleus reads the
+  `InRelease` before it refuses the list. A source package has several packages,
+  each with an entry of its own. The path of the URL, such as `pool/main/f/foo`,
+  is accepted as a rule and covers nothing.
 - **In an OCI repository, deny an image or a tag by its path:**
   `example-org/example-image` (the image and every image below that name) or
   `example-org/example-image/manifests/1.4.2` (one tag). Leave out `v2` and the
@@ -317,12 +325,13 @@ gets a 401 or 403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
   `.jar`, the document of an npm package (`curl -I https://npm.example.org/lib`)
-  or the page of a PyPI project
-  (`curl -I https://pypi.example.org/simple/zope-interface/`). The answer is a
-  403. That does not show that the file exists, since a made-up path that the
-  rule covers gets one too: copy the path from the query above, or the name of a
-  PyPI file from the project's page. What nucleus never serves, such as a
-  directory, gets a 404 either way.
+  the page of a PyPI project
+  (`curl -I https://pypi.example.org/simple/zope-interface/`) or an apt package
+  (`curl -I https://apt.example.org/debian/pool/libfoo_1.2-1_amd64.deb`). The
+  answer is a 403. That does not show that the file exists, since a made-up path
+  that the rule covers gets one too: copy the path from the query above, or the
+  name of a PyPI file from the project's page. What nucleus never serves, such
+  as a directory, gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
   the download breaks off. `curl -I` alone can get a 200.
@@ -376,8 +385,8 @@ is stored, so go on if the publisher names another digest than that.
 ## After a mirror turned out to be compromised
 
 Its wrong files passed the check, since the checksum files came from it too, or
-for npm and p2 the documents and for PyPI the pages that name the digests. Do
-the following for each repository that named it.
+for npm and p2 the documents, for PyPI the pages and for apt the lists that name
+the digests. Do the following for each repository that named it.
 
 Remove it from `upstreams`, or replace it if it is the only one, and restart
 nucleus. That alone is not enough: files that it sent as a fallback are still
@@ -387,6 +396,18 @@ repository, with its name in place of `maven`:
 
 ```sql
 DELETE FROM cache_entry WHERE repository = 'maven';
+```
+
+For an apt repository, also delete the digests that the mirror's lists may have
+named. Stop nucleus before, since a list that it records meanwhile could end up
+without its digests:
+
+```sql
+BEGIN;
+DELETE FROM cache_entry WHERE repository = 'apt';
+DELETE FROM listed_digest WHERE repository = 'apt';
+DELETE FROM listing WHERE repository = 'apt';
+COMMIT;
 ```
 
 Everything is then fetched again from the mirrors that are left. While none of
@@ -418,10 +439,10 @@ can be the mirror's invention: its `maven-metadata.xml` could list versions
 and snapshot builds that were never published, and version ranges and
 snapshots pick those. Accept nothing for such a path.
 
-NVD's feeds and the tags of images are not in this list, since their first use
-is not recorded. For them the `DELETE` is all there is to do in nucleus; what a
-client took in the meantime stays with it until it loads the feeds or pulls the
-tag anew.
+NVD's feeds, the tags of images and the [unchecked packages of apt](#apt) are
+not in this list, since their first use is not recorded. For them the `DELETE`
+is all there is to do in nucleus; what a client took in the meantime stays with
+it until it loads the feeds, pulls the tag or installs the package anew.
 
 ## Tokens for clients
 
@@ -930,12 +951,10 @@ it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
 database's clock and that of nucleus have to agree.
 
-A `maven-metadata.xml`, a PyPI page, a tag of an image, an `InRelease`, or a
-document or `p2.index` of a p2 repository, that a later mirror sends replaces
-the copy, even if it is older. nucleus then logs a WARN line that starts with
-"Later mirror answered" and names the mirror's host: the first time for a
-repository and host, and after that at most once an hour, so not for every
-document.
+Content that can change and that a later mirror sends replaces the copy, even if
+it is older. nucleus then logs a WARN line that starts with "Later mirror
+answered" and names the mirror's host: the first time for a repository and host,
+and after that at most once an hour, so not for every document.
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -1241,10 +1260,12 @@ Artifacts stay.
 ## apt
 
 nucleus serves every apt repository that lies below the upstream's `url`, each
-at the same path below `publicUrl`: `InRelease`, every file that it lists, also
-under `by-hash`, and the packages (`.deb`). apt goes on checking the signature
-of `InRelease`, and every file against it. nucleus does not check the signature.
-So a source with `[trusted=yes]` or `Trusted: yes` has nobody who checks.
+at the same path below `publicUrl`. An archive on another host needs a
+repository of its own. Tried with apt 3.0.4 of Debian 13. nucleus serves
+`InRelease`, every file that it lists, also under `by-hash`, and the packages
+(`.deb`). apt goes on checking the signature of `InRelease`, and every file
+against it. nucleus does not check the signature. So a source with
+`[trusted=yes]` or `Trusted: yes` has nobody who checks.
 
 What a client needs:
 
@@ -1266,18 +1287,22 @@ What a client needs:
 - **`/` for a flat repository,** one without `dists`: write `deb URL /`, not
   `deb URL ./`, which asks for a path that nucleus refuses with a 400.
 
-These get a 404:
+These are not served, and get a 404 unless something else is said:
 
-- **Source packages, `.udeb` files and the installer's files**
-  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)). The list
-  of source packages, `Sources`, is served.
-- **Index patches,** `Packages.diff/`
+- **Source packages, `.udeb` and `.ddeb` files, and the installer's files**
+  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)). nucleus
+  first asks the archive for an `InRelease` beside such a file, so it is a 502
+  while the archive does not answer, or answers that with a 403. The list of
+  source packages, `Sources`, is served.
+- **A package whose file name holds a `%`,** as in `foo_1%3a2.0_amd64.deb`: it
+  gets a 400.
+- **Index patches,** such as `Packages.diff/`
   ([#130](https://github.com/Carpenter-Softworks/Nucleus/issues/130)), and a
   `Packages` in another compression than `.gz` and `.xz`. apt then downloads the
   full index, or the next compression, which it shows as an `Err` line without
   failing. If an archive has a `Packages` only as `.bz2`, it is not served. In a
-  flat repository, that goes for every list under `by-hash`, since the path does
-  not say which list it is.
+  flat repository, the path of a list under `by-hash` does not say which list it
+  is, so there each one in another compression is a 404.
 - **An archive without an `InRelease`,** and a suite with a slash in its name.
 
 Configure these:
@@ -1298,35 +1323,55 @@ Which packages nucleus checks:
 - **When a `Packages` passes, nucleus records the SHA-256 of each file in it.**
   It checks a package against that before it stores it for good.
 - **A package that no such list named is served unchecked,** and fetched again
-  once the `ttl` is over. apt still checks it. That happens after the database
-  was emptied, for a client that got its lists elsewhere, and in a flat
-  repository whose source names a directory (`deb URL dir/`). Its path ends in
-  `/unverified`:
+  once the `ttl` is over. apt still checks it. That happens after the records
+  were emptied or an older dump was restored, for a client that got its lists
+  elsewhere, and in a flat repository whose source names a directory
+  (`deb URL dir/`). A package that nucleus has checked before stays bound to the
+  bytes it had then. The log does not tell of an unchecked one, but its path
+  ends in `/unverified`:
 
   ```sql
   SELECT repository, path, fetched_at FROM cache_entry
   WHERE path LIKE '%.deb/unverified' ORDER BY path;
   ```
 
-- **The records are never deleted.** A list of 64,755 packages takes 32 MB. To
-  free the room, stop nucleus, run `TRUNCATE listing, listed_digest;` and start
-  it again, always both tables. Packages that are not stored are then unchecked
-  until their list passes again.
+- **To have a list recorded,** ask for it by a name that `InRelease` has. That
+  works for every client from then on:
+
+  ```sh
+  curl -f -o /dev/null https://apt.example.org/debian/dists/trixie/main/binary-amd64/Packages.xz
+  ```
+
+- **The records are never deleted,** and the store's `quota` does not count
+  them. A list of 64,755 packages takes 32 MB, and a hostile archive can make
+  one take far more. This shows their size:
+
+  ```sql
+  SELECT pg_size_pretty(pg_total_relation_size('listed_digest'));
+  ```
+
+  To free the room, run `TRUNCATE listed_digest, listing;`, always both tables
+  and in this order, since the other one can fail while nucleus records a list.
+  Packages that nucleus has not checked before are then unchecked until their
+  list passes again.
 
 A failed update has one of these causes:
 
 - **`502 Bad Gateway` for an `InRelease`, and "is no longer signed":** nucleus
-  got no list from the archive and has none that is within `maxStale`. Its log
-  names the reason. Nothing is wrong with the signature, and apt keeps the lists
-  it has.
+  got no list that it serves. Its log names the reason. It uses a stored copy
+  only for [some failures](#when-an-upstream-fails) and within `maxStale`: not
+  for a 401, a 403 or a web page. Nothing is wrong with the signature, and apt
+  keeps the lists it has.
 - **`Hash Sum mismatch` for a package:** apt got other bytes than its list
-  names. If the path ends in `/unverified`, wait for the `ttl` or delete that
-  entry. Otherwise the archive published the version again with other bytes: see
+  names. If the path ends in `/unverified`, delete that entry, or wait for the
+  `ttl`, and for `maxStale` after that while the archive does not answer.
+  Otherwise the archive published the version again with other bytes: see
   [Accepting changed
   bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 - **A 502 with "the index has moved on" in the log:** the archive replaced the
   list after nucleus had fetched `InRelease`, and has no `by-hash`. It passes
-  once the `ttl` is over. A shorter `ttl` makes it rarer.
+  once the `ttl` is over, and a shorter `ttl` makes it rarer. If it stays, fetch
+  the list from the archive yourself: it may send a web page.
 - **A 502 with "The content on record is" for a package:** see [Accepting
   changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 
@@ -1358,8 +1403,9 @@ If a command fails, delete the empty or cut file that it leaves.
 
 The store is optional: everything in it can be fetched again. The dump cannot be
 replaced: only the database holds which bytes each artifact had first. What was
-first seen after the last dump is trusted anew, and what you accepted since is
-refused again.
+first seen after the last dump is trusted anew, packages of apt whose list
+passed after it are [unchecked](#apt) until it passes again, and what you
+accepted since is refused again.
 
 ## Restore
 
@@ -1514,9 +1560,10 @@ files are still served.
   upstream's `url` is the index itself. For NVD, it serves only the yearly
   feeds, the modified feed and their `.meta` files. For p2, see [Eclipse
   p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
-  not list is a 404 too. For apt, see [apt](#apt): a file that `InRelease` does
-  not list is a 404 too. After a mirror's 404 it asks no other. nucleus
-  remembers a 404 for a minute and Maven for a day; `mvn -U` asks nucleus again.
+  not list is a 404 too. For apt, see [apt](#apt): a list that is asked for by
+  its name and that `InRelease` does not name is a 404 too. After a mirror's 404
+  it asks no other. nucleus remembers a 404 for a minute and Maven for a day;
+  `mvn -U` asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -1626,10 +1673,11 @@ A refusal with "larger than allowed" has one of these causes:
 - **A `maven-metadata.xml`, the manifest of a container image or an
   `InRelease`** has more than 1 MiB. No quota changes that either. The largest
   `maven-metadata.xml` measured on Maven Central had 66 KB, for 1956 versions.
-- **A `Packages` of apt** has more than 256 MiB unpacked or more than 250,000
-  packages, or needs more than 66 MiB of memory to unpack. The line is a
-  [security event](#security-events-from-fetching). No quota changes that; the
-  largest measured had 73 MB and 64,755 packages.
+- **A `Packages` of apt** has more than 256 MiB, packed or unpacked, more than
+  250,000 packages, or file names of more than 32 Mi characters in all, each
+  counted with the path before it, or it needs more than 66 MiB of memory to
+  unpack. The line is a [security event](#security-events-from-fetching). No
+  quota changes that; the largest measured had 73 MB and 64,755 packages.
 - **The answer of a registry's token service** has more than 64 KiB, or a
   registry's challenge (`a WWW-Authenticate field larger than allowed`) more
   than 4096 characters. No quota changes that, and the line names the host.

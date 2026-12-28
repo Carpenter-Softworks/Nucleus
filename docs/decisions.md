@@ -1069,8 +1069,8 @@ downloads all of the content. Clients are not told that content is stale.
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. If a later mirror answers
 instead, what it has replaces the copy, even if it is older, for as long as the
-first one is blocked. For Maven's metadata, p2's documents and the tags of
-images the log names that mirror's host, at first and then at most once an hour
+first one is blocked. The log names that mirror's host, at first and then at
+most once an hour
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 A stale path on which the upstream keeps failing can win the one try after each
 pause and start the next one, which keeps the others stale. A clock that is set
@@ -1104,8 +1104,8 @@ Decision: the configuration names denied content by SHA-256, for all
 repositories, and by path within one repository, which covers everything below
 it. The store applies both, because all content passes through it. A denied path
 is neither looked up nor fetched. Content with a denied digest is refused before
-its download if the upstream announces that digest, otherwise at its end, and
-never claims the first-use history
+its download if the upstream announces that digest and no other SHA-256 as an
+alternative, otherwise at its end, and never claims the first-use history
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
 
 A rule removes nothing, as a raised minimum does not
@@ -1245,8 +1245,8 @@ were wrong, the genuine ones are then refused until the operator accepts each
 ([operations](operations.md)). Whoever reads the database can try out weak
 passwords against the hash, slowly; the log leaves the hash out. The log and the
 first-use record name the first mirror, also where another sent the file. For
-Maven's metadata and the tags of images, a line of its own names the host of a
-later mirror that sent it, at most once an hour (ADR-29).
+content that can change, a line of its own names the host of a later mirror that
+sent it, at most once an hour (ADR-29).
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
@@ -1448,13 +1448,13 @@ and XZ, and `ParserFenceTest` fails when other production code makes its own in
 one of the usual ways. All of them count the bytes, for an archive and for GZIP
 both as they arrive and unpacked, over all entries. They read a stream, except
 `GzipUnpacker`, which is handed the bytes
-([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
-The other limits are nesting, the length of names, numbers and strings,
-attributes per element, different names per XML document, the size of a single
-XML item such as an attribute or a comment, and entries per archive. The values
-stand in `Parsers`, `ArchiveReader` and `GzipUnpacker`. Those for the size of a
-document are about three times the largest one found on 2026-12-25 among 40 npm
-documents, six of Maven and three Eclipse releases; the others leave more room.
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). The other limits
+are nesting, the length of names, numbers and strings, attributes per element,
+different names per XML document, the size of a single XML item such as an
+attribute or a comment, and entries per archive. The values stand with the
+readers. Those for the size of a document are about three times the largest one
+found on 2026-12-25 among 40 npm documents, six of Maven and three Eclipse
+releases; the others leave more room.
 
 XML is read with the JDK's StAX reader. A document with a DOCTYPE is refused,
 even one that declares nothing. Two of the JDK's limits on the size of entities
@@ -1567,11 +1567,13 @@ one that offers XZ also offers the same document as a JAR. A p2 repository that
 offers XZ alone cannot be served. `GzipUnpacker`, since
 [ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta), takes a single
 GZIP member without optional header fields. `PackagesReader` takes any, since
-the indexes of public apt repositories have both. It bounds only what it unpacks
-to, since it reads stored content, which is no longer than the repository's
-largest file. It refuses more than 64 empty GZIP members in a row: the JDK's
-reader calls itself for each, and some thousands overflow the stack. The fence
-does not see every way around it: `Properties.loadFromXML`, for example, passes.
+the indexes of public apt repositories have both. It also limits the total
+length of the file names, which a request's path can make long, and all blocks
+of an XZ share one dictionary: each would otherwise get up to 64 MiB of its own,
+also an empty one, and 72 KB of those took four seconds. It refuses more than 64
+empty GZIP members in a row: the JDK's reader calls itself for each, and some
+thousands overflow the stack. The fence does not see every way around it:
+`Properties.loadFromXML`, for example, passes.
 
 ## ADR-29: Maven metadata and snapshots, with checksums made from the stored metadata
 
@@ -2637,12 +2639,14 @@ Decision:
   is why
   [ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
   rejected this for npm. At most half as many of these look-ups as there are
-  processors, and at least one, run at once, for all repositories together: each
-  keeps a processor busy, and without a bound some dozens of them would leave no
-  other request a turn. SHA-256 and SHA-512 are passed on where present, else
-  SHA-1, else MD5. An artifact that the document does not list, or lists only in
-  a packed form, gets a 404. One without a usable checksum is refused with a 502
-  and a security event.
+  processors, and at least one, run at once, for all repositories together and
+  with the indexes of
+  [ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass):
+  each keeps a processor busy, and without a bound some dozens of them would
+  leave no other request a turn. SHA-256 and SHA-512 are passed on where
+  present, else SHA-1, else MD5. An artifact that the document does not list, or
+  lists only in a packed form, gets a 404. One without a usable checksum is
+  refused with a 502 and a security event.
 - **No XZ, and no `Last-Modified`**
   ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
 
@@ -2692,16 +2696,16 @@ fetched again, and one that left the document gets a 404 unless it is stored. A
 version republished with other bytes fails at the client's own check while
 nucleus still holds the old bytes, and nucleus logs nothing. Each request for an
 artifact that is not stored costs one read of its directory's document. One
-client can take all places for these reads, which delays new p2 artifacts for
-the others, and each request that waits holds one of the 1024 places for readers
-until its client leaves. The look-up of a client that left ends at its first
-read. An installed Eclipse looks for updates at the original site, and the
-statistics host no longer hears of downloads. Clients of one repository can see
-the `publicUrl` of another. Metadata has no digest, so a mirror that lies in a
-document is believed, as with Maven's. An update of the JDK can bring another
-zlib, which packs the same document into other bytes. Only artifacts at the
-three default paths with a version of three numbers, with or without a
-qualifier, are served.
+client can take all places for these reads, which delays new p2 artifacts and
+apt indexes for the others, and each request that waits holds one of the 1024
+places for readers until its client leaves. The look-up of a client that left
+ends at its first read. An installed Eclipse looks for updates at the original
+site, and the statistics host no longer hears of downloads. Clients of one
+repository can see the `publicUrl` of another. Metadata has no digest, so a
+mirror that lies in a document is believed, as with Maven's. An update of the
+JDK can bring another zlib, which packs the same document into other bytes. Only
+artifacts at the three default paths with a version of three numbers, with or
+without a qualifier, are served.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed
@@ -2845,26 +2849,38 @@ Decision:
   A fill reads it whole and refuses what is not a clearsigned text with a
   `SHA256` section, such as a web page. nucleus does not check the signature.
 - **An index never changes.** It is cached by its hash, also when it is asked
-  for by name: nucleus looks the name up in the stored `InRelease`. So both ways
-  share one entry. If the upstream declares another length than `InRelease`
-  names, it has moved on, and that is no security event. Another hash is one.
+  for by name: nucleus looks the name up in the stored `InRelease`. So a name
+  and its SHA-256 share one entry. They are two paths upstream, and apt asks for
+  the name after a 404 for the hash, so a 404 of an index is not remembered. If
+  the upstream declares another length than `InRelease` names, it has moved on,
+  and that is no security event. Another hash is one.
 - **The digest of a `.deb` comes from a `Packages` that passed.** Before nucleus
   first sends one, it reads it from the cache and records the digest of each
-  file in PostgreSQL. A `.deb` with such a digest is checked against it, never
-  changes, and its first use is recorded. Several digests for one file are
-  alternatives.
-- **A `.deb` without a recorded digest is served all the same,** under a key of
-  its own that ends in `/unverified`. It counts as content that can change, with
-  the repository's `ttl`, and claims no first use.
-- **What nucleus would learn nothing from is a 404:** index patches
-  (`Packages.diff/`), and a `Packages` in another compression than GZIP or XZ.
+  file in PostgreSQL. Below `dists/`, one that is asked for by its hash is read
+  only in a directory `binary-*`. A `.deb` with such a digest is checked against
+  it, never changes, and its first use is recorded. Several digests for one file
+  are alternatives.
+- **The digests are kept per repository, not per upstream,** unlike cached
+  content: a changed login or URL must not lose them, as in
+  [ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename).
+- **Without a digest from an index, the first use on record counts,** so a
+  package that was checked once keeps its bytes also after the digests were
+  emptied. It counts only then: beside a new index it would let old bytes pass.
+- **A `.deb` with neither is served all the same,** under a key of its own that
+  ends in `/unverified`. It counts as content that can change, with the
+  repository's `ttl` and `maxStale`, and claims no first use.
+- **What nucleus would learn nothing from is a 404:** index patches (such as
+  `Packages.diff/`), and a `Packages` in another compression than GZIP or XZ.
   apt then takes the full index, or the next compression. It prefers bzip2 to
   GZIP where both are listed, as docker.com does.
 - **A `.deb` is cached under** `<package>/<version>/-/<its whole path>`, both
   taken from its file name, so that one deny rule covers it in every suite.
-- **At most half as many `Packages` are parsed at once as there are
-  processors,** together with the look-ups of
+- **At most half as many `Packages` are parsed at once as there are processors,
+  and at least one,** together with the look-ups of
   [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one).
+  Each is also recorded in its place, so that clients that ask for a new one at
+  the same time do not all parse it. The last 4096 of each repository that were
+  refused are remembered until a restart.
 
 Rejected:
 
@@ -2886,34 +2902,45 @@ Rejected:
 - **`Release` with `Release.gpg`.** No repository needed it, and the pair can
   disagree.
 - **Source packages and the installer's files**
-  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)), **and
-  index patches**
+  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)), for now:
+  their checksums stand in lists of another form. **Index patches**
   ([#130](https://github.com/Carpenter-Softworks/Nucleus/issues/130)), for now.
+- **Reading an index inside the fill,** before it is stored. Each request for a
+  refused one would download it again.
+- **A limit on the recorded digests.** It takes an archive that the operator
+  configured to fill the database, and past a limit packages would go unchecked.
 - **A `Last-Modified`**
   ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). apt sends
   no `If-None-Match`, so it downloads each `InRelease` again: 231 KB for
   Debian's three suites.
 
 Consequences: a stored `.deb` is not always a checked one: the web UI and
-`cache_entry` show which. A wrong one is served until its `ttl` is over, and apt
-refuses it. A forged `InRelease` from a hostile or later mirror is refused by
-apt and not by nucleus. Until the next refresh, updates fail. A forged index can
-also add a digest, and a wrong `.deb` that fits it can claim the first use: the
-right file is then refused until the operator accepts it
+`cache_entry` show which. A wrong one is served until its `ttl` is over, and
+while the upstream does not answer for `maxStale` more, and apt refuses it. A
+forged `InRelease` from a hostile or later mirror is refused by apt and not by
+nucleus. Until the next refresh, updates fail. A forged index can also add a
+digest, and a wrong `.deb` that fits it can claim the first use: the right file
+is then refused until the operator accepts it
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
 A client with `[trusted=yes]` checks nothing.
 
 The XZ library is under 0BSD, which devkit's list of licenses lacks, so the poms
-of `core` and `app` add it until that list has it. The digests are never
-deleted. An index of 64,755 packages takes 32 MB and about a second to record.
-The two tables can be emptied together at any time, and packages are then
-unchecked until their index passes again. The first client of a new `Packages`
-waits until nucleus has all of it. `Valid-Until` is not looked at: a stored
-`InRelease` that is past it makes apt fail, which is the purpose of that field.
-Without `by-hash`, an index that nobody fetched yet can fail for a `ttl` after
-the upstream moved on. In a flat repository whose source line names a directory
-(`deb URL dir/`), the packages are never matched with their digests, since they
-lie relative to the URL and nucleus cannot see where that ends.
+add it until that list has it. It is one more jar in the closure of
+[ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk). The
+digests are never deleted, and the store's quota does not count them. An index
+of 64,755 packages takes 32 MB and about a second to record; one with as many as
+the reader takes, 250,000, about four times that. The two tables can be emptied
+together, and packages without a first use are then unchecked until their index
+passes again. What a forged index added outlives the mirror that sent it, until
+the operator deletes it ([operations](operations.md)). After a move to an
+archive with other files under the same names, those are refused until its
+indexes have passed. The first client of a new `Packages` waits until nucleus
+has all of it. `Valid-Until` is not looked at: a stored `InRelease` that is past
+it makes apt fail, which is the purpose of that field. Without `by-hash`, an
+index that nobody fetched yet can fail for a `ttl` after the upstream moved on.
+In a flat repository whose source line names a directory (`deb URL dir/`), the
+packages are never matched with their digests, since they lie relative to the
+URL and nucleus cannot see where that ends.
 
 **Premise:** apt asks for the full `Packages` when an index patch or a
 compression is a 404, and checks each file itself.

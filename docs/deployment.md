@@ -557,10 +557,10 @@ services:
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 ```
 
-nucleus reads each new `Packages` of an apt repository once. For the largest
+nucleus reads each new `Packages` of an apt repository. For the largest
 measured, with 64,755 packages, that takes about a second and some 30 MB, and up
 to 65 MB more for one that was packed with `xz -9`. At most half as many are
-read at once as there are processors.
+read at once as there are processors, and at least one.
 
 ## Long waits
 
