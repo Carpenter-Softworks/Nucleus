@@ -3,9 +3,9 @@ package de.vptr.nucleus.e2e;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
-import java.util.UUID;
 
 /**
  * A version of an npm package that no other test has, as a registry holds it: its documents and its tarball, which has
@@ -35,11 +35,11 @@ final class NpmPackage {
     }
 
     static NpmPackage unscoped(final Behaviour behaviour) {
-        return new NpmPackage(unique("p"), behaviour);
+        return new NpmPackage(Library.unique("p"), behaviour);
     }
 
     static NpmPackage scoped(final Behaviour behaviour) {
-        return new NpmPackage("@" + unique("s") + "/" + unique("p"), behaviour);
+        return new NpmPackage("@" + Library.unique("s") + "/" + Library.unique("p"), behaviour);
     }
 
     String name() {
@@ -90,14 +90,13 @@ final class NpmPackage {
                 this.tarballPath(), this.tarball);
     }
 
-    private static String unique(final String prefix) {
-        return prefix + UUID.randomUUID().toString().replace("-", "");
-    }
-
     /** A gzipped tar of the manifest and the member below {@code package/}. */
     private byte[] pack() {
         final var manifest = """
                 {"name":"%s","version":"%s"}""".formatted(this.name, VERSION).getBytes(StandardCharsets.US_ASCII);
-        return Tar.gzip(Tar.of(Map.of("package/package.json", manifest, "package/" + MEMBER, this.content)));
+        final var files = new LinkedHashMap<String, byte[]>();
+        files.put("package/package.json", manifest);
+        files.put("package/" + MEMBER, this.content);
+        return Tar.gzip(Tar.of(files));
     }
 }

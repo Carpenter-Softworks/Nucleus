@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
-import java.util.UUID;
 
 /**
  * An image that no other test has, as a registry holds it: an index of the manifests for two platforms, each with a
@@ -60,12 +59,12 @@ final class OciImage {
 
     /** As {@link #of()}, with a member of this many bytes. */
     static OciImage of(final int size) {
-        return new OciImage(unique(), size);
+        return new OciImage(Library.unique("i"), size);
     }
 
     /** An image whose name is this segment, as {@code library}, and one of its own. */
     static OciImage below(final String segment) {
-        return new OciImage(segment + "/" + unique(), CONTENT);
+        return new OciImage(segment + "/" + Library.unique("i"), CONTENT);
     }
 
     String name() {
@@ -124,9 +123,5 @@ final class OciImage {
 
     private static String digest(final byte[] content) {
         return "sha256:" + Library.checksum("SHA-256", content);
-    }
-
-    private static String unique() {
-        return "i" + UUID.randomUUID().toString().replace("-", "");
     }
 }

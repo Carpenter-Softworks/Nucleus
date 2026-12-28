@@ -1,5 +1,6 @@
 package de.vptr.nucleus.e2e;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -15,6 +16,9 @@ import org.testcontainers.containers.Network;
 
 /** nucleus, its upstream and several image clients in a network of their own, with what the tests of images share. */
 record ImageStack<K extends Enum<K>>(Upstream upstream, Nucleus nucleus, Map<K, ImageClient> clients) {
+
+    /** The registry of the images that a client asks the upstream for, past nucleus, unless it is set up otherwise. */
+    static final String ELSEWHERE = "elsewhere:" + UpstreamServer.PORT;
 
     /** Starts the client of one key, which trusts these certificates. */
     @FunctionalInterface
@@ -56,5 +60,13 @@ record ImageStack<K extends Enum<K>>(Upstream upstream, Nucleus nucleus, Map<K, 
             throws IOException, InterruptedException {
         assertTrue(this.client(key).pulled(pull), pull.output());
         assertTrue(this.client(key).holds(pull, image), pull.output());
+    }
+
+    /** Asserts that nucleus was asked for the image by its tag, and answered with this status alone. */
+    void assertAnswered(final String path, final OciImage image, final int status) throws InterruptedException {
+        final var request = " /v2/" + path + image.name() + "/manifests/" + OciImage.TAG;
+        final var lines = this.nucleus.logWith(request).lines().filter(line -> line.contains(request)).toList();
+        assertFalse(lines.isEmpty(), request);
+        assertTrue(lines.stream().allMatch(line -> line.contains(" HTTP/1.1\" " + status + " ")), lines.toString());
     }
 }

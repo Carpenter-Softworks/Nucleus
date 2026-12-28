@@ -17,7 +17,7 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * A client of container registries, in a container that stays up and has no rights beyond an ordinary one's. Each
- * {@link #pull} has a directory of its own. It trusts the certificates that it is given, and no others.
+ * {@link #pull} has a directory of its own. It trusts the certificates that it is given.
  */
 final class ImageClient {
 
@@ -46,7 +46,7 @@ final class ImageClient {
 
     private static final String CERTIFICATES = "/etc/e2e.pem";
 
-    private static final String CONTAINERD = "/run/docker/containerd/containerd.sock";
+    private static final String SOCKET = "/run/docker/containerd/containerd.sock";
 
     /** Where containerd's {@code hosts.toml} files are, one directory for each registry. */
     private static final String HOSTS = "/etc/containerd/certs.d";
@@ -69,7 +69,10 @@ final class ImageClient {
             case DOCKER_OLDER -> this.daemon(
                     Stream.concat(Stream.of("--storage-driver=vfs", "--feature", "containerd-snapshotter=false"),
                             Stream.of(options)).toList());
-            case PODMAN -> this.container.withCommand("sleep", "infinity");
+            // The first variable is podman's own and undocumented: without it podman wants a user namespace, which an
+            // ordinary container may not make.
+            case PODMAN -> this.container.withCommand("sleep", "infinity")
+                    .withEnv(Map.of("_CONTAINERS_USERNS_CONFIGURED", "done", "STORAGE_DRIVER", "vfs"));
             default ->
                 this.container.withCreateContainerCmdModifier(command -> command.withEntrypoint("/busybox/sleep"))
                         .withCommand("infinity");
@@ -103,10 +106,9 @@ final class ImageClient {
         final var words = new String[] { "timeout", "60", "sh", "-c",
                 "printf %s \"$PASSWORD\" | " + command + " -u \"$1\" --password-stdin \"$2\"", directory, login.user(),
                 login.registry() };
+        final var variables = Map.of("PASSWORD", login.password(), "DOCKER_CONFIG", directory);
         return Execution.of(this.kind.label, this.container,
-                ExecConfig.builder().command(words).envVars(Map.of("PASSWORD", login.password(), "DOCKER_CONFIG",
-                        directory, "_CONTAINERS_USERNS_CONFIGURED", "done", "STORAGE_DRIVER", "vfs")).build(),
-                directory);
+                ExecConfig.builder().command(words).envVars(variables).build(), directory);
     }
 
     /** Pulls an image, which containerd and crane only fetch. */
@@ -122,14 +124,11 @@ final class ImageClient {
         final var environment = Map.of("DOCKER_CONFIG", directory);
         final var variables = switch (this.kind) {
             case DOCKER, DOCKER_OLDER -> {
-                if (this.kind == Kind.DOCKER) {
-                    this.forget();
-                }
                 command.addAll(List.of("docker", "pull", reference));
                 yield environment;
             }
             case CONTAINERD -> {
-                command.addAll(List.of("ctr", "-a", CONTAINERD, "-n", id, "content", "fetch", "--hosts-dir", HOSTS));
+                command.addAll(List.of("ctr", "-a", SOCKET, "-n", id, "content", "fetch", "--hosts-dir", HOSTS));
                 login.ifPresent(one -> command.addAll(List.of("-u", one.user() + ":" + one.password())));
                 command.add(reference);
                 yield environment;
@@ -140,10 +139,7 @@ final class ImageClient {
                         "--tmpdir", directory + "/libpod", "pull"));
                 login.ifPresent(_ -> command.addAll(List.of("--authfile", config)));
                 command.add(reference);
-                // The first is podman's own and undocumented: without it podman wants a user namespace, which an
-                // ordinary container may not make.
-                yield Map.of("_CONTAINERS_USERNS_CONFIGURED", "done", "STORAGE_DRIVER", "vfs", "TMPDIR",
-                        directory + "/tmp");
+                yield Map.of("TMPDIR", directory + "/tmp");
             }
             case CRANE -> {
                 command.addAll(List.of("/ko-app/crane", "pull", "--format=oci", reference, directory + "/image"));
@@ -172,8 +168,9 @@ final class ImageClient {
         return switch (this.kind) {
             // A Docker Engine keeps nothing of a layer that it cannot unpack: the containerd image store removes it
             // soon after the pull, the older store never has it. But either begins to unpack only after its own check
-            // of the digest, so the refusal proves that check. The older store does not name the layer, which is the
-            // image's only one. Its line "Download complete" proves nothing by its absence: it can be left out.
+            // of the digest (OciIT.refusesLayerWithAnotherDigest), so the refusal proves that check. The older store
+            // does not name the layer, which is the image's only one. Its line "Download complete" proves nothing by
+            // its absence: it can be left out.
             case DOCKER -> this.pulled(pull) && pull.output().contains(image.layerDigest() + ") to ");
             case DOCKER_OLDER -> this.pulled(pull);
             case CONTAINERD -> this.stored(pull, image.layerDigest()).equals(Optional.of(hex));
@@ -205,18 +202,9 @@ final class ImageClient {
                 .waitingFor(Wait.forSuccessfulCommand("docker info"));
     }
 
-    /**
-     * Removes what the containerd image store still has of earlier pulls. It removes that some time after a failed
-     * pull, and a pull before then would not download it, and so say nothing about it.
-     */
-    private void forget() throws IOException, InterruptedException {
-        this.run("sh", "-c", "ctr -a \"$0\" -n moby content ls -q | xargs -r ctr -a \"$0\" -n moby content rm",
-                CONTAINERD);
-    }
-
     private static boolean refusedToUnpack(final Execution pull, final String refusal) {
-        final var errors =
-                pull.output().lines().filter(line -> line.contains("failed") || line.contains("rror")).toList();
+        final var errors = pull.output().lines()
+                .filter(line -> line.contains("failed") || line.contains("error") || line.contains("Error")).toList();
         return pull.exitCode() == 1 && errors.size() == 1 && errors.getFirst().startsWith(refusal)
                 && errors.getFirst().endsWith("operation not permitted");
     }
@@ -229,7 +217,7 @@ final class ImageClient {
             throws IOException, InterruptedException {
         final var namespace = pull.directory().substring(pull.directory().lastIndexOf('/') + 1);
         // To a file, since the output of an exec is read as text.
-        this.run("sh", "-c", "ctr -a \"$0\" -n \"$1\" content get \"$2\" >\"$3\"", CONTAINERD, namespace, digest,
+        this.run("sh", "-c", "ctr -a \"$0\" -n \"$1\" content get \"$2\" >\"$3\"", SOCKET, namespace, digest,
                 pull.directory() + "/layer");
         return pull.sha256("layer");
     }

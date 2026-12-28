@@ -41,13 +41,58 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void pullsByTagAndByDigest(final Kind kind) throws IOException, InterruptedException {
-        final var image = stack.published(OciImage.of());
-        final var name = Registry.IMAGES + "/" + Nucleus.oci(Behaviour.PLAIN) + "/" + image.name();
+        for (final var byDigest : List.of(false, true)) {
+            // An image of its own, so that what the first pull left cannot answer the second.
+            final var image = stack.published(OciImage.of());
+            final var reference = Registry.IMAGES + "/" + Nucleus.oci(Behaviour.PLAIN) + "/" + image.name()
+                    + (byDigest ? "@" + image.indexDigest() : ":" + OciImage.TAG);
 
-        for (final var reference : List.of(name + ":" + OciImage.TAG, name + "@" + image.indexDigest())) {
             stack.assertPulled(kind, stack.client(kind).pull(reference, Optional.empty()), image);
+
+            assertEquals(1, stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), kind.name() + " " + reference);
         }
-        assertEquals(1, stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), kind.name());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void refusesDeniedImage(final Kind kind) throws IOException, InterruptedException {
+        final var image = stack.published(OciImage.below("denied"));
+
+        final var pull = stack.client(kind).pull(reference(Nucleus.OCI_DENIED, image), Optional.empty());
+
+        assertRefused(kind, pull, image);
+        stack.assertAnswered(Nucleus.OCI_DENIED + "/", image, 403);
+        assertEquals(List.of(),
+                stack.upstream().requests().stream().filter(line -> line.contains(image.name())).toList(),
+                pull.output());
+    }
+
+    /**
+     * nucleus never sends a whole wrong layer, so only this shows that the clients compare the digest, and that the
+     * Docker Engines do so before they unpack, which {@link ImageClient#pulled} rests on.
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void refusesLayerWithAnotherDigest(final Kind kind) throws IOException, InterruptedException {
+        final var image = stack.published(OciImage.of());
+        final var layer = Objects.requireNonNull(image.files().get(image.layerPath())).clone();
+        layer[layer.length - 1] ^= 1;
+        stack.upstream().publish(image.layerPath(), layer);
+
+        final var pull = stack.client(kind).pull(ImageStack.ELSEWHERE + "/" + image.name() + ":" + OciImage.TAG,
+                Optional.empty());
+
+        assertRefused(kind, pull, image);
+        final var mismatch = switch (kind) {
+            case DOCKER, CONTAINERD -> "unexpected commit digest";
+            case DOCKER_OLDER -> "filesystem layer verification failed";
+            case PODMAN -> "Digest did not match";
+            case CRANE -> "error verifying sha256 checksum";
+        };
+        assertTrue(pull.output().contains(mismatch), pull.output());
+        // Neither a cut-off nor the refusal of a Docker Engine to unpack.
+        assertFalse(pull.output().contains("unexpected EOF") || pull.output().contains("operation not permitted"),
+                pull.output());
     }
 
     @ParameterizedTest
@@ -106,8 +151,8 @@ class OciIT {
     }
 
     /**
-     * On a host that also has a restricted repository, {@code /v2/} asks for a login. Only the older store of docker
-     * asks there first and gives up. The others ask for the image itself.
+     * On a host that also has a restricted repository, {@code /v2/} asks for a login. Only docker's older store gives
+     * up there.
      */
     @ParameterizedTest
     @EnumSource(Kind.class)
@@ -129,12 +174,14 @@ class OciIT {
     @EnumSource(value = Kind.class, names = "CONTAINERD", mode = EnumSource.Mode.EXCLUDE)
     void logsInWithTokenOnly(final Kind kind) throws IOException, InterruptedException {
         final var allowed = stack.client(kind).login(login(stack.nucleus().token()));
-        final var refused = stack.client(kind).login(login("nucleus_" + "0".repeat(64)));
+        final var madeUp = "nucleus_" + "0".repeat(64);
+        final var refused = stack.client(kind).login(login(madeUp));
 
         stack.nucleus().assertWithoutToken(kind.name(), allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
+        assertFalse(refused.output().contains(madeUp), kind.name() + ": the made-up token was found");
         // crane stores a login without asking the registry.
-        assertEquals(kind == Kind.CRANE, refused.exitCode() == 0, refused.output());
+        assertTrue(kind == Kind.CRANE ? refused.exitCode() == 0 : refused.failed(), refused.output());
     }
 
     /** nucleus asks the token service once, for this image and to pull alone, with the login that only it gets. */
@@ -222,8 +269,7 @@ class OciIT {
 
     private static void assertRefused(final Kind kind, final Execution pull, final OciImage image)
             throws IOException, InterruptedException {
-        // 124 is the time limit's.
-        assertTrue(pull.exitCode() != 0 && pull.exitCode() != 124, pull.output());
+        assertTrue(pull.failed(), pull.output());
         assertFalse(stack.client(kind).pulled(pull), pull.output());
         assertFalse(stack.client(kind).holds(pull, image), pull.output());
     }

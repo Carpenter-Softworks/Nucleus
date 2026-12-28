@@ -22,6 +22,11 @@ record Execution(String client, GenericContainer<?> container, ExecConfig comman
                 client + "\n" + result.getStdout() + result.getStderr());
     }
 
+    /** Returns whether the command failed by itself: an exit code of 124 is the time limit's, not a refusal. */
+    boolean failed() {
+        return this.exitCode != 0 && this.exitCode != 124;
+    }
+
     /** Runs the same command once more, on what it left behind. */
     Execution again() throws IOException, InterruptedException {
         return of(this.client, this.container, this.command, this.directory);

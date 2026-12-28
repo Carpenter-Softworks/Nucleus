@@ -25,7 +25,7 @@ final class Library {
 
     private static final int CONTENT = 128 * 1024;
 
-    private final String artifactId = "a" + UUID.randomUUID().toString().replace("-", "");
+    private final String artifactId = unique("a");
     private final byte[] pom;
     private final byte[] jar = jar();
 
@@ -87,6 +87,11 @@ final class Library {
             throw new UncheckedIOException(e);
         }
         return bytes.toByteArray();
+    }
+
+    /** Returns a name that no other test has, which begins with the prefix. */
+    static String unique(final String prefix) {
+        return prefix + UUID.randomUUID().toString().replace("-", "");
     }
 
     /** Returns the digest of the content by this algorithm, in hex. */

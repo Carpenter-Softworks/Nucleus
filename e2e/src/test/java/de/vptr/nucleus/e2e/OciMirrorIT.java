@@ -2,7 +2,6 @@ package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -29,9 +28,6 @@ import de.vptr.nucleus.e2e.ImageClient.Login;
 class OciMirrorIT {
 
     private static final String DOCKER_HUB = "registry-1.docker.io";
-
-    /** The registry of the images that containerd and podman ask for. */
-    private static final String ELSEWHERE = "elsewhere:" + UpstreamServer.PORT;
 
     private static final String DENIED = Registry.IMAGES + "/" + Nucleus.OCI_DENIED;
 
@@ -83,7 +79,7 @@ class OciMirrorIT {
         assertEquals(setUp == SetUp.DOCKER_OLDER, asked(DOCKER_HUB, image), pull.output());
     }
 
-    /** nucleus denies the image, and docker gets it from Docker Hub, without a word. */
+    /** nucleus denies the image, and docker gets it from Docker Hub. */
     @ParameterizedTest
     @EnumSource(value = SetUp.class, names = { "DOCKER", "DOCKER_OLDER" })
     void dockerGoesPastItsMirrorAfterDenial(final SetUp setUp) throws IOException, InterruptedException {
@@ -92,7 +88,7 @@ class OciMirrorIT {
         final var pull = stack.client(setUp).pull(hubName(image), Optional.empty());
 
         stack.assertPulled(setUp, pull, image);
-        assertAnswered("", image, 403);
+        stack.assertAnswered("", image, 403);
         assertTrue(asked(DOCKER_HUB, image), pull.output());
     }
 
@@ -113,8 +109,13 @@ class OciMirrorIT {
 
         stack.assertPulled(setUp, pull, image);
         assertTrue(asked(DOCKER_HUB, image), pull.output());
-        final var log = stack.nucleus().logWith(refusal);
-        assertEquals(setUp.kind == Kind.DOCKER_OLDER, stack.nucleus().logLines(refusal, 0) > before, pull.output());
+        final var older = setUp.kind == Kind.DOCKER_OLDER;
+        if (!older) {
+            // The older store stops at /v2/, and asks the mirror for no image.
+            stack.assertAnswered("", image, 401);
+        }
+        assertEquals(older, stack.nucleus().logLines(refusal, older ? (int) before + 1 : 0) > before, pull.output());
+        final var log = stack.nucleus().log();
         assertFalse(log.contains(user) || log.contains(password) || log.contains(Nucleus.base64(user + ":" + password)),
                 "the login for Docker Hub was found");
     }
@@ -131,7 +132,10 @@ class OciMirrorIT {
         stack.assertPulled(setUp, pull, image);
         assertEquals(setUp.kind == Kind.DOCKER_OLDER ? 1 : 0,
                 stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), pull.output());
-        stack.nucleus().assertWithoutToken(setUp.name(), stack.nucleus().log());
+        if (setUp.kind == Kind.DOCKER_OLDER) {
+            stack.nucleus().assertHidesToken(setUp.name(), image.layerPath());
+        }
+        stack.nucleus().assertWithoutToken(setUp.name(), pull.output());
     }
 
     /** nucleus as a mirror before the registry: after a denial and without a login the client goes on to it. */
@@ -140,24 +144,24 @@ class OciMirrorIT {
     void goesPastMirrorAfterRefusal(final SetUp setUp) throws IOException, InterruptedException {
         for (final var refusing : Map.of(DENIED, 403, RESTRICTED, 401).entrySet()) {
             final var image = published("denied");
-            stack.client(setUp).configure(ELSEWHERE, setUp == SetUp.CONTAINERD ? """
+            stack.client(setUp).configure(ImageStack.ELSEWHERE, setUp == SetUp.CONTAINERD ? """
                     server = "https://%s"
                     [host."https://%s"]
                       override_path = true
-                    """.formatted(ELSEWHERE, apiOf(refusing.getKey())) : """
+                    """.formatted(ImageStack.ELSEWHERE, apiOf(refusing.getKey())) : """
                     [[registry]]
                     prefix = "%1$s"
                     location = "%1$s"
                     [[registry.mirror]]
                     location = "%2$s"
-                    """.formatted(ELSEWHERE, refusing.getKey()));
+                    """.formatted(ImageStack.ELSEWHERE, refusing.getKey()));
 
             final var pull = stack.client(setUp).pull(elsewhereName(image), Optional.empty());
 
             stack.assertPulled(setUp, pull, image);
-            assertAnswered(refusing.getKey().substring(refusing.getKey().indexOf('/') + 1) + "/", image,
+            stack.assertAnswered(refusing.getKey().substring(refusing.getKey().indexOf('/') + 1) + "/", image,
                     refusing.getValue());
-            assertTrue(asked(ELSEWHERE, image), pull.output());
+            assertTrue(asked(ImageStack.ELSEWHERE, image), pull.output());
         }
     }
 
@@ -167,23 +171,23 @@ class OciMirrorIT {
     void staysWithNucleusInPlaceOfTheRegistry(final SetUp setUp) throws IOException, InterruptedException {
         final var denied = published("denied");
         final var allowed = published("allowed");
-        stack.client(setUp).configure(ELSEWHERE, setUp == SetUp.CONTAINERD ? """
+        stack.client(setUp).configure(ImageStack.ELSEWHERE, setUp == SetUp.CONTAINERD ? """
                 server = "https://%s"
                 override_path = true
                 """.formatted(apiOf(DENIED)) : """
                 [[registry]]
                 prefix = "%s"
                 location = "%s"
-                """.formatted(ELSEWHERE, DENIED));
+                """.formatted(ImageStack.ELSEWHERE, DENIED));
 
         final var refused = stack.client(setUp).pull(elsewhereName(denied), Optional.empty());
         final var pull = stack.client(setUp).pull(elsewhereName(allowed), Optional.empty());
 
-        assertNotEquals(0, refused.exitCode(), refused.output());
+        assertTrue(refused.failed(), refused.output());
         assertFalse(stack.client(setUp).holds(refused, denied), refused.output());
-        assertAnswered(Nucleus.OCI_DENIED + "/", denied, 403);
+        stack.assertAnswered(Nucleus.OCI_DENIED + "/", denied, 403);
         stack.assertPulled(setUp, pull, allowed);
-        assertFalse(asked(ELSEWHERE, denied) || asked(ELSEWHERE, allowed), pull.output());
+        assertFalse(asked(ImageStack.ELSEWHERE, denied) || asked(ImageStack.ELSEWHERE, allowed), pull.output());
     }
 
     private static OciImage published(final String segment) {
@@ -199,7 +203,7 @@ class OciMirrorIT {
     }
 
     private static String elsewhereName(final OciImage image) {
-        return ELSEWHERE + "/" + image.name() + ":" + OciImage.TAG;
+        return ImageStack.ELSEWHERE + "/" + image.name() + ":" + OciImage.TAG;
     }
 
     /** Returns where the API of a repository begins, given its host and path. */
@@ -211,14 +215,5 @@ class OciMirrorIT {
     private static boolean asked(final String registry, final OciImage image) {
         return stack.upstream().requests().stream()
                 .anyMatch(line -> line.startsWith(registry + " /v2/" + image.name() + "/"));
-    }
-
-    /** Asserts that nucleus was asked for the image by its tag, and answered with this status alone. */
-    private static void assertAnswered(final String path, final OciImage image, final int status)
-            throws InterruptedException {
-        final var request = " /v2/" + path + image.name() + "/manifests/" + OciImage.TAG;
-        final var lines = stack.nucleus().logWith(request).lines().filter(line -> line.contains(request)).toList();
-        assertFalse(lines.isEmpty(), request);
-        assertTrue(lines.stream().allMatch(line -> line.contains(" HTTP/1.1\" " + status + " ")), lines.toString());
     }
 }

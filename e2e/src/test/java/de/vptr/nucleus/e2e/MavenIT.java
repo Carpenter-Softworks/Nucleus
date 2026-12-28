@@ -1,7 +1,6 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -95,7 +94,7 @@ class MavenIT {
         final var library = published(new Library());
 
         final var first = client(version).build(Behaviour.INTERRUPTED.segment(), library, Map.of(), "-C");
-        assertNotEquals(0, first.exitCode(), first.output());
+        assertTrue(first.failed(), first.output());
         assertTrue(first.output().contains(Nucleus.CUT_OFF), first.output());
         final var last = first.again();
 
@@ -130,7 +129,7 @@ class MavenIT {
 
         nucleus.assertWithoutToken(version, allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
-        assertNotEquals(0, refused.exitCode(), refused.output());
+        assertTrue(refused.failed(), refused.output());
         assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),
                 refused.output());
         nucleus.assertHidesToken(version, Nucleus.RESTRICTED + "/" + library.jarPath());
@@ -155,7 +154,7 @@ class MavenIT {
 
         final var build = client(version).build(behaviour.segment(), library, Map.of(), "-c");
 
-        assertNotEquals(0, build.exitCode(), build.output());
+        assertTrue(build.failed(), build.output());
         assertTrue(build.output().contains(Nucleus.CUT_OFF), build.output());
         assertEquals(Optional.empty(), build.sha256(library.jarPath()), build.output());
         nucleus.assertCutOff(version, behaviour.segment(), library.jarPath(), library.jarPath(), event);

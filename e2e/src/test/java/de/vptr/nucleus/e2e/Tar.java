@@ -16,7 +16,7 @@ final class Tar {
     private Tar() {
     }
 
-    /** Returns a tar, in the ustar format, of these files by their paths. */
+    /** Returns a tar, in the ustar format, of these files by their paths, in the map's order. */
     static byte[] of(final Map<String, byte[]> files) {
         final var bytes = new ByteArrayOutputStream();
         files.forEach((path, content) -> entry(bytes, path, content));
