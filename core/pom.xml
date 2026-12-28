@@ -35,5 +35,12 @@
       <artifactId>snakeyaml-engine</artifactId>
       <version>${snakeyaml-engine.version}</version>
     </dependency>
+
+    <!-- Unpacks the XZ of apt's package indexes, which the JDK cannot read and which is all that
+         some repositories offer. -->
+    <dependency>
+      <groupId>org.tukaani</groupId>
+      <artifactId>xz</artifactId>
+    </dependency>
   </dependencies>
 </project>

@@ -8,8 +8,8 @@ import java.util.function.LongSupplier;
 import de.vptr.nucleus.core.store.ResourceKey;
 
 /**
- * Remembers for a minute what the first mirror said that it does not have. Clients choose the paths, so there is a
- * bound on how many, and the oldest goes first. Safe for concurrent use.
+ * Remembers for a minute what the first mirror said that it does not have, unless {@link FillException#atFallback}.
+ * Clients choose the paths, so there is a bound on how many, and the oldest goes first. Safe for concurrent use.
  */
 final class Missing {
 

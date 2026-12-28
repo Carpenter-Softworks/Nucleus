@@ -8,10 +8,10 @@ import java.util.Optional;
 import javax.xml.stream.XMLStreamException;
 
 /**
- * The stream that a reader of the JDK reads from, which keeps the exception that the stream threw. The XML reader wraps
- * it in an {@link XMLStreamException} of its own, which looks like damage in the document, and both that reader and the
- * one for ZIP take an {@code EOFException} for the end of their input in places. The type of the exception says what
- * happened: a cut connection or an interrupt is no refusal.
+ * The stream that a reader of the JDK or of a library reads from, which keeps the exception that the stream threw. The
+ * XML reader wraps it in an {@link XMLStreamException} of its own, which looks like damage in the document, and both
+ * that reader and the one for ZIP take an {@code EOFException} for the end of their input in places. The type of the
+ * exception says what happened: a cut connection or an interrupt is no refusal.
  */
 final class SourceStream extends FilterInputStream {
 

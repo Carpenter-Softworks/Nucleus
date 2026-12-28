@@ -126,6 +126,21 @@
               org.checkstyle.google.suppressionfilter.config=${maven.multiModuleProjectDirectory}/checkstyle-suppressions.xml</propertyExpansion>
           </configuration>
         </plugin>
+        <!-- The root's entry for the license of the XZ library, which app gets through core. -->
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>license-maven-plugin</artifactId>
+          <executions>
+            <execution>
+              <id>add-third-party</id>
+              <configuration>
+                <includedLicenses combine.children="append">
+                  <includedLicense>0BSD</includedLicense>
+                </includedLicenses>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
       </plugins>
     </pluginManagement>
   </build>

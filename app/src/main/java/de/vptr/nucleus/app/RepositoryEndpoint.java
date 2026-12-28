@@ -10,6 +10,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response.Status;
 
+import de.vptr.nucleus.app.apt.AptRepositories;
 import de.vptr.nucleus.app.fill.FillResponder;
 import de.vptr.nucleus.app.maven.MavenRepositories;
 import de.vptr.nucleus.app.npm.NpmRepositories;
@@ -42,6 +43,7 @@ public class RepositoryEndpoint {
 
     private final NucleusConfig config;
     private final AccessCheck access;
+    private final AptRepositories aptRepositories;
     private final MavenRepositories mavenRepositories;
     private final NpmRepositories npmRepositories;
     private final NvdRepositories nvdRepositories;
@@ -52,11 +54,13 @@ public class RepositoryEndpoint {
 
     /** Serves the repositories of the configuration, and the UI if it has one. */
     public RepositoryEndpoint(final NucleusConfig config, final AccessCheck access,
-            final MavenRepositories mavenRepositories, final NpmRepositories npmRepositories,
-            final NvdRepositories nvdRepositories, final OciRepositories ociRepositories,
-            final P2Repositories p2Repositories, final PypiRepositories pypiRepositories, final UiPages ui) {
+            final AptRepositories aptRepositories, final MavenRepositories mavenRepositories,
+            final NpmRepositories npmRepositories, final NvdRepositories nvdRepositories,
+            final OciRepositories ociRepositories, final P2Repositories p2Repositories,
+            final PypiRepositories pypiRepositories, final UiPages ui) {
         this.config = config;
         this.access = access;
+        this.aptRepositories = aptRepositories;
         this.mavenRepositories = mavenRepositories;
         this.npmRepositories = npmRepositories;
         this.nvdRepositories = nvdRepositories;
@@ -105,6 +109,7 @@ public class RepositoryEndpoint {
         final var below = path.substring(repository.requestPath().length());
         // An expression, so that it does not compile while a format is missing here.
         final Runnable sending = switch (repository.format()) {
+            case APT -> () -> this.aptRepositories.send(context, grant, repository.name(), below);
             case MAVEN -> () -> this.mavenRepositories.send(context, grant, repository.name(), below);
             case NPM -> () -> this.npmRepositories.send(context, grant, repository.name(), below, accept(headers));
             case NVD -> () -> this.nvdRepositories.send(context, grant, repository.name(), below);

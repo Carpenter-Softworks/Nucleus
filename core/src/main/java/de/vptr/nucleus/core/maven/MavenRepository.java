@@ -140,8 +140,7 @@ public final class MavenRepository extends Adapter {
         }
         requireMetadata(mirror, document);
         return new UpstreamResponse(new ByteArrayInputStream(document), OptionalLong.empty(), type,
-                checksumOf(mirror, path, METADATA_CHECKSUMS),
-                mirror.first() ? Optional.empty() : Optional.of(mirror.host()));
+                checksumOf(mirror, path, METADATA_CHECKSUMS), laterMirror(mirror));
     }
 
     /** Refuses what is not one whole XML document with the root {@code metadata}, such as a web page. */

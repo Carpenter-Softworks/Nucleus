@@ -20,8 +20,9 @@
   <description>A self-hosted pull-through artifact cache.</description>
 
   <!-- app inherits devkit's Quarkus parent, not this pom: it restates the licenses, the
-       revision, coverage and compiler properties, the junit-jupiter test dependency and the
-       Checkstyle configuration below, so a change to those here goes there too. -->
+       revision, coverage and compiler properties, the junit-jupiter test dependency, the
+       Checkstyle configuration and the allowed license below, so a change to those here goes there
+       too. -->
   <licenses>
     <license>
       <name>AGPL-3.0-or-later</name>
@@ -44,6 +45,7 @@
     <jackson-core.version>2.21.10</jackson-core.version>
     <junit.version>6.1.3</junit.version>
     <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
+    <xz.version>1.13</xz.version>
   </properties>
 
   <modules>
@@ -69,6 +71,12 @@
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-core</artifactId>
         <version>${jackson-core.version}</version>
+      </dependency>
+      <!-- For core. The Quarkus BOM does not manage it, so app gets this version through core. -->
+      <dependency>
+        <groupId>org.tukaani</groupId>
+        <artifactId>xz</artifactId>
+        <version>${xz.version}</version>
       </dependency>
       <!-- For core. app takes JUnit from the Quarkus BOM: keep junit.version at the JUnit that
            BOM manages, and re-check it on every devkit bump. -->
@@ -103,6 +111,22 @@
             <propertyExpansion>
               org.checkstyle.google.suppressionfilter.config=${maven.multiModuleProjectDirectory}/checkstyle-suppressions.xml</propertyExpansion>
           </configuration>
+        </plugin>
+        <!-- The XZ library is under 0BSD, which asks for less than any license that devkit allows, so
+             its list lacks it. This goes once that list has it; app restates it. -->
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>license-maven-plugin</artifactId>
+          <executions>
+            <execution>
+              <id>add-third-party</id>
+              <configuration>
+                <includedLicenses combine.children="append">
+                  <includedLicense>0BSD</includedLicense>
+                </includedLicenses>
+              </configuration>
+            </execution>
+          </executions>
         </plugin>
       </plugins>
     </pluginManagement>

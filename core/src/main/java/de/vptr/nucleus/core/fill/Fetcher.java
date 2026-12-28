@@ -134,7 +134,7 @@ final class Fetcher {
 
     private Content refused(final Resource resource, final Optional<StoredBlob> stored, final FillException refusal)
             throws IOException {
-        // No place or no room here, or a later mirror does not have it.
+        // No place or no room here, or an answer that does not say that it is gone, as that of a later mirror.
         if (refusal.reason() == Reason.BUSY || refusal.atFallback()) {
             return this.standIn(resource, stored, refusal);
         }
@@ -219,7 +219,8 @@ final class Fetcher {
                         + " bytes, which is below zero");
             }
             // A method of its own: JaCoCo does not see through a try with resources that has two returns.
-            return this.receive(resource.key(), response, staged, fill, start, stale.isEmpty());
+            return this.receive(resource.key(), response, staged, fill, start,
+                    stale.isEmpty() && !staged.mayBeDenied());
         }
     }
 

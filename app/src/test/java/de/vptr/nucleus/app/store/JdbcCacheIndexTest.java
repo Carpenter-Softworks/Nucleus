@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -55,6 +56,7 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.CacheIndex;
+import de.vptr.nucleus.core.store.ListedDigests;
 import de.vptr.nucleus.core.store.ResourceKey;
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
@@ -470,11 +472,15 @@ class JdbcCacheIndexTest {
             own.claimFirstUse(this.key, first);
             own.publish(this.key, entry);
             own.recordOpening();
+            final var listed = new JdbcListedDigests(pool);
+            listed.record(this.key, new TreeSet<>(Set.of(new ListedDigests.Entry("x/1", first))));
             assertTrue(this.update("DELETE FROM " + schema + ".flyway_schema_history WHERE version IS NOT NULL") > 0);
             assertTrue(flyway.migrate().migrationsExecuted > 0);
             assertEquals(first, own.claimFirstUse(this.key, IndexTables.randomSha256()));
             assertEquals(Optional.of(entry), own.find(this.key));
             assertFalse(own.isBlank());
+            assertTrue(listed.isRecorded(this.key));
+            assertEquals(Set.of(first), listed.find(new ResourceKey(this.repository, "first upstream", "x/1")));
             assertEquals(0, flyway.migrate().migrationsExecuted);
         }
     }

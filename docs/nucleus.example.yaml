@@ -82,7 +82,7 @@ ui:
 repositories:
   # The name: letters, digits and hyphens, starting with a letter or digit.
   maven:
-    # One of: maven, npm, nvd, oci, p2, pypi.
+    # One of: apt, maven, npm, nvd, oci, p2, pypi.
     format: maven
     # Where clients reach this repository. Links are built from it. Its host, with
     # the port unless that is 443, is accepted as a Host value, so the proxy must
@@ -306,6 +306,23 @@ repositories:
     deniedPaths:
       - plugins/org.example.compromised
       - features/org.example.compromised.feature/1.4.2
+
+  # Every apt repository below the upstream, each at its own path: here Debian's
+  # packages below /debian and its security updates below /debian-security. See
+  # "apt" in operations.md.
+  apt:
+    format: apt
+    publicUrl: https://apt.example.org/
+    access: [anonymous]
+    upstreams:
+      - url: https://deb.debian.org/
+    # Debian's lists of its updates are valid for about a week, and apt refuses
+    # an older one. This ends the use of a stored copy before that.
+    maxStale: 5 days
+    # A package in every suite, or one version of it, as its file name has them.
+    deniedPaths:
+      - libcompromised1
+      - compromised-tool/1.4.2-1
 
   # A registry of your own on a private network, alone in its repository.
   internal:

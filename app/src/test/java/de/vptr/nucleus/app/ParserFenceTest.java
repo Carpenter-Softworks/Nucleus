@@ -23,12 +23,13 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.ParserFixture;
 import de.vptr.nucleus.core.parse.GzipUnpacker;
+import de.vptr.nucleus.core.parse.PackagesReader;
 import de.vptr.nucleus.core.parse.Parsers;
 
 /**
- * XML, JSON, archives and GZIP are read only through {@code core}'s {@code parse} package, whose readers have limits.
- * This catches the usual ways around it, not every one: {@code Properties.loadFromXML} or a file system over a ZIP, for
- * example, passes.
+ * XML, JSON, archives, GZIP and XZ are read only through {@code core}'s {@code parse} package, whose readers have
+ * limits. This catches the usual ways around it, not every one: {@code Properties.loadFromXML} or a file system over a
+ * ZIP, for example, passes.
  */
 class ParserFenceTest {
 
@@ -36,7 +37,7 @@ class ParserFenceTest {
             resideInAnyPackage("javax.xml.parsers..", "javax.xml.transform..", "javax.xml.validation..",
                     "javax.xml.xpath..", "org.xml.sax..", "java.util.jar..", "com.fasterxml.jackson.databind..",
                     "jakarta.json..", "io.vertx.core.json..", "io.vertx.core.parsetools..",
-                    "org.apache.hc.client5.http.entity..")
+                    "org.apache.hc.client5.http.entity..", "org.tukaani.xz..")
                     .or(belongToAnyOf(XMLInputFactory.class, ZipFile.class, ZipInputStream.class, GZIPInputStream.class,
                             Inflater.class, InflaterInputStream.class, InflaterOutputStream.class))
                     .or(assignableTo(TokenStreamFactory.class));
@@ -54,12 +55,12 @@ class ParserFenceTest {
     void ruleCatchesReadersWithoutLimits() {
         Fence.assertCatches(NO_READERS_WITHOUT_LIMITS, ParserFixture.class, "documentBuilder", "transformer", "schema",
                 "xpath", "saxInput", "xmlInput", "jar", "zipFile", "zipStream", "gzipStream", "inflater",
-                "inflaterInput", "inflaterOutput", "unpackedEntity", "jsonFactory", "objectMapper", "jakartaJson",
-                "vertxJson", "vertxParser");
+                "inflaterInput", "inflaterOutput", "xzStream", "unpackedEntity", "jsonFactory", "objectMapper",
+                "jakartaJson", "vertxJson", "vertxParser");
     }
 
     @Test
     void scanReachesTheReadersInCore() {
-        Fence.assertScanReaches(READERS_WITHOUT_LIMITS, GzipUnpacker.class, Parsers.class);
+        Fence.assertScanReaches(READERS_WITHOUT_LIMITS, GzipUnpacker.class, PackagesReader.class, Parsers.class);
     }
 }

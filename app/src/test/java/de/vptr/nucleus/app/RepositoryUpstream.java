@@ -54,8 +54,10 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
  * {@code /p2/}, a denied version of a plugin and a denied directory, the p2 repository {@code p2-restricted} with the
  * mirror {@code /p2-restricted/}, which needs a token, and the PyPI repository {@code pypi} with the mirror
- * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file. All those are below paths
- * of {@code npm.example.org}. OCI repositories on {@code oci.example.org} are {@code oci} at the root with the mirror
+ * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, the apt repository
+ * {@code apt} with the mirror {@code /apt/}, a denied package and a denied version, and the apt repository
+ * {@code apt-restricted} with the mirror {@code /apt-restricted/}, which needs a token. All those are below paths of
+ * {@code npm.example.org}. OCI repositories on {@code oci.example.org} are {@code oci} at the root with the mirror
  * {@code /oci-root/}, {@code oci-open} under {@code open/} with the mirror {@code /oci-open/}, both with denied images,
  * a denied blob and a denied tag. {@code oci-restricted} is under {@code private/} on {@code private.example.org} with
  * the mirror {@code /oci-private/}, which needs a token. {@code oci-token} is under {@code token/} on
@@ -545,6 +547,17 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             access: [anonymous]
                             deniedPaths: [denied-project, one-file/one_file-1.0+local-py3-none-any.whl]
                             upstreams:
+                        %s  apt:
+                            format: apt
+                            publicUrl: https://npm.example.org/apt/
+                            access: [anonymous]
+                            deniedPaths: [denied-package, one-version/1.0+b~1]
+                            upstreams:
+                        %s  apt-restricted:
+                            format: apt
+                            publicUrl: https://npm.example.org/apt-restricted/
+                            access: [valid]
+                            upstreams:
                         %s%s%sstore:
                           directory: '%s'
                           quota: 1 GiB
@@ -555,8 +568,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         tokens:
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
-                        upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"), oci,
-                        mixed, this.store(), Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
+                        upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
+                        upstream.formatted("apt"), upstream.formatted("apt-restricted"), oci, mixed, this.store(),
+                        Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),
