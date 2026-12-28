@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -17,13 +18,25 @@ class ImagesTest {
 
     private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
 
+    /** The images that {@code make e2e-images} builds, each from the Dockerfile in the directory of its service. */
+    private static final Map<String, String> BUILT = Map.of("p2-director", "jre");
+
     @Test
     void listsImagesPinnedByTagAndDigest() {
         final var images = Images.all();
 
         assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check", "npm",
-                "pnpm"), images.keySet());
-        images.forEach((service, reference) -> assertTrue(PINNED.matcher(reference).matches(), service));
+                "pnpm", "p2-director"), images.keySet());
+        images.forEach((service, reference) -> assertEquals(!BUILT.containsKey(service),
+                PINNED.matcher(reference).matches(), service));
+    }
+
+    @Test
+    void buildsImagesFromListedOnes() throws IOException {
+        for (final var built : BUILT.entrySet()) {
+            assertTrue(Images.of(built.getKey()).startsWith("localhost/nucleus-e2e/"), built.getKey());
+            assertEquals(List.of(Images.of(built.getValue())), values(built.getKey() + "/Dockerfile", "FROM "));
+        }
     }
 
     @Test
