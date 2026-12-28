@@ -30,6 +30,9 @@ final class UpstreamServer {
 
     static final int PORT = 8443;
 
+    /** How the name of a file starts that {@link Behaviour#SPOILED} answers with a wrong byte. */
+    static final String SPOILED_PREFIX = "spoiled";
+
     /** What a directory is answered with. */
     static final String INDEX = "index.json";
 
@@ -38,8 +41,8 @@ final class UpstreamServer {
 
     private final Path files;
     private final Path record;
-    /** The paths whose first answer {@link Behaviour#INTERRUPTED} has cut off. */
-    private final Set<String> interrupted = ConcurrentHashMap.newKeySet();
+    /** The paths that {@link Behaviour#INTERRUPTED} or {@link Behaviour#UNAVAILABLE} has answered before. */
+    private final Set<String> answered = ConcurrentHashMap.newKeySet();
 
     private UpstreamServer(final Path files, final Path record) {
         this.files = files;
@@ -92,12 +95,17 @@ final class UpstreamServer {
         if (Files.isDirectory(file)) {
             file = file.resolve(INDEX);
         }
-        if (behaviour == Behaviour.MOVED) {
+        if (behaviour == Behaviour.UNAVAILABLE && !this.answered.add(path)) {
+            head(out, "503 Service Unavailable", 0);
+        } else if (behaviour == Behaviour.MOVED) {
             head(out, "302 Found\r\nLocation: https://files:" + PORT + "/" + Behaviour.PLAIN.segment() + "/" + name, 0);
         } else if (Files.isRegularFile(file)) {
             final var content = Files.readAllBytes(file);
             head(out, "200 OK", content.length);
-            this.body(content.length > VERIFIED_FIRST ? behaviour : Behaviour.PLAIN, path, content, out);
+            final var spoiled =
+                    behaviour == Behaviour.SPOILED && file.getFileName().toString().startsWith(SPOILED_PREFIX)
+                            ? Behaviour.CORRUPT : behaviour;
+            this.body(content.length > VERIFIED_FIRST ? spoiled : Behaviour.PLAIN, path, content, out);
         } else {
             head(out, "404 Not Found", 0);
         }
@@ -106,7 +114,7 @@ final class UpstreamServer {
 
     private void body(final Behaviour behaviour, final String path, final byte[] content, final OutputStream out)
             throws IOException {
-        if (behaviour == Behaviour.TRUNCATED || (behaviour == Behaviour.INTERRUPTED && this.interrupted.add(path))) {
+        if (behaviour == Behaviour.TRUNCATED || (behaviour == Behaviour.INTERRUPTED && this.answered.add(path))) {
             half(content, out);
             return;
         }
