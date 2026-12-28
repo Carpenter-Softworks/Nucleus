@@ -123,7 +123,7 @@ public sealed interface AptFile permits AptFile.Deb, AptFile.HashedIndex, AptFil
             return this.name + this.version.map(text -> "/" + text).orElse("") + "/-/" + this.upstreamPath;
         }
 
-        /** The cache key of a package that no index named. */
+        /** The cache key of a package without a digest on record. */
         public String unverifiedPath() {
             return this.path() + "/unverified";
         }

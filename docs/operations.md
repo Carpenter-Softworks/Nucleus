@@ -9,12 +9,13 @@ applies a change to `nucleus.yaml`. `psql` is
 ## Accepting changed bytes for an immutable coordinate
 
 A refusal is a WARN message that starts with "Security event, no content:
-UntrustedContentException: The content on record is". It names the digest on
-record, the digest offered, the repository and the path. The log
-replaces control and formatting characters with `?`, so a path that shows one
-may not be the real path: look it up in `first_use` by the digest on record.
-Ask the publisher for the file's SHA-256 through a channel other than the
-upstream:
+UntrustedContentException: The content on record is". For an apt package that no
+list names it says "expected one of" instead, followed by the digest that
+`first_use` holds. It names the digest on record, the digest offered, the
+repository and the path. The log replaces control and formatting characters with
+`?`, so a path that shows one may not be the real path: look it up in
+`first_use` by the digest on record. Ask the publisher for the file's SHA-256
+through a channel other than the upstream:
 
 - It is the digest offered: go on, and enter the publisher's value, not the one
   from the refusal.
@@ -122,14 +123,17 @@ you change the configuration.
   repository it is in the `Packages` of the suite, or in `InRelease` for an
   index. If the `Packages` there names the digest that arrived, the package was
   published again: the new list has to pass nucleus first, so run
-  `apt-get update` once the `ttl` is over. That of a container image is in the
-  path. If one of them does not match there either, the published checksum is
-  wrong, and no setting admits the file. Otherwise the copy of a mirror is
-  damaged or replaced: tell its operator. The line names the first mirror, also
-  where one of the others sent the file; only for an NVD feed does the reason
-  start with the mirror that sent it. For a `maven-metadata.xml` it can also
-  mean that the upstream was just replacing the file and its checksum: a later
-  request then works.
+  `apt-get update` once the `ttl` is over. If nucleus had the package before,
+  its new bytes have to be accepted after that. If the digest that was expected
+  is the one in `first_use` and no list names it, see [Accepting changed
+  bytes](#accepting-changed-bytes-for-an-immutable-coordinate). That of a
+  container image is in the path. If one of them does not match there either,
+  the published checksum is wrong, and no setting admits the file. Otherwise the
+  copy of a mirror is damaged or replaced: tell its operator. The line names the
+  first mirror, also where one of the others sent the file; only for an NVD feed
+  does the reason start with the mirror that sent it. For a `maven-metadata.xml`
+  it can also mean that the upstream was just replacing the file and its
+  checksum: a later request then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -324,8 +328,8 @@ add `-u any` and enter one that its `access` names. Without it, every request
 gets a 401 or 403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
-  `.jar`, the document of an npm package (`curl -I https://npm.example.org/lib`)
-  the page of a PyPI project
+  `.jar`, the document of an npm package
+  (`curl -I https://npm.example.org/lib`), the page of a PyPI project
   (`curl -I https://pypi.example.org/simple/zope-interface/`) or an apt package
   (`curl -I https://apt.example.org/debian/pool/libfoo_1.2-1_amd64.deb`). The
   answer is a 403. That does not show that the file exists, since a made-up path
@@ -412,7 +416,9 @@ COMMIT;
 
 Everything is then fetched again from the mirrors that are left. While none of
 them answers, clients get nothing, not even the files that were right. Until you
-run the statement, they can get the wrong ones.
+run the statement, they can get the wrong ones. An apt package without a first
+use is unchecked until its list passes again; see [apt](#apt) for how to have a
+list recorded.
 
 nucleus still goes by the bytes it saw first. So where the bad mirror sent a
 wrong artifact first, the genuine one is now refused, and builds that need it
@@ -1300,9 +1306,10 @@ These are not served, and get a 404 unless something else is said:
   ([#130](https://github.com/Carpenter-Softworks/Nucleus/issues/130)), and a
   `Packages` in another compression than `.gz` and `.xz`. apt then downloads the
   full index, or the next compression, which it shows as an `Err` line without
-  failing. If an archive has a `Packages` only as `.bz2`, it is not served. In a
-  flat repository, the path of a list under `by-hash` does not say which list it
-  is, so there each one in another compression is a 404.
+  failing. If an archive has a `Packages` only as `.bz2`, it is not served.
+  Asked for by its hash, such a list is downloaded and stored before the 404. In
+  a flat repository, the path of a list under `by-hash` does not say which list
+  it is, so there each one in another compression is a 404.
 - **An archive without an `InRelease`,** and a suite with a slash in its name.
 
 Configure these:
@@ -1562,8 +1569,8 @@ files are still served.
   p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
   not list is a 404 too. For apt, see [apt](#apt): a list that is asked for by
   its name and that `InRelease` does not name is a 404 too. After a mirror's 404
-  it asks no other. nucleus remembers a 404 for a minute and Maven for a day;
-  `mvn -U` asks nucleus again.
+  it asks no other. nucleus remembers a 404 for a minute, except that of an apt
+  list, and Maven for a day; `mvn -U` asks nucleus again.
 - **A build that does not see a new version or snapshot:** nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
