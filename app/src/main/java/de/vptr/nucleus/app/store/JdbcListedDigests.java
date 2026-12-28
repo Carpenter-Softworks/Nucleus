@@ -2,7 +2,7 @@ package de.vptr.nucleus.app.store;
 
 import java.io.IOException;
 import java.util.Set;
-import java.util.SortedMap;
+import java.util.SortedSet;
 
 import javax.sql.DataSource;
 
@@ -25,11 +25,15 @@ public final class JdbcListedDigests implements ListedDigests {
     private static final int RECORD_TIMEOUT_SECONDS = 60;
 
     private static final String IS_RECORDED = """
-            SELECT path FROM listing WHERE repository = ? AND upstream = ? AND path = ?
+            SELECT path FROM listing WHERE repository = ? AND path = ?
             """;
 
+    /** The first use counts only where no list names a digest: beside one, old bytes would pass for new ones. */
     private static final String FIND = """
-            SELECT sha256 FROM listed_digest WHERE repository = ? AND upstream = ? AND path = ?
+            SELECT sha256 FROM listed_digest WHERE repository = ? AND path = ?
+            UNION ALL
+            SELECT sha256 FROM first_use WHERE repository = ? AND path = ?
+                AND NOT EXISTS (SELECT 1 FROM listed_digest WHERE repository = ? AND path = ?)
             """;
 
     /**
@@ -38,11 +42,11 @@ public final class JdbcListedDigests implements ListedDigests {
      */
     private static final String RECORD = """
             WITH files AS (
-                INSERT INTO listed_digest (repository, upstream, path, sha256)
-                SELECT ?, ?, file.path, file.sha256 FROM unnest(?::text[], ?::text[]) AS file (path, sha256)
+                INSERT INTO listed_digest (repository, path, sha256)
+                SELECT ?, file.path, file.sha256 FROM unnest(?::text[], ?::text[]) AS file (path, sha256)
                 ON CONFLICT DO NOTHING
             )
-            INSERT INTO listing (repository, upstream, path) VALUES (?, ?, ?)
+            INSERT INTO listing (repository, path) VALUES (?, ?)
             ON CONFLICT DO NOTHING RETURNING path
             """;
 
@@ -66,20 +70,21 @@ public final class JdbcListedDigests implements ListedDigests {
     @Override
     public boolean isRecorded(final ResourceKey list) throws IOException {
         return !this.statements.query(this.limit, connection -> connection.prepareStatement(IS_RECORDED),
-                row -> row.getString("path"), list.repository(), list.upstream(), list.path()).isEmpty();
+                row -> row.getString("path"), list.repository(), list.path()).isEmpty();
     }
 
     @Override
     public Set<Digest> find(final ResourceKey file) throws IOException {
         return Set.copyOf(this.statements.query(this.limit, connection -> connection.prepareStatement(FIND),
-                Statements::sha256, file.repository(), file.upstream(), file.path()));
+                Statements::sha256, file.repository(), file.path(), file.repository(), file.path(), file.repository(),
+                file.path()));
     }
 
     @Override
-    public void record(final ResourceKey list, final SortedMap<String, Digest> files) throws IOException {
+    public void record(final ResourceKey list, final SortedSet<Entry> files) throws IOException {
         this.statements.query(this.recordLimit, connection -> connection.prepareStatement(RECORD),
-                row -> row.getString("path"), list.repository(), list.upstream(), files.keySet().toArray(String[]::new),
-                files.values().stream().map(Digest::hex).toArray(String[]::new), list.repository(), list.upstream(),
+                row -> row.getString("path"), list.repository(), files.stream().map(Entry::path).toArray(String[]::new),
+                files.stream().map(entry -> entry.sha256().hex()).toArray(String[]::new), list.repository(),
                 list.path());
     }
 }

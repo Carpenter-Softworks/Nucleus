@@ -121,10 +121,6 @@ public final class P2Repository extends Adapter {
         });
     }
 
-    private static Optional<String> laterMirror(final Mirrors.Mirror mirror) {
-        return mirror.first() ? Optional.empty() : Optional.of(mirror.host());
-    }
-
     private static UpstreamResponse passedOn(final Mirrors.Mirror mirror, final String path, final long maxBytes,
             final Set<Digest> digests, final Optional<String> laterMirror) throws IOException {
         final var answer = mirror.get(path, "*/*", maxBytes);

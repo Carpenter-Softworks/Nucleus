@@ -3,14 +3,16 @@ package de.vptr.nucleus.core.apt;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PushbackInputStream;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.SequencedMap;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Repository;
@@ -19,9 +21,12 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
+import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
 import de.vptr.nucleus.core.parse.PackagesReader;
 import de.vptr.nucleus.core.parse.ParsePlaces;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
+import de.vptr.nucleus.core.store.ListedDigests;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.RefusalListener;
@@ -40,9 +45,17 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  */
 public final class AptRepository extends Adapter {
 
-    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern SHA256 = Pattern.compile("[0-9A-Fa-f]{64}");
     /** As many bytes as tell what {@link PackagesReader} reads. */
     private static final int START = 6;
+    /** How many refused indexes are remembered. The oldest goes first. */
+    static final int MAX_REFUSED = 4096;
+
+    /**
+     * Why each index that was refused was, by its path, which names the hash of its bytes. The reader is deterministic,
+     * so nothing expires. It is not stored, since a later version may read what this one refuses. Guarded by itself.
+     */
+    private final SequencedMap<String, RefusedDocumentException> refused = new LinkedHashMap<>();
 
     /** Makes the response of an answer that holds content, and may close it by throwing. */
     @FunctionalInterface
@@ -94,29 +107,30 @@ public final class AptRepository extends Adapter {
 
     /**
      * Where a fill gets the index from: the first mirror that answers. One that may list packages declares no length,
-     * so that nobody reads it before it is whole, and one in a compression that is not read is not found.
+     * so that nobody reads it before it is whole. That a mirror does not have it is not remembered.
      */
     public ContentSource source(final AptFile.HashedIndex index) {
-        return () -> this.ask(mirror -> this.passedOn(mirror, index.path(), answer -> {
-            final var body = index.mayListPackages() ? readable(mirror, answer.body()) : answer.body();
-            return new UpstreamResponse(body, index.mayListPackages() ? OptionalLong.empty() : answer.length(),
-                    answer.contentType(), Set.of(index.digest()));
-        }));
+        return () -> this.ask(mirror -> this.index(mirror, index.path(),
+                answer -> new UpstreamResponse(answer.body(),
+                        index.mayListPackages() ? OptionalLong.empty() : answer.length(), answer.contentType(),
+                        Set.of(index.digest()))));
     }
 
     /**
      * Where a fill gets an index from by its name, with what the {@code InRelease} says of it. Another declared length
-     * than that says that the upstream has moved on, which is no security event, unlike another hash. A
-     * {@code Packages} declares no length, as by its hash.
+     * than that says that the upstream has moved on, which is no security event, unlike another hash. No length is
+     * declared for a {@code Packages}, nor for what may be read as one once it is asked for by its hash, since that
+     * request shares the fill and would hold its place to parse while the content arrives.
      */
     public ContentSource source(final AptFile.NamedIndex index, final SuiteRelease.Listed listed) {
-        return () -> this.ask(mirror -> this.passedOn(mirror, index.path(), answer -> {
+        final var mayBeRead = index.listsPackages() || index.hashed(listed.sha256()).mayListPackages();
+        return () -> this.ask(mirror -> this.index(mirror, index.path(), answer -> {
             final var length = answer.length();
             if (length.isPresent() && length.getAsLong() != listed.size()) {
                 throw new IOException(mirror.host() + ": another length than InRelease names, the index has moved on");
             }
-            return new UpstreamResponse(answer.body(), index.listsPackages() ? OptionalLong.empty() : length,
-                    answer.contentType(), Set.of(listed.sha256()));
+            return new UpstreamResponse(answer.body(), mayBeRead ? OptionalLong.empty() : length, answer.contentType(),
+                    Set.of(listed.sha256()));
         }));
     }
 
@@ -124,32 +138,80 @@ public final class AptRepository extends Adapter {
      * Where a fill gets the package from: the first mirror that answers.
      *
      * @param digests
-     *            those on record for it, empty if there is none
+     *            those on record for it, empty if there is none. With several, no length is declared, since one of them
+     *            may be denied, which shows only once the content is whole
      */
     public ContentSource source(final AptFile.Deb deb, final Set<Digest> digests) {
         return () -> this.ask(mirror -> this.passedOn(mirror, deb.upstreamPath(),
-                answer -> new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), digests,
+                answer -> new UpstreamResponse(answer.body(),
+                        digests.size() > 1 ? OptionalLong.empty() : answer.length(), answer.contentType(), digests,
                         digests.isEmpty() ? laterMirror(mirror) : Optional.empty())));
     }
 
     /**
-     * The packages that a {@code Packages} index names, by their canonical paths, with their SHA-256. Reads the stream
-     * to its end and closes it. Waits while too many others run.
+     * Puts on record the packages that a {@code Packages} index names, by their canonical paths, with their SHA-256,
+     * unless they are on record by now. This waits while too many others parse, so that of the requests for a new index
+     * no more than {@link ParsePlaces#COUNT} parse it. Nothing is recorded before the content was read to its end
+     * without a failure, which proves it.
      *
-     * @param root
-     *            what the index's file names are relative to
+     * @param content
+     *            of the index; a failure to read it must show at its end at the latest. It is left open
+     * @return false if the content is in a form that is not read, of which nothing is recorded
+     * @throws RefusedDocumentException
+     *             if the index cannot be read, again without reading it if it was refused before
      */
-    public SortedMap<String, Digest> listed(final String root, final InputStream index) throws IOException {
+    public boolean record(final AptFile.HashedIndex index, final InputStream content, final ListedDigests digests)
+            throws IOException {
+        final var list = this.resource(index).key();
         return ParsePlaces.run(() -> {
-            final var files = new TreeMap<String, Digest>();
-            PackagesReader.read(index, (filename, sha256) -> {
-                if (SHA256.matcher(sha256).matches()) {
-                    AptFile.listed(root, filename)
-                            .ifPresent(deb -> files.put(deb.path(), new Digest(DigestAlgorithm.SHA256, sha256)));
+            if (digests.isRecorded(list)) {
+                return true;
+            }
+            synchronized (this.refused) {
+                final var refusal = this.refused.get(index.path());
+                if (refusal != null) {
+                    throw refusal;
                 }
-            });
-            return files;
+            }
+            // The reader closes its stream, and the content is read on after it.
+            final var whole = new PushbackInputStream(content, START) {
+                @Override
+                public void close() {
+                    // Left open.
+                }
+            };
+            final var start = whole.readNBytes(START);
+            if (!PackagesReader.reads(start)) {
+                return false;
+            }
+            whole.unread(start);
+            final var files = new TreeSet<ListedDigests.Entry>();
+            try {
+                PackagesReader.read(whole, index.root().length(), (filename, sha256) -> {
+                    if (SHA256.matcher(sha256).matches()) {
+                        AptFile.listed(index.root(), filename).ifPresent(deb -> files
+                                .add(new ListedDigests.Entry(deb.path(), new Digest(DigestAlgorithm.SHA256, sha256))));
+                    }
+                });
+            } catch (final RefusedDocumentException e) {
+                // Only what is proven is remembered: other bytes than the hash names say nothing about it.
+                content.transferTo(OutputStream.nullOutputStream());
+                this.remember(index.path(), e);
+                throw e;
+            }
+            content.transferTo(OutputStream.nullOutputStream());
+            digests.record(list, files);
+            return true;
         });
+    }
+
+    private void remember(final String path, final RefusedDocumentException refusal) {
+        synchronized (this.refused) {
+            this.refused.put(path, refusal);
+            if (this.refused.size() > MAX_REFUSED) {
+                this.refused.pollFirstEntry();
+            }
+        }
     }
 
     private Resource changing(final String path) {
@@ -179,6 +241,20 @@ public final class AptRepository extends Adapter {
                 Set.of(), laterMirror(mirror));
     }
 
+    /**
+     * As {@link #passedOn}, for an index. Asked for by name or by hash, it is one resource but has two paths at the
+     * upstream, and after a 404 by hash apt asks by name. So a 404 of one of them must not be remembered, which it is
+     * not where it counts as that of a later mirror.
+     */
+    private UpstreamResponse index(final Mirrors.Mirror mirror, final String path, final Handing handing)
+            throws IOException {
+        try {
+            return this.passedOn(mirror, path, handing);
+        } catch (final FillException e) {
+            throw (FillException) FillException.notFoundAtFallback(String.valueOf(e.getMessage())).initCause(e);
+        }
+    }
+
     private UpstreamResponse passedOn(final Mirrors.Mirror mirror, final String path, final Handing handing)
             throws IOException {
         final var answer = mirror.get(path, "*/*", this.largestFile());
@@ -189,20 +265,5 @@ public final class AptRepository extends Adapter {
             answer.close();
             throw e;
         }
-    }
-
-    /** The body with its first bytes looked at, which it still gives. */
-    private static InputStream readable(final Mirrors.Mirror mirror, final InputStream body) throws IOException {
-        final var content = new PushbackInputStream(body, START);
-        final var start = content.readNBytes(START);
-        if (!PackagesReader.reads(start)) {
-            throw UpstreamResponse.notFound(mirror, "an index in a compression that is not read");
-        }
-        content.unread(start);
-        return content;
-    }
-
-    private static Optional<String> laterMirror(final Mirrors.Mirror mirror) {
-        return mirror.first() ? Optional.empty() : Optional.of(mirror.host());
     }
 }

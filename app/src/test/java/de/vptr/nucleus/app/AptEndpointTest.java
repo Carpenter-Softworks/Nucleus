@@ -157,13 +157,8 @@ class AptEndpointTest extends RepositoryTests {
 
     @Test
     void servesStoredPackageWithoutItsRecordAndUpstream() throws IOException, SQLException {
-        final var suite = this.publish(CONTENT);
+        final var suite = this.downloadedAndForgotten();
         final var client = this.connect();
-        client.request("GET", suite.hashed());
-        client.response();
-        client.request("GET", "/apt/" + suite.deb);
-        client.response().assertComplete(CONTENT);
-        this.forgetRecords(suite);
         this.upstream.reset();
         this.upstream.refuse("/apt/" + suite.deb, 503);
 
@@ -307,8 +302,57 @@ class AptEndpointTest extends RepositoryTests {
         this.upstream.publish(path, packed);
 
         this.assertRefused("HTTP/1.1 404 Not Found", path);
+        this.assertRefused("HTTP/1.1 404 Not Found", path);
         assertEquals(List.of(path), this.upstream.paths());
-        assertEquals(List.of(), this.cached());
+        assertEquals(1, this.cached().size());
+        assertEquals(List.of(), this.log.entries().stream().filter(line -> line.startsWith("WARN")).toList());
+    }
+
+    /** In a flat repository any index by its hash may be a {@code Packages}. */
+    @Test
+    void findsNoStoredTranslationInBzip2OfFlatRepositoryByItsHash() throws IOException {
+        final var directory = "flat-" + packageName() + "/";
+        final var translation = ("BZh91AY" + packageName()).getBytes(US_ASCII);
+        publishSuite(this.upstream, "apt/" + directory, Map.of("Translation-en.bz2", translation));
+        final var client = this.connect();
+        client.request("GET", "/apt/" + directory + "Translation-en.bz2");
+        assertContent(translation, client.response());
+
+        this.assertRefused("HTTP/1.1 404 Not Found", "/apt/" + directory + byHash("Translation-en.bz2", translation));
+    }
+
+    /** apt asks by name after a 404 by hash. */
+    @Test
+    void servesIndexByNameAfterTheMirrorLackedItByHash() throws IOException {
+        final var suite = this.publish(CONTENT);
+        this.upstream.refuse(suite.hashed(), 404);
+
+        this.assertRefused("HTTP/1.1 404 Not Found", suite.hashed());
+        final var client = this.connect();
+        client.request("GET", suite.named());
+        assertContent(suite.index, client.response());
+    }
+
+    @Test
+    void refusesWebPageForIndexByHash() throws IOException {
+        final var suite = this.publish(CONTENT);
+        this.upstream.publish(suite.hashed(), "<html>Sign in</html>".getBytes(US_ASCII), "text/html");
+
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", suite.hashed());
+        this.awaitLine("WARN Security event");
+    }
+
+    /** Without the lists, the first use still says which bytes a package has. */
+    @Test
+    void refusesOtherBytesOfPackageWithFirstUseAfterTheRecordsWereEmptied() throws IOException, SQLException {
+        final var suite = this.downloadedAndForgotten();
+        IndexTables.update(this.dataSource, "DELETE FROM cache_entry WHERE path LIKE ?", "%" + suite.deb);
+        final var other = CONTENT.clone();
+        other[0]++;
+        this.upstream.publish("/apt/" + suite.deb, other);
+
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/apt/" + suite.deb);
+        this.awaitLine("WARN Security event");
     }
 
     @Test
@@ -319,7 +363,10 @@ class AptEndpointTest extends RepositoryTests {
         publishSuite(this.upstream, "apt/" + suite, Map.of(INDEX, cut));
 
         this.assertRefused("HTTP/1.1 502 Bad Gateway", "/apt/" + suite + byHash(INDEX, cut));
-        this.awaitLine("WARN Security event");
+        final var line = this.awaitLine("WARN Security event");
+        this.log.entries().clear();
+        this.assertRefused("HTTP/1.1 502 Bad Gateway", "/apt/" + suite + byHash(INDEX, cut));
+        assertEquals(line, this.awaitLine("WARN Security event"));
         assertEquals(0, this.count("SELECT count(*) FROM listing WHERE path LIKE ?", suite + "%"));
     }
 
@@ -347,7 +394,7 @@ class AptEndpointTest extends RepositoryTests {
 
     /** The first HEAD of an index records it, as a GET does. */
     @Test
-    void answersHead() throws IOException {
+    void answersHead() throws IOException, SQLException {
         final var suite = this.publish(CONTENT);
         final var client = this.connect();
         client.request("HEAD", "/apt/" + suite.directory + "InRelease");
@@ -361,6 +408,8 @@ class AptEndpointTest extends RepositoryTests {
         assertHeadOf(CONTENT, client.head());
         client.request("GET", "/apt/" + suite.deb);
         client.response().assertComplete(CONTENT);
+        // Only a checked package claims a first use, so the HEAD of the index put it on record.
+        assertEquals(1, this.firstUses(suite.deb));
     }
 
     /** Also for what is stored by then. */
@@ -426,6 +475,18 @@ class AptEndpointTest extends RepositoryTests {
     private static void assertContent(final byte[] content, final Capture response) {
         assertEquals("HTTP/1.1 200 OK", response.status());
         assertArrayEquals(content, response.body().getBytes(ISO_8859_1));
+    }
+
+    /** A suite whose checked package is stored, with its first use, and whose records are gone again. */
+    private Suite downloadedAndForgotten() throws IOException, SQLException {
+        final var suite = this.publish(CONTENT);
+        final var client = this.connect();
+        client.request("GET", suite.hashed());
+        client.response();
+        client.request("GET", "/apt/" + suite.deb);
+        client.response().assertComplete(CONTENT);
+        this.forgetRecords(suite);
+        return suite;
     }
 
     private void forgetRecords(final Suite suite) throws SQLException {

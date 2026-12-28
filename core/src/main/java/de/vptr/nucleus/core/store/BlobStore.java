@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 
 /**
@@ -147,11 +149,18 @@ public final class BlobStore {
      * @throws UntrustedContentException
      *             if those digests cannot reach the resource's minimum level; no file is created then
      * @throws DeniedException
-     *             if a rule covers the resource's path or names one of those digests; no file is created then
+     *             if a rule covers the resource's path, or SHA-256 digests were advertised and rules name all of them,
+     *             which are alternatives; no file is created then. {@link StagedBlob#publish} checks the content's own
+     *             digest
      */
     public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
         this.rules.check(resource.key());
-        this.rules.check(advertised);
+        final var alternatives = advertised.stream().filter(digest -> digest.algorithm() == DigestAlgorithm.SHA256)
+                .collect(Collectors.toSet());
+        // Else the content can still be one that no rule names, which shows at its publication.
+        if (this.rules.digests().containsAll(alternatives)) {
+            this.rules.check(alternatives);
+        }
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
         return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space, this.rules);
     }

@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -28,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import de.vptr.nucleus.core.fill.HeldContent;
 import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
@@ -95,12 +95,12 @@ class P2ListingTest {
             try {
                 for (var i = 0; i < ParsePlaces.COUNT; i++) {
                     final var lookUp =
-                            new FutureTask<>(() -> repository.listed(ARTIFACT, new Held(bytes, reading, open)));
+                            new FutureTask<>(() -> repository.listed(ARTIFACT, new HeldContent(bytes, reading, open)));
                     lookUps.add(lookUp);
                     Thread.ofPlatform().start(lookUp);
                 }
                 assertTrue(reading.await(10, TimeUnit.SECONDS));
-                final var last = new Held(bytes, reading, open);
+                final var last = new HeldContent(bytes, reading, open);
                 final var lookUp = new FutureTask<>(() -> repository.listed(ARTIFACT, last));
                 lookUps.add(lookUp);
                 final var thread = Thread.ofPlatform().start(lookUp);
@@ -109,7 +109,7 @@ class P2ListingTest {
                 }
 
                 assertEquals(Thread.State.WAITING, thread.getState());
-                assertFalse(last.wasRead);
+                assertFalse(last.wasRead());
             } finally {
                 open.countDown();
             }
@@ -126,44 +126,6 @@ class P2ListingTest {
             for (var i = 0; i <= ParsePlaces.COUNT; i++) {
                 assertThrows(RefusedDocumentException.class,
                         () -> repository.listed(ARTIFACT, InputStream.nullInputStream()));
-            }
-        }
-    }
-
-    /** A stored document that notes that it was read, and gives nothing out before the latch is open. */
-    private static final class Held extends FilterInputStream {
-
-        private final CountDownLatch reading;
-        private final CountDownLatch open;
-        private volatile boolean wasRead;
-
-        Held(final byte[] content, final CountDownLatch reading, final CountDownLatch open) {
-            super(new ByteArrayInputStream(content));
-            this.reading = reading;
-            this.open = open;
-        }
-
-        @Override
-        public int read() throws IOException {
-            this.hold();
-            return super.read();
-        }
-
-        @Override
-        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-            this.hold();
-            return super.read(buffer, offset, length);
-        }
-
-        private void hold() throws IOException {
-            if (!this.wasRead) {
-                this.wasRead = true;
-                this.reading.countDown();
-            }
-            try {
-                this.open.await();
-            } catch (final InterruptedException e) {
-                throw new IOException(e);
             }
         }
     }

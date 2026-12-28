@@ -25,7 +25,7 @@ public interface ContentSource {
      * @throws FillException
      *             if an upstream answers that the content does not exist, with 404 or 410: from
      *             {@link FillException#notFound} for the first mirror, from {@link FillException#notFoundAtFallback}
-     *             for a later one
+     *             for a later one, or where nothing is to be remembered of the answer
      * @throws IOException
      *             if there is no content, any other status but 200 included, whose message names the status. An
      *             {@code UpstreamUnavailableException} and a {@code BrokenBodyException} are passed on unwrapped, since

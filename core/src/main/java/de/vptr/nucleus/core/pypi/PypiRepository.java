@@ -94,7 +94,7 @@ public final class PypiRepository extends Adapter {
                             new PageLinks(this.publicUrl, page.project()))
                     : new HtmlPage(answer.body(), this.largestFile(), this.publicUrl, page.project());
             return new UpstreamResponse(body, OptionalLong.empty(), Optional.of(page.contentType()), Set.of(),
-                    mirror.first() ? Optional.empty() : Optional.of(mirror.host()));
+                    laterMirror(mirror));
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();
             throw e;

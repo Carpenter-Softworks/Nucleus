@@ -8,11 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.sql.SQLException;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeMap;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -59,9 +58,19 @@ class JdbcListedDigestsTest {
         assertEquals(Set.of(), this.digests.find(this.list));
     }
 
+    /** The bytes of a first use stay, also without the lists, but never beside what a list names. */
+    @Test
+    void givesTheFirstUseWhereNoListNamesDigest() throws Exception {
+        final var file = this.key("x/1");
+        new JdbcCacheIndex(this.dataSource).claimFirstUse(file, this.first);
+        assertEquals(Set.of(this.first), this.digests.find(file));
+        this.digests.record(this.list, files("x/1", this.second));
+        assertEquals(Set.of(this.second), this.digests.find(file));
+    }
+
     @Test
     void emptyListIsRecorded() throws Exception {
-        this.digests.record(this.list, new TreeMap<>());
+        this.digests.record(this.list, new TreeSet<>());
         assertTrue(this.digests.isRecorded(this.list));
     }
 
@@ -112,7 +121,7 @@ class JdbcListedDigestsTest {
         assertEquals(Set.of(), this.digests.find(this.key("x/1")));
     }
 
-    /** The files go in before the list is marked, which the lock holds up. */
+    /** The lock holds the statement up until its time is over, and neither the files nor the list are on record. */
     @Test
     void listThatCannotBeMarkedLeavesNoFiles() throws Exception {
         final var limited = new JdbcListedDigests(this.dataSource, 1, 1, 1);
@@ -130,35 +139,40 @@ class JdbcListedDigestsTest {
     }
 
     @Test
-    void anotherRepositoryOrUpstreamSeesNothing() throws Exception {
+    void anotherRepositorySeesNothing() throws Exception {
         this.digests.record(this.list, files("x/1", this.first));
-        for (final var elsewhere : List.of(new ResourceKey(UUID.randomUUID().toString(), "first upstream", "x/1"),
-                new ResourceKey(this.repository, "second upstream", "x/1"))) {
-            assertEquals(Set.of(), this.digests.find(elsewhere));
-            assertFalse(this.digests
-                    .isRecorded(new ResourceKey(elsewhere.repository(), elsewhere.upstream(), this.list.path())));
-        }
+        final var elsewhere = UUID.randomUUID().toString();
+        assertEquals(Set.of(), this.digests.find(new ResourceKey(elsewhere, "first upstream", "x/1")));
+        assertFalse(this.digests.isRecorded(new ResourceKey(elsewhere, "first upstream", this.list.path())));
+    }
+
+    /** A changed login or URL changes the key's upstream. */
+    @Test
+    void anotherUpstreamSeesTheRecords() throws Exception {
+        this.digests.record(this.list, files("x/1", this.first));
+        assertEquals(Set.of(this.first), this.digests.find(new ResourceKey(this.repository, "second upstream", "x/1")));
+        assertTrue(this.digests.isRecorded(new ResourceKey(this.repository, "second upstream", this.list.path())));
     }
 
     private ResourceKey key(final String path) {
         return new ResourceKey(this.repository, "first upstream", path);
     }
 
-    private static SortedMap<String, Digest> files(final String path, final Digest digest) {
-        return new TreeMap<>(Collections.singletonMap(path, digest));
+    private static SortedSet<ListedDigests.Entry> files(final String path, final Digest digest) {
+        return new TreeSet<>(Set.of(new ListedDigests.Entry(path, digest)));
     }
 
-    private static SortedMap<String, Digest> files(final String path, final Digest digest, final String otherPath,
+    private static SortedSet<ListedDigests.Entry> files(final String path, final Digest digest, final String otherPath,
             final Digest otherDigest) {
         final var files = files(path, digest);
-        files.put(otherPath, otherDigest);
+        files.add(new ListedDigests.Entry(otherPath, otherDigest));
         return files;
     }
 
     /** Files with numbers of the same length, so that the two lists of a test share a range of them. */
-    private SortedMap<String, Digest> numbered(final int from, final int to) {
-        final var files = new TreeMap<String, Digest>();
-        IntStream.range(from, to).forEach(i -> files.put("x/" + (10_000 + i), this.first));
+    private SortedSet<ListedDigests.Entry> numbered(final int from, final int to) {
+        final var files = new TreeSet<ListedDigests.Entry>();
+        IntStream.range(from, to).forEach(i -> files.add(new ListedDigests.Entry("x/" + (10_000 + i), this.first)));
         return files;
     }
 }
