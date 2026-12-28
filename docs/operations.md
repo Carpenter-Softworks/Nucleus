@@ -612,8 +612,8 @@ name it.
 Set the clients up as the [README](../README.md#status) shows. pip also takes
 the repository's `publicUrl` as `--index-url` or in `PIP_INDEX_URL`, and uv in
 `UV_DEFAULT_INDEX`. The `url` of an upstream is an index itself too, such as
-`https://pypi.org/simple/`, and not `https://pypi.org/`. Tried with pip 25.1.1
-and 22.1.2 and uv 0.14.0.
+`https://pypi.org/simple/`, and not `https://pypi.org/`. Tried with pip 26.2.2,
+25.1.1 and 22.1.2 and uv 0.14.0.
 
 nucleus serves the pages of projects, their files and the metadata of those
 files. It asks every upstream for the JSON page of a project (PEP 691). A client

@@ -27,7 +27,7 @@ import org.testcontainers.utility.MountableFile;
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. It has one Maven repository for each {@link Behaviour},
  * named like its segment, and {@link #RESTRICTED}, which is read with {@link #token} only. It has the same for NVD's
  * data feeds: {@link #nvd} and {@link #NVD_RESTRICTED}. For npm it has {@link #npm} and {@link #NPM_RESTRICTED}, whose
- * clients reach nucleus through {@link Registry}.
+ * clients reach nucleus through {@link Registry}, and for PyPI {@link #pypi} and {@link #PYPI_RESTRICTED}, likewise.
  */
 final class Nucleus {
 
@@ -36,6 +36,8 @@ final class Nucleus {
     static final String NVD_RESTRICTED = "nvd-restricted";
 
     static final String NPM_RESTRICTED = "npm-restricted";
+
+    static final String PYPI_RESTRICTED = "pypi-restricted";
 
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
@@ -94,7 +96,12 @@ final class Nucleus {
         return "npm-" + behaviour.segment();
     }
 
-    /** Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED} and {@link #NPM_RESTRICTED}. */
+    /** Returns the name of the PyPI repository whose upstream behaves this way. */
+    static String pypi(final Behaviour behaviour) {
+        return "pypi-" + behaviour.segment();
+    }
+
+    /** Returns the token that reads the restricted repositories. */
     String token() {
         return this.token;
     }
@@ -194,12 +201,14 @@ final class Nucleus {
             yaml.append(repository(behaviour.segment(), "maven", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(pypi(behaviour), "pypi", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(NVD_RESTRICTED, "nvd", Behaviour.PLAIN, plain + NVD_RESTRICTED_FILES, "ci",
                 upstreamAddress));
         yaml.append(repository(NPM_RESTRICTED, "npm", Behaviour.PLAIN, plain, "ci", upstreamAddress));
+        yaml.append(repository(PYPI_RESTRICTED, "pypi", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         return yaml.toString();
     }
 
@@ -217,6 +226,6 @@ final class Nucleus {
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
                 """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format,
-                "npm".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
+                "npm".equals(format) || "pypi".equals(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
     }
 }
