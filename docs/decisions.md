@@ -2025,8 +2025,8 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho and the clients for
-container images.
+dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho, the clients for
+container images and apt.
 
 Decision:
 
@@ -2042,9 +2042,10 @@ Decision:
   checks it, except those built here (below). `make e2e-images` pulls and builds
   them. The tests never pull.
 - The upstream is one small server on the JDK. The first segment of a path says
-  how it behaves: well, with a wrong byte, cut off, cut off once, with a
-  redirect, with a challenge for a token, or with the second half held back
-  until the test releases it.
+  how it behaves: well, with a wrong byte in every file or in one of several,
+  cut off, cut off once, with a redirect, with a 503 from the second request on,
+  with a challenge for a token, or with the second half held back until the test
+  releases it.
 - The tests generate all content. Maven fetches it as a build extension, which
   needs no plugin, so for it nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
@@ -2081,6 +2082,11 @@ Decision:
   [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
   accepts for the project's own build. Maven also checks each file against the
   checksum on Central.
+- apt 3.0.4 of Debian 13 updates from suites that the tests generate and
+  installs packages that they build with `dpkg-deb`
+  ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
+  A key made for the run signs the suites, with the JDK's own cryptography, so
+  no OpenPGP library is needed. apt itself checks the signature.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
   podman 6.2.1 and crane 0.22.1 pull images that the tests generate
   ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
@@ -2161,7 +2167,10 @@ stale page. docker unpacked and ran an image from nucleus only by hand, on
 podman runs only with a variable of its own that is not documented and that a
 later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
 The text of docker's refusal can change with its image, and the tests of good
-pulls then fail. The push hook does not run these tests, so only CI stops a
+pulls then fail. apt is tested over plain HTTP and with suites. Not tested with
+it are flat repositories, a package that no index named, a redirect to another
+host, a download that is cut short every time, and a list that is past its
+`Valid-Until`. The push hook does not run these tests, so only CI stops a
 regression that they alone find. Nothing proposes newer images of the clients,
 the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
@@ -3046,7 +3055,8 @@ lie relative to the URL and nucleus cannot see where that ends.
 
 **Premise:** apt asks for the full `Packages` when an index patch or a
 compression is a 404, and checks each file itself.
-**Guard:** watcher: a run by hand with apt 3.0.4, made for this entry on
-2026-12-28 and repeated before a new major version of a client is supported,
-until [#26](https://github.com/Carpenter-Softworks/Nucleus/issues/26) runs it as
-a gate.
+**Guard:** watcher: `AptIT` for the first half, with index patches and with
+bzip2, and for the signature of an `InRelease`, which apt checks. That apt
+refuses a package with other bytes than its list names was seen by hand with apt
+3.0.4 on 2026-12-28: repeat that before a new major version of apt is supported.
+It matters for a package under `/unverified`, which nucleus serves unchecked.

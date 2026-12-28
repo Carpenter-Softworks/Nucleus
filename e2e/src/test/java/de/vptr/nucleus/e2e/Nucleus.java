@@ -3,6 +3,7 @@ package de.vptr.nucleus.e2e;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -11,6 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +43,9 @@ import org.testcontainers.utility.MountableFile;
  * <p>
  * For container images it has {@link #oci} and {@link #OCI_DENIED} and, on further hosts, {@link #OCI_RESTRICTED},
  * {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
+ *
+ * <p>
+ * For apt it has {@link #apt}, whose plain one denies {@link #APT_DENIED_PACKAGE}, and {@link #APT_RESTRICTED}.
  */
 final class Nucleus {
 
@@ -75,6 +80,11 @@ final class Nucleus {
     /** At the root of its host, and read with the token only. */
     static final String MIRROR_RESTRICTED = "mirror-restricted";
 
+    static final String APT_RESTRICTED = "apt-restricted";
+
+    /** A package that the apt repository of {@link Behaviour#PLAIN} does not serve. */
+    static final String APT_DENIED_PACKAGE = "denied-package";
+
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
      * and tests count the requests for them.
@@ -93,7 +103,14 @@ final class Nucleus {
 
     private static final String CERTIFICATES = "/etc/nucleus/ca.pem";
 
+    /**
+     * So short that a test can wait it out and see nucleus ask for an {@code InRelease} again, and long enough that it
+     * does not pass within one update: nucleus cuts times to whole seconds.
+     */
+    private static final String APT_TTL = "    ttl: 5 seconds\n";
+
     private final String token;
+    private final GenericContainer<?> database;
     private final GenericContainer<?> application;
 
     Nucleus(final Network network, final Upstream upstream) {
@@ -101,11 +118,11 @@ final class Nucleus {
         new SecureRandom().nextBytes(bytes);
         this.token = "nucleus_" + HexFormat.of().formatHex(bytes);
         final var password = UUID.randomUUID().toString();
-        final var database = new GenericContainer<>(DockerImageName.parse(Images.of("postgres"))).withNetwork(network)
+        this.database = new GenericContainer<>(DockerImageName.parse(Images.of("postgres"))).withNetwork(network)
                 .withNetworkAliases("postgres")
                 .withEnv(Map.of("POSTGRES_USER", "nucleus", "POSTGRES_DB", "nucleus", "POSTGRES_PASSWORD", password))
                 .waitingFor(Wait.forSuccessfulCommand("pg_isready -h 127.0.0.1 -U nucleus -d nucleus"));
-        Containers.start(database);
+        Containers.start(this.database);
         this.application = new GenericContainer<>(DockerImageName.parse(Images.of("jre"))).withNetwork(network)
                 .withNetworkAliases("nucleus")
                 .withCopyToContainer(MountableFile.forHostPath("../app/target/quarkus-app"), "/opt/nucleus")
@@ -148,6 +165,11 @@ final class Nucleus {
         return "oci-" + behaviour.segment();
     }
 
+    /** Returns the name of the apt repository whose upstream behaves this way. */
+    static String apt(final Behaviour behaviour) {
+        return "apt-" + behaviour.segment();
+    }
+
     /** Returns how a line of the access log shows a GET of this path in a repository, and its status. */
     static String request(final String repository, final String path, final int status) {
         return "\"GET /" + repository + "/" + path + " HTTP/1.1\" " + status + " ";
@@ -156,6 +178,20 @@ final class Nucleus {
     /** Returns the token that reads the restricted repositories. */
     String token() {
         return this.token;
+    }
+
+    /**
+     * Returns the cached paths of a repository that begin with a segment, as nucleus's index in PostgreSQL has them, in
+     * their order. Neither may hold a character that SQL would read.
+     */
+    List<String> cachedPaths(final String repository, final String first) throws IOException, InterruptedException {
+        final var result = this.database.execInContainer("psql", "-U", "nucleus", "-d", "nucleus", "-At", "-v",
+                "ON_ERROR_STOP=1", "-c", "SELECT path FROM cache_entry WHERE repository = '" + repository
+                        + "' AND path LIKE '" + first + "/%' ORDER BY path");
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException(result.getStderr());
+        }
+        return result.getStdout().lines().toList();
     }
 
     /** Returns the output of nucleus so far, its access log included. */
@@ -268,6 +304,11 @@ final class Nucleus {
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(pypi(behaviour), "pypi", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(p2(behaviour), "p2", behaviour, path, "anonymous", upstreamAddress));
+            yaml.append(repository(apt(behaviour), "apt", behaviour, path, "anonymous", upstreamAddress))
+                    .append(APT_TTL);
+            if (behaviour == Behaviour.PLAIN) {
+                yaml.append("    deniedPaths: [").append(APT_DENIED_PACKAGE).append("]\n");
+            }
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(P2_DENIED, "p2", Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
@@ -279,6 +320,7 @@ final class Nucleus {
                 upstreamAddress));
         yaml.append(repository(NPM_RESTRICTED, "npm", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(PYPI_RESTRICTED, "pypi", Behaviour.PLAIN, plain, "ci", upstreamAddress));
+        yaml.append(repository(APT_RESTRICTED, "apt", Behaviour.PLAIN, plain, "ci", upstreamAddress)).append(APT_TTL);
         yaml.append(imageRepositories(upstreamAddress));
         return yaml.toString();
     }

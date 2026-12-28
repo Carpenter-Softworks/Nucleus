@@ -43,6 +43,9 @@ final class UpstreamServer {
 
     static final int PORT = 8443;
 
+    /** How the name of a file starts that {@link Behaviour#SPOILED} answers with a wrong byte. */
+    static final String SPOILED_PREFIX = "spoiled";
+
     /** The user name of the login that the token service takes. */
     static final String USER = "e2e-upstream";
 
@@ -59,13 +62,16 @@ final class UpstreamServer {
     /** What a directory is answered with. */
     static final String INDEX = "index.json";
 
-    /** nucleus verifies a file up to this size before it answers, so only a larger one is served badly. */
+    /**
+     * nucleus verifies a file up to this size before it answers, so a smaller one gets no wrong byte and is not cut
+     * off.
+     */
     private static final int VERIFIED_FIRST = 64 * 1024;
 
     private final Path files;
     private final Path record;
-    /** The paths whose first answer {@link Behaviour#INTERRUPTED} has cut off. */
-    private final Set<String> interrupted = ConcurrentHashMap.newKeySet();
+    /** The paths that {@link Behaviour#INTERRUPTED} or {@link Behaviour#UNAVAILABLE} has answered before. */
+    private final Set<String> answered = ConcurrentHashMap.newKeySet();
 
     /** The tokens of this run by their scope. */
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
@@ -146,20 +152,28 @@ final class UpstreamServer {
             final var slash = path.indexOf('/', 1);
             final var behaviour = Arrays.stream(Behaviour.values())
                     .filter(one -> slash > 0 && one.segment().equals(path.substring(1, slash))).findFirst();
-            final var name = path.substring(slash + 1);
             if (behaviour.isEmpty()) {
                 head(out, "404 Not Found", 0);
-            } else if (behaviour.get() == Behaviour.MOVED) {
-                head(out, "302 Found\r\nLocation: https://files:" + PORT + "/" + Behaviour.PLAIN.segment() + "/" + name,
-                        0);
-            } else if (behaviour.get() == Behaviour.CHALLENGED && !this.admits(authorization, name)) {
-                head(out, "401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"https://tokens:" + PORT
-                        + "/token\",service=\"upstream\"", 0);
             } else {
-                this.file(headOnly, behaviour.get(), false, path, name, out);
+                this.answer(headOnly, behaviour.get(), path, path.substring(slash + 1), authorization, out);
             }
         }
         out.flush();
+    }
+
+    /** Answers a path whose first segment names the behaviour, and the rest the file. */
+    private void answer(final boolean headOnly, final Behaviour behaviour, final String path, final String name,
+            final String authorization, final OutputStream out) throws IOException {
+        if (behaviour == Behaviour.UNAVAILABLE && !this.answered.add(path)) {
+            head(out, "503 Service Unavailable", 0);
+        } else if (behaviour == Behaviour.MOVED) {
+            head(out, "302 Found\r\nLocation: https://files:" + PORT + "/" + Behaviour.PLAIN.segment() + "/" + name, 0);
+        } else if (behaviour == Behaviour.CHALLENGED && !this.admits(authorization, name)) {
+            head(out, "401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"https://tokens:" + PORT
+                    + "/token\",service=\"upstream\"", 0);
+        } else {
+            this.file(headOnly, behaviour, false, path, name, out);
+        }
     }
 
     /** Returns whether the request has the token that was made for the image of this file. */
@@ -211,8 +225,17 @@ final class UpstreamServer {
         }
         head(out, status, content.length);
         if (!headOnly) {
-            this.body(content.length > VERIFIED_FIRST ? behaviour : Behaviour.PLAIN, path, file, content, out);
+            this.body(content.length > VERIFIED_FIRST ? of(behaviour, file) : Behaviour.PLAIN, path, file, content,
+                    out);
         }
+    }
+
+    /** Returns how this file is sent: {@link Behaviour#SPOILED} is about its name. */
+    private static Behaviour of(final Behaviour behaviour, final Path file) {
+        if (behaviour != Behaviour.SPOILED) {
+            return behaviour;
+        }
+        return file.getFileName().toString().startsWith(SPOILED_PREFIX) ? Behaviour.CORRUPT : Behaviour.PLAIN;
     }
 
     private static void text(final boolean headOnly, final String body, final OutputStream out) throws IOException {
@@ -232,7 +255,7 @@ final class UpstreamServer {
             out.write(content, content.length / 2, content.length - content.length / 2);
             return;
         }
-        if (behaviour == Behaviour.TRUNCATED || (behaviour == Behaviour.INTERRUPTED && this.interrupted.add(path))) {
+        if (behaviour == Behaviour.TRUNCATED || (behaviour == Behaviour.INTERRUPTED && this.answered.add(path))) {
             half(content, out);
             return;
         }
