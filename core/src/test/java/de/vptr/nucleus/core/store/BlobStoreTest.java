@@ -337,6 +337,22 @@ class BlobStoreTest {
         }
     }
 
+    /** Values of one algorithm are alternatives, and one of another is a further check. */
+    @Test
+    void digestsAreRefusedBeforeTheDownloadOnlyIfRulesNameEverySha256() throws IOException {
+        final var denied = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
+        final var alsoDenied = new Digest(DigestAlgorithm.SHA256, "11".repeat(32));
+        final var other = new Digest(DigestAlgorithm.SHA256, "22".repeat(32));
+        final var sha512 = new Digest(DigestAlgorithm.SHA512, "33".repeat(64));
+        final var store = this.open(denying(denied, alsoDenied));
+        for (final var advertised : List.of(Set.of(denied, alsoDenied), Set.of(denied, sha512))) {
+            assertThrows(DeniedException.class, () -> store.stage(JAR, advertised));
+        }
+        for (final var advertised : List.of(Set.of(denied, other), Set.of(sha512))) {
+            store.stage(JAR, advertised).close();
+        }
+    }
+
     @Test
     void levelBelowTheMinimumIsRefusedWithoutCreatingFiles() throws IOException {
         final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);

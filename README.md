@@ -20,7 +20,7 @@ indexes to pip and uv. It serves NVD's yearly and modified data feeds with their
 `.meta` files, and Eclipse p2 repositories. It serves container images by tag
 and digest, and fetches the token that a registry asks for; no container client
 was tried yet ([operations](docs/operations.md#container-images)). It serves the
-binary packages of apt repositories to Debian and Ubuntu.
+binary packages of apt repositories.
 
 For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 

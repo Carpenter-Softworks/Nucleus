@@ -6,6 +6,7 @@ import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import de.vptr.nucleus.core.config.Freshness;
@@ -76,6 +77,11 @@ public abstract class Adapter implements Closeable {
     /** The health of the repository's mirrors, as {@link Mirrors#health} does. */
     public final List<MirrorHealth> health() {
         return this.mirrors.health();
+    }
+
+    /** The host of a later mirror than the first, for {@link UpstreamResponse#laterMirror}, else empty. */
+    protected static Optional<String> laterMirror(final Mirrors.Mirror mirror) {
+        return mirror.first() ? Optional.empty() : Optional.of(mirror.host());
     }
 
     /**

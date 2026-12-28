@@ -44,7 +44,8 @@ public final class AptRepositories extends Repositories<AptRepository> {
      * Sends the {@code InRelease}, the index or the package that the path names, or an empty 404 if it names none of
      * them. An index by its name is looked up in the {@code InRelease} of its suite, which is read through the cache
      * first, and one that it does not list is a 404. The packages of a {@code Packages} are put on record before it is
-     * sent. This blocks until the response is over.
+     * sent; an index that may be one and is in a form that is not read is a 404 too. This blocks until the response is
+     * over.
      *
      * @param grant
      *            that the request may read the repository
@@ -98,20 +99,18 @@ public final class AptRepositories extends Repositories<AptRepository> {
             final AptFile.HashedIndex index, final ContentSource source) {
         final var resource = apt.resource(index);
         try {
+            // A short cut, so that an index on record is not opened.
             if (this.digests.isRecorded(resource.key())) {
                 return true;
             }
-            // Recorded only once the whole index was read and proven.
-            final var files =
-                    this.responder.read(context, grant, resource, source, content -> apt.listed(index.root(), content));
-            if (files.isPresent()) {
-                this.digests.record(resource.key(), files.get());
-            }
-            return files.isPresent();
         } catch (final IOException e) {
             this.failed(context, resource.key(), e);
             return false;
         }
+        final var read = this.responder.read(context, grant, resource, source,
+                content -> apt.record(index, content, this.digests));
+        read.filter(recorded -> !recorded).ifPresent(_ -> FillResponder.refuse(context, Status.NOT_FOUND));
+        return read.orElse(false);
     }
 
     /** A stored package that was checked needs no record, which may be gone by now. */
@@ -120,6 +119,7 @@ public final class AptRepositories extends Repositories<AptRepository> {
         if (this.responder.sendStored(context, grant, checked, Map.of())) {
             return;
         }
+        // What lists gave for it, or else its first use, so that the bytes stay without the lists too.
         final Set<Digest> found;
         try {
             found = this.digests.find(checked.key());

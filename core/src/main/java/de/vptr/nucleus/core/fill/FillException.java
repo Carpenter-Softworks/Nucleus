@@ -52,8 +52,9 @@ public final class FillException extends IOException {
     }
 
     /**
-     * As {@link #notFound}, for the answer of a later mirror. It does not say that the content was removed: a stale
-     * copy stands in, and without one nothing is remembered.
+     * As {@link #notFound}, for an answer that does not say that the content was removed, or that it will not be there
+     * for another request: that of a later mirror, or of one path of content that the upstream also has at another, as
+     * an apt index by name and by hash. A stale copy stands in, and without one nothing is remembered.
      */
     public static FillException notFoundAtFallback(final String message) {
         return new FillException(Reason.NOT_FOUND, message, true);
@@ -69,7 +70,7 @@ public final class FillException extends IOException {
         return this.reason;
     }
 
-    /** Whether a later mirror than the first said that there is no such content. */
+    /** Whether this came from {@link #notFoundAtFallback}. */
     boolean atFallback() {
         return this.atFallback;
     }

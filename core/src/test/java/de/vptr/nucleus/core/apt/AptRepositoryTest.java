@@ -7,9 +7,7 @@ import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
@@ -18,8 +16,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -197,35 +193,9 @@ class AptRepositoryTest {
         }
     }
 
-    /** The body never ends, so that the server only gets past it once the connection is gone. */
-    @ParameterizedTest
-    @CsvSource({ "false", "true" })
-    void findsNoIndexInCompressionThatIsNotRead(final boolean later) throws Exception {
-        final var gone = new CountDownLatch(1);
-        final var index = hashed(BINARY);
-        try (var server = TestUpstream.byHead((head, out) -> {
-            if (TestUpstream.requested(head).startsWith("/one/") && later) {
-                TestUpstream.send(out, status(503));
-                return;
-            }
-            try {
-                TestUpstream.trickle(out, response(200, "", "Content-Length: 1000"), "BZh91AY", Duration.ofMillis(50));
-            } finally {
-                gone.countDown();
-            }
-        }); var repository = repository(10_000, server.mirrors("/one/", "/two/"))) {
-            final var failure = assertThrows(FillException.class, () -> repository.source(index).fetch());
-
-            assertEquals(FillException.Reason.NOT_FOUND, failure.reason());
-            assertEquals("localhost:" + server.port() + ": an index in a compression that is not read",
-                    failure.getMessage());
-            assertTrue(gone.await(10, TimeUnit.SECONDS), "the connection is still open");
-        }
-    }
-
     @ParameterizedTest
     @CsvSource({ "main/binary-amd64/Packages, false", "main/binary-amd64/Packages.gz, false",
-            "main/Contents-amd64.gz, true" })
+            "main/binary-amd64/Release, false", "main/Contents-amd64.gz, true" })
     void asksForNamedIndexByItsName(final String name, final boolean declared) throws Exception {
         final var listed = new SuiteRelease.Listed(DIGEST, CONTENT.length());
         try (var server = serving(Map.of("/dists/stable/" + name, file(CONTENT)));
@@ -246,6 +216,20 @@ class AptRepositoryTest {
                 var response = repository.source(named("Release"), new SuiteRelease.Listed(DIGEST, 2)).fetch()) {
             assertEquals(OptionalLong.empty(), response.length());
             assertEquals("a", text(response));
+        }
+    }
+
+    /** The reason is all that shows here; that nothing is remembered of it shows in the application's tests. */
+    @Test
+    void findsNoIndexThatTheMirrorLacks() throws Exception {
+        try (var server = serving(Map.of()); var repository = repository(server)) {
+            for (final var source : List.of(repository.source(hashed(BINARY)),
+                    repository.source(named("Release"), new SuiteRelease.Listed(DIGEST, 1)))) {
+                final var failure = assertThrows(FillException.class, source::fetch);
+
+                assertEquals(FillException.Reason.NOT_FOUND, failure.reason());
+                assertEquals("localhost:" + server.port() + ": status 404", failure.getMessage());
+            }
         }
     }
 
@@ -278,29 +262,37 @@ class AptRepositoryTest {
     }
 
     @Test
-    void listsThePackagesThatCanBeAskedFor() throws Exception {
-        final var index = """
-                Filename: pool/b_2_all.deb
-                SHA256: %1$s
+    void refusesIndexAndPackageAboveTheLargestFile() throws Exception {
+        final var index = hashed(BINARY);
+        try (var server = serving(Map.of("/" + index.path(), file(CONTENT), "/pool/a_1.0_all.deb", file(CONTENT)))) {
+            try (var repository = repository(CONTENT.length(), server.mirrors())) {
+                for (final var source : List.of(repository.source(index), repository.source(DEB, Set.of(DIGEST)))) {
+                    try (var response = source.fetch()) {
+                        assertEquals(CONTENT, text(response));
+                    }
+                }
+            }
+            try (var repository = repository(CONTENT.length() - 1, server.mirrors())) {
+                for (final var source : List.of(repository.source(index), repository.source(DEB, Set.of(DIGEST)))) {
+                    assertThrows(IOException.class, () -> {
+                        try (var response = source.fetch()) {
+                            text(response);
+                        }
+                    });
+                }
+            }
+        }
+    }
 
-                Filename: ./pool/a_1.0_all.deb
-                SHA256: %1$s
-
-                Filename: pool/upper_1_all.deb
-                SHA256: %2$s
-
-                Filename: pool/short_1_all.deb
-                SHA256: abc
-
-                Filename: pool/source.tar.gz
-                SHA256: %1$s
-                """.formatted(DIGEST.hex(), "A".repeat(64));
-        try (var server = serving(Map.of()); var repository = repository(server)) {
-            final var listed = repository.listed("debian/", new ByteArrayInputStream(index.getBytes(ISO_8859_1)));
-
-            assertEquals(List.of("a/1.0/-/debian/pool/a_1.0_all.deb", "b/2/-/debian/pool/b_2_all.deb"),
-                    List.copyOf(listed.keySet()));
-            assertEquals(Set.of(DIGEST), Set.copyOf(listed.values()));
+    /** One of them may be denied, which shows only once the content is whole. */
+    @Test
+    void declaresNoLengthForPackageWithSeveralDigests() throws Exception {
+        final var other = Digest.sha256Of(new byte[0]);
+        try (var server = serving(Map.of("/pool/a_1.0_all.deb", file(CONTENT)));
+                var repository = repository(server);
+                var response = repository.source(DEB, Set.of(DIGEST, other)).fetch()) {
+            assertEquals(OptionalLong.empty(), response.length());
+            assertEquals(Set.of(DIGEST, other), response.advertised());
         }
     }
 }

@@ -82,7 +82,7 @@ ui:
 repositories:
   # The name: letters, digits and hyphens, starting with a letter or digit.
   maven:
-    # One of: maven, npm, nvd, oci, p2, pypi.
+    # One of: apt, maven, npm, nvd, oci, p2, pypi.
     format: maven
     # Where clients reach this repository. Links are built from it. Its host, with
     # the port unless that is 443, is accepted as a Host value, so the proxy must
