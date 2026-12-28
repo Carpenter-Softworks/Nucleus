@@ -1,16 +1,11 @@
 package de.vptr.nucleus.e2e;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
-import java.util.zip.GZIPOutputStream;
 
 /**
  * A version of an npm package that no other test has, as a registry holds it: its documents and its tarball, which has
@@ -26,8 +21,6 @@ final class NpmPackage {
     private static final String MEMBER = "content.bin";
 
     private static final int CONTENT = 128 * 1024;
-
-    private static final int BLOCK = 512;
 
     private final String name;
     private final Behaviour behaviour;
@@ -101,48 +94,10 @@ final class NpmPackage {
         return prefix + UUID.randomUUID().toString().replace("-", "");
     }
 
-    /** A gzipped tar, in the ustar format, of the manifest and the member below {@code package/}. */
+    /** A gzipped tar of the manifest and the member below {@code package/}. */
     private byte[] pack() {
         final var manifest = """
                 {"name":"%s","version":"%s"}""".formatted(this.name, VERSION).getBytes(StandardCharsets.US_ASCII);
-        final var bytes = new ByteArrayOutputStream();
-        try (var gzip = new GZIPOutputStream(bytes)) {
-            entry(gzip, "package/package.json", manifest);
-            entry(gzip, "package/" + MEMBER, this.content);
-            // Two empty blocks end the archive.
-            gzip.write(new byte[2 * BLOCK]);
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return bytes.toByteArray();
-    }
-
-    /** A header block, then the content, padded to whole blocks. */
-    private static void entry(final GZIPOutputStream out, final String path, final byte[] content) throws IOException {
-        final var header = new byte[BLOCK];
-        field(header, 0, path);
-        field(header, 100, "0000644");
-        field(header, 108, "0000000");
-        field(header, 116, "0000000");
-        field(header, 124, "%011o".formatted(content.length));
-        field(header, 136, "%011o".formatted(0));
-        // The checksum is made with its own field full of spaces.
-        Arrays.fill(header, 148, 156, (byte) ' ');
-        field(header, 156, "0");
-        field(header, 257, "ustar");
-        field(header, 263, "00");
-        var sum = 0;
-        for (final var one : header) {
-            sum += Byte.toUnsignedInt(one);
-        }
-        field(header, 148, "%06o\0".formatted(sum));
-        out.write(header);
-        out.write(content);
-        out.write(new byte[(BLOCK - content.length % BLOCK) % BLOCK]);
-    }
-
-    private static void field(final byte[] header, final int offset, final String value) {
-        final var bytes = value.getBytes(StandardCharsets.US_ASCII);
-        System.arraycopy(bytes, 0, header, offset, bytes.length);
+        return Tar.gzip(Tar.of(Map.of("package/package.json", manifest, "package/" + MEMBER, this.content)));
     }
 }
