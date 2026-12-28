@@ -101,10 +101,7 @@ final class Nucleus {
         return "pypi-" + behaviour.segment();
     }
 
-    /**
-     * Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED}, {@link #NPM_RESTRICTED} and
-     * {@link #PYPI_RESTRICTED}.
-     */
+    /** Returns the token that reads the restricted repositories. */
     String token() {
         return this.token;
     }

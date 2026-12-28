@@ -27,6 +27,9 @@ final class PypiClient {
 
     private static final String CERTIFICATE = "/etc/registry.pem";
 
+    /** The mode of {@code ~/.netrc}, a regular file with rw-------, as operators are told to set it. */
+    private static final int FOR_ITS_OWNER = 0b1_000_000_110_000_000;
+
     private final GenericContainer<?> container;
     private final String client;
 
@@ -40,7 +43,7 @@ final class PypiClient {
     }
 
     /** Returns where a file of an installed project is in an install's directory. */
-    String installed(final String file) {
+    String pathOf(final String file) {
         return (PIP.equals(this.client) ? "target/" : ".venv/lib/python3.14/site-packages/") + file;
     }
 
@@ -69,8 +72,8 @@ final class PypiClient {
                     login %s
                     password %s
                     """.formatted(Registry.ADDRESS.substring(0, Registry.ADDRESS.indexOf(':')), Nucleus.USER, one),
-                    Integer.parseInt("100600", 8)), home + "/.netrc"));
-            // pip makes the project's directory only with what it installs.
+                    FOR_ITS_OWNER), home + "/.netrc"));
+            // The command starts in the project's directory, which has to exist by then.
             this.container.copyFileToContainer(Transferable.of(""), project + "/" + REPORT);
             variables.put("PIP_CERT", CERTIFICATE);
             variables.put("PIP_RETRIES", "1");

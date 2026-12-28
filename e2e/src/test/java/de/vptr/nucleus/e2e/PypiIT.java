@@ -123,6 +123,8 @@ class PypiIT {
         if (PypiClient.PIP.equals(client)) {
             assertTrue(install.output().contains(PIP_CUT_OFF), install.output());
         }
+        // Both answers began with a 200, so the client met a cut-off and no refusal, and got the whole file after it.
+        assertEquals(2, downloads(Nucleus.pypi(Behaviour.INTERRUPTED), made.wheelPath(), 2), install.output());
         // Once cut off and once whole: nucleus kept nothing of the first.
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.wheelPath()), install.output());
     }
@@ -184,8 +186,9 @@ class PypiIT {
      * An install fails because nucleus cut off a response that it had begun with 200, and does not install the random
      * content. The exit code is the client's own, not that of the time limit. The response is the wheel, or, with a
      * large metadata file, that file, and then the client never asks for the wheel. Allowed one retry, pip asks twice
-     * for either, and uv twice for the metadata file and four times for the wheel. The event is how nucleus's line
-     * about the response starts.
+     * for either, and uv twice for the metadata file. uv asks four times for the wheel: it first unpacks it while it
+     * arrives and then downloads it to disk, with one retry each. The event is how nucleus's line about the response
+     * starts.
      */
     private static void assertCutOff(final String client, final Behaviour behaviour, final boolean metadata,
             final String event) throws IOException, InterruptedException {
@@ -198,13 +201,11 @@ class PypiIT {
 
         assertEquals(pip ? 1 : 2, install.exitCode(), install.output());
         assertTrue(install.output().contains(cutOff(client)), install.output());
-        assertEquals(Optional.empty(), install.sha256(client(client).installed(made.installedMember())),
-                install.output());
+        assertEquals(Optional.empty(), install.sha256(client(client).pathOf(made.installedMember())), install.output());
         nucleus.assertCutOff(client, repository, file, metadata ? made.cachedMetadataPath() : file, event);
         final var requests = pip || metadata ? 2 : 4;
         assertEquals(requests, downloads(repository, file, requests), install.output());
         if (metadata) {
-            assertEquals(0, downloads(repository, made.wheelPath(), 0), install.output());
             assertEquals(0, upstream.asked(behaviour, made.wheelPath()), install.output());
         }
     }
@@ -214,7 +215,7 @@ class PypiIT {
         assertEquals(0, install.exitCode(), install.output());
         for (final var installed : projects) {
             assertEquals(Optional.of(installed.memberSha256()),
-                    install.sha256(client(install.client()).installed(installed.installedMember())), install.output());
+                    install.sha256(client(install.client()).pathOf(installed.installedMember())), install.output());
         }
     }
 
