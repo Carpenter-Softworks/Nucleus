@@ -26,7 +26,7 @@ class ImagesTest {
         final var images = Images.all();
 
         assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check", "npm",
-                "pnpm", "p2-director", "tycho"), images.keySet());
+                "pnpm", "uv", "p2-director", "tycho"), images.keySet());
         images.forEach((service, reference) -> assertEquals(!BUILT.containsKey(service),
                 PINNED.matcher(reference).matches(), service));
     }
