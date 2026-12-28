@@ -26,3 +26,7 @@ services:
     image: localhost/nucleus-e2e/p2-director:4.42
     build: p2-director
     pull_policy: build
+  tycho:
+    image: localhost/nucleus-e2e/tycho:5.0.4
+    build: tycho
+    pull_policy: build

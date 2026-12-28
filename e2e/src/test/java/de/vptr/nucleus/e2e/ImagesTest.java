@@ -19,14 +19,14 @@ class ImagesTest {
     private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
 
     /** The images that {@code make e2e-images} builds, each from the Dockerfile in the directory of its service. */
-    private static final Map<String, String> BUILT = Map.of("p2-director", "jre");
+    private static final Map<String, String> BUILT = Map.of("p2-director", "jre", "tycho", "maven-3.9");
 
     @Test
     void listsImagesPinnedByTagAndDigest() {
         final var images = Images.all();
 
         assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check", "npm",
-                "pnpm", "p2-director"), images.keySet());
+                "pnpm", "p2-director", "tycho"), images.keySet());
         images.forEach((service, reference) -> assertEquals(!BUILT.containsKey(service),
                 PINNED.matcher(reference).matches(), service));
     }
