@@ -38,7 +38,7 @@ final class DirectorClient {
                 .withCopyToContainer(Transferable.of(registry.certificate()), REGISTRY_CERTIFICATE)
                 .withCopyToContainer(Transferable.of(upstream.certificate()), UPSTREAM_CERTIFICATE)
                 .withCommand("sleep", "infinity");
-        Containers.start(this.container);
+        this.container.start();
         this.trust("registry", REGISTRY_CERTIFICATE);
         this.trust("upstream", UPSTREAM_CERTIFICATE);
     }

@@ -46,7 +46,7 @@ class NvdIT {
             assertEquals(2, upstream.asked(Behaviour.PLAIN, Feeds.meta(feed)), feed);
         }
         // dependency-check asks for it first, and nucleus answers with a 404 of its own.
-        final var missing = "\"GET /" + Nucleus.nvd(Behaviour.PLAIN) + "/cache.properties HTTP/1.1\" 404 ";
+        final var missing = Nucleus.request(Nucleus.nvd(Behaviour.PLAIN), "cache.properties", 404);
         assertTrue(nucleus.logWith(missing).contains(missing), missing);
         assertEquals(0, upstream.asked(Behaviour.PLAIN, "cache.properties"));
     }

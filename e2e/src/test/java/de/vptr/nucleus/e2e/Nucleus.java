@@ -102,6 +102,11 @@ final class Nucleus {
         return "p2-" + behaviour.segment();
     }
 
+    /** Returns how a line of the access log shows a GET of this path in a repository, and its status. */
+    static String request(final String repository, final String path, final int status) {
+        return "\"GET /" + repository + "/" + path + " HTTP/1.1\" " + status + " ";
+    }
+
     /** Returns the token that reads {@link #RESTRICTED}, {@link #NVD_RESTRICTED} and {@link #NPM_RESTRICTED}. */
     String token() {
         return this.token;
@@ -202,10 +207,7 @@ final class Nucleus {
             yaml.append(repository(behaviour.segment(), "maven", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(nvd(behaviour), "nvd", behaviour, path, "anonymous", upstreamAddress));
             yaml.append(repository(npm(behaviour), "npm", behaviour, path, "anonymous", upstreamAddress));
-        }
-        for (final var behaviour : Behaviour.values()) {
-            yaml.append(repository(p2(behaviour), "p2", behaviour, behaviour.segment() + "/", "anonymous",
-                    upstreamAddress));
+            yaml.append(repository(p2(behaviour), "p2", behaviour, path, "anonymous", upstreamAddress));
         }
         final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(RESTRICTED, "maven", Behaviour.PLAIN, plain, "ci", upstreamAddress));

@@ -1,17 +1,10 @@
 package de.vptr.nucleus.e2e;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
-import java.util.UUID;
 import java.util.stream.Collectors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 /**
  * A p2 repository that no other test has, in a directory of its own, since the tests share an upstream and count its
@@ -25,8 +18,6 @@ final class P2Site {
     /** What the id of every generated bundle starts with. */
     static final String ID_PREFIX = "org.example.";
 
-    private static final int CONTENT = 128 * 1024;
-
     /** Where the types of repositories are, which the documents name. */
     private static final String TYPES = "org.eclipse.equinox.internal.p2";
 
@@ -38,13 +29,13 @@ final class P2Site {
             """;
 
     private final String directory = newDirectory();
-    private final String id = ID_PREFIX + "b" + UUID.randomUUID().toString().replace("-", "");
+    private final String id = Library.unique(ID_PREFIX + "b");
     private final byte[] bundle;
     private final boolean packed;
 
     private P2Site(final boolean packed, final boolean readable) {
         this.packed = packed;
-        this.bundle = readable ? this.bundle() : random();
+        this.bundle = readable ? this.bundle() : Library.random();
     }
 
     /** A repository whose documents are JARs, with an index that names XZ first, as public repositories have it. */
@@ -67,7 +58,7 @@ final class P2Site {
 
     /** Returns a name for a directory that no other has. */
     static String newDirectory() {
-        return "r" + UUID.randomUUID().toString().replace("-", "");
+        return Library.unique("r");
     }
 
     /**
@@ -206,29 +197,11 @@ final class P2Site {
                 Bundle-Version: %s
 
                 """.formatted(this.id, VERSION);
-        return zip(Map.of("META-INF/MANIFEST.MF", manifest.getBytes(StandardCharsets.UTF_8), "random.bin", random()));
-    }
-
-    private static byte[] random() {
-        final var content = new byte[CONTENT];
-        new Random().nextBytes(content);
-        return content;
+        return Library.zip(Map.of("META-INF/MANIFEST.MF", manifest.getBytes(StandardCharsets.UTF_8), "random.bin",
+                Library.random()));
     }
 
     private static byte[] jar(final String entry, final String document) {
-        return zip(Map.of(entry, document.getBytes(StandardCharsets.UTF_8)));
-    }
-
-    private static byte[] zip(final Map<String, byte[]> entries) {
-        final var bytes = new ByteArrayOutputStream();
-        try (var zip = new ZipOutputStream(bytes)) {
-            for (final var entry : entries.entrySet()) {
-                zip.putNextEntry(new ZipEntry(entry.getKey()));
-                zip.write(entry.getValue());
-            }
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return bytes.toByteArray();
+        return Library.zip(Map.of(entry, document.getBytes(StandardCharsets.UTF_8)));
     }
 }
