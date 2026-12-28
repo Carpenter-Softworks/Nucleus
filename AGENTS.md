@@ -300,8 +300,8 @@ network without a way out. `IsolatedNetwork` makes it, and `IsolationIT` proves
 that such a network has none: do not weaken it, and do not publish ports or
 expose host ports. The tests reach a container only through exec, logs, file
 copies and a pause. Copy files in, never mount them. A client that follows links
-built from `publicUrl` reaches nucleus through `Registry`, which ends TLS and
-changes nothing.
+built from `publicUrl`, and every client for images, reaches nucleus through
+`Registry`, which ends TLS and changes nothing.
 
 Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
 Only `make e2e-images` pulls. It also builds the images whose service has a
@@ -310,6 +310,12 @@ Tycho's plugins, by version (ADR-32). The first segment of a path tells the
 upstream how to behave: a new failure is a new `Behaviour`, except an upstream
 that answers nothing at all, which is `Upstream.whilePaused`. A test of a
 refused download shows that the client got a 200 that was cut off, not a 502.
+
+No client is privileged or gets a capability, a device or a security option:
+`OciIT` checks its own. So a docker pull ends with a refusal to unpack, and
+`ImageClient.pulled` says what a good one looks like. The upstream answers a
+path that begins with `/v2/` as the registry itself, so a request there went
+past nucleus.
 
 ## Gates
 

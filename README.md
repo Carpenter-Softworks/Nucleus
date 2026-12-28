@@ -18,8 +18,8 @@ npm registries to npm and pnpm, without `npm audit`: name the repository's
 [operations](docs/operations.md#npm-and-pnpm). It serves the projects of PyPI
 indexes to pip and uv. It serves NVD's yearly and modified data feeds with their
 `.meta` files, and Eclipse p2 repositories. It serves container images by tag
-and digest, and fetches the token that a registry asks for; no container client
-was tried yet ([operations](docs/operations.md#container-images)).
+and digest to docker, containerd, podman and crane, and fetches the token that a
+registry asks for.
 
 For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 
@@ -78,13 +78,24 @@ its `publicUrl` in place of the host's address, such as
 `https://download.eclipse.org/releases/2026-12`, and see
 [operations](docs/operations.md#eclipse-p2).
 
+For container images, put the host of the repository's `publicUrl`, and its path
+if it has one, before the image's name at the registry:
+
+```sh
+docker pull oci.example.org/library/alpine:3
+```
+
+As a mirror that a client asks before the registry, nucleus cannot keep an image
+out: the client goes on to the registry after a refusal. See
+[operations](docs/operations.md#keeping-a-denied-image-out).
+
 A read-only web UI shows how the repositories are set up, how their upstreams
 last answered and what is cached. It is off until you
 [turn it on](docs/deployment.md#the-web-ui).
 
 Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
-where Maven, npm, dependency-check, pip and uv take it from.
+where Maven, npm, dependency-check, pip, uv and container clients take it from.
 
 ## Building
 

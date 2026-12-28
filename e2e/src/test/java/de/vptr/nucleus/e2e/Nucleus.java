@@ -3,6 +3,7 @@ package de.vptr.nucleus.e2e;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -36,6 +37,10 @@ import org.testcontainers.utility.MountableFile;
  * <p>
  * {@link #P2_DENIED} is a p2 repository that denies the bundle {@link #DENIED_BUNDLE}, and {@link #MAVEN_DENIED} a
  * Maven repository that denies it under its Maven coordinates.
+ *
+ * <p>
+ * For container images it has {@link #oci} and {@link #OCI_DENIED} and, on further hosts, {@link #OCI_RESTRICTED},
+ * {@link #OCI_OPEN}, {@link #MIRROR} and {@link #MIRROR_RESTRICTED}.
  */
 final class Nucleus {
 
@@ -55,6 +60,20 @@ final class Nucleus {
 
     /** The id of the bundle that {@link #P2_DENIED} and {@link #MAVEN_DENIED} deny. */
     static final String DENIED_BUNDLE = P2Site.ID_PREFIX + "denied";
+
+    /** Denies every image below {@code denied/}. */
+    static final String OCI_DENIED = "oci-denied";
+
+    /** Read with the token only, on the host that it shares with {@link #OCI_OPEN}. */
+    static final String OCI_RESTRICTED = "oci-restricted";
+
+    static final String OCI_OPEN = "oci-open";
+
+    /** At the root of its host, and denies {@code library/denied}. */
+    static final String MIRROR = "mirror";
+
+    /** At the root of its host, and read with the token only. */
+    static final String MIRROR_RESTRICTED = "mirror-restricted";
 
     /**
      * Where {@link #NVD_RESTRICTED} has its files upstream, a directory of its own: the names of the feeds are fixed,
@@ -91,6 +110,7 @@ final class Nucleus {
                 .withNetworkAliases("nucleus")
                 .withCopyToContainer(MountableFile.forHostPath("../app/target/quarkus-app"), "/opt/nucleus")
                 .withCopyToContainer(Transferable.of(configuration(upstream.address(), this.token)), CONFIGURATION)
+                .withEnv("UPSTREAM_PASSWORD", upstream.password())
                 .withCopyToContainer(Transferable.of(upstream.certificate()), CERTIFICATES)
                 // nucleus keeps 1 GiB of the store's file system free: a smaller one would refuse every download.
                 .withTmpFs(Map.of(STORE, "rw,size=2g"))
@@ -121,6 +141,11 @@ final class Nucleus {
     /** Returns the name of the p2 repository whose upstream behaves this way. */
     static String p2(final Behaviour behaviour) {
         return "p2-" + behaviour.segment();
+    }
+
+    /** Returns the name of the OCI repository on {@link Registry#IMAGES} whose upstream behaves this way. */
+    static String oci(final Behaviour behaviour) {
+        return "oci-" + behaviour.segment();
     }
 
     /** Returns how a line of the access log shows a GET of this path in a repository, and its status. */
@@ -171,9 +196,23 @@ final class Nucleus {
      */
     void assertCutOff(final String label, final String repository, final String file, final String cachedPath,
             final String event) throws InterruptedException {
+        this.assertRefused(label, repository, file, "/" + repository + "/" + file, cachedPath, event);
+    }
+
+    /**
+     * Like {@link #assertCutOff(String, String, String, String, String)}, for a client whose request path does not
+     * begin with the repository's name, as under {@code /v2/}.
+     */
+    void assertCutOff(final String label, final String repository, final URI requestPath, final String cachedPath,
+            final String event) throws InterruptedException {
+        this.assertRefused(label, repository, requestPath.getPath(), requestPath.getPath(), cachedPath, event);
+    }
+
+    private void assertRefused(final String label, final String repository, final String file, final String requestPath,
+            final String cachedPath, final String event) throws InterruptedException {
         final var path = "path=" + cachedPath + "]";
         final var key = "ResourceKey[repository=" + repository + ",";
-        final var request = "\"GET /" + repository + "/" + file + " HTTP/1.1\" ";
+        final var request = "\"GET " + requestPath + " HTTP/1.1\" ";
         final var lines =
                 this.logWith(path, request).lines().filter(line -> line.contains(file) || line.contains(path)).toList();
         assertTrue(lines.stream().anyMatch(line -> line.contains(event) && line.contains(key) && line.contains(path)),
@@ -240,23 +279,63 @@ final class Nucleus {
                 upstreamAddress));
         yaml.append(repository(NPM_RESTRICTED, "npm", Behaviour.PLAIN, plain, "ci", upstreamAddress));
         yaml.append(repository(PYPI_RESTRICTED, "pypi", Behaviour.PLAIN, plain, "ci", upstreamAddress));
+        yaml.append(imageRepositories(upstreamAddress));
+        return yaml.toString();
+    }
+
+    private static String imageRepositories(final String upstreamAddress) {
+        final var yaml = new StringBuilder();
+        final var images = "https://" + Registry.IMAGES + "/";
+        for (final var behaviour : Behaviour.values()) {
+            final var name = oci(behaviour);
+            yaml.append(repository(name, "oci", images + name + "/", behaviour, behaviour.segment() + "/", "anonymous",
+                    upstreamAddress));
+            if (behaviour == Behaviour.CHALLENGED) {
+                // Further keys of the upstream, which ends the repository.
+                yaml.append("""
+                        tokenHost: 'tokens:%d'
+                        credentials:
+                          username: %s
+                          password: {env: UPSTREAM_PASSWORD}
+                          readsOnlyPublic: true
+                        """.formatted(UpstreamServer.PORT, UpstreamServer.USER).indent(8));
+            }
+        }
+        final var plain = Behaviour.PLAIN.segment() + "/";
+        yaml.append(repository(OCI_DENIED, "oci", images + OCI_DENIED + "/", Behaviour.PLAIN, plain, "anonymous",
+                upstreamAddress)).append("    deniedPaths: [denied]\n");
+        final var mixed = "https://" + Registry.MIXED + "/";
+        yaml.append(repository(OCI_RESTRICTED, "oci", mixed + OCI_RESTRICTED + "/", Behaviour.PLAIN, plain, "ci",
+                upstreamAddress));
+        yaml.append(repository(OCI_OPEN, "oci", mixed + OCI_OPEN + "/", Behaviour.PLAIN, plain, "anonymous",
+                upstreamAddress));
+        yaml.append(repository(MIRROR, "oci", "https://" + Registry.MIRROR + "/", Behaviour.PLAIN, plain, "anonymous",
+                upstreamAddress)).append("    deniedPaths: [library/denied]\n");
+        yaml.append(repository(MIRROR_RESTRICTED, "oci", "https://" + Registry.MIRROR_RESTRICTED + "/", Behaviour.PLAIN,
+                plain, "ci", upstreamAddress));
         return yaml.toString();
     }
 
     private static String repository(final String name, final String format, final Behaviour behaviour,
             final String path, final String access, final String upstreamAddress) {
+        final var host = Set.of("npm", "pypi", "p2").contains(format) ? Registry.ADDRESS : "nucleus:8080";
+        return repository(name, format, "https://" + host + "/" + name + "/", behaviour, path, access, upstreamAddress);
+    }
+
+    private static String repository(final String name, final String format, final String publicUrl,
+            final Behaviour behaviour, final String path, final String access, final String upstreamAddress) {
         final var allowedHosts = behaviour == Behaviour.MOVED
                 ? "        allowedHosts: ['files:%d']%n".formatted(UpstreamServer.PORT) : "";
         return """
                   %1$s:
                     format: %7$s
-                    publicUrl: https://%8$s/%1$s/
+                    publicUrl: %8$s
                     access: [%2$s]
                     upstreams:
                       - url: https://upstream:%3$d/%4$s
                         privateAddresses: ['%5$s/32']
                         caFile: %6$s
-                """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format,
-                Set.of("npm", "pypi", "p2").contains(format) ? Registry.ADDRESS : "nucleus:8080") + allowedHosts;
+                """.formatted(name, access, UpstreamServer.PORT, path, upstreamAddress, CERTIFICATES, format, publicUrl)
+                + allowedHosts;
     }
 }

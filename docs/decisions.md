@@ -2010,7 +2010,8 @@ was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
 clients of every format. This entry settles the harness, Maven,
-dependency-check, npm, pnpm, pip, uv, the p2 director and Tycho.
+dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho and the clients for
+container images.
 
 Decision:
 
@@ -2026,8 +2027,9 @@ Decision:
   checks it, except those built here (below). `make e2e-images` pulls and builds
   them. The tests never pull.
 - The upstream is one small server on the JDK. The first segment of a path says
-  how it behaves: well, with a wrong byte, cut off, cut off once, or with a
-  redirect.
+  how it behaves: well, with a wrong byte, cut off, cut off once, with a
+  redirect, with a challenge for a token, or with the second half held back
+  until the test releases it.
 - The tests generate all content. Maven fetches it as a build extension, which
   needs no plugin, so for it nothing of Maven Central has to be stored.
 - One version each of Maven 3.9, 3.10 and 4 is tested, the last a release
@@ -2039,9 +2041,10 @@ Decision:
 - npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
   They follow the links that nucleus builds from `publicUrl`, which is `https`,
-  so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
-  the bytes in both directions unread and ends both connections when one ends,
-  so a response that nucleus cuts off reaches the client cut off.
+  so a small TLS pipe on the JDK stands in front of nucleus for them, and for
+  the clients for images. It copies the bytes in both directions unread and ends
+  both connections when one ends, so a response that nucleus cuts off reaches
+  the client cut off.
 - pip 26.2.2 and uv 0.14.0 install wheels that the tests generate
   ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)),
   through the same pipe. Both come from one image, uv's with Python. The
@@ -2063,9 +2066,29 @@ Decision:
   [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
   accepts for the project's own build. Maven also checks each file against the
   checksum on Central.
+- docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
+  podman 6.2.1 and crane 0.22.1 pull images that the tests generate
+  ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
+  stands in for Docker Hub and for another registry, so that a request past
+  nucleus is recorded.
+- **No client is privileged** or gets a capability, a device or a security
+  option, and `OciIT` checks its own. docker may then not unpack a layer. Its
+  pull counts as good if the refusal to unpack is its only error: it begins to
+  unpack only after its own check of the layer's digest, as a test shows with a
+  wrong layer that does not come through nucleus. For the other clients the
+  tests check the content themselves.
+- **Concurrent misses** are tested with two image clients. The upstream holds
+  the rest of a layer back until both have written a part of it to their disks,
+  so the requests overlap for certain, and it has to be asked once.
 
 Rejected:
 
+- **Privileged containers for docker, containerd and podman.** Their pulls would
+  end without an error, but where Docker runs as root, as it does by default,
+  such a container is root on the machine of everyone who runs the tests. What
+  it adds is the unpacking, which nucleus has no part in. The capability to
+  mount alone is hardly less.
+- **skopeo beside podman.** It reads registries with the same library.
 - **Tests in `app`, in every `make test`.** Each push would take longer and need
   the images of all clients.
 - **A compose file instead of Testcontainers.** It needs no dependency, but a
@@ -2098,10 +2121,11 @@ Consequences: every client tested here treats a response that nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
 one of them stops. Besides Tycho's, no real Maven plugin is run. Nor are the TLS
 proxy ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
-`deploy/Dockerfile`. Concurrent misses, clients that leave and eviction are
-tested below the client only: a Maven build cannot prove that two requests
-overlapped or trigger an eviction reliably, and one that is killed is only a
-closed connection. Stale responses do not apply to releases
+`deploy/Dockerfile`. Concurrent misses are tested with images alone, since a
+Maven build cannot prove that two requests overlapped. Clients that leave and
+eviction are tested below the client only: no client triggers an eviction
+reliably, and one that is killed is only a closed connection. Stale responses do
+not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 dependency-check runs with `--updateonly`, and with its version check, hosted
 suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each of
@@ -2117,10 +2141,14 @@ nucleus answers with the whole file
 ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a wheel
 that is cut off every time, uv asked four times. Both take JSON and install
 wheels, so neither the HTML page nor a source distribution is tested, nor is a
-stale page. Token challenges of an upstream are tested below the client only
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The push
-hook does not run these tests, so only CI stops a regression that they alone
-find. Nothing proposes newer images of the clients, the gap that
+stale page. docker unpacked and ran an image from nucleus only by hand, on
+2026-12-28, with its new image store; with the older one that was not tried.
+podman runs only with a variable of its own that is not documented and that a
+later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
+The text of docker's refusal can change with its image, and the tests of good
+pulls then fail. The push hook does not run these tests, so only CI stops a
+regression that they alone find. Nothing proposes newer images of the clients,
+the gap that
 [#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
 the images pinned before. The tests need Docker Engine 28. Each CI run builds
 the images of the director and of Tycho anew, so it fails while
@@ -2387,14 +2415,14 @@ with a client that takes the HTML page, one from a source distribution, and
 **Status:** Proposed
 **Date:** 2026-12-27
 
-Context: a container client asks a registry for `/v2/`, then for a manifest by
-tag or by digest, and then for what that manifest names, each by its digest
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
-fixes content; only a tag can change. Most registries answer that first request
-with a challenge for a Bearer token: seven of the eight that were asked on
-2026-12-27. No client was run against nucleus for this entry, and no valid login
-was tried at a registry: what it says about clients was read or is understood,
-and the Premise names it.
+Context: a container client can ask a registry for `/v2/` first. It asks for a
+manifest by tag or by digest, and then for what that manifest names, each by its
+digest ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A
+digest fixes content; only a tag can change. Most registries answer that first
+request with a challenge for a Bearer token: seven of the eight that were asked
+on 2026-12-27. The clients were run against nucleus a day later
+([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
+No valid login was tried at a registry.
 
 Decision:
 
@@ -2514,9 +2542,9 @@ Rejected:
 - **No open repository with a login**, as before. An open mirror of Docker Hub
   would have to run without one, at the limit for anonymous clients. Nor asking
   without the login first: a second request for each file.
-- **A 200 at `/v2/` for everyone.** Clients are understood to send no login
-  then. Nor refusing a host with open and restricted repositories at the start:
-  clients with a login can use it.
+- **A 200 at `/v2/` for everyone.** Some clients ask there first, and
+  are understood to send no login then. Nor refusing a host with open and
+  restricted repositories at the start: clients with a login can use it.
 - **A 404 for an image that a registry answers with 401.** A login that stopped
   working would look like a removal and delete stored tags.
 - **Only OCI repositories on a host with one.** Nothing needs it once the paths
@@ -2601,28 +2629,45 @@ A tag whose new manifest is refused, also one from a later mirror, gets a 502
 while the old one is still stored, as for all content that can change
 ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
 
-Clients are understood to ask `/v2/` first whether to send a login. On a host
-with open and restricted repositories, one without a login is understood to stop
-there, and so not to read the open ones either. So `docs/operations.md` advises
-a host for each kind.
+By their source, docker's older image store, podman and crane ask `/v2/` first,
+and containerd and docker's new store never do for a pull. On a host with open
+and restricted repositories, only the older store stops there without a login,
+and so does not read the open ones either. The others ask for the image all the
+same. So `docs/operations.md` advises a host for each kind where docker's older
+store is in use.
 
-After a refusal a client can go on to the registry itself, if it is set up with
-nucleus as a mirror: `docs/operations.md` names set-ups that are understood to
-prevent it, and a firewall as the second line. None was tried.
+After a refusal with a 401 or a 403, a client that is set up with nucleus as a
+mirror goes on to the registry itself. By the clients' source, a 5xx or no
+answer has the same effect. docker does so with both stores, containerd with a
+`host` and podman with a `registry.mirror`. With nucleus in the place of the
+registry, as `server` for containerd and as `location` for podman, a denied
+image stayed out. `docs/operations.md` names these set-ups, and a firewall as
+the second line. docker has none for its `registry-mirrors`, and its new store
+sends a mirror no login, so a mirror of Docker Hub has to be `anonymous`. The
+older store sends it the login for Docker Hub, which nucleus refuses without
+logging it.
+
+A layer that breaks off while nucleus fetches it is sent whole to a client that
+asks for the rest
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). docker and
+containerd take it, the older store with a third request. podman fails for it,
+and crane does not ask again: they need a second pull. skopeo reads registries
+with podman's library, and this was not tried with it.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
 against the digest they asked for, treat a response that is cut off as failed,
-and accept all four media types whatever they asked for. They decide by `/v2/`
-whether to send a login. Docker Hub, `ghcr.io` and `quay.io` answer a request
-that needs a token with a 401 and a Bearer challenge at the default `tokenHost`,
-also one with a Basic login (measured with a made-up one). `public.ecr.aws` and
-`registry.gitlab.com` do so for one without a login.
-**Guard:** watcher: none was run against nucleus; run each by hand before the
-README names it as supported, until
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) runs them as a
-gate. For the registries, the two commands under "Container images" in
-`docs/operations.md`, by hand before the defaults in `TokenHosts` change. They
-send no login, so nothing watches that part.
+and accept all four media types whatever they asked for. Docker Hub, `ghcr.io`
+and `quay.io` answer a request that needs a token with a 401 and a Bearer
+challenge at the default `tokenHost`, also one with a Basic login (measured with
+a made-up one). `public.ecr.aws` and `registry.gitlab.com` do so for one without
+a login.
+**Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
+crane, with images of the OCI types: those of Docker's own types were not tried.
+They see the digest check with a layer alone. skopeo was run by hand on
+2026-12-28 and has no watcher, so the README does not name it. For the
+registries, the two commands under "Container images" in `docs/operations.md`,
+by hand before the defaults in `TokenHosts` change. They send no login, so
+nothing watches that part.
 
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 

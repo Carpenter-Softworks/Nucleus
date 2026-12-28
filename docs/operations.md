@@ -328,7 +328,7 @@ A rule does not reach
 
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
-  mirror can go on to the registry itself once nucleus refuses: see
+  mirror go on to the registry itself once nucleus refuses or fails: see
   [Keeping a denied image out](#keeping-a-denied-image-out);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
@@ -452,7 +452,8 @@ can be anything:
 ```
 
 For npm and pnpm, see [npm and pnpm](#npm-and-pnpm), and for pip and uv,
-[pip and uv](#pip-and-uv).
+[pip and uv](#pip-and-uv). For docker and other container clients, see
+[Container images](#container-images).
 
 dependency-check's command line takes any user name as `--nvdUser` and the token
 as `--nvdPassword`. The token is then an argument of its Java process, which
@@ -837,13 +838,25 @@ restart nucleus after you changed what the login may read.
   in Harbor or the prefix of another nucleus. Clients write it as part of the
   image name.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
-  password of a login, with any user name. On a host where any image repository
+  password of a login, with any user name: `docker login oci.example.org` or
+  `podman login oci.example.org`. crane reads it from its input with
+  `crane auth login -u any --password-stdin oci.example.org`, and stores it
+  without asking nucleus. `ctr` with `-u any` asks for it. Do not write it on
+  the command line, as in `-u any:TOKEN`: other users of the machine can read it
+  there. `ctr` sends the login to every host that asks for one, the registry
+  itself included, if it goes on to that. On a host where any image repository
   needs a token, `/v2/` asks for a login and accepts a token that opens one of
-  those. A client without a login, or with a token that opens none of those, is
-  understood to stop there, so it does not get the open images of that host
-  either, and one that has nucleus as a mirror may go on to the registry itself.
-  So give the repositories that need a token a host of their own. Not tried with
-  any client.
+  those. Docker's older image store asks there first and stops without a login,
+  so it does not get the open images of that host either. Installations from
+  before Docker 29 can still have it: `docker info` then names no
+  `driver-type: io.containerd.snapshotter.v1` under "Storage Driver". The new
+  store, containerd, podman and crane read the open images there without a
+  login. If you have clients with the older store, give the repositories that
+  need a token a host of their own.
+- **A download that breaks off while nucleus fetches the layer** is continued by
+  docker and containerd. podman and crane fail: crane does not ask again, and
+  podman asks for the rest and refuses the whole layer that nucleus sends then.
+  Pull again. Not tried with skopeo, which uses podman's library.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
   Docker Hub counts each such download of a manifest as a pull, also when
@@ -859,27 +872,35 @@ restart nucleus after you changed what the login may read.
 
 ### Keeping a denied image out
 
-After a refusal, a client that is set up with nucleus as a mirror can go on to
-the registry itself. These set-ups are taken from the clients' own documentation
-and, for containerd, its source. No client was run against nucleus yet.
+After a refusal, a client that is set up with nucleus as a mirror goes on to the
+registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
+in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
+also do so after a 502 for a manifest that nucleus refuses, and while nucleus is
+down. The [end-to-end
+tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
+run each set-up below, containerd with `ctr` alone.
 
 - **Every client: name images by nucleus's host,** as above. The client then has
-  nothing to go on to. Not tried.
+  nothing to go on to.
 - **docker:**
   [`registry-mirrors`](https://docs.docker.com/docker-hub/image-library/mirror/)
-  covers Docker Hub only, and the page does not say what follows a refusal. Do
-  not rely on it to keep an image out. Not tried.
+  covers Docker Hub only, and docker goes past it after each refusal. Do not use
+  it to keep an image out. Give the mirror a repository at the root of its host:
+  one below a path was not tried. It has to be `anonymous`: docker's new image
+  store sends a mirror no login at all, so it never uses one that needs a token.
+  The older store sends it the login for Docker Hub. Do not put a nucleus token
+  in the place of that login: `docker login` sends it to Docker Hub.
 - **containerd:** make nucleus the `server` in
   [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
   not a `host`, after which the registry itself is used. For a repository under
   a path, write `server = "https://oci.example.org/v2/quay.io"` and
-  `override_path = true`: containerd otherwise puts `/v2` after the path. Not
-  tried.
+  `override_path = true`: containerd otherwise puts `/v2` after the path. `ctr`
+  reads the file only with `--hosts-dir`, and goes to the registry without it.
 - **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
   [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
   such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do
   not use `[[registry.mirror]]`, after which the registry itself is tried last.
-  Not tried.
+  Tried with podman only.
 
 As a second line, let a firewall allow only nucleus to reach the registries,
 their token services and their download hosts. That also holds for a client that
@@ -1379,7 +1400,8 @@ files are still served.
   some. For a container image, the name may not begin with the path of the
   `publicUrl` that you meant, so that the repository at the root answered. On a
   host where any image repository needs a token, `/v2/` answers this also to a
-  client that wants an open image: see [Container images](#container-images).
+  client that wants an open image, and most then ask for the image all the same:
+  see [Container images](#container-images).
 - **A 403 with a line "Refused a request":** the token works, but the
   repository's `access` does not name it. If the line names a host with `/v2/`,
   no image repository there that needs a token names it. If the line is about
