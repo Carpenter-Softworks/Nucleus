@@ -328,7 +328,7 @@ A rule does not reach
 
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
-  mirror go on to the registry itself once nucleus refuses: see
+  mirror go on to the registry itself once nucleus refuses or fails: see
   [Keeping a denied image out](#keeping-a-denied-image-out);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
@@ -829,21 +829,24 @@ restart nucleus after you changed what the login may read.
   in Harbor or the prefix of another nucleus. Clients write it as part of the
   image name.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
-  password of a login, with any user name: `docker login oci.example.org`, and
-  the same with `podman login` and `crane auth login`, which stores the login
-  without asking nucleus. `ctr` takes it with `-u`. On a host where any image
-  repository needs a token, `/v2/` asks for a login and accepts a token that
-  opens one of those. Docker's older image store asks there first and stops
-  without a login, so it does not get the open images of that host either.
-  Installations from before Docker 29 can still have it: `docker info` then
-  names no `driver-type: io.containerd.snapshotter.v1` under "Storage Driver".
-  The new store, containerd, podman and crane read the open images there without
-  a login. If you have clients with the older store, give the repositories that
-  need a token a host of their own.
+  password of a login, with any user name: `docker login oci.example.org` or
+  `podman login oci.example.org`. crane reads it from its input with
+  `crane auth login -u any --password-stdin oci.example.org`, and stores it
+  without asking nucleus. `ctr` with `-u any` asks for it. Do not write it on
+  the command line, as in `-u any:TOKEN`: other users of the machine can read it
+  there. `ctr` sends the login to every host that its `hosts.toml` names. On a
+  host where any image repository needs a token, `/v2/` asks for a login and
+  accepts a token that opens one of those. Docker's older image store asks there
+  first and stops without a login, so it does not get the open images of that
+  host either. Installations from before Docker 29 can still have it:
+  `docker info` then names no `driver-type: io.containerd.snapshotter.v1` under
+  "Storage Driver". The new store, containerd, podman and crane read the open
+  images there without a login. If you have clients with the older store, give
+  the repositories that need a token a host of their own.
 - **A download that breaks off while nucleus fetches the layer** is continued by
-  docker and containerd. podman, skopeo and crane fail: they do not ask again,
-  or ask for the rest and refuse the whole layer that nucleus sends then. Pull
-  again.
+  docker and containerd. podman and crane fail: crane does not ask again, and
+  podman asks for the rest and refuses the whole layer that nucleus sends then.
+  Pull again. Not tried with skopeo, which uses podman's library.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
   Docker Hub counts each such download of a manifest as a pull, also when
@@ -860,9 +863,10 @@ restart nucleus after you changed what the login may read.
 ### Keeping a denied image out
 
 After a refusal, a client that is set up with nucleus as a mirror goes on to the
-registry itself and gets the image there, without a word. docker 29.10.2, the
-containerd 2.4.3 in it and podman 6.2.1 did so after a 403 and after a 401. The
-[end-to-end
+registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
+in it and podman 6.2.1 did so after a 403 and after a 401. By their source,
+other failures have the same effect, such as a 502 for a manifest that nucleus
+refuses, or nucleus being down. The [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run each set-up below, containerd with `ctr` alone.
 
@@ -874,14 +878,14 @@ run each set-up below, containerd with `ctr` alone.
   it to keep an image out. Give the mirror a repository at the root of its host:
   one below a path was not tried. It has to be `anonymous`: docker's new image
   store sends a mirror no login at all, so it never uses one that needs a token.
-  The older store sends it the login for Docker Hub. A nucleus token works there
-  in the place of that login, but docker then sends it to Docker Hub too,
-  whenever it goes on.
+  The older store sends it the login for Docker Hub. Do not put a nucleus token
+  in the place of that login: `docker login` sends it to Docker Hub.
 - **containerd:** make nucleus the `server` in
   [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
   not a `host`, after which the registry itself is used. For a repository under
   a path, write `server = "https://oci.example.org/v2/quay.io"` and
-  `override_path = true`: containerd otherwise puts `/v2` after the path.
+  `override_path = true`: containerd otherwise puts `/v2` after the path. `ctr`
+  reads the file only with `--hosts-dir`, and goes to the registry without it.
 - **podman, buildah and skopeo:** set `location` in a `[[registry]]` entry of
   [`containers-registries.conf`](https://github.com/containers/container-libs/blob/main/image/docs/containers-registries.conf.5.md),
   such as `prefix = "quay.io"` with `location = "oci.example.org/quay.io"`. Do

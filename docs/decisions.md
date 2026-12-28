@@ -2039,18 +2039,20 @@ Decision:
 - npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
   They follow the links that nucleus builds from `publicUrl`, which is `https`,
-  so a small TLS pipe on the JDK stands in front of nucleus for them. It copies
-  the bytes in both directions unread and ends both connections when one ends,
-  so a response that nucleus cuts off reaches the client cut off.
+  so a small TLS pipe on the JDK stands in front of nucleus for them, and for
+  the clients for images. It copies the bytes in both directions unread and ends
+  both connections when one ends, so a response that nucleus cuts off reaches
+  the client cut off.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
   podman 6.2.1 and crane 0.22.1 pull images that the tests generate
   ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
   stands in for Docker Hub and for another registry, so that a request past
   nucleus is recorded.
 - **No client is privileged** or gets a capability, a device or a security
-  option, and `OciIT` checks it. docker may then not unpack a layer. Its pull
-  counts as good if the refusal to unpack is its only error: it begins to unpack
-  only after its own check of the layer's digest. For the other clients the
+  option, and `OciIT` checks its own. docker may then not unpack a layer. Its
+  pull counts as good if the refusal to unpack is its only error: it begins to
+  unpack only after its own check of the layer's digest, as a test shows with a
+  wrong layer that does not come through nucleus. For the other clients the
   tests check the content themselves.
 - **Concurrent misses** are tested with two image clients. The upstream holds
   the rest of a layer back until both have written a part of it to their disks,
@@ -2365,12 +2367,12 @@ tried with both against a server made for it, not through nucleus.
 **Status:** Proposed
 **Date:** 2026-12-27
 
-Context: a container client asks a registry for `/v2/`, then for a manifest by
-tag or by digest, and then for what that manifest names, each by its digest
-([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A digest
-fixes content; only a tag can change. Most registries answer that first request
-with a challenge for a Bearer token: seven of the eight that were asked on
-2026-12-27. The clients were run against nucleus a day later
+Context: a container client can ask a registry for `/v2/` first. It asks for a
+manifest by tag or by digest, and then for what that manifest names, each by its
+digest ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A
+digest fixes content; only a tag can change. Most registries answer that first
+request with a challenge for a Bearer token: seven of the eight that were asked
+on 2026-12-27. The clients were run against nucleus a day later
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 No valid login was tried at a registry.
 
@@ -2492,10 +2494,9 @@ Rejected:
 - **No open repository with a login**, as before. An open mirror of Docker Hub
   would have to run without one, at the limit for anonymous clients. Nor asking
   without the login first: a second request for each file.
-- **A 200 at `/v2/` for everyone.** podman and docker's older image store ask
-  there first, and are understood to send no login then. Nor refusing a host
-  with open and restricted repositories at the start: clients with a login can
-  use it.
+- **A 200 at `/v2/` for everyone.** Some clients ask there first, and
+  are understood to send no login then. Nor refusing a host with open and
+  restricted repositories at the start: clients with a login can use it.
 - **A 404 for an image that a registry answers with 401.** A login that stopped
   working would look like a removal and delete stored tags.
 - **Only OCI repositories on a host with one.** Nothing needs it once the paths
@@ -2580,29 +2581,30 @@ A tag whose new manifest is refused, also one from a later mirror, gets a 502
 while the old one is still stored, as for all content that can change
 ([#87](https://github.com/Carpenter-Softworks/Nucleus/issues/87)).
 
-docker's older image store, podman, skopeo and crane ask `/v2/` first. On a host
-with open and restricted repositories, only the older store stops there without
-a login, and so does not read the open ones either. The others ask for the image
-all the same, podman and skopeo with an empty login. So `docs/operations.md`
-advises a host for each kind where docker's older store is in use. containerd
-and docker's new store never ask `/v2/` for a pull: they send a login once the
-image itself is refused with a 401.
+By their source, docker's older image store, podman and crane ask `/v2/` first,
+and containerd and docker's new store never do for a pull. On a host with open
+and restricted repositories, only the older store stops there without a login,
+and so does not read the open ones either. The others ask for the image all the
+same. So `docs/operations.md` advises a host for each kind where docker's older
+store is in use.
 
 After a refusal with a 401 or a 403, a client that is set up with nucleus as a
-mirror goes on to the registry itself and says nothing. docker does so with both
-stores, containerd with a `host` and podman with a `registry.mirror`. With
-nucleus in the place of the registry, as `server` for containerd and as
-`location` for podman, a denied image stayed out. `docs/operations.md` names
-these set-ups, and a firewall as the second line. docker has none for its
-`registry-mirrors`, and its new store sends a mirror no login, so a mirror of
-Docker Hub has to be `anonymous`. The older store sends it the login for Docker
-Hub, which nucleus refuses without logging it.
+mirror goes on to the registry itself. By the clients' source, other failures
+have the same effect. docker does so with both stores, containerd with a `host`
+and podman with a `registry.mirror`. With nucleus in the place of the registry,
+as `server` for containerd and as `location` for podman, a denied image stayed
+out. `docs/operations.md` names these set-ups, and a firewall as the second
+line. docker has none for its `registry-mirrors`, and its new store sends a
+mirror no login, so a mirror of Docker Hub has to be `anonymous`. The older
+store sends it the login for Docker Hub, which nucleus refuses without logging
+it.
 
 A layer that breaks off while nucleus fetches it is sent whole to a client that
 asks for the rest
 ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). docker and
-containerd take it, the older store with a third request. podman and skopeo fail
-for it, and crane does not ask again: they need a second pull.
+containerd take it, the older store with a third request. podman fails for it,
+and crane does not ask again: they need a second pull. skopeo reads registries
+with podman's library, and this was not tried with it.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
 against the digest they asked for, treat a response that is cut off as failed,

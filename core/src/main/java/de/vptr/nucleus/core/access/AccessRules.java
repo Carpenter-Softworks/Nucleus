@@ -63,9 +63,9 @@ public final class AccessRules {
     }
 
     /**
-     * Checks a request for the {@code /v2/} of a host with these repositories. It names no repository, and a container
-     * client is understood to decide by its answer whether to send a login. So it asks for one if any of them needs a
-     * token, and a token that opens one of those is enough. It gives no {@link Grant}: nothing is read with it.
+     * Checks a request for the {@code /v2/} of a host with these repositories. It names no repository, and some
+     * container clients decide by its answer whether to send a login. So it asks for one if any of them needs a token,
+     * and a token that opens one of those is enough. It gives no {@link Grant}: nothing is read with it.
      *
      * @return the refusal, empty if the request is let through
      */

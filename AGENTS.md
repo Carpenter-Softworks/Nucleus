@@ -298,8 +298,8 @@ network without a way out. `IsolatedNetwork` makes it, and `IsolationIT` proves
 that such a network has none: do not weaken it, and do not publish ports or
 expose host ports. The tests reach a container through exec, logs and file
 copies only. Copy files in, never mount them. A client that follows links built
-from `publicUrl` reaches nucleus through `Registry`, which ends TLS and changes
-nothing.
+from `publicUrl`, and every client for images, reaches nucleus through
+`Registry`, which ends TLS and changes nothing.
 
 Every image is in `e2e/compose.images.yaml`, and code gets it from `Images`.
 Only `make e2e-images` pulls. The first segment of a path tells the upstream how

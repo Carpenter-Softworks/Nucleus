@@ -85,9 +85,9 @@ if it has one, before the image's name at the registry:
 docker pull oci.example.org/library/alpine:3
 ```
 
-As a mirror in the client's own settings, nucleus cannot keep an image out: the
-client goes on to the registry after a refusal. See
-[operations](docs/operations.md#container-images).
+As a mirror that a client asks before the registry, nucleus cannot keep an image
+out: the client goes on to the registry after a refusal. See
+[operations](docs/operations.md#keeping-a-denied-image-out).
 
 A read-only web UI shows how the repositories are set up, how their upstreams
 last answered and what is cached. It is off until you
