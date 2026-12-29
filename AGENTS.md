@@ -411,8 +411,8 @@ tests alone do not count.
   stay: for PostgreSQL, the JRE and Caddy, the checks of the deployment; for the
   JRE, `.github/download_jdk.sh` after a check of the new files' signatures; for
   the kit, the URL and the checksum in `e2e/p2-director/Dockerfile`; for Debian
-  with another apt, `AptIT` and the ADRs that it names; and for a client, what
-  the guard of its format's ADR asks for.
+  with another apt, `AptIT` and ADR-32; and for a client, what the guard of its
+  format's ADR asks for.
 - A bump of the dependency submission action in
   `.github/workflows/dependency-graph.yml` checks which goal and version of the
   graph plugin the action runs, moves them in `scripts/closure.sh` too and

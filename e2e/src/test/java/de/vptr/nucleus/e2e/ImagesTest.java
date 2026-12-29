@@ -14,7 +14,10 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
-/** The list of images, and that what the repository repeats of them is the same everywhere, downloads included. */
+/**
+ * The list of images, that each reference the repository repeats is the same everywhere, and that the downloads of the
+ * JDK and of the starter kit fit theirs.
+ */
 class ImagesTest {
 
     private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
