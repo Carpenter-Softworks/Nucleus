@@ -11,5 +11,6 @@ through GitHub's private vulnerability reporting on this repository.
 
 ## Supported Versions
 
-There is no release yet, so no version is supported. Once there is one, only
-the latest release will receive security fixes.
+Only the latest
+[release](https://github.com/Carpenter-Softworks/Nucleus/releases) receives
+security fixes. Until there is one, no version is supported.

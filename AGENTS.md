@@ -281,14 +281,14 @@ most 1 MiB, needs no place.
 `deploy/` holds the single-node baseline (ADR-27): the image, the compose file
 and the configuration of Caddy, an example of the TLS proxy that nucleus needs.
 `ui.caddy` is that proxy's site for the web UI, off until an operator mounts it
-(ADR-37). No gate builds or starts any of it, and most of its settings fail
-without a message when they are lost, those that make nucleus believe only its
-proxy included. After a change there, a new digest included, and after a devkit
-bump, which can change what those mean, start it as under "Upgrade" in
-`docs/deployment.md`, run the checks there and report their output. The checks
-of the UI need it on: turn it on as "The web UI" there says, with values made
-for the run. Only the proxy publishes a port, and only it and nucleus join
-`front`.
+(ADR-37). No gate of a pull request builds or starts any of it, and most of its
+settings fail without a message when they are lost, those that make nucleus
+believe only its proxy included. After a change there, a new digest included,
+and after a devkit bump, which can change what those mean, start it as under
+"Upgrade" in `docs/deployment.md`, run the checks there and report their output.
+The checks of the UI need it on: turn it on as "The web UI" there says, with
+values made for the run. Only the proxy publishes a port, and only it and
+nucleus join `front`.
 
 `deploy/checks/` checks what the proxy does with content, in a stack of its own
 ("Check content through the proxy" in `docs/deployment.md`). Run it then too and
@@ -304,7 +304,16 @@ the JRE's in the latter and in `e2e/p2-director/Dockerfile`: change them
 together, which `ImagesTest` checks. The digest of Maven 3.9 is also in
 `e2e/tycho/Dockerfile`, which it checks too. A security release of JDK 25 moves
 `deploy/Dockerfile`, `e2e/compose.images.yaml`, `e2e/p2-director/Dockerfile` and
-`.github/download_jdk.sh`.
+`.github/download_jdk.sh`, which has a checksum for each platform.
+
+A signed tag starts `.github/workflows/release.yml`, which tests the build,
+pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
+(ADR-39). It takes only a signature by a key that is registered with GitHub as a
+signing key. Making the tag (`make tag`) and publishing the draft are the
+operator's acts, never an agent's. No pull request runs that workflow: after a
+change to it, try its shell steps by hand and say which were not tried. The
+image is built without an emulator, so `deploy/Dockerfile` has a `RUN` only in
+its first stage.
 
 ## End-to-end tests
 

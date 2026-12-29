@@ -2,13 +2,18 @@
 # Downloads the JDK the workflows install, Temurin 25.0.5.1+2, to $RUNNER_TEMP/jdk.tar.gz and
 # verifies it. Pinned because setup-java's own temurin asks Adoptium's API for the newest 25, and
 # Adoptium took that API offline on 2026-12-24 to investigate a security incident. When that began
-# is not known. The checksum is unchanged since 2026-11-20, when Adoptium's container Dockerfiles
-# first named it.
-# Nothing reports a newer build: with each security release of 25, check the signature of the new
-# file, then change the URL and the checksum here, and the images that AGENTS.md names under
+# is not known. The checksum for x64 is unchanged since 2026-11-20, when Adoptium's container
+# Dockerfiles first named it.
+# Nothing reports a newer build: with each security release of 25, check the signatures of the new
+# files, then change the URL and the checksums here, and the images that AGENTS.md names under
 # "Deployment".
 set -euo pipefail
 
+case $(uname -m) in
+  x86_64) arch=x64 sha256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0 ;;
+  aarch64) arch=aarch64 sha256=c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984 ;;
+  *) echo "no JDK is pinned for $(uname -m)" >&2; exit 1 ;;
+esac
 curl -fsSL --retry 3 --retry-all-errors --max-time 150 -o "$RUNNER_TEMP/jdk.tar.gz" \
-  https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
-echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $RUNNER_TEMP/jdk.tar.gz" | sha256sum -c -
+  https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_${arch}_linux_hotspot_25.0.5.1_2.tar.gz
+echo "$sha256  $RUNNER_TEMP/jdk.tar.gz" | sha256sum -c -

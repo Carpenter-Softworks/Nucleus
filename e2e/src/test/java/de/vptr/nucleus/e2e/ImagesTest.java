@@ -59,7 +59,10 @@ class ImagesTest {
 
     @Test
     void repeatsTheJre() throws IOException {
-        assertEquals(List.of(Images.of("jre")), values("../deploy/Dockerfile", "FROM "));
+        final var jre = Images.of("jre");
+
+        assertEquals(List.of("--platform=$BUILDPLATFORM " + jre + " AS store", jre),
+                values("../deploy/Dockerfile", "FROM "));
     }
 
     /** Returns what follows the prefix on each line of the file that starts with it, indentation aside. */
