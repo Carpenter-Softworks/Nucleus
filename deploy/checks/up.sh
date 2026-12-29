@@ -56,6 +56,7 @@ run javac --release 25 -Xlint:all -Werror -d "$W/classes" "$R/Upstream.java"
 
 # certs/ exists here, or Docker would create it as root for the proxy's mount.
 run mkdir -p "$D/certs"
+run cp "$repo/LICENSE" "$W/root/"
 for f in compose.yaml Caddyfile Dockerfile; do
   run cp "$repo/deploy/$f" "$D/$f"
 done
