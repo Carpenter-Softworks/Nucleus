@@ -8,6 +8,16 @@
 # Renovate proposes a newer build only for the images that AGENTS.md names under "Deployment".
 # ImagesTest then fails until this file names the same build: check the signatures of the new
 # files, then change the URL, the checksums and what is said of them here.
+#
+# To check one, with the new file as jdk.tar.gz and the file at its URL plus ".sig" as jdk.sig:
+#   export GNUPGHOME="$(mktemp -d)"
+#   gpg --keyserver keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
+#   gpg --verify jdk.sig jdk.tar.gz
+# It has to say "Good signature" and name that primary key. That the key is not certified is
+# expected: the fingerprint is trusted because Adoptium's blog already named it in 2022, archived at
+# https://web.archive.org/web/20220808105107/https://blog.adoptium.net/2022/07/gpg-signed-releases/
+# A good signature does not show that Adoptium alone holds the key. Before taking a file signed
+# since the incident, read what Adoptium says about its release key.
 set -euo pipefail
 
 case $(uname -m) in
