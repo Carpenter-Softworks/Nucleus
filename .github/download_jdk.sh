@@ -5,9 +5,9 @@
 # is not known. The checksum for x64 is unchanged since 2026-11-20, when Adoptium's container
 # Dockerfiles first named it. The file for arm64 matches the checksum and the signature that Adoptium
 # publishes beside it, checked on 2026-12-29.
-# Nothing reports a newer build: with each security release of 25, check the signatures of the new
-# files, then change the URL and the checksums here, and the images that AGENTS.md names under
-# "Deployment".
+# Renovate proposes a newer build only for the images that AGENTS.md names under "Deployment".
+# ImagesTest then fails until this file names the same build: check the signatures of the new
+# files, then change the URL and the checksums here.
 set -euo pipefail
 
 case $(uname -m) in

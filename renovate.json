@@ -1,11 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Renovate proposes only the devkit bump: devkit.toml and the parent POM versions in one PR, read from devkit's GitHub mirror. Dependabot proposes the GitHub Actions bumps.",
-    "What stays by hand on the bump's PR is in AGENTS.md under \"Rules\"."
+    "Renovate proposes the devkit bump (devkit.toml and the parent POM versions in one PR, read from devkit's GitHub mirror) and newer versions of every pinned image, of Tycho and of the Equinox starter kit. Dependabot proposes the GitHub Actions bumps.",
+    "What stays by hand on such a PR is in AGENTS.md, under \"Rules\"."
   ],
   "enabledManagers": [
-    "custom.regex"
+    "custom.regex",
+    "docker-compose",
+    "dockerfile"
   ],
   "minimumReleaseAge": "1 day",
   "customManagers": [
@@ -35,6 +37,49 @@
       "extractVersionTemplate": "^v(?<version>.+)$",
       "packageNameTemplate": "gregor-dietrich/devkit",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "The images that properties files name, for Dev Services and Testcontainers",
+      "managerFilePatterns": [
+        "/\\.properties$/"
+      ],
+      "matchStrings": [
+        "image(?:-name)?=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Tycho: the seed of its image, the image's tag and the project that the tests build",
+      "managerFilePatterns": [
+        "/^e2e\\/tycho\\/seed\\/pom\\.xml$/",
+        "/^e2e\\/compose\\.images\\.yaml$/",
+        "/^e2e\\/src\\/test\\/java\\/.+\\/TychoClient\\.java$/"
+      ],
+      "matchStrings": [
+        "<artifactId>tycho-maven-plugin</artifactId>\\s*<version>(?<currentValue>[^<]+)</version>",
+        "nucleus-e2e/tycho:(?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "tycho",
+      "packageNameTemplate": "org.eclipse.tycho:tycho-maven-plugin",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "The Equinox starter kit, by the tag of the image built from it. Its version comes from Equinox's Git tags (R4_42), since Eclipse's download servers refuse Renovate. Its URL and checksum are changed by hand, which ImagesTest asks for.",
+      "managerFilePatterns": [
+        "/^e2e\\/compose\\.images\\.yaml$/"
+      ],
+      "matchStrings": [
+        "nucleus-e2e/p2-director:(?<currentValue>\\S+)"
+      ],
+      "autoReplaceStringTemplate": "nucleus-e2e/p2-director:{{{replace '_' '.' newValue}}}",
+      "depNameTemplate": "equinox-starter-kit",
+      "extractVersionTemplate": "^R(?<version>\\d+_\\d+(?:_\\d+)?)$",
+      "packageNameTemplate": "eclipse-equinox/equinox",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^(?<major>\\d+)[._](?<minor>\\d+)(?:[._](?<patch>\\d+))?$"
     }
   ],
   "packageRules": [
@@ -53,6 +98,84 @@
         "devkit-parent"
       ],
       "minimumReleaseAge": null
+    },
+    {
+      "description": "Not every registry says when an image was published. Without this, an update from one that does not would wait forever.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Ryuk's tag is the one that Testcontainers asks for, so it moves by hand with a devkit bump. Only a new digest of it is proposed.",
+      "matchPackageNames": [
+        "testcontainers/ryuk"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "PostgreSQL stays at 18: a new major version does not read the old one's data, which no test notices.",
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "allowedVersions": "/^18\\./"
+    },
+    {
+      "description": "Java stays at 25 (ADR-1). The tags have up to four numbers and a build, which the docker versioning takes for a pre-release.",
+      "matchPackageNames": [
+        "eclipse-temurin"
+      ],
+      "allowedVersions": "/^25\\./",
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?_(?<revision>\\d+)-(?<compatibility>jre)$"
+    },
+    {
+      "description": "Maven 3.9 is tested beside the newest 3.x (ADR-32), so it stays in its line.",
+      "matchPackageNames": [
+        "maven"
+      ],
+      "matchCurrentValue": "/^3\\.9\\./",
+      "allowedVersions": "/^3\\.9\\./"
+    },
+    {
+      "description": "The newest Maven 3.x is tested beside Maven 4, so it stays below 4.",
+      "matchPackageNames": [
+        "maven"
+      ],
+      "matchCurrentValue": "/^3\\.\\d\\d/",
+      "allowedVersions": "/^3\\./"
+    },
+    {
+      "description": "Maven 4 has only release candidates so far. The docker versioning would never leave one for the next or for 4.0.0.",
+      "matchPackageNames": [
+        "maven"
+      ],
+      "matchCurrentValue": "/^4\\./",
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-(?<prerelease>rc-\\d+))?-(?<compatibility>eclipse-temurin-25)$"
+    },
+    {
+      "description": "One PR a week for the clients of the end-to-end tests, a new one included. A new major version, whatever nucleus is deployed with, and what needs work by hand each get a PR of their own.",
+      "matchPackageNames": [
+        "!postgres",
+        "!eclipse-temurin",
+        "!caddy",
+        "!testcontainers/ryuk",
+        "!gregor-dietrich/devkit",
+        "!eclipse-equinox/equinox"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "e2e clients",
+      "schedule": [
+        "* * * * 1"
+      ]
     }
   ]
 }

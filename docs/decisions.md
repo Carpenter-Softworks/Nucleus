@@ -2215,16 +2215,15 @@ pulls then fail. apt is tested over plain HTTP and with suites. Not tested with
 it are flat repositories, a package that no index named, a redirect to another
 host, a download that is cut short every time, and a list that is past its
 `Valid-Until`. The push hook does not run these tests, so only CI stops a
-regression that they alone find. Nothing proposes newer images of the clients,
-the gap that
-[#62](https://github.com/Carpenter-Softworks/Nucleus/issues/62) describes for
-the images pinned before. The tests need Docker Engine 28. Each CI run builds
-the images of the director and of Tycho anew, so it fails while
-`archive.eclipse.org` or Maven Central is down. The director asks once for a
-bundle that was cut off and does not try again. Its own checks would refuse the
-bundle too, so that test switches them off, and a direct install of the same
-wrong byte then succeeds. For each install the director also sends one `HEAD /`
-to the host, outside the repository's path.
+regression that they alone find. Renovate proposes newer clients
+(`renovate.json`), so the versions named here are those that were tested first,
+and `e2e/compose.images.yaml` names the current ones. The tests need Docker
+Engine 28. Each CI run builds the images of the director and of Tycho anew, so
+it fails while `archive.eclipse.org` or Maven Central is down. The director asks
+once for a bundle that was cut off and does not try again. Its own checks would
+refuse the bundle too, so that test switches them off, and a direct install of
+the same wrong byte then succeeds. For each install the director also sends one
+`HEAD /` to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.

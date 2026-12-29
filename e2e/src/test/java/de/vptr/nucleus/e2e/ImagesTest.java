@@ -75,6 +75,35 @@ class ImagesTest {
         assertFalse(Pattern.compile("(?im)^\\s*RUN\\s").matcher(lastStage).find());
     }
 
+    /** Renovate moves only the image: this fails until the download of the JDK was moved by hand. */
+    @Test
+    void downloadsTheJdkOfTheJre() throws IOException {
+        final var build = version("jre").replace("-jre", "");
+
+        assertEquals(
+                List.of("jdk-" + build.replace("_", "%2B") + "/OpenJDK25U-jdk_${arch}_linux_hotspot_" + build + ".tar.gz"),
+                values("../.github/download_jdk.sh",
+                        "https://github.com/adoptium/temurin25-binaries/releases/download/"));
+    }
+
+    /** Renovate moves only the tag: this fails until the download of the kit was moved by hand. */
+    @Test
+    void downloadsTheKitOfTheDirectorsTag() throws IOException {
+        final var version = Pattern.quote(version("p2-director"));
+        final var kit = "[0-9a-f]{64} https://archive\\.eclipse\\.org/equinox/drops/R-" + version
+                + "-\\d{12}/EclipseRT-OSGi-StarterKit-" + version + "-linux-gtk-x86_64\\.tar\\.gz /tmp/kit\\.tar\\.gz";
+
+        final var downloads = values("p2-director/Dockerfile", "ADD --checksum=sha256:");
+
+        assertEquals(1, downloads.size());
+        assertTrue(downloads.getFirst().matches(kit), downloads::getFirst);
+    }
+
+    /** Returns the tag of a service's image. */
+    private static String version(final String service) {
+        return Images.of(service).replaceFirst("@.*", "").replaceFirst(".*:", "");
+    }
+
     /** Returns what follows the prefix on each line of the file that starts with it, indentation aside. */
     private static List<String> values(final String file, final String prefix) throws IOException {
         return Files.readAllLines(Path.of(file)).stream().map(String::strip).filter(line -> line.startsWith(prefix))
