@@ -3,7 +3,8 @@
 # verifies it. Pinned because setup-java's own temurin asks Adoptium's API for the newest 25, and
 # Adoptium took that API offline on 2026-12-24 to investigate a security incident. When that began
 # is not known. The checksum for x64 is unchanged since 2026-11-20, when Adoptium's container
-# Dockerfiles first named it.
+# Dockerfiles first named it. The file for arm64 matches the checksum and the signature that Adoptium
+# publishes beside it, checked on 2026-12-29.
 # Nothing reports a newer build: with each security release of 25, check the signatures of the new
 # files, then change the URL and the checksums here, and the images that AGENTS.md names under
 # "Deployment".

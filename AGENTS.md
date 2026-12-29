@@ -295,8 +295,9 @@ nucleus join `front`.
 report its output: `baseline` has to pass, and in `encode` the checks `wrong`
 and `short` have to fail, or those two notice nothing. Its upstream is
 `Upstream.java`, which the host compiles and the nucleus image runs, so that it
-adds no image to keep current. No gate compiles or lints these files: `up.sh`
-compiles with `-Werror`, and `shellcheck` on the scripts is run by hand.
+adds no image to keep current. No gate of a pull request compiles or lints these
+files: `up.sh` compiles with `-Werror`, and `shellcheck` on the scripts is run
+by hand.
 
 The image takes `app/target/quarkus-app` as the last build left it. PostgreSQL's
 digest is also in `application.properties` and `e2e/compose.images.yaml`, and
@@ -308,12 +309,17 @@ together, which `ImagesTest` checks. The digest of Maven 3.9 is also in
 
 A signed tag starts `.github/workflows/release.yml`, which tests the build,
 pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
-(ADR-39). It takes only a signature by a key that is registered with GitHub as a
-signing key. Making the tag (`make tag`) and publishing the draft are the
-operator's acts, never an agent's. No pull request runs that workflow: after a
-change to it, try its shell steps by hand and say which were not tried. The
-image is built without an emulator, so `deploy/Dockerfile` has a `RUN` only in
-its first stage.
+(ADR-39). The tag is `X.Y.Z`, or `X.Y.ZrcN` or `X.Y.Z-rcN` for a prerelease;
+`make tag` also makes `vX.Y.Z`, which starts nothing. The workflow takes only a
+signature by a key that is registered with GitHub as a signing key, and only a
+commit whose `gates` on `main` are done. Nothing that runs code outside the
+lists of ADR-14 may run in its job `build`, whose checksum `publish` goes by.
+Nothing reports a newer BuildKit, whose image the workflow pins. Making the tag
+(`make tag`) and publishing the draft are the operator's acts, never an agent's.
+No pull request runs that workflow: after a change to it, try its shell steps by
+hand and say which were not tried. The image is built without an emulator, so
+`deploy/Dockerfile` has a `RUN` only in its first stage, which `ImagesTest`
+checks.
 
 ## End-to-end tests
 
@@ -361,7 +367,8 @@ past nucleus.
   bump included, run `make closure-record` and read the diff for artifacts that
   the change does not explain. It fails on a known path with another hash: that
   is an alarm, not an update. What it prints says what to do. No gate lints
-  `scripts/closure.sh`: run `shellcheck` on it by hand.
+  `scripts/closure.sh`: run `shellcheck` on it by hand, and
+  `REVISION=0.1.0 make closure`, which only a release does otherwise.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application, pulls missing images and builds its own first, and
