@@ -31,8 +31,8 @@ already exist and apply as they are, with one limit: the checksums cover only
 the artifacts devkit lists at its pinned versions (`quarkus-maven-plugin` and
 the Quarkus BOM among them), not the rest of the project's dependency graph.
 The deployment modules of a Quarkus extension devkit does not list run in
-Maven's JVM during the Quarkus build and could defeat even that, so CI and
-release builds check them against a list of the project's own
+Maven's JVM during the Quarkus build and could defeat even that, so CI checks
+them against a list of the project's own
 ([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)).
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
@@ -553,18 +553,19 @@ were `core` 77% mutations killed (85% test strength) and one `app` test class
 closure: 2026-12-29)
 
 Context: devkit's checksums cover the artifacts that devkit lists at its pinned
-versions, not the rest of the project's dependency graph. In a release build
-that left 221 of 1,687 files, among them 18 deployment modules of Quarkus
-extensions, which run in Maven's JVM during the build, and 40 of the 140 jars
-that ship.
+versions, not the rest of the project's dependency graph. In the build of the
+application that left 221 of 1,687 files, among them 18 deployment modules of
+Quarkus extensions, which run in Maven's JVM during the build, and 40 of the 140
+jars that ship.
 
 Decision: `.mvn/checksums.sha256` lists the SHA-256 of every artifact that the
 build of the application resolves and devkit's list lacks, and those of the
-plugin that makes the dependency graph. `make closure` builds the application
-and fails on an artifact that differs from both lists or is in neither. CI runs
-it for every pull request, a release publishes only what it built, and the
-dependency-graph workflow, which holds a `contents: write` token, runs under the
-same two lists.
+plugin that makes the dependency graph. `make closure` builds the application,
+makes that graph, and fails on an artifact that is in neither list or has
+another hash than listed. First it proves that the check refuses something at
+all. CI runs it for every pull request, and the dependency-graph workflow, which
+holds a `contents: write` token, runs under the same two lists. A release may
+publish only what `make closure` built.
 
 Rejected:
 
@@ -575,12 +576,15 @@ Rejected:
 - **Checksums in every local build.** devkit's wrapper lets an unlisted artifact
   pass, and the source it leaves to a project needs a file for each artifact.
 
-Consequences: a change of a dependency, a devkit bump included, fails CI until
-`make closure-record` was run and its diff read. The hashes are those that Maven
-Central served when they were recorded: they show a later change, not an
-artifact that was malicious by then. What only the gates and the tests resolve,
-and local builds, are covered by devkit's list alone. For local builds that go
-through nucleus (#36), what nucleus fetches takes the place of TLS to Central.
+Consequences: an artifact that a change of a dependency adds, a devkit bump
+included, fails CI until `make closure-record` was run, and CI's later steps do
+not run before that. The hashes are those that Maven Central served when they
+were recorded: they show a later change, not an artifact that was malicious by
+then. Maven's resolver skips snapshots, as it has to for the project's own
+modules, so a dependency on a snapshot would pass. What only the gates and the
+tests resolve, and local builds, are covered by devkit's list alone. For local
+builds that go through nucleus (#36), what nucleus fetches takes the place of
+TLS to Central.
 
 ## ADR-15: Future versions can be relicensed
 
@@ -1447,9 +1451,9 @@ Rejected:
   renew certificates.
 - **Traefik as the only example.** Sound, but it has no CA of its own, and
   without certificates it serves a self-signed one unasked.
-- **`quarkus-smallrye-health`.** Five jars and an unverified build extension for
-  an answer that nothing in a compose file acts on. Kubernetes or a monitor that
-  needs readiness reopens this.
+- **`quarkus-smallrye-health`.** Five jars and a build extension for an answer
+  that nothing in a compose file acts on. Kubernetes or a monitor that needs
+  readiness reopens this.
 - **The password in a file.** PostgreSQL and Quarkus need different formats, and
   Quarkus ignores a wrongly named file without a warning.
 - **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled

@@ -1,4 +1,4 @@
-# GitHub Actions workflow for CI: repository gates, Java lint gates, tests and end-to-end tests.
+# GitHub Actions workflow for CI: the gates of a pull request and of main.
 
 name: CI
 
@@ -46,17 +46,18 @@ jobs:
       - name: Fetch devkit
         run: ./devkitw path
       # -k runs every repository gate and reports each failure; the later steps still run after a
-      # failed gate (the job stays red), so one push shows every problem. They do not run after a
-      # failed setup step, which leaves this step skipped.
+      # failed one (the job stays red), so one push shows more than the first problem. They do not
+      # run after a failed setup step, which leaves this step skipped.
       - name: Repository gates (devkitw, pins, decisions, secrets, Markdown)
         id: repo
         run: make -k lint-repo
-      # The steps below run only after it, so that none of them runs an artifact that it refused (ADR-14).
+      # The steps below run only after it passed, so that none of them runs an artifact that it
+      # refused (ADR-14).
       - name: Build from listed artifacts only
         id: closure
         if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
         run: make closure
-      # -o skips make lint's lint-repo prerequisite, which the step above ran. make test repeats
+      # -o skips make lint's lint-repo prerequisite, which a step above ran. make test repeats
       # the Java gates, but a failing test stops it before most of them.
       - name: Java quality gates
         if: ${{ !cancelled() && steps.closure.outcome == 'success' }}

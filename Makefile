@@ -12,7 +12,7 @@ include .devkit/make/java-maven.mk
 # The artifacts that Maven resolves, checked against the lists of their SHA-256 (ADR-14).
 .PHONY: closure closure-record
 
-closure: ## Build the application, and fail on an artifact that no checksum list has
+closure: ## Build the application, and fail on an artifact with another checksum than listed, or none
 	@scripts/closure.sh verify
 
 closure-record: ## Record the checksums that devkit's list lacks, after a dependency changed
