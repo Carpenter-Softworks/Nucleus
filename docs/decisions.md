@@ -3153,5 +3153,8 @@ Rejected:
 
 Consequences: a fault in the workflow shows only once a tag is pushed, since
 nothing else starts it. If a run fails after the push, the image is in the
-registry without a release, and a new run of the workflow replaces it. HTTP
-compression would need `brotli4j`'s library for arm64 in the build first.
+registry without a release, and a new run of the workflow replaces it. The
+checks of the tag catch mistakes. They do not stop somebody with write access to
+the repository, who can push a tag with another workflow: whoever may push may
+publish. HTTP compression would need `brotli4j`'s library for arm64 in the build
+first.
