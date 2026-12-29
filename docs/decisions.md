@@ -13,7 +13,8 @@ comment](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-63
 
 **Status:** Accepted
 **Date:** 2026-10-24 (Quarkus from devkit's Quarkus parent: 2026-11-28; access
-without its security extensions: 2026-12-25)
+without its security extensions: 2026-12-25; how Quarkus updates arrive:
+2026-12-29)
 
 Context: the product is a long-running single-node streaming proxy. It moves
 multi-GB blobs, answers Range and HEAD requests, and parses untrusted XML, JSON
@@ -30,8 +31,9 @@ already exist and apply as they are, with one limit: the checksums cover only
 the artifacts devkit lists at its pinned versions (`quarkus-maven-plugin` and
 the Quarkus BOM among them), not the rest of the project's dependency graph.
 The deployment modules of a Quarkus extension devkit does not list run in
-Maven's JVM during the Quarkus build unverified and could defeat even that
-([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+Maven's JVM during the Quarkus build and could defeat even that, so CI and
+release builds check them against a list of the project's own
+([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)).
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
 Quarkus's security extensions are used only where that decision allows them;
@@ -63,10 +65,14 @@ Rejected:
   native build needs its own test pass. It can be revisited later.
 
 Consequences: the Quarkus platform follows its latest LTS line, not the newest
-stable release. Its version is the one devkit's Quarkus parent pins (an LTS line
-as of devkit v0.10.0), so it moves with a devkit bump, and `make check`
-does not report it. A deployment needs a JVM. A single static binary for tiny
-hardware is not a goal; that need would reopen this decision toward Go.
+stable release. Its version is the one devkit's Quarkus parent pins, so it moves
+with a devkit bump, and `make check` does not report it. The next LTS line
+arrives the same way, and the pull request of that bump also works through
+Quarkus's migration guide. A security fix that devkit has not released yet comes
+as a patch release of devkit, never through `-Dquarkus.platform.version`, which
+no file here would record and devkit's checksums would not cover. A deployment
+needs a JVM. A single static binary for tiny hardware is not a goal; that need
+would reopen this decision toward Go.
 
 ## ADR-2: Build rather than adopt or stitch together existing tools
 
@@ -540,40 +546,41 @@ worked on Java 25 in the spike, including with `@QuarkusTest`; its scores there
 were `core` 77% mutations killed (85% test strength) and one `app` test class
 39% (62%). The scores are not a gate yet.
 
-## ADR-14: Dependency closure not checksum-verified, an accepted risk
+## ADR-14: Dependency closure verified by checksum in CI and release builds
 
 **Status:** Accepted
-**Date:** 2026-11-26 (the Quarkus parent's artifacts: 2026-11-28)
+**Date:** 2026-11-26 (the Quarkus parent's artifacts: 2026-11-28; the whole
+closure: 2026-12-29)
 
-Context: devkit's plugin checksums cover only the artifacts devkit lists at its
-pinned versions, `quarkus-maven-plugin` and the Quarkus BOM among them, not the
-rest of the project's dependency graph. The deployment modules of
-an extension devkit does not list run in Maven's JVM during the Quarkus build
-without verification
-([ADR-1](#adr-1-java-25-on-the-jvm-with-quarkus)).
+Context: devkit's checksums cover the artifacts that devkit lists at its pinned
+versions, not the rest of the project's dependency graph. In a release build
+that left 221 of 1,687 files, among them 18 deployment modules of Quarkus
+extensions, which run in Maven's JVM during the build, and 40 of the 140 jars
+that ship.
 
-Decision: the dependency closure and build extensions are pinned by version
-(devkit's Quarkus parent and the BOM it imports) but checksum-verified only
-where devkit lists them, and only under the `make` targets. TLS to Maven Central
-is the protection for the rest.
+Decision: `.mvn/checksums.sha256` lists the SHA-256 of every artifact that the
+build of the application resolves and devkit's list lacks, and those of the
+plugin that makes the dependency graph. `make closure` builds the application
+and fails on an artifact that differs from both lists or is in neither. CI runs
+it for every pull request, a release publishes only what it built, and the
+dependency-graph workflow, which holds a `contents: write` token, runs under the
+same two lists.
 
-Reason: no nucleus artifact is released yet, and verifying the full closure,
-for example with project-level trusted checksums, costs upkeep on every
-Quarkus bump.
+Rejected:
 
-Rejected: project-level trusted checksums now, for that upkeep before anything
-ships.
+- **Verifying only releases and the dependency graph.** A stale list would show
+  on the day of a release.
+- **TLS to Maven Central alone,** as before the first release. It says nothing
+  about bytes that change at the source or in a mirror.
+- **Checksums in every local build.** devkit's wrapper lets an unlisted artifact
+  pass, and the source it leaves to a project needs a file for each artifact.
 
-Consequences: dogfooding (#36) replaces the stated protection, TLS to Maven
-Central, with nucleus's own upstream fetch, so it reopens this entry, as does
-the first release. The dependency-graph workflow runs this closure with a
-`contents: write` token, outside `mvn_checked.sh`; verifying the closure has to
-cover that run too.
-
-**Premise:** no nucleus artifact has been released, and the project's own build
-does not run through nucleus (#36).
-**Guard:** watcher: before the first release and before #36 lands, re-check
-both; if either has changed, verify the closure.
+Consequences: a change of a dependency, a devkit bump included, fails CI until
+`make closure-record` was run and its diff read. The hashes are those that Maven
+Central served when they were recorded: they show a later change, not an
+artifact that was malicious by then. What only the gates and the tests resolve,
+and local builds, are covered by devkit's list alone. For local builds that go
+through nucleus (#36), what nucleus fetches takes the place of TLS to Central.
 
 ## ADR-15: Future versions can be relicensed
 
@@ -1410,8 +1417,7 @@ a login and removes `Authorization`
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
 that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
-published
-([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+published.
 
 - nucleus listens only on its address in an internal network that it shares with
   the proxy and in which the host has no address. PostgreSQL shares another one
@@ -2109,10 +2115,10 @@ Decision:
   built too, from the pinned image of Maven 3.9: a build of the smallest Tycho
   project stores Tycho and all its plugins in a local repository, 135 JARs from
   Maven Central. Each build starts with a copy of that repository. The plugins
-  are pinned by version, which
-  [ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)
-  accepts for the project's own build. Maven also checks each file against the
-  checksum on Central.
+  are pinned by version, and Maven checks each file against the checksum on
+  Central. The project's own list
+  ([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds))
+  does not hold them: nothing of this image ships.
 - apt 3.0.4 of Debian 13 updates from suites that the tests generate and
   installs packages that they build with `dpkg-deb`
   ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
@@ -2951,8 +2957,8 @@ registry's token service as a failure. A listing reads the rows of one
 repository, and the page about the cache reads those of all. Another site can
 make the browser of somebody who is logged in run such a read; it gets nothing
 back, and the limits above bound what it costs. `quarkus-qute` brings one more
-build extension that devkit's checksums do not cover
-([ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk)).
+build extension that only the project's own list of checksums covers
+([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)).
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
 it only from a site that asks for a login.
@@ -3065,22 +3071,22 @@ is then refused until the operator accepts it
 A client with `[trusted=yes]` checks nothing.
 
 The XZ library is under 0BSD, which devkit's list of licenses lacks, so the poms
-add it until that list has it. It is one more jar in the closure of
-[ADR-14](#adr-14-dependency-closure-not-checksum-verified-an-accepted-risk). The
-digests are never deleted, and the store's quota does not count them. An index
-of 64,755 packages takes 32 MB and about a second to record; one with as many as
-the reader takes, 250,000, about four times that. The two tables can be emptied
-together, and packages without a first use are then unchecked until their index
-passes again. What a forged index added outlives the mirror that sent it, until
-the operator deletes it ([operations](operations.md)). After a move to an
-archive with other files under the same names, those are refused until its
-indexes have passed, and a package that nucleus had before until the operator
-accepts it. The first client of a new `Packages` waits until nucleus has all of
-it. A hostile one of 256 MiB, packed as XZ in tiny pieces, holds its place for
-over a minute, once. `Valid-Until` is not looked at: a stored `InRelease` that
-is past it makes apt fail, which is the purpose of that field. Without
-`by-hash`, an index that nobody fetched yet can fail for a `ttl` after the
-upstream moved on. In a flat repository whose source line names a directory
+add it until that list has it. It is one more jar in the closure
+([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)).
+The digests are never deleted, and the store's quota does not count them. An
+index of 64,755 packages takes 32 MB and about a second to record; one with as
+many as the reader takes, 250,000, about four times that. The two tables can be
+emptied together, and packages without a first use are then unchecked until
+their index passes again. What a forged index added outlives the mirror that
+sent it, until the operator deletes it ([operations](operations.md)). After a
+move to an archive with other files under the same names, those are refused
+until its indexes have passed, and a package that nucleus had before until the
+operator accepts it. The first client of a new `Packages` waits until nucleus
+has all of it. A hostile one of 256 MiB, packed as XZ in tiny pieces, holds its
+place for over a minute, once. `Valid-Until` is not looked at: a stored
+`InRelease` that is past it makes apt fail, which is the purpose of that field.
+Without `by-hash`, an index that nobody fetched yet can fail for a `ttl` after
+the upstream moved on. In a flat repository whose source line names a directory
 (`deb URL dir/`), the packages are never matched with their digests, since they
 lie relative to the URL and nucleus cannot see where that ends.
 

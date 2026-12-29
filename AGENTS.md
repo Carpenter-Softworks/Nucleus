@@ -346,6 +346,11 @@ past nucleus.
   packaged application, the only place in `make test` where `%prod` settings
   apply. It needs a running Docker daemon: `app`'s tests start PostgreSQL
   through Quarkus Dev Services.
+- `make closure`: builds the application and fails on an artifact whose SHA-256
+  is neither in devkit's list nor in `.mvn/checksums.sha256` (ADR-14). CI runs
+  it. After a dependency changed, a devkit bump included, run
+  `make closure-record` and read the diff: another hash under the same path is
+  an alarm, not an update.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application, pulls missing images and builds its own first, and
@@ -376,11 +381,16 @@ tests alone do not count.
   asks for (`ImagesTest` holds `e2e` to the same image), and that
   `testcontainers.version` in `e2e/pom.xml` is the version the Quarkus BOM
   manages. It checks that the BOM still does not manage `xz`, and once devkit's
-  license list has `0BSD`, it drops the poms' own entries for it. Renovate
-  (`renovate.json`) proposes each bump as one pull request moving `devkit.toml`
-  and both parent versions; copying the new `devkitw`, the upgrade steps in
-  `.devkit/README.md`, these checks and those of the deployment (see
+  license list has `0BSD`, it drops the poms' own entries for it. A bump to the
+  next Quarkus LTS line also works through Quarkus's migration guide (ADR-1).
+  Renovate (`renovate.json`) proposes each bump as one pull request moving
+  `devkit.toml` and both parent versions; copying the new `devkitw`, the upgrade
+  steps in `.devkit/README.md`, these checks and those of the deployment (see
   "Deployment") stay by hand on that pull request.
+- A bump of the dependency submission action in
+  `.github/workflows/dependency-graph.yml` checks which version of the graph
+  plugin the action runs, moves it in `scripts/closure.sh` too and records the
+  closure again. Only the run on `main` shows a mismatch.
 - Work lands on `main` only through a branch and a pull request.
 - A fix for a failing gate fixes the cause. Do not suppress a finding without
   a recorded reason next to the suppression.

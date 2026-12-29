@@ -51,13 +51,18 @@ jobs:
       - name: Repository gates (devkitw, pins, decisions, secrets, Markdown)
         id: repo
         run: make -k lint-repo
+      # The steps below run only after it, so that none of them runs an artifact that it refused (ADR-14).
+      - name: Build from listed artifacts only
+        id: closure
+        if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
+        run: make closure
       # -o skips make lint's lint-repo prerequisite, which the step above ran. make test repeats
       # the Java gates, but a failing test stops it before most of them.
       - name: Java quality gates
-        if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.closure.outcome == 'success' }}
         run: make -o lint-repo lint
       - name: Run tests
-        if: ${{ !cancelled() && steps.repo.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.closure.outcome == 'success' }}
         run: make test
       # make test built the application that these tests start, hence -o install. Pulling and
       # building the images is the only part that needs the internet. Without an if, it runs

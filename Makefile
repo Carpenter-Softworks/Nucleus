@@ -9,6 +9,15 @@ endif
 include .devkit/make/common.mk
 include .devkit/make/java-maven.mk
 
+# The artifacts that Maven resolves, checked against the lists of their SHA-256 (ADR-14).
+.PHONY: closure closure-record
+
+closure: ## Build the application, and fail on an artifact that no checksum list has
+	@scripts/closure.sh verify
+
+closure-record: ## Record the checksums that devkit's list lacks, after a dependency changed
+	@scripts/closure.sh record
+
 # End-to-end tests with real clients (ADR-32). e2e-images is the only step that pulls or builds images.
 # install builds the application that the tests start; CI skips it with
 # `make -o install e2e` right after `make test`, which built it. The property goes on the
