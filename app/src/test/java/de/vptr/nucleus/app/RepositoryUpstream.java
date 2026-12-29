@@ -434,7 +434,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /**
      * With 15 places for an upstream, a quota of 17 MiB makes a 16th of it the largest file, and one client gets 11
-     * places while nobody else has any: numbers other than the defaults.
+     * places while nobody else has any. These and the 31 places in all are numbers other than the defaults.
      */
     private Path configuration() throws IOException {
         final var upstream = """

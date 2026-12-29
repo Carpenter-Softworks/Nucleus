@@ -744,10 +744,10 @@ Rejected:
   who only lowers the total to 12 or less. `docs/nucleus.example.yaml` says what
   to look at.
 
-Consequences: a place beyond a client's share is taken only if at most 12 fills
-run afterwards. With the defaults, every client below its share has room at that
-moment, so no client needs priority. But one that has 12 leaves the next only
-four places of an upstream until its fills end, instead of eight.
+Consequences: with the defaults, a place beyond a client's share is taken only
+if at most 12 fills run afterwards. Every client below its share has room at
+that moment, so no client needs priority. But one that has 12 leaves the next
+only four places of an upstream until its fills end, instead of eight.
 
 uv gives up at its fourth 503, whatever `Retry-After` says, about 50 seconds
 after it first asked. On 2026-12-29 it installed 20 files of 30 seconds each

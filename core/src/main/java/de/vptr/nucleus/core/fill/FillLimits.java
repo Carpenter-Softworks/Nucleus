@@ -22,9 +22,9 @@ import de.vptr.nucleus.core.config.Downloads;
  *            fills running at once that one client triggered, its share: half of an upstream's share, so that one
  *            client does not take every place there
  * @param fillsPerClientWhenIdle
- *            a client goes beyond its share only while fewer than this many fills run in all, so this is also the most
- *            that one client can have; no higher than the share, it has no effect. The default lies below an upstream's
- *            share, so that a place beyond the share is never the last one there
+ *            a client goes beyond its share only while fewer than this many fills run in all; no higher than the share,
+ *            it has no effect. The default lies below an upstream's share, so that a place beyond the share is never
+ *            the last one there
  * @param fillsPerUpstream
  *            fills running at once from one upstream: half of all, so that one repository's slow upstream cannot take
  *            every place

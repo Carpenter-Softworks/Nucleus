@@ -75,9 +75,8 @@ downloads:
   perUpstream: 16
   # For one client: a token, or without one an address.
   perClient: 8
-  # The most that one client gets while nucleus has little else to do: it goes
-  # beyond perClient only while fewer downloads than this run in all. No higher
-  # than perClient, it changes nothing.
+  # One client goes beyond perClient only while fewer downloads than this run in
+  # all. No higher than perClient, it changes nothing.
   perClientWhenIdle: 12
 
 # Optional: tokens that clients read with, each under a name like a
