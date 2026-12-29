@@ -1,6 +1,7 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -59,7 +60,19 @@ class ImagesTest {
 
     @Test
     void repeatsTheJre() throws IOException {
-        assertEquals(List.of(Images.of("jre")), values("../deploy/Dockerfile", "FROM "));
+        final var jre = Images.of("jre");
+
+        assertEquals(List.of("--platform=$BUILDPLATFORM " + jre + " AS store", jre),
+                values("../deploy/Dockerfile", "FROM "));
+    }
+
+    /** The release builds the image for arm64 on x86-64, without an emulator. */
+    @Test
+    void runsNothingInTheLastStage() throws IOException {
+        final var dockerfile = Files.readString(Path.of("../deploy/Dockerfile"));
+        final var lastStage = dockerfile.substring(dockerfile.lastIndexOf("\nFROM "));
+
+        assertFalse(Pattern.compile("(?im)^\\s*RUN\\s").matcher(lastStage).find());
     }
 
     /** Returns what follows the prefix on each line of the file that starts with it, indentation aside. */

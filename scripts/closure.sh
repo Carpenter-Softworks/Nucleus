@@ -3,7 +3,8 @@
 # against .mvn/checksums.sha256, which holds what devkit's lacks. The resolver skips snapshots, which the
 # project's own modules need, so a snapshot dependency would pass. Usage: scripts/closure.sh <verify|args|record>
 # verify: builds the application and its dependency graph, and fails on an artifact that is in neither list
-#   or differs. First it proves that the check still refuses an unlisted artifact.
+#   or differs. First it proves that the check still refuses an unlisted artifact. With REVISION it then
+#   builds both anew with that version.
 # args: prints the arguments that make another Maven run do the same, for the dependency-graph workflow.
 #   The joined list stays in RUNNER_TEMP.
 # record: writes .mvn/checksums.sha256 anew from what Maven Central serves now. A path that has another hash
@@ -71,6 +72,13 @@ if [[ $mode == verify ]]; then
   fi
   set_keys "$tmp/joined" true
   build
+  # Maven checks the project's own modules too unless their version is a snapshot, and no list can have
+  # them. So the build above refuses every artifact that is not listed, and this one, which is offline,
+  # gets no other: it lets a missing entry pass, but not a wrong checksum.
+  if [[ -n ${REVISION:-} ]]; then
+    set_keys "$tmp/joined" false
+    build -o "-Drevision=$REVISION"
+  fi
   echo "Built the application from listed artifacts only."
   exit
 fi

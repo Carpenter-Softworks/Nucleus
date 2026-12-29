@@ -1421,8 +1421,9 @@ a login and removes `Authorization`
 ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
-that `make` built, and a Caddyfile. Images are pinned by tag and digest; none is
-published.
+that `make` built, and a Caddyfile. Images are pinned by tag and digest. The
+image of a release is built from the same Dockerfile
+([ADR-39](#adr-39-releases-from-a-signed-tag-with-an-image-for-two-platforms)).
 
 - nucleus listens only on its address in an internal network that it shares with
   the proxy and in which the host has no address. PostgreSQL shares another one
@@ -1470,8 +1471,9 @@ so it does not belong on the internet, and certificates through a public port
 Caddy's volume holds a CA key that can impersonate any host to clients that
 trust it. nucleus closes a connection on which nothing moved for 30 minutes,
 also while it still works on the answer. The isolated networks need Docker
-Engine 28. What the proxy does with content is checked by hand, with
-`deploy/checks/`.
+Engine 28. What the proxy does with content is checked with `deploy/checks/`, by
+hand and before each release
+([ADR-39](#adr-39-releases-from-a-signed-tag-with-an-image-for-two-platforms)).
 
 **Premise:** only the proxy can reach nucleus's port, and it overwrites
 `X-Forwarded-For`.
@@ -3102,3 +3104,74 @@ bzip2, and for the signature of an `InRelease`, which apt checks. That apt
 refuses a package with other bytes than its list names was seen by hand with apt
 3.0.4 on 2026-12-28: repeat that before a new major version of apt is supported.
 It matters for a package under `/unverified`, which nucleus serves unchecked.
+
+## ADR-39: Releases from a signed tag, with an image for two platforms
+
+**Status:** Proposed
+**Date:** 2026-12-29
+
+Context: whoever wanted to run nucleus had to build it from a checkout. A
+deployment that pins images by digest, and gets its updates as pull requests,
+could not use it.
+
+Decision: a signed tag `X.Y.Z`, which `make tag` makes, starts
+`.github/workflows/release.yml`; `X.Y.ZrcN` and `X.Y.Z-rcN` make a prerelease.
+It refuses a tag that GitHub does not verify, or whose commit is not on `main`
+with a green `gates` check. It builds the application once, from listed
+artifacts only
+([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)),
+and on x86-64 and arm64 it runs the end-to-end tests on that build and checks an
+image from the same files behind its proxy. Then it builds the image for both
+platforms and pushes it to `ghcr.io/carpenter-softworks/nucleus`, tagged with
+the version and not with `latest`, attests where it was built, and drafts a
+release that names the digest. The operator reads the draft and publishes it.
+Only the job that pushes may write, and it runs neither Maven nor code of the
+project.
+
+The tests' own dependencies are in no list, and every job of a run can replace
+the files that jobs hand on. So the tests run in jobs of their own, and the job
+that pushes goes by the checksum that the building job gave before.
+
+Neither the push to GitHub's registry nor the attestation needs a secret: the
+run's own token pushes, and its identity signs. The attestation ties a digest to
+this workflow and its tag, which the registry's tag alone does not.
+
+The version comes from the tag; the poms keep a placeholder. Maven checks the
+project's own modules too once their version is no snapshot, and no list can
+have them. So `scripts/closure.sh` builds twice: first the placeholder, where
+every artifact has to be listed, then the version, offline, where nothing new
+can come in and a wrong checksum still fails.
+
+`deploy/` still builds from a checkout, and an operator names the image of a
+release in `compose.override.yaml`. Only the latest release gets security fixes.
+
+One build serves both platforms, since Java's bytecode does. Its only native
+library, that of `brotli4j` for x86-64, is loaded for HTTP compression alone,
+which is off, as is Quarkus's default. So arm64 costs little more than a second
+run of the tests.
+
+Rejected:
+
+- **The published image as the default of `deploy/compose.yaml`.** Its digest is
+  known only after the release, so each one would need a second pull request.
+- **Trusting the green check alone.** It tested an earlier build of the commit,
+  not the files that ship.
+- **Publishing the release from the workflow.** Nobody would read what it says
+  before others act on it.
+- **A `latest` tag.** It would move under a deployment that names it.
+- **An emulator for arm64.** None is needed: the Dockerfile runs commands only
+  on the platform that builds.
+
+Consequences: a fault in the workflow shows only once a tag is pushed, since
+nothing else starts it. The image can be pulled by its version as soon as it is
+pushed, before the operator reads the draft: the release announces it and does
+not hold it back. If a run fails after the push, the image is in the registry
+without a release, and a new run of the workflow replaces it. Once there is a
+draft, a new run is refused until the operator deletes it. The images that ship
+are not themselves started before, only one from the same files. GitHub's
+documentation says both that a workflow's new package is as public as the
+repository and that it is private, so the first release shows whether the
+operator has to publish the package, once. The checks of the tag catch mistakes.
+They do not stop somebody with write access to the repository, who can push a
+tag with another workflow: whoever may push may publish. HTTP compression would
+need `brotli4j`'s library for arm64 in the build first.

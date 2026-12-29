@@ -9,28 +9,31 @@ nucleus works behind any TLS proxy that does what the top of
 nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
 PyPI projects, NVD's data feeds, Eclipse p2 repositories, the packages of apt
 repositories and [container images](operations.md#container-images) by tag and
-digest ([Status](../README.md#status)). No image of nucleus is published: you
-build it yourself.
+digest ([Status](../README.md#status)). Each release has an image for
+`linux/amd64` and `linux/arm64`; you can also build one from a checkout.
 
 ## Requirements
 
 - Docker Engine 28.0 or later, which the isolated networks need, with Compose.
   Tried with 29.10.2 and 5.8.1.
-- What [Building](../README.md#building) lists, and `openssl`.
+- `openssl`.
+- To check the image of a release, GitHub's `gh` 2.68.0 or later, logged in.
+  Debian 13 has an older one.
+- To build the image yourself, what [Building](../README.md#building) lists.
 
 ## Install
 
-Build the application in the checkout. This checks every artifact from Maven
-Central against the recorded checksums, which `make install` does only for a
-part of them:
-
-```sh
-make closure
-```
+Check out the tag of the
+[release](https://github.com/Carpenter-Softworks/Nucleus/releases) that you want
+to run, or unpack its source archive: the files in `deploy/` belong to its
+image. To build the image yourself instead, from any commit, run `make closure`
+in the checkout. It checks every artifact from Maven Central against the
+recorded checksums, which `make install` does only for a part of them.
 
 Run every command from here on in `deploy/`, in bash: without `-f`, Compose
 reads `compose.override.yaml` only there. Put your own changes into that file,
-so that the tracked files stay as they are.
+so that the tracked files stay as they are. Each key can be there only once, so
+merge the examples of this page.
 
 ```sh
 cd deploy
@@ -62,7 +65,35 @@ ufw.
 Edit `nucleus.yaml`: its comments describe every key. Leave `store.directory` at
 `/var/lib/nucleus`. A file that it names, such as a `caFile`, needs a mount in
 `compose.override.yaml` like that of `nucleus.yaml` in `compose.yaml`, and user
-10001 has to be able to read it. Then build the image and start:
+10001 has to be able to read it.
+
+To run the image of a release, take its digest from the page of the release and
+check that the release workflow of this repository built it from that tag:
+
+```sh
+gh attestation verify "oci://ghcr.io/carpenter-softworks/nucleus@sha256:<digest>" \
+  --repo Carpenter-Softworks/Nucleus --source-ref refs/tags/0.1.0 \
+  --signer-workflow Carpenter-Softworks/Nucleus/.github/workflows/release.yml
+```
+
+This shows where the image comes from, not that anybody reviewed it. Name the
+image in `compose.override.yaml`:
+
+```yaml
+services:
+  nucleus:
+    build: !reset null
+    image: ghcr.io/carpenter-softworks/nucleus:0.1.0@sha256:<digest>
+```
+
+Then start:
+
+```sh
+docker compose up -d --wait
+```
+
+Without these lines, Compose uses the image that it built from the checkout.
+Build it and start:
 
 ```sh
 docker compose up -d --build --wait
@@ -146,7 +177,7 @@ host can write these files, with a DNS challenge.
 This example is for a Traefik that already runs in Docker on this machine and
 has certificates that your clients trust. Tried with Traefik 3.8.3, with
 certificates from files. Follow [Install](#install) without the `PROXY_`
-settings, and before the start write this to `compose.override.yaml`:
+settings, and before the start add this to `compose.override.yaml`:
 
 ```yaml
 services:
@@ -576,8 +607,19 @@ within its limits, so ask again later.
 
 The new container starts with an empty log, so look for
 [security events](operations.md#security-events-from-fetching) in the old one
-first. [Back up](operations.md#backup), then in the top directory of the
-checkout:
+first. [Back up](operations.md#backup), and read the notes of the release.
+
+With the image of a release, check out the new tag, or replace the tracked files
+of `deploy/` by those of its source archive. Check its image and name it in
+`compose.override.yaml`, both as under [Install](#install). Then in `deploy/`:
+
+```sh
+chmod 644 Caddyfile ui.caddy &&
+  docker compose up -d --wait &&
+  docker compose restart proxy
+```
+
+With an image of your own, in the top directory of a checkout of `main`:
 
 ```sh
 git pull &&
@@ -588,17 +630,17 @@ git pull &&
   docker compose restart proxy
 ```
 
-Then run the [checks](#check-the-installation), and after a change to a file in
-`deploy/` or a devkit bump those of
-[content](#check-content-through-the-proxy) too.
+Then run the [checks](#check-the-installation). With an image of your own, run
+those of [content](#check-content-through-the-proxy) too after a change to a
+file in `deploy/` or a devkit bump.
 
 Compose stops the old nucleus, which breaks off running downloads, before it
 starts the new one. A repository whose format the old version accepted but did
 not serve yet starts to serve, and the new version can refuse a deny rule in it
 that the old one took: it then does not start, and the log names the file, the
 line and the key. Migrations of the database only go forward. So to return to an
-older version, check it out, run `make install` and
-`chmod 644 deploy/Caddyfile`, and the same for `deploy/ui.caddy` if it has one.
-If it has none, take the UI out of `compose.override.yaml`. Then
-[restore](operations.md#restore) the backup made before the upgrade,
-`nucleus.yaml` included, and restart the proxy.
+older version, get its files and its image as for an upgrade, or build it as its
+own copy of this page says. Then run `chmod 644 deploy/Caddyfile`, and the same
+for `deploy/ui.caddy` if it has one. If it has none, take the UI out of
+`compose.override.yaml`. Then [restore](operations.md#restore) the backup made
+before the upgrade, `nucleus.yaml` included, and restart the proxy.

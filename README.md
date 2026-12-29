@@ -148,8 +148,8 @@ with Compose, and the internet to pull and build its images. See
 
 - [docs/decisions.md](docs/decisions.md) records the design decisions and the
   reasoning behind them.
-- [docs/deployment.md](docs/deployment.md) sets up nucleus on one machine. No
-  image is published; [deploy/](deploy/) builds one.
+- [docs/deployment.md](docs/deployment.md) sets up nucleus on one machine,
+  with the image of a release or one built from a checkout.
 - [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
   configuration key and how to name the file.
 - [docs/operations.md](docs/operations.md) holds the procedures for operators.

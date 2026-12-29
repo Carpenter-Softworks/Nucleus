@@ -3,6 +3,7 @@ name: nucleus
 # No service has a memory or process limit: nobody has measured what they need.
 services:
   nucleus:
+    # Builds from a checkout. docs/deployment.md shows how to run the image of a release instead.
     build:
       context: ..
       dockerfile: deploy/Dockerfile
