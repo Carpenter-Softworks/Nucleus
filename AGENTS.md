@@ -313,13 +313,12 @@ pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
 `make tag` also makes `vX.Y.Z`, which starts nothing. The workflow takes only a
 signature by a key that is registered with GitHub as a signing key, and only a
 commit on `main` whose `gates` have passed. No Maven run but `make closure`
-belongs in its job `build`, whose checksum `publish` goes by. Nothing reports a
-newer BuildKit, whose image the workflow pins. Making the tag (`make tag`) and
-publishing the draft are the operator's acts, never an agent's. No pull request
-runs that workflow: after a change to it, try its shell steps by hand and say
-which were not tried. The image is built without an emulator, so
-`deploy/Dockerfile` has a `RUN` only in its first stage, which `ImagesTest`
-checks.
+belongs in its job `build`, whose checksum `publish` goes by. Making the tag
+(`make tag`) and publishing the draft are the operator's acts, never an agent's.
+No pull request runs that workflow: after a change to it, a newer BuildKit
+included, try its shell steps by hand and say which were not tried. The image is
+built without an emulator, so `deploy/Dockerfile` has a `RUN` only in its first
+stage, which `ImagesTest` checks.
 
 ## End-to-end tests
 
@@ -405,6 +404,14 @@ tests alone do not count.
   `devkit.toml` and both parent versions; copying the new `devkitw`, the upgrade
   steps in `.devkit/README.md`, `make closure-record`, these checks and those of
   the deployment (see "Deployment") stay by hand on that pull request.
+- Renovate also proposes newer images, Tycho and the Equinox starter kit; its
+  rules and their reasons are in `renovate.json`. A pin in a new kind of file
+  needs a rule there, or nothing reports it. By hand on such a pull request
+  stay: for PostgreSQL, the JRE and Caddy, the checks of the deployment; for the
+  JRE, `.github/download_jdk.sh` after a check of the new files' signatures; for
+  the kit, the URL and the checksum in `e2e/p2-director/Dockerfile`; for Debian
+  with another apt, `AptIT` and ADR-32; and for a client, what the guard of its
+  format's ADR asks for.
 - A bump of the dependency submission action in
   `.github/workflows/dependency-graph.yml` checks which goal and version of the
   graph plugin the action runs, moves them in `scripts/closure.sh` too and

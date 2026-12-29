@@ -50,7 +50,7 @@ class AptIT {
         builder = new AptClient(network);
         architecture = builder.architecture();
         assertEquals("3.0.4", builder.version(),
-                "ADR-32 and ADR-38 in docs/decisions.md name apt's version: change them with the image");
+                "ADR-32 in docs/decisions.md names apt's version: change it with the image");
     }
 
     /** The second client finds everything in the store: the upstream is asked for the list that can change alone. */
