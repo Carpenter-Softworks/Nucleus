@@ -313,13 +313,12 @@ pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
 `make tag` also makes `vX.Y.Z`, which starts nothing. The workflow takes only a
 signature by a key that is registered with GitHub as a signing key, and only a
 commit on `main` whose `gates` have passed. No Maven run but `make closure`
-belongs in its job `build`, whose checksum `publish` goes by. Nothing reports a
-newer BuildKit, whose image the workflow pins. Making the tag (`make tag`) and
-publishing the draft are the operator's acts, never an agent's. No pull request
-runs that workflow: after a change to it, try its shell steps by hand and say
-which were not tried. The image is built without an emulator, so
-`deploy/Dockerfile` has a `RUN` only in its first stage, which `ImagesTest`
-checks.
+belongs in its job `build`, whose checksum `publish` goes by. Making the tag
+(`make tag`) and publishing the draft are the operator's acts, never an agent's.
+No pull request runs that workflow: after a change to it, a newer BuildKit
+included, try its shell steps by hand and say which were not tried. The image is
+built without an emulator, so `deploy/Dockerfile` has a `RUN` only in its first
+stage, which `ImagesTest` checks.
 
 ## End-to-end tests
 

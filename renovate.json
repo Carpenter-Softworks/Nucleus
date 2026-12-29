@@ -51,6 +51,17 @@
     },
     {
       "customType": "regex",
+      "description": "The image of BuildKit, with which the release workflow builds nucleus's own",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/release\\.yml$/"
+      ],
+      "matchStrings": [
+        "BUILDKIT: (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Tycho: the seed of its image, the image's tag and the project that the tests build",
       "managerFilePatterns": [
         "/^e2e\\/tycho\\/seed\\/pom\\.xml$/",
@@ -167,11 +178,12 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-(?<prerelease>rc-\\d+))?-(?<compatibility>eclipse-temurin-25)$"
     },
     {
-      "description": "One PR a week for the images and clients of the end-to-end tests, a new one included. A new major version, whatever nucleus is deployed with, and what always needs work by hand each get a PR of their own.",
+      "description": "One PR a week for the images and clients of the end-to-end tests, a new one included. A new major version, whatever nucleus is built or deployed with, and what always needs work by hand each get a PR of their own.",
       "matchPackageNames": [
         "!postgres",
         "!eclipse-temurin",
         "!caddy",
+        "!moby/buildkit",
         "!gregor-dietrich/devkit",
         "!eclipse-equinox/equinox"
       ],
