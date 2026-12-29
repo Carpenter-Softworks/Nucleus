@@ -34,8 +34,9 @@ public final class AptRepositories extends Repositories<AptRepository> {
 
     AptRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder, final ListedDigests digests) {
-        super(config, Format.APT, repository -> new AptRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
+        super(config, Format.APT,
+                repository -> new AptRepository(repository, config.largestFile(repository), log, limits.fillDuration()),
+                responder);
         this.digests = digests;
         this.log = log;
     }

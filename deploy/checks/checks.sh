@@ -278,12 +278,14 @@ grep -F -- " /repo$p " "$W/upstream.log"
 verdict silence "answered after $waited s, whole, with a length"
 
 echo "=== busy: nucleus's 503 reaches the client ==="
-for k in a b c d e f g h; do
-  start busy-$k -m 150 "$BASE$(path "slow-$TAG$k" jar)"
+# As many as one client gets while nothing else runs (downloads.perClientWhenIdle), then one more.
+slow=(a b c d e f g h i j k l)
+for k in "${slow[@]}"; do
+  start "busy-$k" -m 150 "$BASE$(path "slow-$TAG$k" jar)"
 done
 sleep 2
-p=$(path "slow-${TAG}i" jar)
-req busy-i -m 60 "$BASE$p"
+p=$(path "slow-${TAG}m" jar)
+req busy-m -m 60 "$BASE$p"
 all_headers
 echo "    body:"
 if ((BYTES < 4096)); then sed 's/^/    /' "$BODY" 2>/dev/null; echo; else echo "    ($BYTES bytes, not printed)"; fi
@@ -298,9 +300,8 @@ access "$p"
 verdict busy "503 with Retry-After after $TT s"
 
 echo "--- waiting for the slow downloads of this run to end ---"
-slow=(a b c d e f g h)
-[[ $icode == 503 ]] || slow+=(i)
-for k in a b c d e f g h; do finish busy-$k; done
+for k in "${slow[@]}"; do finish "busy-$k"; done
+[[ $icode == 503 ]] || slow+=(m)
 pending=()
 for _ in {1..120}; do
   pending=()

@@ -24,8 +24,8 @@ public final class PypiRepositories extends Repositories<PypiRepository> {
 
     PypiRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.PYPI, repository -> new PypiRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
+        super(config, Format.PYPI, repository -> new PypiRepository(repository, config.largestFile(repository), log,
+                limits.fillDuration()), responder);
     }
 
     /**

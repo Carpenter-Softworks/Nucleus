@@ -25,8 +25,9 @@ public final class NvdRepositories extends Repositories<NvdRepository> {
 
     NvdRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.NVD, repository -> new NvdRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
+        super(config, Format.NVD,
+                repository -> new NvdRepository(repository, config.largestFile(repository), log, limits.fillDuration()),
+                responder);
     }
 
     /**

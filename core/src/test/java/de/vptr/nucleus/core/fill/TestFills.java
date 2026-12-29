@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
@@ -49,7 +50,7 @@ public final class TestFills {
     public static CacheFills open(final Path root, final InMemoryCacheIndex index, final DenyRules rules)
             throws IOException {
         return new CacheFills(BlobStore.open(root, index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0), rules),
-                FillLimits.defaults(), (key, cause) -> {
+                FillLimits.of(Downloads.DEFAULTS), (key, cause) -> {
                 }, Thread::startVirtualThread);
     }
 

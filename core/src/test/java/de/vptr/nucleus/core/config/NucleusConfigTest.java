@@ -161,8 +161,8 @@ class NucleusConfigTest {
                 Set.of(Repository.ANONYMOUS), List.of(UPSTREAM), Optional.ofNullable(repositoryQuota), FRESHNESS,
                 Set.of());
         final var config = new NucleusConfig(List.of(repository), List.of(), new Store(STORE.directory(), storeQuota),
-                Set.of(), Optional.empty());
-        assertEquals(largest, config.largestFile(repository, 16));
+                Downloads.DEFAULTS, Set.of(), Optional.empty());
+        assertEquals(largest, config.largestFile(repository));
     }
 
     @Test
@@ -175,7 +175,8 @@ class NucleusConfigTest {
                 URI.create("https://npm.example.org/"), access, upstreams, Optional.empty(), FRESHNESS, paths)));
         final var token = new AccessToken("ci", new Digest(DigestAlgorithm.SHA256, "ab".repeat(32)), LocalDate.EPOCH);
         final var tokens = new ArrayList<>(List.of(token));
-        final var config = new NucleusConfig(repositories, tokens, STORE, digests, Optional.empty());
+        final var config =
+                new NucleusConfig(repositories, tokens, STORE, Downloads.DEFAULTS, digests, Optional.empty());
         access.clear();
         upstreams.clear();
         repositories.clear();
@@ -216,11 +217,12 @@ class NucleusConfigTest {
     }
 
     private static NucleusConfig config(final Repository... repositories) {
-        return new NucleusConfig(List.of(repositories), List.of(), STORE, Set.of(), Optional.empty());
+        return new NucleusConfig(List.of(repositories), List.of(), STORE, Downloads.DEFAULTS, Set.of(),
+                Optional.empty());
     }
 
     private static NucleusConfig withUi(final String host) {
-        return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Set.of(),
+        return new NucleusConfig(CONFIG.repositories(), List.of(), STORE, Downloads.DEFAULTS, Set.of(),
                 Optional.of(new Ui(URI.create("https://" + host), DENIED)));
     }
 

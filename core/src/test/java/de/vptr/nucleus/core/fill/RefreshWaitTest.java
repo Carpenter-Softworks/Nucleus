@@ -42,7 +42,7 @@ class RefreshWaitTest {
 
     private TestCache cache() throws Exception {
         final var cache = new TestCache(this.root,
-                new FillLimits(9, 9, 9, 99, 99, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, WAIT));
+                new FillLimits(9, 9, 9, 9, 99, 99, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, WAIT));
         Stored.store(cache, INDEX, STALE);
         return cache;
     }
@@ -147,7 +147,7 @@ class RefreshWaitTest {
     /** One place for fills, and longer to wait for it than for the copy. */
     private TestCache cacheOfOnePlace() throws Exception {
         final var cache = new TestCache(this.root,
-                new FillLimits(1, 9, 9, 99, 99, Duration.ofHours(1), Duration.ofHours(1), Long.MAX_VALUE, WAIT));
+                new FillLimits(1, 9, 9, 9, 99, 99, Duration.ofHours(1), Duration.ofHours(1), Long.MAX_VALUE, WAIT));
         Stored.store(cache, INDEX, STALE);
         return cache;
     }

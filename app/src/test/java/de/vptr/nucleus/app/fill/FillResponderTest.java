@@ -64,6 +64,7 @@ import de.vptr.nucleus.app.store.JdbcCacheIndex;
 import de.vptr.nucleus.core.access.AccessRules;
 import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.AccessToken;
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
@@ -1091,7 +1092,8 @@ class FillResponderTest {
     private CacheFills denying(final DenyRules rules) throws IOException {
         return new CacheFills(
                 BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), 0), rules),
-                FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+                FillLimits.of(Downloads.DEFAULTS), new FillLog(),
+                task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
 
     /** A reserve that no disk can satisfy, so the disk counts as full. */
@@ -1100,7 +1102,8 @@ class FillResponderTest {
         final var full = new CacheFills(
                 BlobStore.open(this.root, this.index, new StoreLimits(Long.MAX_VALUE, Map.of(), Long.MAX_VALUE),
                         NO_RULES),
-                FillLimits.defaults(), new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
+                FillLimits.of(Downloads.DEFAULTS), new FillLog(),
+                task -> this.fillThreads.add(Thread.startVirtualThread(task)));
         try (var client = this.connect()) {
             client.get(this.serve(full, new PausedUpstream(SMALL).resume()));
             assertEquals(UNAVAILABLE, client.response().raw());
@@ -1952,8 +1955,8 @@ class FillResponderTest {
             final long unwatched) throws IOException {
         return new CacheFills(
                 BlobStore.open(this.root, cacheIndex, new StoreLimits(Long.MAX_VALUE, Map.of(), 0), NO_RULES),
-                new FillLimits(places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched,
-                        Duration.ofHours(1)),
+                new FillLimits(places, places, places, places, pending, readers, Duration.ZERO, Duration.ofHours(1),
+                        unwatched, Duration.ofHours(1)),
                 new FillLog(), task -> this.fillThreads.add(Thread.startVirtualThread(task)));
     }
 

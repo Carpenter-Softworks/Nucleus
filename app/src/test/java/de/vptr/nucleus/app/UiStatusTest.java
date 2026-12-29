@@ -70,7 +70,7 @@ class UiStatusTest extends LinkRequests {
             try {
                 asked.await();
                 final var running = this.page();
-                assertTrue(running.contains("<p>Downloads from upstreams: 1 running, at most 32 at once</p>"), running);
+                assertTrue(running.contains("<p>Downloads from upstreams: 1 running, at most 31 at once</p>"), running);
                 assertEquals(List.of(
                         List.of("Repository", "Format", "Address", "Readers", "Quota", "Fresh for",
                                 "Stale for at most"),

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.NucleusConfig;
@@ -74,8 +75,8 @@ class StatusPageTest {
     }
 
     private static NucleusConfig config(final Repository... repositories) {
-        return new NucleusConfig(List.of(repositories), List.of(), new Store(Path.of("/store"), 1536L << 20), Set.of(),
-                Optional.empty());
+        return new NucleusConfig(List.of(repositories), List.of(), new Store(Path.of("/store"), 1536L << 20),
+                Downloads.DEFAULTS, Set.of(), Optional.empty());
     }
 
     private static Repository repository(final String name, final Format format, final Set<String> access,

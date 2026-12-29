@@ -432,7 +432,10 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
         return Digest.sha256Of(token.getBytes(StandardCharsets.US_ASCII)).hex();
     }
 
-    /** A quota of 17 MiB makes 1 MiB the largest file, a 17th of it. */
+    /**
+     * With 15 places for an upstream, a quota of 17 MiB makes a 16th of it the largest file, and one client gets 11
+     * places while nobody else has any. These and the 31 places in all are numbers other than the defaults.
+     */
     private Path configuration() throws IOException {
         final var upstream = """
                       - url: https://localhost:%d/%%s/
@@ -561,6 +564,10 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         %s%s%sstore:
                           directory: '%s'
                           quota: 1 GiB
+                        downloads:
+                          total: 31
+                          perUpstream: 15
+                          perClientWhenIdle: 11
                         deniedDigests: ['%s']
                         ui:
                           host: ui.example.org

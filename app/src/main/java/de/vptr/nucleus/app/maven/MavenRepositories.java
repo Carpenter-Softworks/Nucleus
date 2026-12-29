@@ -24,8 +24,8 @@ public final class MavenRepositories extends Repositories<MavenRepository> {
 
     MavenRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.MAVEN, repository -> new MavenRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
+        super(config, Format.MAVEN, repository -> new MavenRepository(repository, config.largestFile(repository), log,
+                limits.fillDuration()), responder);
     }
 
     /**

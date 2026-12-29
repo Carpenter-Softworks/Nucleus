@@ -25,10 +25,8 @@ public final class P2Repositories extends Repositories<P2Repository> {
 
     P2Repositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.P2,
-                repository -> new P2Repository(repository, config.repositories(),
-                        config.largestFile(repository, limits.fillsPerUpstream()), log, log, limits.fillDuration()),
-                responder);
+        super(config, Format.P2, repository -> new P2Repository(repository, config.repositories(),
+                config.largestFile(repository), log, log, limits.fillDuration()), responder);
     }
 
     /**

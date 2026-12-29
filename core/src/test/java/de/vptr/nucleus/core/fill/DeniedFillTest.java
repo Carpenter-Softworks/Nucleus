@@ -257,7 +257,7 @@ class DeniedFillTest {
     @ValueSource(booleans = { false, true })
     void slowRefreshNeverGivesTheDeniedCopy(final boolean head) throws Exception {
         final var open = new TestCache(this.root,
-                new FillLimits(9, 9, 9, 99, 99, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, WAIT));
+                new FillLimits(9, 9, 9, 9, 99, 99, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, WAIT));
         Stored.store(open, INDEX, STALE);
         final var cache = open.restartedWith(denying(OLD));
         final var upstream = new FedUpstream(SMALL);

@@ -4,19 +4,21 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 
 import de.vptr.nucleus.app.store.StoreThreads;
+import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.store.BlobStore;
 
 /**
- * Sets up the fills of the store, with the default limits and a virtual thread of {@link StoreThreads} for each fill.
+ * Sets up the fills of the store, with the configuration's places for downloads and a virtual thread of
+ * {@link StoreThreads} for each fill.
  */
 public class FillProducer {
 
     @Produces
     @Singleton
-    FillLimits limits() {
-        return FillLimits.defaults();
+    FillLimits limits(final NucleusConfig config) {
+        return FillLimits.of(config.downloads());
     }
 
     @Produces

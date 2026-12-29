@@ -28,8 +28,9 @@ public final class OciRepositories extends Repositories<OciRepository> {
 
     OciRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
             final FillResponder responder) {
-        super(config, Format.OCI, repository -> new OciRepository(repository,
-                config.largestFile(repository, limits.fillsPerUpstream()), log, limits.fillDuration()), responder);
+        super(config, Format.OCI,
+                repository -> new OciRepository(repository, config.largestFile(repository), log, limits.fillDuration()),
+                responder);
     }
 
     /**
