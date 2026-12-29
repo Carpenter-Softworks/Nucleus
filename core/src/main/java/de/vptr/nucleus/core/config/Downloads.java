@@ -10,7 +10,7 @@ package de.vptr.nucleus.core.config;
  * @param perClient
  *            for one client
  * @param perClientWhenIdle
- *            the most that one client gets while few downloads run in all
+ *            one client goes beyond its share only while fewer than this many run in all
  */
 public record Downloads(int total, int perUpstream, int perClient, int perClientWhenIdle) {
 

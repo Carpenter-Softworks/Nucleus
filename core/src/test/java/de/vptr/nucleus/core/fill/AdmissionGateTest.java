@@ -77,6 +77,28 @@ class AdmissionGateTest {
         assertDoesNotThrow(() -> gate.enter("client", "d", AdmissionGateTest::givenUp));
     }
 
+    /** So a client that asks for many files at once keeps all its places while nobody else needs one. */
+    @Test
+    void waiterBeyondItsShareTakesThePlaceThatBecomesFree() throws Exception {
+        final var gate = gate(9, 2, 3, 9, LONG);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        final var waiter = new Waiter(gate, "client", "upstream");
+        gate.leave("client", "upstream");
+        waiter.awaitAdmission();
+        assertEquals(3, gate.running());
+    }
+
+    @Test
+    void clientKeepsItsShareWhereTheIdleLimitIsLower() throws IOException {
+        final var gate = gate(9, 3, 1, 9, Duration.ZERO);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        assertThrows(FillException.class, () -> gate.enter("client", "upstream", AdmissionGateTest::givenUp));
+    }
+
     @Test
     void placeGoesToWaiterBelowItsShareBeforeAnEarlierOneBeyondIt() throws Exception {
         final var gate = gate(9, 2, 3, 4, LONG);

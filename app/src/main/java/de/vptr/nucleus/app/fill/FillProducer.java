@@ -10,8 +10,8 @@ import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.store.BlobStore;
 
 /**
- * Sets up the fills of the store, with the limits of the configuration and a virtual thread of {@link StoreThreads} for
- * each fill.
+ * Sets up the fills of the store, with the configuration's places for downloads and a virtual thread of
+ * {@link StoreThreads} for each fill.
  */
 public class FillProducer {
 

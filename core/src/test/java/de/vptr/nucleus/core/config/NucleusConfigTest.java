@@ -162,7 +162,7 @@ class NucleusConfigTest {
                 Set.of());
         final var config = new NucleusConfig(List.of(repository), List.of(), new Store(STORE.directory(), storeQuota),
                 Downloads.DEFAULTS, Set.of(), Optional.empty());
-        assertEquals(largest, config.largestFile(repository, 16));
+        assertEquals(largest, config.largestFile(repository));
     }
 
     @Test

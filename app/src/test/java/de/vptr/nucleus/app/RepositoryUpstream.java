@@ -565,6 +565,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           directory: '%s'
                           quota: 1 GiB
                         downloads:
+                          total: 31
                           perUpstream: 15
                           perClientWhenIdle: 11
                         deniedDigests: ['%s']

@@ -509,9 +509,9 @@ does not start with an empty `access` or `tokens`.
 
 All users of a token share its eight downloads of content that is not cached
 yet, or up to 12 while nucleus has little else to do. A second token gives a
-large group of runners eight more. A third does not help with one upstream, from
-which nucleus runs 16 at most. These are the defaults of `downloads` in
-[nucleus.example.yaml](nucleus.example.yaml).
+large group of runners up to eight more. A third does not help with one
+upstream, from which nucleus runs 16 at most. These are the defaults of
+`downloads` in [nucleus.example.yaml](nucleus.example.yaml).
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
 of its own in front of a repository that needs a token. A login in front of an
@@ -741,7 +741,7 @@ pip in `PIP_CERT` and to uv in `SSL_CERT_FILE`. pip 22.1.2 does not pass
 
 uv asks for up to 50 files at once. nucleus fetches eight at a time for one
 client, or up to 12 while it has little else to do. It answers the others with a
-503 after ten seconds, and uv gives up after three more tries, about 47 seconds
+503 after ten seconds, and uv gives up after three more tries, about 50 seconds
 after it first asked. So a first install of many large files can fail, most
 likely over a slow connection. Set `UV_CONCURRENT_DOWNLOADS=8` for it.
 
@@ -756,9 +756,12 @@ downloads:
 ```
 
 This has a price. One file may then take only a 65th of a quota instead of a
-17th, so one of 660 MB needs 40 GiB instead of 11. One client can hold 50 of an
-upstream's 64 places for up to two hours. The upstream sees up to 64 downloads
-at once from one address, and it was not tried how registries take that.
+17th, so one of 660 MB needs 40 GiB instead of 11. Check the repositories'
+quotas too: a document that no longer fits can get a 502 at its next refresh,
+although a copy is stored. HTML pages can take more memory: see
+[Memory](deployment.md#memory). One client can hold 50 of an upstream's 64
+places. The upstream sees up to 64 downloads at once from one address, and it
+was not tried how registries take that.
 
 A `uv.lock` that was written elsewhere can take uv past nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
@@ -1677,7 +1680,7 @@ files are still served.
   Otherwise, without a line, the proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients without a token share its eight. If it counts eight or more of a
+  all clients without a token share its places. If it counts eight or more of a
   token, its users have taken them all; see "Tokens for clients". If it counts
   16 of one upstream, or 32 in all, mirrors are slow or do not answer, or too
   much is fetched at once. One uv can take all of a client's places by itself:

@@ -58,9 +58,14 @@ store:
   quota: 200 GiB
 
 # Optional, as is each key in it, with the defaults shown: how many downloads
-# from upstreams run at once. One more waits 10 seconds for a place and then gets
-# a 503. Files already stored need no place. Each is a whole number from 1 to
-# 9999.
+# from upstreams run at once. One more waits up to 10 seconds for a place and
+# then gets a 503, or the stored copy where maxStale still allows it. Each is a
+# whole number from 1 to 9999.
+#
+# A key that is left out keeps its default, so look at all four when you change
+# one. Unless perClient and perClientWhenIdle are both below total and
+# perUpstream, one client can take every place, in all or at one upstream. A
+# perUpstream above total only makes the largest file smaller.
 downloads:
   # All downloads together.
   total: 32
@@ -72,8 +77,7 @@ downloads:
   perClient: 8
   # The most that one client gets while nucleus has little else to do: it goes
   # beyond perClient only while fewer downloads than this run in all. No higher
-  # than perClient, it changes nothing. Keep it below perUpstream, or one client
-  # can take every place there, for up to two hours.
+  # than perClient, it changes nothing.
   perClientWhenIdle: 12
 
 # Optional: tokens that clients read with, each under a name like a

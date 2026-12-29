@@ -10,7 +10,6 @@ final class Quantities {
 
     private static final Pattern SIZE = Pattern.compile("(0*[1-9][0-9]*) (MiB|GiB|TiB)");
     private static final Pattern DURATION = Pattern.compile("([0-9]{1,4}) (second|minute|hour|day)s?");
-
     private static final Pattern COUNT = Pattern.compile("[1-9][0-9]{0,3}");
 
     private Quantities() {

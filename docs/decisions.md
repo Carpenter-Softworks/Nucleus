@@ -715,8 +715,8 @@ on, within a limit on its time and one on the bytes that nobody waited for.
 Requests that wait for their first byte and open readers are bounded in total,
 and one too many gets the 503 at once. By default the total and an upstream's
 share exceed a client's share. A client goes beyond its share only while few
-fills run in all, by default fewer than 12, so it never has more than 12. The
-four numbers of places for fills are keys of the configuration file.
+fills run in all, by default fewer than 12. The four numbers of places for fills
+are keys of the configuration file.
 "Client" means the token that a request was let in with
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 or without one the client's own network address.
@@ -732,20 +732,24 @@ Rejected:
   first. Of two installs with uv that failed at ten seconds, one still did,
   tried against a stand-in for nucleus.
 - **Every free place of an upstream for one client.** A fill is not interrupted
-  for another client, so the next client would find none for up to two hours.
+  for another client, so the next client would find none until one ends.
 - **Defaults that suit uv, such as 50 places for a client and 64 for an
   upstream.** uv 0.14 asks for up to 50 files at once, and with them it got no
   503. But the largest file depends on an upstream's share
   ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)):
   it would shrink from a 17th of a quota to a 65th, and one client could hold
   most of an upstream's places. An operator can choose them.
+- **Refusing numbers with which one client can take every place.** They do no
+  harm where there is only one client, and a start would fail for an operator
+  who only lowers the total to 12 or less. `docs/nucleus.example.yaml` says what
+  to look at.
 
 Consequences: a place beyond a client's share is taken only if at most 12 fills
-run afterwards. At that moment every client below its share has room, so no
-client needs priority. But one that has 12 leaves the next only four places of
-an upstream until its fills end, instead of eight.
+run afterwards. With the defaults, every client below its share has room at that
+moment, so no client needs priority. But one that has 12 leaves the next only
+four places of an upstream until its fills end, instead of eight.
 
-uv gives up at its fourth 503, whatever `Retry-After` says, about 47 seconds
+uv gives up at its fourth 503, whatever `Retry-After` says, about 50 seconds
 after it first asked. On 2026-12-29 it installed 20 files of 30 seconds each
 through nucleus with 12 places and failed with eight. 50 files of 12 seconds
 passed too, but got their last place only as uv was about to give up. More files
@@ -2370,7 +2374,7 @@ Rejected:
 - **`dist-info-metadata` in JSON too.** PEP 714 advises a server against the old
   name in JSON.
 - **A higher limit for the HTML page,** or writing it while the JSON is read.
-  The first multiplies the memory of up to 32 fills. For the second,
+  The first multiplies the memory of every such fill. For the second,
   `project-status` comes after `files` and belongs in the head, and the last of
   two `files` counts. One project of 2,904 is above the limit, and only for
   clients that take no JSON.

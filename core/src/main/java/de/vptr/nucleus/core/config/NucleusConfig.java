@@ -59,11 +59,12 @@ public record NucleusConfig(List<Repository> repositories, List<AccessToken> tok
     }
 
     /**
-     * The most bytes that one file of the repository may have. It is so small that {@code fillsPerUpstream} downloads
-     * of that size, and one file more, fit into the store's quota and into the repository's own.
+     * The most bytes that one file of the repository may have. It is so small that {@link Downloads#perUpstream}
+     * downloads of that size, and one file more, fit into the store's quota and into the repository's own.
      */
-    public long largestFile(final Repository repository, final int fillsPerUpstream) {
-        return Math.min(this.store.quota(), repository.quota().orElse(Long.MAX_VALUE)) / (fillsPerUpstream + 1L);
+    public long largestFile(final Repository repository) {
+        return Math.min(this.store.quota(), repository.quota().orElse(Long.MAX_VALUE))
+                / (this.downloads.perUpstream() + 1L);
     }
 
     private static boolean names(final List<String> hostHeaders, final URI url) {
