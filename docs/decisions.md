@@ -582,9 +582,10 @@ not run before that. The hashes are those that Maven Central served when they
 were recorded: they show a later change, not an artifact that was malicious by
 then. Maven's resolver skips snapshots, as it has to for the project's own
 modules, so a dependency on a snapshot would pass. What only the gates and the
-tests resolve, and local builds, are covered by devkit's list alone. For local
-builds that go through nucleus (#36), what nucleus fetches takes the place of
-TLS to Central.
+tests resolve, and local builds other than `make closure`, which
+`docs/deployment.md` names for an installation, are covered by devkit's list
+alone. For local builds that go through nucleus (#36), what nucleus fetches
+takes the place of TLS to Central.
 
 ## ADR-15: Future versions can be relicensed
 

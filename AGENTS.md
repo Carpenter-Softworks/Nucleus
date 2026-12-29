@@ -351,9 +351,8 @@ past nucleus.
   it; `make gate` and the push hook do not. After a dependency changed, a devkit
   bump included, run `make closure-record` and read the diff for artifacts that
   the change does not explain. It fails on a known path with another hash: that
-  is an alarm, not an update. Only once the reason is known, delete the line and
-  record again. No gate lints `scripts/closure.sh`: run `shellcheck` on it by
-  hand.
+  is an alarm, not an update. What it prints says what to do. No gate lints
+  `scripts/closure.sh`: run `shellcheck` on it by hand.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application, pulls missing images and builds its own first, and

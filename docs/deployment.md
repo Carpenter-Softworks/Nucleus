@@ -20,10 +20,12 @@ build it yourself.
 
 ## Install
 
-Build the application in the checkout:
+Build the application in the checkout. This checks every artifact from Maven
+Central against the recorded checksums, which `make install` does only for a
+part of them:
 
 ```sh
-make install
+make closure
 ```
 
 Run every command from here on in `deploy/`, in bash: without `-f`, Compose
@@ -477,7 +479,7 @@ These checks are for the files in `deploy/`: run them after a change to the
 Caddyfile, to `compose.yaml` or to the `Dockerfile`, and after a devkit bump.
 They say nothing about a proxy of your own, nor about the web UI's site. They
 start a stack of their own, the compose project `nucleus-check`, from those
-files and the application as `make install` left it. Its upstream is a program
+files and the application as `make closure` left it. Its upstream is a program
 that misbehaves on purpose. They leave your installation alone, but they need
 port 443 on 127.0.0.1. A proxy that listens on every address of this machine
 holds that port, as an installation without `PROXY_ADDRESS` does: stop it for
@@ -579,7 +581,7 @@ checkout:
 
 ```sh
 git pull &&
-  make install &&
+  make closure &&
   cd deploy &&
   chmod 644 Caddyfile ui.caddy &&
   docker compose up -d --build --wait &&

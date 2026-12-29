@@ -14,6 +14,7 @@ set -euo pipefail
 mode=${1:-}
 [[ $mode == verify || $mode == args || $mode == record ]] || { echo "usage: $0 <verify|args|record>" >&2; exit 2; }
 unset CDPATH MAVEN_ARGS
+export MAVEN_SKIP_RC=1 # a mavenrc could set MAVEN_ARGS again
 cd "$(dirname "$0")/.."
 DEVKIT=$(./devkitw path)
 export DEVKIT PROJECT_ROOT=$PWD
@@ -64,7 +65,7 @@ if [[ $mode == verify ]]; then
   : >"$tmp/empty/checksums.sha256"
   set_keys "$tmp/empty" true
   if output=$(build 2>&1) || [[ $output != *'Missing from summaryFile trusted checksum(s)'* ]]; then
-    echo "ERROR: the check did not refuse an unlisted artifact. The output ends:" >&2
+    echo "ERROR: Maven did not end by refusing an unlisted artifact, as it has to. The output ends:" >&2
     tail -n 20 <<<"$output" >&2
     exit 1
   fi
@@ -76,7 +77,6 @@ fi
 
 # Nothing but Maven Central: an empty local repository, no settings of this machine, and every repository
 # mirrored to Central.
-export MAVEN_SKIP_RC=1
 echo '<settings/>' >"$tmp/settings.xml"
 echo '<settings><mirrors><mirror><id>central</id><mirrorOf>*</mirrorOf>' \
   '<url>https://repo.maven.apache.org/maven2</url></mirror></mirrors></settings>' >"$tmp/global-settings.xml"
@@ -86,7 +86,7 @@ central=(-s "$tmp/settings.xml" -gs "$tmp/global-settings.xml" --strict-checksum
 set_keys "$tmp/joined" false
 if ! build "${central[@]}" >"$tmp/log" 2>&1; then
   cat "$tmp/log" >&2
-  if grep -q 'Checksum validation failed' "$tmp/log"; then
+  if grep -q 'Checksum validation failed.*Trusted Checksums Source: summaryFile' "$tmp/log"; then
     echo "A listed path with another hash is an alarm. Only if the change is real and understood, delete its" \
       "line from $project_list and record again. A path of devkit's list needs a new devkit." >&2
   fi
