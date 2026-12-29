@@ -3123,8 +3123,8 @@ artifacts only
 and on x86-64 and arm64 it runs the end-to-end tests on that build and checks an
 image from the same files behind its proxy. Then it builds the image for both
 platforms and pushes it to `ghcr.io/carpenter-softworks/nucleus`, tagged with
-the version and with nothing that moves, attests where it was built, and drafts
-a release that names the digest. The operator reads the draft and publishes it.
+the version and not with `latest`, attests where it was built, and drafts a
+release that names the digest. The operator reads the draft and publishes it.
 Only the job that pushes may write, and it runs neither Maven nor code of the
 project.
 
@@ -3132,9 +3132,9 @@ The tests' own dependencies are in no list, and every job of a run can replace
 the files that jobs hand on. So the tests run in jobs of their own, and the job
 that pushes goes by the checksum that the building job gave before.
 
-The workflow's own token can push to GitHub's registry and sign the attestation,
-so neither needs a secret. The attestation ties a digest to this workflow and
-its tag, which the registry's tag alone does not.
+Neither the push to GitHub's registry nor the attestation needs a secret: the
+run's own token pushes, and its identity signs. The attestation ties a digest to
+this workflow and its tag, which the registry's tag alone does not.
 
 The version comes from the tag; the poms keep a placeholder. Maven checks the
 project's own modules too once their version is no snapshot, and no list can
@@ -3168,9 +3168,10 @@ pushed, before the operator reads the draft: the release announces it and does
 not hold it back. If a run fails after the push, the image is in the registry
 without a release, and a new run of the workflow replaces it. Once there is a
 draft, a new run is refused until the operator deletes it. The images that ship
-are not themselves started before, only one from the same files. A new package
-in the registry is private until the operator makes it public, once. The checks
-of the tag catch mistakes. They do not stop somebody with write access to the
-repository, who can push a tag with another workflow: whoever may push may
-publish. HTTP compression would need `brotli4j`'s library for arm64 in the build
-first.
+are not themselves started before, only one from the same files. GitHub's
+documentation says both that a workflow's new package is as public as the
+repository and that it is private, so the first release shows whether the
+operator has to publish the package, once. The checks of the tag catch mistakes.
+They do not stop somebody with write access to the repository, who can push a
+tag with another workflow: whoever may push may publish. HTTP compression would
+need `brotli4j`'s library for arm64 in the build first.

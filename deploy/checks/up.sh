@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the baseline stack and Upstream.java as compose project nucleus-check, for checks.sh.
-# Usage, after "make install": deploy/checks/up.sh <baseline|encode>
+# Usage, after "make closure": deploy/checks/up.sh <baseline|encode>
 # baseline: the tracked Caddyfile. encode: the same plus "encode gzip zstd", with which the checks wrong
 # and short have to fail.
 # Every file it makes goes under work/, and compose builds two images. down.sh removes the stack and
@@ -26,7 +26,7 @@ run() { printf '+' >&2; printf ' %q' "$@" >&2; echo >&2; "$@"; }
 dc() { run docker compose -p nucleus-check "$@"; }
 
 app=$repo/app/target/quarkus-app
-[[ -f $app/quarkus-run.jar ]] || { echo "no $app/quarkus-run.jar: run make install first" >&2; exit 1; }
+[[ -f $app/quarkus-run.jar ]] || { echo "no $app/quarkus-run.jar: run make closure first" >&2; exit 1; }
 # Always from nothing: no container, volume or file of an earlier run decides what is measured.
 run "$R/down.sh"
 # Before the first file is read: checks.sh takes a file that is newer than this one for changed since.

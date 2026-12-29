@@ -312,12 +312,12 @@ pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
 (ADR-39). The tag is `X.Y.Z`, or `X.Y.ZrcN` or `X.Y.Z-rcN` for a prerelease;
 `make tag` also makes `vX.Y.Z`, which starts nothing. The workflow takes only a
 signature by a key that is registered with GitHub as a signing key, and only a
-commit whose `gates` on `main` are done. Nothing that runs code outside the
-lists of ADR-14 may run in its job `build`, whose checksum `publish` goes by.
-Nothing reports a newer BuildKit, whose image the workflow pins. Making the tag
-(`make tag`) and publishing the draft are the operator's acts, never an agent's.
-No pull request runs that workflow: after a change to it, try its shell steps by
-hand and say which were not tried. The image is built without an emulator, so
+commit on `main` whose `gates` have passed. No Maven run but `make closure`
+belongs in its job `build`, whose checksum `publish` goes by. Nothing reports a
+newer BuildKit, whose image the workflow pins. Making the tag (`make tag`) and
+publishing the draft are the operator's acts, never an agent's. No pull request
+runs that workflow: after a change to it, try its shell steps by hand and say
+which were not tried. The image is built without an emulator, so
 `deploy/Dockerfile` has a `RUN` only in its first stage, which `ImagesTest`
 checks.
 

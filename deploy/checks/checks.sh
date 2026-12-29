@@ -32,7 +32,7 @@ dc() { (cd "$D" && docker compose -p nucleus-check "$@"); }
   { echo "the stack is not the one for $mode: run up.sh $mode" >&2; exit 2; }
 # The stack is of the files as up.sh found them: none of them is newer than its start.
 for f in deploy/compose.yaml deploy/Dockerfile deploy/Caddyfile deploy/checks/Upstream.java \
-  app/target/quarkus-app/quarkus-run.jar; do
+  LICENSE app/target/quarkus-app/quarkus-run.jar; do
   [[ ! $R/../../$f -nt $W/started ]] || { echo "$f changed since up.sh: run up.sh $mode" >&2; exit 2; }
 done
 # Only now: a call that cannot measure leaves the last run as it was.

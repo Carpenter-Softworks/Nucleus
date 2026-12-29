@@ -70,8 +70,9 @@ class ImagesTest {
     @Test
     void runsNothingInTheLastStage() throws IOException {
         final var dockerfile = Files.readString(Path.of("../deploy/Dockerfile"));
+        final var lastStage = dockerfile.substring(dockerfile.lastIndexOf("\nFROM "));
 
-        assertFalse(dockerfile.substring(dockerfile.lastIndexOf("\nFROM ")).contains("\nRUN "));
+        assertFalse(Pattern.compile("(?im)^\\s*RUN\\s").matcher(lastStage).find());
     }
 
     /** Returns what follows the prefix on each line of the file that starts with it, indentation aside. */

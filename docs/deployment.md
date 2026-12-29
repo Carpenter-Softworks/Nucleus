@@ -32,8 +32,8 @@ recorded checksums, which `make install` does only for a part of them.
 
 Run every command from here on in `deploy/`, in bash: without `-f`, Compose
 reads `compose.override.yaml` only there. Put your own changes into that file,
-so that the tracked files stay as they are. It can have only one `services:`
-key: merge the examples of this page below it.
+so that the tracked files stay as they are. Each key can be there only once, so
+merge the examples of this page.
 
 ```sh
 cd deploy
