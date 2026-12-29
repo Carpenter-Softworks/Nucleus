@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Renovate proposes the devkit bump (devkit.toml and the parent POM versions in one PR, read from devkit's GitHub mirror) and newer versions of every pinned image, of Tycho and of the Equinox starter kit. Dependabot proposes the GitHub Actions bumps.",
+    "Renovate proposes the devkit bump (devkit.toml and the parent POM versions in one PR, read from devkit's GitHub mirror) and newer versions of the pinned images, of Tycho and of the Equinox starter kit. Dependabot proposes the GitHub Actions bumps.",
     "What stays by hand on such a PR is in AGENTS.md, under \"Rules\"."
   ],
   "enabledManagers": [
@@ -67,19 +67,20 @@
     },
     {
       "customType": "regex",
-      "description": "The Equinox starter kit, by the tag of the image built from it. Its version comes from Equinox's Git tags (R4_42), since Eclipse's download servers refuse Renovate. Its URL and checksum are changed by hand, which ImagesTest asks for.",
+      "description": "The Equinox starter kit, by the tag of the image built from it. Its version comes from Equinox's Git tags (R4_42), since Eclipse's download servers refuse Renovate. Its URL and checksum are changed by hand: ImagesTest fails until the URL names the new version. The tags have underscores where the image's tag has dots, and Renovate compares the two after it wrote the file, so both are read with underscores.",
       "managerFilePatterns": [
         "/^e2e\\/compose\\.images\\.yaml$/"
       ],
       "matchStrings": [
         "nucleus-e2e/p2-director:(?<currentValue>\\S+)"
       ],
+      "currentValueTemplate": "{{{replace '[.]' '_' currentValue}}}",
       "autoReplaceStringTemplate": "nucleus-e2e/p2-director:{{{replace '_' '.' newValue}}}",
       "depNameTemplate": "equinox-starter-kit",
       "extractVersionTemplate": "^R(?<version>\\d+_\\d+(?:_\\d+)?)$",
       "packageNameTemplate": "eclipse-equinox/equinox",
       "datasourceTemplate": "github-tags",
-      "versioningTemplate": "regex:^(?<major>\\d+)[._](?<minor>\\d+)(?:[._](?<patch>\\d+))?$"
+      "versioningTemplate": "regex:^(?<major>\\d+)_(?<minor>\\d+)(?:_(?<patch>\\d+))?$"
     }
   ],
   "packageRules": [
@@ -92,7 +93,7 @@
       "groupName": "devkit"
     },
     {
-      "description": "A devkit release is proposed at once: devkit applies its own 24-hour rule to what it pins, and its tags are signed and verified by devkitw. Every other update waits the 1 day above.",
+      "description": "A devkit release is proposed at once: devkit applies its own 24-hour rule to what it pins, and its tags are signed and verified by devkitw.",
       "matchDepNames": [
         "devkit",
         "devkit-parent"
@@ -100,7 +101,7 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "Not every registry says when an image was published. Without this, an update from one that does not would wait forever.",
+      "description": "Not every registry says when an image was published. Without this, an update from one that does not would wait forever. With it, an update without a date does not wait at all.",
       "matchDatasources": [
         "docker"
       ],
@@ -126,15 +127,23 @@
       "allowedVersions": "/^18\\./"
     },
     {
-      "description": "Java stays at 25 (ADR-1). The tags have up to four numbers and a build, which the docker versioning takes for a pre-release.",
+      "description": "The Alpine version is read as numbers. Each release has images for only two or three of them, and the docker versioning would keep the pinned one and end without a message once it is dropped.",
+      "matchPackageNames": [
+        "postgres",
+        "node"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?-alpine(?<build>\\d+)\\.(?<revision>\\d+)$"
+    },
+    {
+      "description": "Java stays at 25 (ADR-1). The tags have up to four numbers, the second always 0, and a build, which the docker versioning takes for a pre-release.",
       "matchPackageNames": [
         "eclipse-temurin"
       ],
       "allowedVersions": "/^25\\./",
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?_(?<revision>\\d+)-(?<compatibility>jre)$"
+      "versioning": "regex:^(?<major>\\d+)\\.0\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?_(?<build>\\d+)-(?<compatibility>jre)$"
     },
     {
-      "description": "Maven 3.9 is tested beside the newest 3.x (ADR-32), so it stays in its line.",
+      "description": "Maven 3.9 is tested beside the newest 3.x, so it stays in its line.",
       "matchPackageNames": [
         "maven"
       ],
@@ -158,12 +167,11 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-(?<prerelease>rc-\\d+))?-(?<compatibility>eclipse-temurin-25)$"
     },
     {
-      "description": "One PR a week for the clients of the end-to-end tests, a new one included. A new major version, whatever nucleus is deployed with, and what needs work by hand each get a PR of their own.",
+      "description": "One PR a week for the images and clients of the end-to-end tests, a new one included. A new major version, whatever nucleus is deployed with, and what always needs work by hand each get a PR of their own.",
       "matchPackageNames": [
         "!postgres",
         "!eclipse-temurin",
         "!caddy",
-        "!testcontainers/ryuk",
         "!gregor-dietrich/devkit",
         "!eclipse-equinox/equinox"
       ],
@@ -176,6 +184,16 @@
       "schedule": [
         "* * * * 1"
       ]
+    },
+    {
+      "description": "A new minor version of uv always needs work by hand (the guard of ADR-34).",
+      "matchPackageNames": [
+        "ghcr.io/astral-sh/uv"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": null
     }
   ]
 }

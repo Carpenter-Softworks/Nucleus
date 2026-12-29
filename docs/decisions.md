@@ -2216,14 +2216,14 @@ it are flat repositories, a package that no index named, a redirect to another
 host, a download that is cut short every time, and a list that is past its
 `Valid-Until`. The push hook does not run these tests, so only CI stops a
 regression that they alone find. Renovate proposes newer clients
-(`renovate.json`), so the versions named here are those that were tested first,
-and `e2e/compose.images.yaml` names the current ones. The tests need Docker
-Engine 28. Each CI run builds the images of the director and of Tycho anew, so
-it fails while `archive.eclipse.org` or Maven Central is down. The director asks
-once for a bundle that was cut off and does not try again. Its own checks would
-refuse the bundle too, so that test switches them off, and a direct install of
-the same wrong byte then succeeds. For each install the director also sends one
-`HEAD /` to the host, outside the repository's path.
+(`renovate.json`), so the versions named here, apt's aside, are those that were
+tested first, and `e2e/compose.images.yaml` pins the current ones. The tests
+need Docker Engine 28. Each CI run builds the images of the director and of
+Tycho anew, so it fails while `archive.eclipse.org` or Maven Central is down.
+The director asks once for a bundle that was cut off and does not try again. Its
+own checks would refuse the bundle too, so that test switches them off, and a
+direct install of the same wrong byte then succeeds. For each install the
+director also sends one `HEAD /` to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.
@@ -2858,8 +2858,8 @@ version of three numbers, with or without a qualifier, are served.
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed
 download.
-**Guard:** watcher: `P2DirectorIT`, which runs the p2 director of Eclipse 4.42
-against the packaged application in `make e2e`
+**Guard:** watcher: `P2DirectorIT`, which runs the p2 director against the
+packaged application in `make e2e`
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 It installs a bundle only: before a new major version of p2 is supported, this
 test runs it and a feature and a binary are installed by hand.

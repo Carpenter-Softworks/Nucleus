@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
-/** The list of images, and that each reference the repository repeats is the same everywhere. */
+/** The list of images, and that what the repository repeats of them is the same everywhere, downloads included. */
 class ImagesTest {
 
     private static final Pattern PINNED = Pattern.compile("[^:@]+:[\\w.-]+@sha256:[0-9a-f]{64}");
@@ -26,7 +26,7 @@ class ImagesTest {
     void listsImagesPinnedByTagAndDigest() {
         final var images = Images.all();
 
-        assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3.10", "maven-4", "dependency-check", "npm",
+        assertEquals(Set.of("ryuk", "postgres", "jre", "maven-3.9", "maven-3", "maven-4", "dependency-check", "npm",
                 "pnpm", "uv", "p2-director", "tycho", "docker", "podman", "crane", "apt"), images.keySet());
         images.forEach((service, reference) -> assertEquals(!BUILT.containsKey(service),
                 PINNED.matcher(reference).matches(), service));
@@ -78,18 +78,18 @@ class ImagesTest {
     /** Renovate moves only the image: this fails until the download of the JDK was moved by hand. */
     @Test
     void downloadsTheJdkOfTheJre() throws IOException {
-        final var build = version("jre").replace("-jre", "");
+        final var build = tag("jre").replace("-jre", "");
+        final var file =
+                "jdk-" + build.replace("_", "%2B") + "/OpenJDK25U-jdk_${arch}_linux_hotspot_" + build + ".tar.gz";
 
-        assertEquals(
-                List.of("jdk-" + build.replace("_", "%2B") + "/OpenJDK25U-jdk_${arch}_linux_hotspot_" + build + ".tar.gz"),
-                values("../.github/download_jdk.sh",
-                        "https://github.com/adoptium/temurin25-binaries/releases/download/"));
+        assertEquals(List.of(file), values("../.github/download_jdk.sh",
+                "https://github.com/adoptium/temurin25-binaries/releases/download/"));
     }
 
     /** Renovate moves only the tag: this fails until the download of the kit was moved by hand. */
     @Test
     void downloadsTheKitOfTheDirectorsTag() throws IOException {
-        final var version = Pattern.quote(version("p2-director"));
+        final var version = Pattern.quote(tag("p2-director"));
         final var kit = "[0-9a-f]{64} https://archive\\.eclipse\\.org/equinox/drops/R-" + version
                 + "-\\d{12}/EclipseRT-OSGi-StarterKit-" + version + "-linux-gtk-x86_64\\.tar\\.gz /tmp/kit\\.tar\\.gz";
 
@@ -100,7 +100,7 @@ class ImagesTest {
     }
 
     /** Returns the tag of a service's image. */
-    private static String version(final String service) {
+    private static String tag(final String service) {
         return Images.of(service).replaceFirst("@.*", "").replaceFirst(".*:", "");
     }
 

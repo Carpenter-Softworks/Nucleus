@@ -305,9 +305,7 @@ the JRE's in the latter and in `e2e/p2-director/Dockerfile`: change them
 together, which `ImagesTest` checks. The digest of Maven 3.9 is also in
 `e2e/tycho/Dockerfile`, which it checks too. A security release of JDK 25 moves
 `deploy/Dockerfile`, `e2e/compose.images.yaml`, `e2e/p2-director/Dockerfile` and
-`.github/download_jdk.sh`, which has a checksum for each platform. Renovate
-moves the first three, and `ImagesTest` fails until the last names the same
-build.
+`.github/download_jdk.sh`, which has a checksum for each platform.
 
 A signed tag starts `.github/workflows/release.yml`, which tests the build,
 pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
@@ -412,8 +410,9 @@ tests alone do not count.
   needs a rule there, or nothing reports it. By hand on such a pull request
   stay: for PostgreSQL, the JRE and Caddy, the checks of the deployment; for the
   JRE, `.github/download_jdk.sh` after a check of the new files' signatures; for
-  the kit, the URL and the checksum in `e2e/p2-director/Dockerfile`; and for a
-  new major version of a client, what the guard of its format's ADR asks for.
+  the kit, the URL and the checksum in `e2e/p2-director/Dockerfile`; for Debian
+  with another apt, `AptIT` and the ADRs that it names; and for a client, what
+  the guard of its format's ADR asks for.
 - A bump of the dependency submission action in
   `.github/workflows/dependency-graph.yml` checks which goal and version of the
   graph plugin the action runs, moves them in `scripts/closure.sh` too and

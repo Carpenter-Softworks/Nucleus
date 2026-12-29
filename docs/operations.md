@@ -1299,8 +1299,8 @@ upstream is down.
 p2 itself downloads the documents again whenever it loads a repository, since it
 compares only `Last-Modified`, which nucleus does not send. They come from the
 store. For each, p2 logs the warning "Server returned lastModified <= 0", which
-needs nothing done. The p2 director of Eclipse 4.42 and Tycho 5.0.4 are tested
-with nucleus; a repository that needs a token was not tried.
+needs nothing done. The p2 director and Tycho are tested with nucleus; a
+repository that needs a token was not tried.
 
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for

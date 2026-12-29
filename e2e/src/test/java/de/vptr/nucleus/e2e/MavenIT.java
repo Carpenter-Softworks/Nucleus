@@ -47,7 +47,7 @@ class MavenIT {
     }
 
     static List<String> versions() {
-        return List.of(MAVEN_3_9, "maven-3.10", "maven-4");
+        return List.of(MAVEN_3_9, "maven-3", "maven-4");
     }
 
     @Test
