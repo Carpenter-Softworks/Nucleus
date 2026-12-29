@@ -18,8 +18,9 @@ jobs:
     # DEVKIT_MAVEN_MIRROR stays unset on purpose: devkit's default mirror list applies.
     timeout-minutes: 20
     # The snapshot API needs contents: write, and the action generates and submits in one
-    # process, so this token sits beside the unverified dependency closure and build
-    # extensions (ADR-14). Accepted for main's reviewed code; it cannot edit workflows.
+    # process, so this token sits beside the dependency closure and build extensions. Every
+    # released artifact is checked against the checksum lists (ADR-14), snapshots are not. The
+    # token cannot edit workflows.
     permissions:
       contents: write
     steps:
@@ -42,4 +43,10 @@ jobs:
           DEVKIT=$(./devkitw path)
           . "$DEVKIT/scripts/lib/get_maven.sh"
           dirname "$MVN_LAUNCHER" >> "$GITHUB_PATH"
+      - name: Join the checksum lists
+        # The pinned launcher reads MAVEN_ARGS itself, however the action builds its command line.
+        run: |
+          args=$(scripts/closure.sh args)
+          echo "MAVEN_ARGS=$args" >> "$GITHUB_ENV"
+      # scripts/closure.sh repeats the graph plugin's goal and version that this action runs.
       - uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1

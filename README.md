@@ -127,6 +127,7 @@ make check   # verify the toolchain
 make lint    # repository gates, then the Java quality gates
 make test    # tests, 100% line and branch coverage, the Java quality gates
 make e2e     # end-to-end tests with real clients, in containers
+make closure # build from artifacts with a listed checksum only, as CI does
 ```
 
 On a fresh clone, run any `make` target (for example `make check`) once before
