@@ -53,8 +53,28 @@ store:
   # from what df shows as available on the empty disk, and take off 1 GiB and a
   # few percent, or more for very many small files: a quota counts the bytes of
   # the content, not the blocks they fill. One file may take a 17th of the quota,
-  # so a file of 660 MB, as Maven Central has them, needs 11 GiB.
+  # so a file of 660 MB, as Maven Central has them, needs 11 GiB. Another value of
+  # downloads.perUpstream below changes that share, here and for a repository.
   quota: 200 GiB
+
+# Optional, as is each key in it, with the defaults shown: how many downloads
+# from upstreams run at once. One more waits 10 seconds for a place and then gets
+# a 503. Files already stored need no place. Each is a whole number from 1 to
+# 9999.
+downloads:
+  # All downloads together.
+  total: 32
+  # From one upstream. One file may take the quota divided by one more than this,
+  # so a higher number makes the largest file smaller: with 64, one of 660 MB
+  # needs a quota of 40 GiB instead of 11.
+  perUpstream: 16
+  # For one client: a token, or without one an address.
+  perClient: 8
+  # The most that one client gets while nucleus has little else to do: it goes
+  # beyond perClient only while fewer downloads than this run in all. No higher
+  # than perClient, it changes nothing. Keep it below perUpstream, or one client
+  # can take every place there, for up to two hours.
+  perClientWhenIdle: 12
 
 # Optional: tokens that clients read with, each under a name like a
 # repository's, but not anonymous. Make them as operations.md describes; nucleus

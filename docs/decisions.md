@@ -714,7 +714,9 @@ It is given up earlier if nobody waits for it any more; one that is running goes
 on, within a limit on its time and one on the bytes that nobody waited for.
 Requests that wait for their first byte and open readers are bounded in total,
 and one too many gets the 503 at once. By default the total and an upstream's
-share exceed a client's share.
+share exceed a client's share. A client goes beyond its share only while few
+fills run in all, by default fewer than 12, so it never has more than 12. The
+four numbers of places for fills are keys of the configuration file.
 "Client" means the token that a request was let in with
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 or without one the client's own network address.
@@ -725,13 +727,38 @@ Rejected:
   which a short wait absorbs.
 - **Waiting without a limit.** Clients time out before they learn anything, and
   the queue grows.
+- **Waiting 13 seconds instead of ten.** pip gives up after 15, and in what is
+  left the upstream has to answer, for a file of PyPI with the project's page
+  first. Of two installs with uv that failed at ten seconds, one still did,
+  tried against a stand-in for nucleus.
+- **Every free place of an upstream for one client.** A fill is not interrupted
+  for another client, so the next client would find none for up to two hours.
+- **Defaults that suit uv, such as 50 places for a client and 64 for an
+  upstream.** uv 0.14 asks for up to 50 files at once, and with them it got no
+  503. But the largest file depends on an upstream's share
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)):
+  it would shrink from a 17th of a quota to a 65th, and one client could hold
+  most of an upstream's places. An operator can choose them.
 
-Consequences: without a token, the share of a client is only worth something if
-nucleus sees the client's address. Behind the TLS proxy
+Consequences: a place beyond a client's share is taken only if at most 12 fills
+run afterwards. At that moment every client below its share has room, so no
+client needs priority. But one that has 12 leaves the next only four places of
+an upstream until its fills end, instead of eight.
+
+uv gives up at its fourth 503, whatever `Retry-After` says, about 47 seconds
+after it first asked. On 2026-12-29 it installed 20 files of 30 seconds each
+through nucleus with 12 places and failed with eight. 50 files of 12 seconds
+passed too, but got their last place only as uv was about to give up. More files
+or slower ones still fail, and where nucleus's own connection is the limit, more
+places help little. `docs/operations.md` says what to set.
+
+Without a token, the share of a client is only worth something if nucleus sees
+the client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
-such clients all share one client's places: eight by default, and a ninth
-download gets a 503 if none of them ends within ten seconds.
+such clients all share one client's places: eight by default, or up to 12 while
+little else runs, and one more download gets a 503 if none of them ends within
+ten seconds.
 [ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
 settles how nucleus gets the address. The baseline sets its proxy up for that
 ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)),

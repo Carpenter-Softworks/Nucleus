@@ -153,7 +153,7 @@ class FillRaceTest {
     @ValueSource(booleans = { true, false })
     void requestMeetsTheEndOfTheRefresh(final boolean broken) throws Exception {
         final var cache = new TestCache(this.root,
-                new FillLimits(2, 2, 2, 2, 2, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, Duration.ZERO));
+                new FillLimits(2, 2, 2, 2, 2, 2, Duration.ZERO, Duration.ofHours(1), Long.MAX_VALUE, Duration.ZERO));
         for (var round = 0; round < ROUNDS; round++) {
             Stored.store(cache, Stored.INDEX, Stored.STALE);
             final var barrier = new CyclicBarrier(2);

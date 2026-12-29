@@ -14,7 +14,7 @@ import de.vptr.nucleus.core.digest.Digest;
  * The content of the configuration file. The {@code deniedDigests} are for all repositories. Without {@code ui} there
  * is no web UI.
  */
-public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store,
+public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store, Downloads downloads,
         Set<Digest> deniedDigests, Optional<Ui> ui) {
 
     /** Copies the collections, so that nobody can change them later. */

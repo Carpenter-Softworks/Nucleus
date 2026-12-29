@@ -44,8 +44,8 @@ import io.quarkus.test.junit.QuarkusTest;
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RepositoryEndpointTest extends RepositoryTests {
 
-    private static final int LARGEST = 1 << 20;
-    private static final int FILLS_PER_CLIENT = 8;
+    private static final int LARGEST = (17 << 20) / 16;
+    private static final int FILLS_OF_ONE_CLIENT = 11;
     private static final byte[] CONTENT = randomBytes(1024);
 
     /** A test that needs an untrusted peer replaces the setting. Quarkus believes every peer if it is empty. */
@@ -295,46 +295,46 @@ class RepositoryEndpointTest extends RepositoryTests {
     }
 
     /**
-     * A client, by the address that the proxy names, has eight downloads at once. An entry that is no address does not
-     * name a client of its own.
+     * A client, by the address that the proxy names, has eleven downloads at once while nobody else has any. An entry
+     * that is no address does not name a client of its own.
      */
     @ParameterizedTest
     @CsvSource({ "203.0.113.1, 203.0.113.2", "not-an-address-%d, 203.0.113.2", "2001:db8::1, 2001:db8::2" })
     void countsDownloadsByTheForwardedAddress(final String forwarded, final String another) throws Exception {
-        this.assertEightPlaces("maven", "one", i -> new String[] { "X-Forwarded-For: " + forwarded.formatted(i) },
+        this.assertElevenPlaces("maven", "one", i -> new String[] { "X-Forwarded-For: " + forwarded.formatted(i) },
                 "X-Forwarded-For: " + another);
     }
 
-    /** Eight downloads of one token from two addresses fill its places, another token from one of them has its own. */
+    /** Eleven downloads of one token from two addresses fill its places, another token from one of them has its own. */
     @Test
     void countsDownloadsByTheToken() throws Exception {
         final var login = AccessTest.basic(this.upstream.valid);
-        this.assertEightPlaces("restricted", "restricted",
+        this.assertElevenPlaces("restricted", "restricted",
                 i -> new String[] { login, "X-Forwarded-For: 203.0.113." + (1 + i % 2) },
                 AccessTest.basic(this.upstream.second), "X-Forwarded-For: 203.0.113.1");
     }
 
     /**
-     * Checks that eight downloads with these header fields are all that one client gets at once, and that a request
+     * Checks that eleven downloads with these header fields are all that one client gets at once, and that a request
      * with the {@code another} fields is another client's.
      */
-    private void assertEightPlaces(final String repository, final String mirror, final IntFunction<String[]> fields,
+    private void assertElevenPlaces(final String repository, final String mirror, final IntFunction<String[]> fields,
             final String... another) throws Exception {
         final var release = new CountDownLatch(1);
         final BlockingQueue<String> arrived = new LinkedBlockingQueue<>();
         final var downloads = new ArrayList<WireClient>();
         final var below = "/" + repository + "/";
         try {
-            for (var i = 0; i < FILLS_PER_CLIENT; i++) {
+            for (var i = 0; i < FILLS_OF_ONE_CLIENT; i++) {
                 downloads.add(this.download(below + this.held(mirror, release, arrived), fields.apply(i)));
             }
-            for (var i = 0; i < FILLS_PER_CLIENT; i++) {
+            for (var i = 0; i < FILLS_OF_ONE_CLIENT; i++) {
                 assertNotNull(arrived.poll(5, TimeUnit.SECONDS), "a download did not start");
             }
-            final var ninth = this.held(mirror, release, arrived);
-            downloads.add(this.download(below + ninth, fields.apply(FILLS_PER_CLIENT)));
+            final var twelfth = this.held(mirror, release, arrived);
+            downloads.add(this.download(below + twelfth, fields.apply(FILLS_OF_ONE_CLIENT)));
             // Long enough for a request that may go on to reach the upstream, far shorter than the admission wait.
-            assertNull(arrived.poll(1, TimeUnit.SECONDS), "a ninth download of one client started");
+            assertNull(arrived.poll(1, TimeUnit.SECONDS), "a twelfth download of one client started");
             final var other = this.held(mirror, release, arrived);
             downloads.add(this.download(below + other, another));
             assertEquals(other, arrived.poll(5, TimeUnit.SECONDS));
@@ -344,7 +344,7 @@ class RepositoryEndpointTest extends RepositoryTests {
                 // Content that was verified by then says private.
                 ("restricted".equals(repository) ? AccessTest.restricted(response) : response).assertComplete(CONTENT);
             }
-            assertEquals(ninth, arrived.poll());
+            assertEquals(twelfth, arrived.poll());
         } finally {
             release.countDown();
         }

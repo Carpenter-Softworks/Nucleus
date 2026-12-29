@@ -54,7 +54,8 @@ public final class ConfigLoader {
     public static NucleusConfig load(final Path file, final Map<String, String> environment) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root = YamlNode.read(file).only("repositories", "store", "tokens", "deniedDigests", "ui");
+        final var root =
+                YamlNode.read(file).only("repositories", "store", "downloads", "tokens", "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
         final var nodes = root.get("repositories").mapping();
@@ -68,6 +69,7 @@ public final class ConfigLoader {
         });
         RegistryPaths.check(repositories, nodes);
         return new NucleusConfig(repositories, tokens, store(root.get("store")),
+                root.find("downloads").map(ConfigLoader::downloads).orElse(Downloads.DEFAULTS),
                 DeniedContent.digests(root.find("deniedDigests")), root.find("ui").map(node -> ui(node, repositories)));
     }
 
@@ -87,6 +89,18 @@ public final class ConfigLoader {
     private static Store store(final YamlNode node) {
         node.only("directory", "quota");
         return new Store(absolutePath(node.get("directory")), Quantities.size(node.get("quota")));
+    }
+
+    private static Downloads downloads(final YamlNode node) {
+        node.only("total", "perUpstream", "perClient", "perClientWhenIdle");
+        final var defaults = Downloads.DEFAULTS;
+        return new Downloads(count(node, "total", defaults.total()), count(node, "perUpstream", defaults.perUpstream()),
+                count(node, "perClient", defaults.perClient()),
+                count(node, "perClientWhenIdle", defaults.perClientWhenIdle()));
+    }
+
+    private static int count(final YamlNode node, final String key, final int fallback) {
+        return node.find(key).map(Quantities::count).orElse(fallback);
     }
 
     private static Freshness freshness(final YamlNode repository) {

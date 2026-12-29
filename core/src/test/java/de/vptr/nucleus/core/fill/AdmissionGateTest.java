@@ -31,8 +31,13 @@ class AdmissionGateTest {
 
     private static AdmissionGate gate(final int fills, final int perClient, final int perUpstream,
             final Duration wait) {
+        return gate(fills, perClient, perClient, perUpstream, wait);
+    }
+
+    private static AdmissionGate gate(final int fills, final int perClient, final int whenIdle, final int perUpstream,
+            final Duration wait) {
         return new AdmissionGate(
-                new FillLimits(fills, perClient, perUpstream, 1, 1, wait, Duration.ZERO, 0, Duration.ZERO));
+                new FillLimits(fills, perClient, whenIdle, perUpstream, 1, 1, wait, Duration.ZERO, 0, Duration.ZERO));
     }
 
     /** What the gate is told of a fill that somebody waits for. */
@@ -53,6 +58,37 @@ class AdmissionGateTest {
         gate.leave("client", "upstream");
         gate.enter(client, upstream, AdmissionGateTest::givenUp);
         assertThrows(FillException.class, () -> gate.enter(client, upstream, AdmissionGateTest::givenUp));
+    }
+
+    @Test
+    void clientGoesBeyondItsShareOnlyWhileFewFillsRun() throws IOException {
+        final var gate = gate(9, 2, 3, 9, Duration.ZERO);
+        gate.enter("client", "a", AdmissionGateTest::givenUp);
+        gate.enter("client", "b", AdmissionGateTest::givenUp);
+        gate.enter("client", "c", AdmissionGateTest::givenUp);
+        assertThrows(FillException.class, () -> gate.enter("client", "d", AdmissionGateTest::givenUp));
+        gate.enter("other", "a", AdmissionGateTest::givenUp);
+        gate.enter("other", "b", AdmissionGateTest::givenUp);
+        assertThrows(FillException.class, () -> gate.enter("other", "c", AdmissionGateTest::givenUp));
+        gate.leave("client", "a");
+        gate.leave("other", "a");
+        assertThrows(FillException.class, () -> gate.enter("client", "d", AdmissionGateTest::givenUp));
+        gate.leave("other", "b");
+        assertDoesNotThrow(() -> gate.enter("client", "d", AdmissionGateTest::givenUp));
+    }
+
+    @Test
+    void placeGoesToWaiterBelowItsShareBeforeAnEarlierOneBeyondIt() throws Exception {
+        final var gate = gate(9, 2, 3, 4, LONG);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("client", "upstream", AdmissionGateTest::givenUp);
+        gate.enter("other", "upstream", AdmissionGateTest::givenUp);
+        final var beyondShare = new Waiter(gate, "client", "upstream");
+        final var belowShare = new Waiter(gate, "another", "upstream");
+        gate.leave("client", "upstream");
+        belowShare.awaitAdmission();
+        beyondShare.assertWaiting();
     }
 
     @Test

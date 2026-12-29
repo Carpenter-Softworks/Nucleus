@@ -5,13 +5,24 @@ import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** The values of the configuration file that are a number with a unit. */
+/** The numbers of the configuration file, most of them with a unit. */
 final class Quantities {
 
     private static final Pattern SIZE = Pattern.compile("(0*[1-9][0-9]*) (MiB|GiB|TiB)");
     private static final Pattern DURATION = Pattern.compile("([0-9]{1,4}) (second|minute|hour|day)s?");
 
+    private static final Pattern COUNT = Pattern.compile("[1-9][0-9]{0,3}");
+
     private Quantities() {
+    }
+
+    /** A whole number from 1 to 9999. */
+    static int count(final YamlNode node) {
+        final var text = node.text();
+        if (!COUNT.matcher(text).matches()) {
+            throw node.error("must be a whole number from 1 to 9999");
+        }
+        return Integer.parseInt(text);
     }
 
     /** A size such as {@code 20 GiB}, in bytes. */

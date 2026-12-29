@@ -132,14 +132,14 @@ final class TestCache implements Executor {
 
     /** Limits with no wait for a place, and an hour for each fill. */
     static FillLimits limits(final int fills, final int pending, final int readers, final long unwatched) {
-        return new FillLimits(fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1), unwatched,
-                Duration.ofHours(1));
+        return new FillLimits(fills, fills, fills, fills, pending, readers, Duration.ZERO, Duration.ofHours(1),
+                unwatched, Duration.ofHours(1));
     }
 
     /** Limits with an hour of wait for a place, so that only the test ends one, and an hour for each fill. */
     static FillLimits queueing(final int fills, final int perClient, final int perUpstream) {
-        return new FillLimits(fills, perClient, perUpstream, 99, 99, Duration.ofHours(1), Duration.ofHours(1),
-                Long.MAX_VALUE, Duration.ofHours(1));
+        return new FillLimits(fills, perClient, perClient, perUpstream, 99, 99, Duration.ofHours(1),
+                Duration.ofHours(1), Long.MAX_VALUE, Duration.ofHours(1));
     }
 
     /** Parks between two looks, because a virtual thread that spins keeps the others off the only CPU. */

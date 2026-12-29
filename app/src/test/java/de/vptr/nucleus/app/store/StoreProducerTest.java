@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.vptr.nucleus.app.fill.LogCapture;
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.NucleusConfig;
@@ -300,7 +301,7 @@ class StoreProducerTest {
         return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
                         repository("other", Optional.empty(), Set.of())),
-                List.of(), new Store(directory, quota), Set.of(DENIED), Optional.empty());
+                List.of(), new Store(directory, quota), Downloads.DEFAULTS, Set.of(DENIED), Optional.empty());
     }
 
     /** Opens the producer's store as the container does, with the deny rules that the producer gives. */

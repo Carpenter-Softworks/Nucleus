@@ -11,9 +11,16 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
+import de.vptr.nucleus.core.config.Downloads;
+
 /**
  * Keeps the number of running fills within the {@link FillLimits}, in total, per client and per upstream. Safe for
  * concurrent use.
+ *
+ * <p>
+ * A client may go beyond its share while few fills run. A client below its share needs no priority for that: with the
+ * {@link Downloads#DEFAULTS}, a place beyond a share leaves room in all and at every upstream. No running fill is
+ * interrupted for another client.
  *
  * <p>
  * Every {@link #leave} wakes all waiters, in the order they came, and the first with room for its client and upstream
@@ -135,7 +142,8 @@ final class AdmissionGate {
 
     private boolean isFull(final String client, final String upstream) {
         return this.taken.size() >= this.limits.fills()
-                || this.count(Place::client, client) >= this.limits.fillsPerClient()
+                || (this.taken.size() >= this.limits.fillsPerClientWhenIdle()
+                        && this.count(Place::client, client) >= this.limits.fillsPerClient())
                 || this.count(Place::upstream, upstream) >= this.limits.fillsPerUpstream();
     }
 

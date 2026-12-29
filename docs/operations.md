@@ -508,8 +508,10 @@ new one. If you delete an entry, delete its name in every `access` too. nucleus
 does not start with an empty `access` or `tokens`.
 
 All users of a token share its eight downloads of content that is not cached
-yet. A second token gives a large group of runners eight more. A third does not
-help with one upstream, from which nucleus runs 16 at most.
+yet, or up to 12 while nucleus has little else to do. A second token gives a
+large group of runners eight more. A third does not help with one upstream, from
+which nucleus runs 16 at most. These are the defaults of `downloads` in
+[nucleus.example.yaml](nucleus.example.yaml).
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
 of its own in front of a repository that needs a token. A login in front of an
@@ -737,10 +739,26 @@ With [Caddy's own CA](deployment.md#caddys-own-ca), name its root certificate to
 pip in `PIP_CERT` and to uv in `SSL_CERT_FILE`. pip 22.1.2 does not pass
 `--cert` on when it builds a source distribution.
 
-uv asks for many files at once. nucleus fetches eight at a time for one client
-and answers the others with a 503 after ten seconds, and uv gives up after three
-more tries. For a first install of many large files, set
-`UV_CONCURRENT_DOWNLOADS=8`.
+uv asks for up to 50 files at once. nucleus fetches eight at a time for one
+client, or up to 12 while it has little else to do. It answers the others with a
+503 after ten seconds, and uv gives up after three more tries, about 47 seconds
+after it first asked. So a first install of many large files can fail, most
+likely over a slow connection. Set `UV_CONCURRENT_DOWNLOADS=8` for it.
+
+Where that cannot be set on every client, more places in the
+[configuration](nucleus.example.yaml) do the same for one uv at a time:
+
+```yaml
+downloads:
+  total: 128
+  perUpstream: 64
+  perClient: 50
+```
+
+This has a price. One file may then take only a 65th of a quota instead of a
+17th, so one of 660 MB needs 40 GiB instead of 11. One client can hold 50 of an
+upstream's 64 places for up to two hours. The upstream sees up to 64 downloads
+at once from one address, and it was not tried how registries take that.
 
 A `uv.lock` that was written elsewhere can take uv past nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
@@ -906,8 +924,8 @@ restart nucleus after you changed what the login may read.
   Hub at the price of a tag that can be an hour old. A refresh that would cost
   none is [#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79).
 - **Large layers need a large quota,** since
-  [one file may take a 17th of it](#when-a-file-is-larger-than-allowed): a layer
-  of 5 GiB needs a quota of 85 GiB or more.
+  [one file may take a 17th of it](#when-a-file-is-larger-than-allowed) by
+  default: a layer of 5 GiB needs a quota of 85 GiB or more.
 
 ### Keeping a denied image out
 
@@ -1197,9 +1215,10 @@ the date would record under the new one. To deny a feed, see
 [Denying a package or a file](#denying-a-package-or-a-file).
 
 A feed has to fit into a 17th of the smaller quota that applies to it, the
-store's or the repository's, like any file. On 2026-12-26 the largest one, that
-of 2026, had 59 MB, which needs a quota of 1 GiB, and all yearly feeds together
-had 261 MB.
+store's or the repository's, like
+[any file](#when-a-file-is-larger-than-allowed). On 2026-12-26 the largest one,
+that of 2026, had 59 MB, which needs a quota of 1 GiB, and all yearly feeds
+together had 261 MB.
 
 ## Eclipse p2
 
@@ -1658,11 +1677,12 @@ files are still served.
   Otherwise, without a line, the proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
-  all clients without a token share its eight. If it counts eight of a token,
-  its users have taken them all; see "Tokens for clients". If it counts 16 of
-  one upstream, or 32 in all, mirrors are slow or do not answer, or too much is
-  fetched at once. One uv can take all eight by itself: see
-  [pip and uv](#pip-and-uv).
+  all clients without a token share its eight. If it counts eight or more of a
+  token, its users have taken them all; see "Tokens for clients". If it counts
+  16 of one upstream, or 32 in all, mirrors are slow or do not answer, or too
+  much is fetched at once. One uv can take all of a client's places by itself:
+  see [pip and uv](#pip-and-uv). The numbers are the defaults of `downloads` in
+  [nucleus.example.yaml](nucleus.example.yaml).
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full
@@ -1690,18 +1710,19 @@ A refusal with "larger than allowed" has one of these causes:
 
 - **The file** would take more than a 17th of the smaller quota that applies to
   it, the store's or the repository's. That share keeps the downloads of one
-  repository, 16 at most, from holding all the room. Raise that quota: a file of
-  660 MB needs 11 GiB. The document of an npm package is such a file, both as
-  the registry sends it and as nucleus stores it with its own links: the largest
-  found had 79 MB, which needs 2 GiB. The page of a PyPI project is one too, as
-  the index sends it and with nucleus's links: the largest found on pypi.org,
-  that of `ddtrace`, had 31 MB, which needs 512 MiB. The largest file seen there
-  had 645 MB, which needs 11 GiB. The document of a p2 repository is such a file
-  too, both as the upstream sends it and as nucleus packs it. Where the quota
-  admits more, a document or a page above 256 MiB is refused all the same, as a
-  [security event](#security-events-from-fetching) with a text of its own: "A
-  document larger than the 268435456 bytes allowed". The XML of a p2 repository
-  is refused above 128 MiB, in the same way.
+  repository, 16 at most, from holding all the room. With another number in
+  `downloads.perUpstream` it is one part in one more than that number. Raise
+  that quota: a file of 660 MB needs 11 GiB. The document of an npm package is
+  such a file, both as the registry sends it and as nucleus stores it with its
+  own links: the largest found had 79 MB, which needs 2 GiB. The page of a PyPI
+  project is one too, as the index sends it and with nucleus's links: the
+  largest found on pypi.org, that of `ddtrace`, had 31 MB, which needs 512 MiB.
+  The largest file seen there had 645 MB, which needs 11 GiB. The document of a
+  p2 repository is such a file too, both as the upstream sends it and as nucleus
+  packs it. Where the quota admits more, a document or a page above 256 MiB is
+  refused all the same, as a [security event](#security-events-from-fetching)
+  with a text of its own: "A document larger than the 268435456 bytes allowed".
+  The XML of a p2 repository is refused above 128 MiB, in the same way.
 - **The HTML page of a PyPI project** has more than 16 MiB, as that of `ddtrace`
   has ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)), or
   one of its texts more than 65,536 characters, or **one file's entry in its

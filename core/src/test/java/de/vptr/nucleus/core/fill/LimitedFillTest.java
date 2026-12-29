@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
@@ -402,13 +403,14 @@ class LimitedFillTest {
         final var store = BlobStore.open(this.root, new InMemoryCacheIndex(), TestCache.ROOMY, TestCache.NO_RULES);
         final var upstream = Contents.sending(CONTENT, CONTENT);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var none = new FillLimits(1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE, Duration.ZERO);
+            final var none =
+                    new FillLimits(1, 1, 1, 1, 1, 1, Duration.ZERO, Duration.ZERO, Long.MAX_VALUE, Duration.ZERO);
             final var hasty = new CacheFills(store, none, (key, cause) -> {
             }, executor);
             assertEquals("The fill took longer than PT0S",
                     new Request(() -> hasty.request(TestCache.JAR, "client", upstream).open())
                             .fillFailure(IOException.class).getMessage());
-            final var patient = new CacheFills(store, FillLimits.defaults(), (key, cause) -> {
+            final var patient = new CacheFills(store, FillLimits.of(Downloads.DEFAULTS), (key, cause) -> {
             }, executor);
             assertArrayEquals(CONTENT,
                     new Request(() -> patient.request(TestCache.JAR, "client", upstream).open()).body());

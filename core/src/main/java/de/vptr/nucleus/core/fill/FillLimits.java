@@ -3,10 +3,12 @@ package de.vptr.nucleus.core.fill;
 import java.time.Duration;
 import java.util.stream.IntStream;
 
+import de.vptr.nucleus.core.config.Downloads;
+
 /**
  * Bounds on what concurrent fills may take. A count below one, or a negative duration or number of bytes, throws
- * {@link IllegalArgumentException}. The reasons given are those of the {@link #defaults}, which are estimates, not
- * measurements.
+ * {@link IllegalArgumentException}. The reasons given are those of the limits {@link #of} the
+ * {@link Downloads#DEFAULTS}, which are estimates, not measurements.
  *
  * @param fills
  *            fills running at once: each holds a 64 KiB buffer, an open file and at least a thread and a connection to
@@ -17,8 +19,12 @@ import java.util.stream.IntStream;
  *            16 MiB, and up to three times that while it is built, more if the index sends very long texts. The
  *            upstream link is the bottleneck
  * @param fillsPerClient
- *            fills running at once that one client triggered: half of an upstream's share, so that one client cannot
- *            take every place there
+ *            fills running at once that one client triggered, its share: half of an upstream's share, so that one
+ *            client does not take every place there
+ * @param fillsPerClientWhenIdle
+ *            a client goes beyond its share only while fewer than this many fills run in all, so this is also the most
+ *            that one client can have; no higher than the share, it has no effect. The default lies below an upstream's
+ *            share, so that a place beyond the share is never the last one there
  * @param fillsPerUpstream
  *            fills running at once from one upstream: half of all, so that one repository's slow upstream cannot take
  *            every place
@@ -42,12 +48,13 @@ import java.util.stream.IntStream;
  *            how long after a fill started a request for stale content waits for it before it gets the stored copy,
  *            zero meaning not at all: well below the 15 s that pip waits
  */
-public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, int pendingRequests, int openReaders,
-        Duration admissionWait, Duration fillDuration, long unwatchedBytes, Duration refreshWait) {
+public record FillLimits(int fills, int fillsPerClient, int fillsPerClientWhenIdle, int fillsPerUpstream,
+        int pendingRequests, int openReaders, Duration admissionWait, Duration fillDuration, long unwatchedBytes,
+        Duration refreshWait) {
 
     /** Checks the ranges. */
     public FillLimits {
-        if (IntStream.of(fills, fillsPerClient, fillsPerUpstream, pendingRequests, openReaders)
+        if (IntStream.of(fills, fillsPerClient, fillsPerClientWhenIdle, fillsPerUpstream, pendingRequests, openReaders)
                 .anyMatch(count -> count < 1) || admissionWait.isNegative() || fillDuration.isNegative()
                 || unwatchedBytes < 0 || refreshWait.isNegative()) {
             throw new IllegalArgumentException(
@@ -55,9 +62,10 @@ public record FillLimits(int fills, int fillsPerClient, int fillsPerUpstream, in
         }
     }
 
-    /** The limits to use where the operator sets none. */
-    public static FillLimits defaults() {
-        return new FillLimits(32, 8, 16, 1024, 1024, Duration.ofSeconds(10), Duration.ofHours(2), 1L << 30,
+    /** The limits with these places for downloads. */
+    public static FillLimits of(final Downloads downloads) {
+        return new FillLimits(downloads.total(), downloads.perClient(), downloads.perClientWhenIdle(),
+                downloads.perUpstream(), 1024, 1024, Duration.ofSeconds(10), Duration.ofHours(2), 1L << 30,
                 Duration.ofSeconds(5));
     }
 }

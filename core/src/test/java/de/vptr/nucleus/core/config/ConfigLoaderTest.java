@@ -137,6 +137,7 @@ class ConfigLoaderTest {
     private static final String BAD_DURATION =
             "must be a whole number of up to four digits of seconds, minutes, hours or days, such as 10 minutes";
     private static final String BAD_REMOVAL = "must be stop or keep";
+    private static final String BAD_COUNT = "must be a whole number from 1 to 9999";
     private static final String BAD_UI_HOST =
             ":19: ui.host: must be a valid host or host:port, without a scheme, path, login, wildcard or final dot";
     private static final String BAD_PROOF = ":20: ui.proofSha256: must be a SHA-256 as 64 hex digits";
@@ -208,8 +209,8 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n",
-                        ":1: configuration: unknown key; expected one of: repositories, store, tokens, deniedDigests, "
-                                + "ui"),
+                        ":1: configuration: unknown key; expected one of: repositories, store, downloads, tokens, "
+                                + "deniedDigests, ui"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
                                 + "quota, ttl, maxStale, whenRemoved, deniedPaths"),
@@ -387,6 +388,15 @@ class ConfigLoaderTest {
                 arguments(with(DIRECTORY, "var/lib/nucleus"), BAD_DIRECTORY + BAD_PATH),
                 arguments(with(DIRECTORY, "\"/var\\0\""), BAD_DIRECTORY + BAD_PATH),
                 arguments(with(FORMAT, "format: npm\n    quota: 1 KiB"), ":4: repositories.npm.quota: " + BAD_SIZE),
+
+                // Places for downloads
+                arguments(VALID + "downloads: 32\n", ":18: downloads: must be a mapping"),
+                arguments(VALID + "downloads: {}\n", ":18: downloads: must not be empty"),
+                arguments(VALID + "downloads:\n  perHost: 1\n",
+                        ":19: downloads: unknown key; expected one of: total, perUpstream, perClient, "
+                                + "perClientWhenIdle"),
+                arguments(VALID + "downloads:\n  total:\n", ":19: downloads.total: must not be empty"),
+                arguments(VALID + "downloads:\n  total: [1]\n", ":19: downloads.total: must be a single value"),
 
                 // Tokens
                 arguments(with(TOKENS, "tokens: {}\n"), ":14: tokens: must not be empty"),
@@ -815,8 +825,12 @@ class ConfigLoaderTest {
                 withUi(UI_HOST, "https://hunter2"), withUi(UI_HOST, "bob@hunter2"), withUi(UI_HOST, "[hunter2]"),
                 withUi(HASH, "hunter2"), withUi(HASH, "nucleus_ui_hunter2"),
                 withUi(UI_HOST, "hunter2").replace(PUBLIC_URL, "https://hunter2/"));
+        final var downloads = Stream
+                .of("hunter2", "[hunter2]", "{hunter2: 1}", "{total: hunter2}", "{perUpstream: [hunter2]}",
+                        "{perClient: {hunter2: 1}}", "{perClientWhenIdle: 1 hunter2}")
+                .map(value -> VALID + "downloads: " + value + "\n");
         return Stream
-                .of(ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+                .of(downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
                         passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
                         freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
@@ -956,6 +970,29 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void hasDefaultPlacesForDownloads() throws IOException {
+        assertEquals(new Downloads(32, 16, 8, 12), this.load(VALID).downloads());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "total: 1, 1, 16, 8, 12", "perUpstream: 9999, 32, 9999, 8, 12", "perClient: 20, 32, 16, 20, 12",
+            "perClientWhenIdle: 2, 32, 16, 8, 2" })
+    void readsEachNumberOfPlacesFromItsOwnKey(final String line, final int total, final int perUpstream,
+            final int perClient, final int perClientWhenIdle) throws IOException {
+        assertEquals(new Downloads(total, perUpstream, perClient, perClientWhenIdle),
+                this.load(VALID + "downloads:\n  " + line + "\n").downloads());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "0", "10000", "-1", "+1", "08", "1.5", "1e3", "many" })
+    void refusesNumberOfPlaces(final String written) throws IOException {
+        for (final var key : List.of("total", "perUpstream", "perClient", "perClientWhenIdle")) {
+            assertEquals(this.file + ":19: downloads." + key + ": " + BAD_COUNT,
+                    this.loadInvalid(VALID + "downloads:\n  " + key + ": " + written + "\n").getMessage());
+        }
+    }
+
+    @Test
     void loadsExample() {
         final var config = ConfigLoader.load(EXAMPLE, Map.of("NPM_INTERNAL_TOKEN", "hunter2"));
         assertEquals(List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "p2",
@@ -985,6 +1022,7 @@ class ConfigLoaderTest {
         assertEquals(Set.of("files.example.org"), internal.allowedHosts());
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
+        assertEquals(new Downloads(32, 16, 8, 12), config.downloads());
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
         assertEquals(

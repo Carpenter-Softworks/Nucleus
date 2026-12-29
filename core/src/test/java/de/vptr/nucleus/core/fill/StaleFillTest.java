@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
@@ -427,8 +428,8 @@ class StaleFillTest {
         final var store = BlobStore.open(this.root, index, TestCache.ROOMY, TestCache.NO_RULES);
         final var failures = new CopyOnWriteArrayList<IOException>();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var fills =
-                    new CacheFills(store, FillLimits.defaults(), (key, cause) -> failures.add(cause), executor);
+            final var fills = new CacheFills(store, FillLimits.of(Downloads.DEFAULTS),
+                    (key, cause) -> failures.add(cause), executor);
             new Request(fills.request(INDEX, "client", fromLaterMirror(Contents.sending(OLD, OLD)))::open).body();
             index.age(INDEX.key(), STALE);
             assertArrayEquals(OLD,
