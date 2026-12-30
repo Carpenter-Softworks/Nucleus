@@ -133,7 +133,7 @@ you change the configuration.
   first mirror, also where one of the others sent the file; only for an NVD feed
   does the reason start with the mirror that sent it. For a `maven-metadata.xml`
   it can also mean that the upstream was just replacing the file and its
-  checksum: a later request then works.
+  checksum: a request a minute later then works.
 - **A data feed of NVD that was refused:** see
   [NVD data feeds](#nvd-data-feeds).
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
@@ -177,9 +177,9 @@ you change the configuration.
   object. For PyPI it also does if the answer is not sent as that type, as a web
   page is not, or if its `files` is no list of objects. For p2 it does if a JAR
   is only damaged, and it then names the mirror that sent it. For an `InRelease`
-  of apt it always does. For content that can change, clients get a stored copy
-  instead of the 502 where [the answer takes longer than five
-  seconds](#when-an-upstream-fails). No setting raises a limit.
+  of apt it always does. For content that can change, clients get the stored
+  copy instead of the 502 where [one may stand in](#when-an-upstream-fails), and
+  the line then says so. No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -582,11 +582,11 @@ a registry:
   404 for it.
 - **The document of a package is refused if it links a version that is no
   semantic version.** If the upstream's document links a tarball for a version
-  other than the likes of `1.2.3`, `1.2.3-rc.1` or `1.2.3+build.5`, every
-  request for that document gets a 502, so nothing new can be installed of the
-  package. The tarballs of its other versions are still served, which a
-  lockfile with links asks for. No such version turned up in a sample of the
-  public registry.
+  other than the likes of `1.2.3`, `1.2.3-rc.1` or `1.2.3+build.5`, clients get
+  the stored document for as long as [it may stand in](#when-an-upstream-fails),
+  and then a 502, so nothing new can be installed of the package. The tarballs
+  of its other versions are still served, which a lockfile with links asks for.
+  No such version turned up in a sample of the public registry.
 
 A tarball is fetched from the link that the registry's document names. If the
 upstream has `credentials`, nucleus sends them with a link only if a document
@@ -757,8 +757,8 @@ downloads:
 
 This has a price. One file may then take only a 65th of a quota instead of a
 17th, so one of 660 MB needs 40 GiB instead of 11. Check the repositories'
-quotas too: a document that no longer fits can get a 502 at its next refresh,
-although a copy is stored. HTML pages can take more memory: see
+quotas too: a document that no longer fits is not refreshed any more, and is a
+502 once `maxStale` is over. HTML pages can take more memory: see
 [Memory](deployment.md#memory). One client can hold 50 of an upstream's 64
 places. The upstream sees up to 64 downloads at once from one address, and it
 was not tried how registries take that.
@@ -980,19 +980,29 @@ For as long as `maxStale` allows, clients get the copy that nucleus has if
 - the download breaks off;
 - only a later mirror answers, and with a 404 or 410;
 - nucleus has no place or no room for the download;
+- nucleus refuses what an upstream sent with a 200: a web page or another
+  document that it does not serve, more bytes than allowed, or content whose
+  checksum is missing or does not fit;
 - the download takes longer than five seconds. It goes on, so a later request
   gets the new content.
 
 After no upstream could be reached, or each answered 5xx or 429, the
-repository's copies are served without asking for 30 seconds at a time.
+repository's copies are served without asking for 30 seconds at a time. After
+nucleus refused what was sent, the copy of that one path is served without
+asking for a minute.
 
 Each download that fails like this logs a WARN line that starts with "Refresh
 failed, serving the copy of", then the time that copy was fetched, and the
-reason. One that is only slow logs nothing, and neither do the requests in those
-30 seconds. Clients are not told. This lists the copies that were used more than
-an hour after they were fetched and have not been replaced since. It leaves out
-checksum files and signatures, which stay as they are, like the files they
-belong to, and NVD's feeds, which are stored once for each of their dates:
+reason. If the reason is a [security event](#security-events-from-fetching), the
+line starts with "Security event, refresh refused, serving the copy of". A
+download that is only slow logs nothing, and neither do the requests in those 30
+seconds or that minute. Clients are not told, so look for these lines: a
+document that outgrew a limit, or a login page that a registry sends with a 200,
+shows nowhere else until `maxStale` is over. This lists the copies that were
+used more than an hour after they were fetched and have not been replaced since.
+It leaves out checksum files and signatures, which stay as they are, like the
+files they belong to, and NVD's feeds, which are stored once for each of their
+dates:
 
 ```sql
 SELECT repository, upstream, path, fetched_at FROM cache_entry c
@@ -1017,14 +1027,14 @@ and after that at most once an hour, so not for every document.
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
 
-A 401 or 403, a document that was refused, or one without a checksum that fits
-does not lead to the copy: clients get a 502, and a line that starts with "No
-content" or "Security event" says why. If that answer takes longer than five
-seconds, clients get the copy and only the line tells. After a 401 or 403, check
-the login of that upstream and, for an npm tarball or a PyPI file, whether its
-link gets the login: see [npm and pnpm](#npm-and-pnpm) and [pip and
-uv](#pip-and-uv). The token service of a container registry counts as part of
-the mirror, and the line then names its host.
+A 401 or 403, or a redirect that was refused, does not lead to the copy: clients
+get a 502, and a line that starts with "No content" or "Security event" says
+why. If that answer takes longer than five seconds, clients get the copy and
+only the line tells. After a 401 or 403, check the login of that upstream and,
+for an npm tarball or a PyPI file, whether its link gets the login: see [npm and
+pnpm](#npm-and-pnpm) and [pip and uv](#pip-and-uv). The token service of a
+container registry counts as part of the mirror, and the line then names its
+host.
 
 ## Reading the web UI
 
@@ -1419,9 +1429,9 @@ A failed update has one of these causes:
 
 - **`502 Bad Gateway` for an `InRelease`, and "is no longer signed":** nucleus
   got no list that it serves. Its log names the reason. It uses a stored copy
-  only for [some failures](#when-an-upstream-fails) and within `maxStale`: not
-  for a 401, a 403 or a web page. Nothing is wrong with the signature, and apt
-  keeps the lists it has.
+  only for [some failures](#when-an-upstream-fails) and within `maxStale`: for a
+  web page, but not for a 401 or a 403. Nothing is wrong with the signature, and
+  apt keeps the lists it has.
 - **A timeout at the first update after the archive changed:** nucleus sends
   nothing of a `Packages` until it has all of it, and apt waits 30 seconds. It
   asks again several times, while nucleus goes on with the download. If that is
