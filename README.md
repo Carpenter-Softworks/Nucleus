@@ -123,9 +123,9 @@ from.
 Clients reach nucleus through standard protocols and the mirror settings of
 their own tools, so to leave, you set those back.
 [Moving away from nucleus](docs/operations.md#moving-away-from-nucleus) lists
-the steps. Two things cost more than a setting: images that are named by
-nucleus's host change their names, and the lockfiles of npm and uv can name
-nucleus.
+the steps. Some things cost more than a setting: images that are named by
+nucleus's host change their names, and the lockfiles of npm and uv and the
+addresses of p2 and apt repositories can name nucleus in project files.
 
 A cached copy can be the only one left, once the upstream has deleted or
 replaced a file. nucleus is no archive, and deletes files to make room for
