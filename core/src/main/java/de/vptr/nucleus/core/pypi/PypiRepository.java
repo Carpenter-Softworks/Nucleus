@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
@@ -129,7 +130,7 @@ public final class PypiRepository extends Adapter {
     private static void requirePage(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
         UpstreamResponse.requireContent(mirror, answer);
         if (!JSON_PAGE.matcher(answer.contentType().orElse("")).matches()) {
-            throw new IOException(mirror.host() + ": no JSON page");
+            throw new RefusedContentException(mirror.host() + ": no JSON page");
         }
     }
 

@@ -18,6 +18,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -128,7 +129,8 @@ public final class MavenRepository extends Adapter {
 
     /**
      * Reads the metadata whole before anything else is asked for. It declares no length, so that none of it is sent
-     * before it is verified.
+     * before it is verified. A 401 or 403 for the checksum files alone counts as no checksum file, on purpose, although
+     * a stored copy then stands in.
      */
     private static UpstreamResponse metadata(final Mirrors.Mirror mirror, final String path) throws IOException {
         final byte[] document;
@@ -153,10 +155,10 @@ public final class MavenRepository extends Adapter {
                 return reader.getLocalName();
             });
         } catch (final RefusedDocumentException e) {
-            throw new IOException(failure, e);
+            throw new RefusedContentException(failure, e);
         }
         if (!"metadata".equals(root)) {
-            throw new IOException(failure);
+            throw new RefusedContentException(failure);
         }
     }
 

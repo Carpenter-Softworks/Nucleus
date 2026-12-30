@@ -2,6 +2,7 @@ package de.vptr.nucleus.core.fill;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
@@ -25,6 +26,7 @@ import de.vptr.nucleus.core.store.DenyRules;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoreLimits;
+import de.vptr.nucleus.core.upstream.TestUpstream;
 
 /**
  * What the tests of a format's repository set up and check: fills into a store, the repository's configuration and what
@@ -92,6 +94,30 @@ public final class TestFills {
         try (var response = source.fetch()) {
             assertEquals(content, text(response));
         }
+    }
+
+    /**
+     * Stores the content in a store of its own, lets it go stale and has the upstream answer anew. The stored copy then
+     * stands in, or the request is refused.
+     *
+     * @param answers
+     *            what the server serves, which {@code changed} replaces after the first request
+     */
+    public static void assertRefresh(final Path root, final Resource resource, final ContentSource source,
+            final TestUpstream server, final Map<String, String> answers, final Map<String, String> changed,
+            final boolean standsIn) throws IOException {
+        final var index = new InMemoryCacheIndex();
+        final var fills = open(root, index);
+        final var stored = content(fills, resource, source);
+        index.age(resource.key(), resource.freshness().orElseThrow().ttl().plusSeconds(1));
+        answers.putAll(changed);
+        final var asked = server.requests().size();
+        if (standsIn) {
+            assertEquals(stored, content(fills, resource, source));
+        } else {
+            assertEquals(FillException.Reason.FAILED, refusal(fills, resource, source).reason());
+        }
+        assertTrue(server.requests().size() > asked);
     }
 
     /** Why a request for the resource got no content. */

@@ -25,6 +25,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonToken;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 class RewrittenJsonTest {
 
     private static final RewrittenJson.Edit NOTHING = (_, _) -> false;
@@ -65,9 +67,9 @@ class RewrittenJsonTest {
     @ValueSource(strings = { "[]", "[{}]", "\"a\"", "1", "", "  ", "[secret", "\"secret", "{}{}", "{} 1", "{}[]",
             "{}[secret", "{}\"secret" })
     void refusesAllButOneObject(final String document) {
-        final var refusal = assertThrows(IOException.class, () -> rewritten(document, NOTHING));
+        final var refusal = assertThrows(RefusedContentException.class, () -> rewritten(document, NOTHING));
         // Not a document that the parser refuses, so no security event.
-        assertEquals(IOException.class, refusal.getClass(), refusal::toString);
+        assertEquals(RefusedContentException.class, refusal.getClass(), refusal::toString);
         assertTrue(String.valueOf(refusal.getMessage()).contains("document"), refusal::toString);
     }
 
@@ -218,7 +220,7 @@ class RewrittenJsonTest {
     private static long givenBeforeTooLarge(final InputStream rewritten) {
         final var given = new AtomicLong();
         final var buffer = new byte[100];
-        final var failure = assertThrows(IOException.class, () -> {
+        final var failure = assertThrows(RefusedContentException.class, () -> {
             for (var count = rewritten.read(buffer); count >= 0; count = rewritten.read(buffer)) {
                 given.addAndGet(count);
             }

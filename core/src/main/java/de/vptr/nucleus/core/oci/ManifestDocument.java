@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.JsonObjects;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
@@ -50,10 +51,10 @@ final class ManifestDocument {
     private static void checkMember(final JsonParser parser) throws IOException {
         final var name = parser.currentName();
         if (URLS.matcher(name).matches()) {
-            throw new IOException("A member \"urls\"");
+            throw new RefusedContentException("A member \"urls\"");
         }
         if (DATA.matcher(name).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
-            throw new IOException("A member \"data\" other than \"e30=\"");
+            throw new RefusedContentException("A member \"data\" other than \"e30=\"");
         }
     }
 }

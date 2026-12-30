@@ -166,4 +166,22 @@ class NpmFillTest {
             assertEquals(requests, server.requests().size());
         }
     }
+
+    /** Each but the last is a 200 that is refused, so the stored document stands in. */
+    @ParameterizedTest
+    @ValueSource(strings = { "no JSON", "an array", "a version outside the grammar", "a Content-Encoding", "403" })
+    void keepsStoredDocumentIfItsRefreshIsRefused(final String answer, @TempDir final Path root) throws Exception {
+        final var files = new ConcurrentHashMap<>(Map.of(LISTING, file("{\"versions\":{}}")));
+        final var changed = Map.of(LISTING, switch (answer) {
+            case "no JSON" -> file("<html>");
+            case "an array" -> file("[]");
+            case "a version outside the grammar" -> file("{\"versions\":{\"one\":{\"dist\":{\"tarball\":\"x\"}}}}");
+            case "a Content-Encoding" -> file("{}", "Content-Encoding: gzip");
+            default -> status(403);
+        });
+        try (var server = serving(files); var repository = repository(server)) {
+            TestFills.assertRefresh(root, repository.resource(FULL), repository.source(FULL), server, files, changed,
+                    !"403".equals(answer));
+        }
+    }
 }

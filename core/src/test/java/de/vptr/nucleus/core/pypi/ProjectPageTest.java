@@ -21,6 +21,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 class ProjectPageTest {
 
     static Stream<Arguments> leftOut() {
@@ -97,7 +99,7 @@ class ProjectPageTest {
     @ParameterizedTest
     @MethodSource("noListOfFiles")
     void refusesFilesThatListNoEntries(final String page) {
-        final var failure = assertThrows(IOException.class, () -> ProjectPage.find(stream(page), "a"));
+        final var failure = assertThrows(RefusedContentException.class, () -> ProjectPage.find(stream(page), "a"));
         assertEquals("The page does not list its files as objects", failure.getMessage());
     }
 
@@ -105,7 +107,7 @@ class ProjectPageTest {
     @ValueSource(strings = { "", "[]", "\"a\"", "{", "{\"files\":[{\"filename\":\"a\"}", "{\"files\":[{}",
             "{\"files\":[{}]}{}", "{\"files\":[{\"filename\":\"a\"}]} x", "{\"project-status\":{\"status\":\"a\"" })
     void returnsNothingOfPageThatIsNotOneObject(final String page) {
-        assertThrows(IOException.class, () -> ProjectPage.find(stream(page), "a"));
+        assertThrows(RefusedContentException.class, () -> ProjectPage.find(stream(page), "a"));
     }
 
     @Test

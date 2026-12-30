@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.JsonStreamContext;
 import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 
@@ -45,7 +46,7 @@ final class PageLinks implements RewrittenJson.Edit {
         void checkSize() throws IOException {
             this.writer.flush();
             if (this.bytes.size() > MAX_ENTRY) {
-                throw new IOException("An entry of the page is larger than allowed");
+                throw new RefusedContentException("An entry of the page is larger than allowed");
             }
         }
     }

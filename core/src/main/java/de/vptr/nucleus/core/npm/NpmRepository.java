@@ -11,6 +11,7 @@ import java.util.Set;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
@@ -87,7 +88,7 @@ public final class NpmRepository extends Adapter {
     private String link(final Mirrors.Mirror mirror, final String packageName, final String version)
             throws IOException {
         return NpmFile.Tarball.of(packageName, version).map(tarball -> tarball.link(this.publicUrl))
-                .orElseThrow(() -> new IOException(mirror.host() + ": a version outside the grammar"));
+                .orElseThrow(() -> new RefusedContentException(mirror.host() + ": a version outside the grammar"));
     }
 
     private UpstreamResponse tarball(final Mirrors.Mirror mirror, final NpmFile.Tarball tarball) throws IOException {

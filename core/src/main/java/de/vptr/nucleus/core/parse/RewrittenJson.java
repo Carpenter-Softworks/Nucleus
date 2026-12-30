@@ -8,6 +8,8 @@ import java.io.InputStream;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /**
  * A JSON document that is copied token by token while it is read, with the changes of an {@link Edit}. All that the
  * edit does not change keeps its names, strings and number texts. The upstream's document is parsed only as far as this
@@ -91,7 +93,7 @@ public final class RewrittenJson extends InputStream {
         }
         // Here and not where the size grows, so that every later read fails too.
         if (this.size > this.maxBytes) {
-            throw new IOException("The rewritten document is larger than allowed");
+            throw new RefusedContentException("The rewritten document is larger than allowed");
         }
         return read;
     }

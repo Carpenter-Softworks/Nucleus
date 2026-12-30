@@ -232,4 +232,23 @@ class OciFillTest {
             assertEquals(Map.of(), index.contents(Optional.empty()));
         }
     }
+
+    /** Each but the last is a 200 that is refused, so the stored manifest stands in. */
+    @ParameterizedTest
+    @ValueSource(strings = { "another media type", "no JSON", "a member urls", "403" })
+    void keepsStoredTagIfItsRefreshIsRefused(final String answer, @TempDir final Path root) throws Exception {
+        final var path = "/v2/" + TAG.path();
+        final var type = "Content-Type: application/vnd.oci.image.index.v1+json";
+        final var files = new ConcurrentHashMap<>(Map.of(path, file(DOCUMENT, type)));
+        final var changed = Map.of(path, switch (answer) {
+            case "another media type" -> file("{}", "Content-Type: text/html");
+            case "no JSON" -> file("<html>", type);
+            case "a member urls" -> file("{\"urls\":[]}", type);
+            default -> status(403);
+        });
+        try (var server = serving(files); var repository = repository(server)) {
+            TestFills.assertRefresh(root, repository.resource(TAG), repository.source(TAG), server, files, changed,
+                    !"403".equals(answer));
+        }
+    }
 }

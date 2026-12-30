@@ -20,6 +20,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 class JsonObjectsTest {
 
     @Test
@@ -49,8 +51,8 @@ class JsonObjectsTest {
             strings = { "", "  ", "[]", "\"a\"", "[secret", "\"secret", "{}{}", "{} 1", "{}[secret", "{}\"secret" })
     void refusesAllButOneObject(final String document) {
         // Not a document that the parser refuses, so no security event.
-        final var refusal = assertThrows(IOException.class, () -> read(document, JsonObjectsTest::members));
-        assertEquals(IOException.class, refusal.getClass(), refusal::toString);
+        final var refusal = assertThrows(RefusedContentException.class, () -> read(document, JsonObjectsTest::members));
+        assertEquals(RefusedContentException.class, refusal.getClass(), refusal::toString);
     }
 
     @ParameterizedTest
@@ -63,7 +65,7 @@ class JsonObjectsTest {
 
     @Test
     void refusesReadingThatStopsBeforeTheEnd() {
-        assertThrows(IOException.class, () -> read("{\"a\":1}", _ -> "early"));
+        assertThrows(RefusedContentException.class, () -> read("{\"a\":1}", _ -> "early"));
     }
 
     @Test
@@ -72,7 +74,7 @@ class JsonObjectsTest {
         JsonObjects.read(whole, JsonObjectsTest::members);
         assertEquals(1, whole.closed);
         final var broken = new CloseRecorder("[]".getBytes(UTF_8));
-        assertThrows(IOException.class, () -> JsonObjects.read(broken, JsonObjectsTest::members));
+        assertThrows(RefusedContentException.class, () -> JsonObjects.read(broken, JsonObjectsTest::members));
         assertEquals(1, broken.closed);
     }
 

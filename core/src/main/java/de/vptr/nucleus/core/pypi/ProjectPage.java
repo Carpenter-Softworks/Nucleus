@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.JsonObjects;
 
 /**
@@ -93,7 +94,7 @@ final class ProjectPage {
 
     /** The failure for a {@code files} that is not a list of entries. */
     static IOException noFiles() {
-        return new IOException("The page does not list its files as objects");
+        return new RefusedContentException("The page does not list its files as objects");
     }
 
     /** Reads the value of {@code files}, up to and including its end. */

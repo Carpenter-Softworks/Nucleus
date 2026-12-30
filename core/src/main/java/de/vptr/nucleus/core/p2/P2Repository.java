@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.p2;
 
 import java.io.BufferedInputStream;
+import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +15,7 @@ import java.util.zip.ZipException;
 
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -177,8 +179,9 @@ public final class P2Repository extends Adapter {
             public int read(final byte[] buffer, final int offset, final int length) throws IOException {
                 try {
                     return super.read(buffer, offset, length);
-                } catch (final ZipException e) {
-                    throw new IOException(damaged + ": a damaged archive");
+                } catch (final ZipException | EOFException e) {
+                    // The JDK throws the latter for an archive that is cut short although the body arrived whole.
+                    throw new RefusedContentException(damaged + ": a damaged archive");
                 }
             }
         };

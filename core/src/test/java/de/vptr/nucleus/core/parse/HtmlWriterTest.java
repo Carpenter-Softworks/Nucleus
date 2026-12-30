@@ -10,6 +10,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 class HtmlWriterTest {
 
     @Test
@@ -26,7 +28,7 @@ class HtmlWriterTest {
         assertEquals(most + " a=\"" + most + "\"", written(html));
         for (final Executable write : List.<Executable>of(() -> html.text(most + "a"),
                 () -> html.attribute("a", most + "a"))) {
-            final var failure = assertThrows(IOException.class, write);
+            final var failure = assertThrows(RefusedContentException.class, write);
             assertEquals("A text of the HTML document is larger than allowed", failure.getMessage());
         }
     }
@@ -35,10 +37,10 @@ class HtmlWriterTest {
     void takesAsManyBytesAsAllowedAndNoMore() throws IOException {
         final var html = new HtmlWriter(6).markup("é").text("<");
         assertEquals("é&lt;", written(html));
-        final var failure = assertThrows(IOException.class, () -> html.markup("a"));
+        final var failure = assertThrows(RefusedContentException.class, () -> html.markup("a"));
         assertEquals("The HTML document is larger than allowed", failure.getMessage());
         assertEquals("é&lt;", written(html));
-        assertThrows(IOException.class, () -> new HtmlWriter(5).markup("é").text("<"));
+        assertThrows(RefusedContentException.class, () -> new HtmlWriter(5).markup("é").text("<"));
     }
 
     @Test
@@ -46,7 +48,7 @@ class HtmlWriterTest {
         final var most = "a".repeat(Math.toIntExact(HtmlWriter.MAX_BYTES));
         final var html = new HtmlWriter(Long.MAX_VALUE).markup(most);
         assertEquals(HtmlWriter.MAX_BYTES, html.toByteArray().length);
-        assertThrows(IOException.class, () -> html.markup("a"));
+        assertThrows(RefusedContentException.class, () -> html.markup("a"));
     }
 
     private static String written(final HtmlWriter html) {

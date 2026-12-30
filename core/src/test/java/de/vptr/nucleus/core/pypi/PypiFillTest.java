@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -207,6 +208,26 @@ class PypiFillTest {
                         TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
             }
             assertEquals(requests, server.requests().size());
+        }
+    }
+
+    /** Each but a 403 is a 200 that is refused, so the stored page stands in. */
+    @ParameterizedTest
+    @CsvSource({ "true, another type", "true, no JSON", "true, no list of files", "true, 403", "false, another type",
+            "false, no JSON", "false, no list of files", "false, 403" })
+    void keepsStoredPageIfItsRefreshIsRefused(final boolean json, final String answer, @TempDir final Path root)
+            throws Exception {
+        final var wanted = json ? JSON : HTML;
+        final var files = new ConcurrentHashMap<>(Map.of(PAGE, page(entry(FILE))));
+        final var changed = Map.of(PAGE, switch (answer) {
+            case "another type" -> file("<html></html>", "Content-Type: text/html");
+            case "no JSON" -> file("<html>", TYPE);
+            case "no list of files" -> file("{\"files\":{}}", TYPE);
+            default -> status(403);
+        });
+        try (var server = serving(files); var repository = repository(server)) {
+            TestFills.assertRefresh(root, repository.resource(wanted), repository.source(wanted), server, files,
+                    changed, !"403".equals(answer));
         }
     }
 }

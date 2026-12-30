@@ -10,6 +10,7 @@ import java.util.Set;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
@@ -121,8 +122,8 @@ public final class NvdRepository extends Adapter {
         try (var answer = mirror.get(path, "*/*", MAX_META)) {
             UpstreamResponse.requireContent(mirror, answer);
             final var bytes = answer.body().readAllBytes();
-            final var says = FeedMeta.parse(bytes)
-                    .orElseThrow(() -> new IOException(mirror.host() + ": not the .meta that was asked for"));
+            final var says = FeedMeta.parse(bytes).orElseThrow(
+                    () -> new RefusedContentException(mirror.host() + ": not the .meta that was asked for"));
             return new Meta(new UpstreamResponse(new ByteArrayInputStream(bytes), OptionalLong.of(bytes.length),
                     answer.contentType(), Set.of()), says);
         }

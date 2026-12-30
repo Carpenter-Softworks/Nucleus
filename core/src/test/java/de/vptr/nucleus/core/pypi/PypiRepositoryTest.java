@@ -40,6 +40,7 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
@@ -177,9 +178,10 @@ class PypiRepositoryTest {
         final var headers = header.isEmpty() ? new String[0] : new String[] { header };
         try (var server = serving(Map.of(PAGE, file("{\"files\":[]}", headers))); var repository = repository(server)) {
             for (final var wanted : List.of(JSON, HTML, DISTRIBUTION, METADATA)) {
-                final var failure = assertFails(IOException.class, ": no JSON page", server, repository, wanted);
+                final var failure =
+                        assertFails(RefusedContentException.class, ": no JSON page", server, repository, wanted);
 
-                assertEquals(IOException.class, failure.getClass());
+                assertEquals(RefusedContentException.class, failure.getClass());
             }
         }
     }
@@ -483,7 +485,7 @@ class PypiRepositoryTest {
             try (var server = serving(Map.of(PAGE, file(document, TYPE)));
                     var repository = repository(server, document.length() + 10);
                     var response = repository.source(json ? JSON : HTML).fetch()) {
-                final var failure = assertThrows(IOException.class, () -> response.body().readAllBytes());
+                final var failure = assertThrows(RefusedContentException.class, () -> response.body().readAllBytes());
 
                 assertEquals("The " + (json ? "rewritten" : "HTML") + " document is larger than allowed",
                         failure.getMessage());
