@@ -2067,8 +2067,8 @@ Context: whether a client treats a cut-off response as a failed download
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response))
 was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
-clients of every format. This entry settles the harness, Maven,
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) first asked for
+real clients of every format. This entry settles the harness, Maven,
 dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho, the clients for
 container images and apt.
 

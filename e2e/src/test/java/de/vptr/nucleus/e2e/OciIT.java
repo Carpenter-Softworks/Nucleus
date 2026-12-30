@@ -81,25 +81,27 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void refusesLayerWithAnotherDigest(final Kind kind) throws IOException, InterruptedException {
-        final var image = stack.published(OciImage.of());
-        final var layer = Objects.requireNonNull(image.files().get(image.layerPath())).clone();
-        layer[layer.length - 1] ^= 1;
-        stack.upstream().publish(image.layerPath(), layer);
+        for (final var made : List.of(OciImage.of(), OciImage.ofDocker())) {
+            final var image = stack.published(made);
+            final var layer = Objects.requireNonNull(image.files().get(image.layerPath())).clone();
+            layer[layer.length - 1] ^= 1;
+            stack.upstream().publish(image.layerPath(), layer);
 
-        final var pull = stack.client(kind).pull(ImageStack.ELSEWHERE + "/" + image.name() + ":" + OciImage.TAG,
-                Optional.empty());
+            final var pull = stack.client(kind).pull(ImageStack.ELSEWHERE + "/" + image.name() + ":" + OciImage.TAG,
+                    Optional.empty());
 
-        assertRefused(kind, pull, image);
-        final var mismatch = switch (kind) {
-            case DOCKER, CONTAINERD -> "unexpected commit digest";
-            case DOCKER_OLDER -> "filesystem layer verification failed";
-            case PODMAN -> "Digest did not match";
-            case CRANE -> "error verifying sha256 checksum";
-        };
-        assertTrue(pull.output().contains(mismatch), pull.output());
-        // Neither a cut-off nor the refusal of a Docker Engine to unpack.
-        assertFalse(pull.output().contains("unexpected EOF") || pull.output().contains("operation not permitted"),
-                pull.output());
+            assertRefused(kind, pull, image);
+            final var mismatch = switch (kind) {
+                case DOCKER, CONTAINERD -> "unexpected commit digest";
+                case DOCKER_OLDER -> "filesystem layer verification failed";
+                case PODMAN -> "Digest did not match";
+                case CRANE -> "error verifying sha256 checksum";
+            };
+            assertTrue(pull.output().contains(mismatch), pull.output());
+            // Neither a cut-off nor the refusal of a Docker Engine to unpack.
+            assertFalse(pull.output().contains("unexpected EOF") || pull.output().contains("operation not permitted"),
+                    pull.output());
+        }
     }
 
     @ParameterizedTest
@@ -280,7 +282,7 @@ class OciIT {
         return true;
     }
 
-    /** Pulls an image by its tag and another by its digest, each of which the upstream is asked for once. */
+    /** Pulls an image by its tag and another by its digest. The upstream is asked for the layer of each once. */
     private static void assertPullsOnce(final Kind kind, final Supplier<OciImage> images)
             throws IOException, InterruptedException {
         for (final var byDigest : List.of(false, true)) {
