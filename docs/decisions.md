@@ -2130,7 +2130,10 @@ Decision:
   installs packages that they build with `dpkg-deb`
   ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
   A key made for the run signs the suites, with the JDK's own cryptography, so
-  no OpenPGP library is needed. apt itself checks the signature.
+  no OpenPGP library is needed. apt itself checks the signature. The upstream
+  also stands in for the archive in a list of mirrors that names it after
+  nucleus, under a host name of its own, so that a request past nucleus is
+  recorded.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
   podman 6.2.1 and crane 0.22.1 pull images that the tests generate
   ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
