@@ -194,6 +194,11 @@ final class Nucleus {
         return result.getStdout().lines().toList();
     }
 
+    /** Runs the action while nucleus is paused: it still accepts a connection, and answers nothing on it. */
+    <T> T whilePaused(final Containers.Action<T> action) throws IOException, InterruptedException {
+        return Containers.whilePaused(this.application, action);
+    }
+
     /** Returns the output of nucleus so far, its access log included. */
     String log() {
         return this.application.getLogs();

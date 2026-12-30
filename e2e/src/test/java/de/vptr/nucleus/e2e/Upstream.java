@@ -56,6 +56,15 @@ final class Upstream {
                 in -> new String(in.readAllBytes(), StandardCharsets.ISO_8859_1).lines().toList());
     }
 
+    /**
+     * Returns the paths that were asked for under one of the container's names, such as {@code elsewhere}, in order.
+     */
+    List<String> requestsTo(final String name) {
+        final var host = name + ":" + UpstreamServer.PORT + " ";
+        return this.requests().stream().filter(line -> line.startsWith(host)).map(line -> line.substring(host.length()))
+                .toList();
+    }
+
     /** Returns how often it was asked for a file under a behaviour, by its name {@code upstream}. */
     long asked(final Behaviour behaviour, final String path) {
         final var request = "upstream:" + UpstreamServer.PORT + " /" + behaviour.segment() + "/" + path;
@@ -68,21 +77,9 @@ final class Upstream {
                 .getIpAddress();
     }
 
-    /** What {@link #whilePaused} runs. */
-    @FunctionalInterface
-    interface Action<T> {
-        T run() throws IOException, InterruptedException;
-    }
-
     /** Runs the action while the container is paused, so that nothing that asks it gets an answer. */
-    <T> T whilePaused(final Action<T> action) throws IOException, InterruptedException {
-        final var docker = this.container.getDockerClient();
-        docker.pauseContainerCmd(this.container.getContainerId()).exec();
-        try {
-            return action.run();
-        } finally {
-            docker.unpauseContainerCmd(this.container.getContainerId()).exec();
-        }
+    <T> T whilePaused(final Containers.Action<T> action) throws IOException, InterruptedException {
+        return Containers.whilePaused(this.container, action);
     }
 
     /** Returns the server's certificate as PEM. */
