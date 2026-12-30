@@ -524,6 +524,7 @@ class SpaceTest {
         });
         final var holder = Thread.ofVirtual().unstarted(third);
         final var arming = new AtomicBoolean();
+        final var othersWait = new CountDownLatch(1);
         final var steps = new RecordingSteps(this.root, this.index, step -> {
             if (step.startsWith("commit") && arming.get()) {
                 evictor.start();
@@ -531,6 +532,7 @@ class SpaceTest {
                 holding.set(true);
                 holder.start();
                 awaitState(holder, Thread.State.WAITING);
+                othersWait.countDown();
             }
         });
         final var store = BlobStore.open(this.root, steps, total(12), BlobStoreTest.NO_RULES, disk);
@@ -542,6 +544,8 @@ class SpaceTest {
         final var publisher = Thread.ofVirtual().unstarted(publication);
         publisher.start();
         try {
+            // Only then does BLOCKED mean the monitor: before, a lock inside the JDK can block it for a moment.
+            othersWait.await();
             awaitState(publisher, Thread.State.BLOCKED);
             assertEquals(Thread.State.WAITING, evictor.getState());
         } finally {
