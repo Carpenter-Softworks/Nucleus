@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.core.JsonParseException;
 
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
@@ -91,9 +92,13 @@ class FillLogTest {
         try (var log = new LogCapture()) {
             new FillLog().stale(KEY, Instant.parse("2026-12-25T10:11:12Z"),
                     new IOException("The fill", new TimeoutException("too\nslow")));
-            assertEquals(
-                    List.of("WARN Refresh failed, serving the copy of 2026-12-25T10:11:12Z: IOException: The fill, "
-                            + "caused by TimeoutException: too?slow" + END),
+            // Refused content alone is no security event.
+            new FillLog().stale(KEY, Instant.parse("2026-12-25T10:11:12Z"), new RefusedContentException("a web page"));
+            assertEquals(List.of(
+                    "WARN Refresh failed, serving the copy of 2026-12-25T10:11:12Z: IOException: The fill, "
+                            + "caused by TimeoutException: too?slow" + END,
+                    "WARN Refresh failed, serving the copy of 2026-12-25T10:11:12Z: "
+                            + "RefusedContentException: a web page" + END),
                     log.entries());
         }
     }
@@ -110,12 +115,22 @@ class FillLogTest {
 
     @Test
     void marksSecurityEvents() throws GeneralSecurityException, IOException {
-        for (final var event : List.of(new UntrustedContentException("wrong digest"), denied())) {
+        final var document = assertThrows(RefusedDocumentException.class,
+                () -> Parsers.xml("<!DOCTYPE a><a/>".getBytes(UTF_8), _ -> ""));
+        for (final var event : List.of(new UntrustedContentException("wrong digest"), denied(), document,
+                new DeniedException("a"))) {
             for (final var failure : List.of(event, new IOException(event),
                     new IOException("The fill", new ExecutionException(event)))) {
                 final var entry = log(KEY, failure);
                 assertTrue(entry.startsWith("WARN Security event, no content: ") && entry.endsWith(END), entry);
                 assertTrue(entry.contains(event.getClass().getSimpleName() + ": " + event.getMessage()), entry);
+                try (var log = new LogCapture()) {
+                    new FillLog().stale(KEY, Instant.EPOCH, failure);
+                    final var stale = log.entries().getFirst();
+                    assertTrue(stale.startsWith(
+                            "WARN Security event, refresh refused, serving the copy of 1970-01-01T00:00:00Z: ")
+                            && stale.endsWith(END), stale);
+                }
             }
         }
     }

@@ -48,11 +48,12 @@ import de.vptr.nucleus.core.upstream.RefusalListener;
  * credentials out of all other messages.
  *
  * <p>
- * The line for a refresh that ended in the stored copy starts with "Refresh failed". The one for something that nucleus
- * refused from an upstream starts with "Security event", and so does the one for stored content that is gone upstream,
- * and the one for a refused address or certificate, which ends with the host instead of a resource. A
- * {@link RefusedDocumentException} of the parse package is a security event too. It is quoted, since its text is fixed
- * and holds nothing from the document.
+ * The line for a refresh that ended in the stored copy starts with "Refresh failed", or with "Security event, refresh
+ * refused" if the failure without a copy would be a security event. The one for something that nucleus refused from an
+ * upstream starts with "Security event", and so does the one for stored content that is gone upstream, and the one for
+ * a refused address or certificate, which ends with the host instead of a resource. A {@link RefusedDocumentException}
+ * of the parse package is a security event too. It is quoted, since its text is fixed and holds nothing from the
+ * document.
  *
  * <p>
  * A request that a deny rule refused is a security event too. Clients can ask again and again, so it is logged for the
@@ -109,15 +110,13 @@ public final class FillLog implements FillListener, RefusalListener, P2Repositor
         if (denial.isPresent() && !this.isDue(List.of(key.repository(), denial.get().rule()))) {
             return;
         }
-        final var refused =
-                denial.isPresent() || chain(cause).anyMatch(reason -> reason instanceof UntrustedContentException
-                        || reason instanceof FetchDeniedException || reason instanceof RefusedDocumentException);
-        warn(refused ? "Security event, no content" : "No content", cause, key);
+        warn(isSecurityEvent(cause) ? "Security event, no content" : "No content", cause, key);
     }
 
     @Override
     public void stale(final ResourceKey key, final Instant fetchedAt, final IOException cause) {
-        warn("Refresh failed, serving the copy of " + fetchedAt, cause, key);
+        final var event = isSecurityEvent(cause) ? "Security event, refresh refused" : "Refresh failed";
+        warn(event + ", serving the copy of " + fetchedAt, cause, key);
     }
 
     @Override
@@ -156,6 +155,13 @@ public final class FillLog implements FillListener, RefusalListener, P2Repositor
      */
     public void accessRefused(final String target, final String address, final String reason) {
         warn("Refused a request for %s from %s: %s".formatted(target, address, reason));
+    }
+
+    /** Whether something in the chain is a refusal that an operator has to look at. */
+    private static boolean isSecurityEvent(final IOException cause) {
+        return chain(cause)
+                .anyMatch(reason -> reason instanceof DeniedException || reason instanceof UntrustedContentException
+                        || reason instanceof FetchDeniedException || reason instanceof RefusedDocumentException);
     }
 
     /** Whether a line of this kind is to be logged now, which counts as logging it. */

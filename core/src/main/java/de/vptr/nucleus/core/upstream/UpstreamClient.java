@@ -52,6 +52,7 @@ import org.apache.hc.core5.util.Timeout;
 import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 /** Fetches from one upstream and its allowed hosts. Safe for concurrent use. */
 public final class UpstreamClient implements Closeable {
@@ -338,7 +339,7 @@ public final class UpstreamClient implements Closeable {
             throw new UpstreamUnavailableException(host + ": neither a length nor chunking");
         }
         if (length > maxBytes) {
-            throw new IOException(host + ": a body larger than allowed");
+            throw new RefusedContentException(host + ": a body larger than allowed");
         }
         return length < 0 ? OptionalLong.empty() : OptionalLong.of(length);
     }

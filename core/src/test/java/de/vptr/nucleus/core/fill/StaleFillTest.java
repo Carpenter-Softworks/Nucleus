@@ -4,17 +4,20 @@ import static de.vptr.nucleus.core.fill.Contents.HOLD_BACK;
 import static de.vptr.nucleus.core.fill.Stored.INDEX;
 import static de.vptr.nucleus.core.fill.Stored.NEW;
 import static de.vptr.nucleus.core.fill.Stored.OLD;
+import static de.vptr.nucleus.core.fill.Stored.REFUSED;
 import static de.vptr.nucleus.core.fill.Stored.STALE;
 import static de.vptr.nucleus.core.fill.Stored.UNREACHABLE;
 import static de.vptr.nucleus.core.fill.Stored.UNUSED;
 import static de.vptr.nucleus.core.fill.Stored.assertRefused;
 import static de.vptr.nucleus.core.fill.Stored.assertServed;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -40,10 +43,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
+import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
+import de.vptr.nucleus.core.parse.Parsers;
+import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
+import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.StoreLimits;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
@@ -76,21 +84,24 @@ class StaleFillTest {
 
     /** A way to fail that the client has to hear of. */
     enum Lasting {
-        UNAUTHORIZED, WRONG_DIGEST, REFUSED_URL, TOO_LARGE, UNREADABLE_INDEX, DEFECT, FAILED_FILL;
+        UNAUTHORIZED, WRAPPED_REFUSAL, REFUSED_URL, UNREADABLE_INDEX, DEFECT, FAILED_FILL;
 
         ContentSource source(final TestCache cache) throws GeneralSecurityException, IOException {
             return switch (this) {
                 case UNAUTHORIZED -> () -> {
                     throw new IOException("upstream.example: 401");
                 };
-                case WRONG_DIGEST -> Contents.sending(Contents.corrupted(NEW), NEW);
+                // Only the type of the exception itself counts, as for an answer of a token service.
+                case WRAPPED_REFUSAL -> () -> {
+                    throw new IOException("auth.example: an answer that cannot be read",
+                            new RefusedContentException("auth.example: a body larger than allowed"));
+                };
                 case REFUSED_URL -> {
                     final var refusal = denied();
                     yield () -> {
                         throw refusal;
                     };
                 }
-                case TOO_LARGE -> Contents.sending(NEW, NEW);
                 case UNREADABLE_INDEX -> {
                     // After the request's own search, so that the fill's fails.
                     cache.index().afterNextFind(() -> cache.index().afterNextFind(() -> {
@@ -116,6 +127,55 @@ class StaleFillTest {
                 return assertThrows(FetchDeniedException.class,
                         () -> client.get(URI.create("http://upstream.example/"), "*/*", 1));
             }
+        }
+    }
+
+    /** What an upstream sent with a 200 that is not served, which the stored copy makes up for. */
+    enum Refused {
+        DOCUMENT_IN_FETCH, DOCUMENT_IN_BODY, WRONG_DIGEST, NO_DIGEST, OVER_QUOTA, MORE_THAN_DECLARED, NEGATIVE_LENGTH,
+        THROWN_IN_FETCH;
+
+        /** The same entry for all, of which one demands a digest. */
+        Resource resource() {
+            return this == NO_DIGEST ? new Resource(INDEX.key(), INDEX.freshness(), Verification.VERIFIED) : INDEX;
+        }
+
+        /** A cache with this copy, and for one of them without room for the new content. */
+        TestCache cache(final Path root, final Duration age) throws Exception {
+            final var room = this == OVER_QUOTA ? new StoreLimits(10_000, Map.of(), 0) : TestCache.ROOMY;
+            final var cache = new TestCache(root, TestCache.limits(9, 99, 99, Long.MAX_VALUE), room);
+            Stored.store(cache, this.resource(), age);
+            return cache;
+        }
+
+        ContentSource source() {
+            return switch (this) {
+                case DOCUMENT_IN_FETCH -> {
+                    final var refusal = refusedDocument();
+                    yield () -> {
+                        throw refusal;
+                    };
+                }
+                case DOCUMENT_IN_BODY -> Stored.breaking(refusedDocument());
+                case WRONG_DIGEST -> Contents.sending(Contents.corrupted(NEW), NEW);
+                case NO_DIGEST -> declaring(NEW.length);
+                case OVER_QUOTA -> Contents.sending(NEW, NEW);
+                case MORE_THAN_DECLARED -> declaring(NEW.length - 1);
+                case NEGATIVE_LENGTH -> declaring(-1);
+                case THROWN_IN_FETCH -> REFUSED;
+            };
+        }
+
+        /** Only the parsers can make this exception. */
+        private static RefusedDocumentException refusedDocument() {
+            return assertThrows(RefusedDocumentException.class,
+                    () -> Parsers.xml("<!DOCTYPE a><a/>".getBytes(UTF_8), _ -> ""));
+        }
+
+        /** The new content without a digest, as this many bytes. */
+        private static ContentSource declaring(final long length) {
+            return () -> new UpstreamResponse(new ByteArrayInputStream(NEW), OptionalLong.of(length), Optional.empty(),
+                    Set.of());
         }
     }
 
@@ -191,6 +251,30 @@ class StaleFillTest {
         assertEquals(List.of(), cache.stale());
     }
 
+    private static Stream<Arguments> refusals() {
+        return methods().flatMap(head -> Stream.of(Refused.values()).map(refused -> Arguments.of(refused, head)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusals")
+    void refusedContentGivesTheStoredCopy(final Refused refused, final boolean head) throws Exception {
+        final var cache = refused.cache(this.root, STALE);
+        final var entry = entry(cache);
+        assertServed(cache, refused.resource(), refused.source(), head, OLD);
+        assertStoodIn(cache, entry);
+        assertInstanceOf(RefusedContentException.class, cache.stale().getFirst().cause());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Refused.class)
+    void expiredCopyDoesNotStandInForRefusedContent(final Refused refused) throws Exception {
+        final var cache = refused.cache(this.root, Stored.EXPIRED);
+        final var failure = cache.request(refused.resource(), refused.source()).failure(FillException.class);
+        assertEquals(Reason.FAILED, failure.reason());
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.stale());
+    }
+
     /** The store has room for the copy or the new content, but not for both. */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
@@ -214,9 +298,7 @@ class StaleFillTest {
     @ParameterizedTest
     @MethodSource("lastingFailures")
     void lastingFailureReachesTheClient(final Lasting failing, final boolean head) throws Exception {
-        final var room = failing == Lasting.TOO_LARGE ? new StoreLimits(10_000, Map.of(), 0) : TestCache.ROOMY;
-        final var cache = new TestCache(this.root, TestCache.limits(9, 99, 99, Long.MAX_VALUE), room);
-        Stored.store(cache, INDEX, STALE);
+        final var cache = this.cache();
         final var entry = entry(cache);
         assertRefused(cache, INDEX, failing.source(cache), head, Reason.FAILED);
         cache.assertNothingLeft();
@@ -321,10 +403,9 @@ class StaleFillTest {
         assertEquals(1, cache.fills().pendingRequests());
         assertEquals(0, request.received().length);
         upstream.end();
-        request.failure(FillException.class);
-        assertEquals(0, request.received().length);
+        assertArrayEquals(OLD, request.body());
         cache.assertNothingLeft();
-        assertArrayEquals(OLD, cache.request(INDEX, UNREACHABLE).body());
+        assertArrayEquals(OLD, cache.request(INDEX, UNUSED).body());
     }
 
     @ParameterizedTest
@@ -404,8 +485,7 @@ class StaleFillTest {
     @MethodSource("methods")
     void listenerHearsNothingOfLaterMirrorWithWrongDigest(final boolean head) throws Exception {
         final var cache = this.cache();
-        assertRefused(cache, INDEX, fromLaterMirror(Contents.sending(Contents.corrupted(NEW), NEW)), head,
-                Reason.FAILED);
+        assertServed(cache, INDEX, fromLaterMirror(Contents.sending(Contents.corrupted(NEW), NEW)), head, OLD);
         cache.assertNothingLeft();
         assertEquals(List.of(), cache.laterMirrors());
     }

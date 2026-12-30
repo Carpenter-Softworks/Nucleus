@@ -15,6 +15,7 @@ import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 /**
  * The room that content takes in the store, and what removes it while nucleus runs. There is a tally for the whole
@@ -176,7 +177,7 @@ final class Space {
          *
          * @throws StoreFullException
          *             if the running downloads or the disk leave no room
-         * @throws IOException
+         * @throws RefusedContentException
          *             if the content is larger than a limit
          */
         void promise(final long size) throws IOException {
@@ -204,8 +205,10 @@ final class Space {
          *
          * @throws StoreFullException
          *             if the running downloads or the disk leave no room
+         * @throws RefusedContentException
+         *             if the content is larger than a limit
          * @throws IOException
-         *             if the content is larger than a limit, or removing content fails
+         *             if removing content fails
          */
         void take(final long more) throws IOException {
             this.promise(this.written + more);
@@ -241,7 +244,7 @@ final class Space {
         /** Both as differences, since a sum could wrap. */
         private void refuseWhatNoRemovalHelps(final long size, final long more) throws IOException {
             if (this.tallies.stream().anyMatch(tally -> size > tally.limit)) {
-                throw new IOException("The content takes " + size + " bytes, more than a quota allows");
+                throw new RefusedContentException("The content takes " + size + " bytes, more than a quota allows");
             }
             if (this.tallies.stream().anyMatch(tally -> more > tally.limit - tally.promised)) {
                 throw new StoreFullException("Running downloads leave no room for " + more + " more bytes");

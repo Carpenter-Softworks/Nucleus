@@ -33,6 +33,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 class MirrorsTest {
 
@@ -198,7 +199,7 @@ class MirrorsTest {
 
             final var host = "up.test:" + server.port();
             final var reason = host + ": a body larger than allowed";
-            assertEquals(IOException.class, failure.getClass());
+            assertEquals(RefusedContentException.class, failure.getClass());
             assertEquals(reason, failure.getMessage());
             assertEquals(List
                     .of(new MirrorHealth(host, Optional.empty(), Optional.of(new MirrorHealth.Failure(at, reason)))),

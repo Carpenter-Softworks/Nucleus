@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 @SuppressWarnings("PMD.AvoidUsingHardCodedIP") // addresses are what is tested
 class UpstreamFailureTest {
@@ -210,8 +211,8 @@ class UpstreamFailureTest {
     @Test
     void refusesTooLargeContentThatIsDeclared() throws Exception {
         try (var server = TestUpstream.answering(TestUpstream.file("contents")); var client = server.client()) {
-            assertFails(IOException.class, "up.test:" + server.port() + ": a body larger than allowed", client,
-                    server.url());
+            assertFails(RefusedContentException.class, "up.test:" + server.port() + ": a body larger than allowed",
+                    client, server.url());
             server.awaitClosed();
         }
     }
@@ -222,7 +223,8 @@ class UpstreamFailureTest {
         try (var server = TestUpstream.answering(response);
                 var client = server.client();
                 var answer = client.get(server.url(), "*/*", 7)) {
-            assertBodyFails(IOException.class, answer, "up.test:" + server.port() + ": a body larger than allowed");
+            assertBodyFails(RefusedContentException.class, answer,
+                    "up.test:" + server.port() + ": a body larger than allowed");
         }
     }
 

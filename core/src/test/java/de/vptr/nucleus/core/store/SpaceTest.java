@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 
@@ -92,7 +93,7 @@ class SpaceTest {
             throws IOException {
         try (var staged = store.stage(resource, Set.of())) {
             final var failure = assertThrows(IOException.class, () -> staged.expect(length));
-            assertEquals(IOException.class, failure.getClass());
+            assertEquals(RefusedContentException.class, failure.getClass());
         }
     }
 
@@ -401,7 +402,7 @@ class SpaceTest {
             write(staged, "789");
             assertEquals(Optional.empty(), store.find(kept));
             final var failure = assertThrows(IOException.class, () -> write(staged, "abc"));
-            assertEquals(IOException.class, failure.getClass());
+            assertEquals(RefusedContentException.class, failure.getClass());
             assertEquals(9, staged.size());
             assertThrows(IllegalStateException.class, () -> staged.publish(Optional.empty()));
         }

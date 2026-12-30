@@ -2,6 +2,8 @@ package de.vptr.nucleus.core.fill;
 
 import java.io.IOException;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /** Where a fill gets a resource's content from. */
 @FunctionalInterface
 public interface ContentSource {
@@ -18,7 +20,7 @@ public interface ContentSource {
      * <p>
      * Both this call and the body need a timeout of their own for connecting and for each read: a fill checks its
      * duration only between reads. Both must also end soon after an interrupt of the fill's thread, together with every
-     * thread they started, and with neither of the two exceptions that let a stale copy stand in: nucleus ended the
+     * thread they started, and with none of the three exceptions that let a stale copy stand in: nucleus ended the
      * download then, not the upstream. This must not call {@link CacheFills}: the inner fill would wait for a place
      * while the outer one holds one, and enough of those block each other.
      *
@@ -27,10 +29,11 @@ public interface ContentSource {
      *             {@link FillException#notFound} for the first mirror, from {@link FillException#notFoundAtFallback}
      *             for a later one, or where nothing is to be remembered of the answer
      * @throws IOException
-     *             if there is no content, any other status but 200 included, whose message names the status. An
-     *             {@code UpstreamUnavailableException} and a {@code BrokenBodyException} are passed on unwrapped, since
-     *             their type is what lets a stale copy stand in (ADR-23). Whatever this throws, unchecked exceptions
-     *             included, can reach the log and must not contain a credential
+     *             if there is no content, any other status but 200 included, whose message names the status. Content of
+     *             a 200 that is not served is refused with a {@link RefusedContentException} or a subtype of it, and
+     *             nothing else is. That, an {@code UpstreamUnavailableException} and a {@code BrokenBodyException} are
+     *             passed on unwrapped, since their type is what lets a stale copy stand in (ADR-23). Whatever this
+     *             throws, unchecked exceptions included, can reach the log and must not contain a credential
      */
     UpstreamResponse fetch() throws IOException;
 }

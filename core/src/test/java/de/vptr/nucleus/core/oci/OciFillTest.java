@@ -141,12 +141,14 @@ class OciFillTest {
 
     /**
      * A token service that fails lets the stored tag stand in only where the registry's failure would, and no status of
-     * it takes the tag away. With a status of 200 its answer holds no token.
+     * it takes the tag away. With a status of 200 its answer, of this many bytes, holds no token or is larger than
+     * allowed.
      */
     @ParameterizedTest
-    @CsvSource({ "503, true", "429, true", "404, false", "410, false", "401, false", "200, false" })
-    void keepsStoredTagWhileTheTokenServiceFails(final int status, final boolean standsIn, @TempDir final Path root)
-            throws Exception {
+    @CsvSource({ "503, true, 0", "429, true, 0", "404, false, 0", "410, false, 0", "401, false, 0", "200, false, 2",
+            "200, false, 65537" })
+    void keepsStoredTagWhileTheTokenServiceFails(final int status, final boolean standsIn, final int size,
+            @TempDir final Path root) throws Exception {
         final var index = new InMemoryCacheIndex();
         final var fills = TestFills.open(root, index);
         final var path = "/token?scope=repository%3Alibrary%2Fapp%3Apull";
@@ -163,7 +165,7 @@ class OciFillTest {
             final var source = repository.source(TAG);
             assertEquals(DOCUMENT, TestFills.content(fills, resource, source));
 
-            answers.put(path, status == 200 ? file("{}") : status(status));
+            answers.put(path, status == 200 ? file("{}" + " ".repeat(size - 2)) : status(status));
             withdrawn.set(true);
             index.age(resource.key(), Duration.ofSeconds(5 * 60 + 1));
             if (standsIn) {

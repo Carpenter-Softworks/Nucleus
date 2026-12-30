@@ -21,9 +21,9 @@ import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.core.util.JsonParserDelegate;
 
 /**
- * Makes what Jackson's parser and the decoder throw for a document a {@link RefusedDocumentException}. Every other
- * {@link IOException} leaves as it is, since the type of the stream's can permit a stale copy. The conversion goes by
- * the exception's type, whoever threw it.
+ * Makes what Jackson's parser and the decoder throw for a document a {@link RefusedDocumentException}, whose type lets
+ * a stale copy stand in. Every other {@link IOException} leaves as it is, since the type of the stream's says whether
+ * one may. The conversion goes by the exception's type, whoever threw it.
  *
  * <p>
  * Every method of {@link JsonParserDelegate} that declares {@link IOException} is overridden here. The other methods of

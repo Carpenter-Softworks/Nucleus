@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.Digester;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.upstream.Mirrors;
 import de.vptr.nucleus.core.upstream.UpstreamAnswer;
 
@@ -18,14 +19,14 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
  *
  * @param body
  *            the content. Each read must time out, see {@link ContentSource#fetch}. A read or the first {@code close}
- *            that throws refuses the content, so a body may do checks of its own. A {@code BrokenBodyException} lets a
- *            stale copy stand in for it, so a read that an interrupt of the thread ended throws something else. It can
- *            be closed before its end, and even unread, when nobody wants it: that must neither throw nor read the
- *            rest, which could be gigabytes. It is closed more than once: later closes come after the publication and
- *            must have no effect, as {@link Closeable} demands. Without a declared length, the body itself must throw
- *            when its connection is cut off: nothing here can tell, and without a digest the shortened content would be
- *            published. Whatever it throws, unchecked exceptions included, can reach the log and must not contain a
- *            credential
+ *            that throws refuses the content, so a body may do checks of its own, which throw a
+ *            {@code RefusedContentException}. That one and a {@code BrokenBodyException} let a stale copy stand in, so
+ *            a read that an interrupt of the thread ended throws something else. It can be closed before its end, and
+ *            even unread, when nobody wants it: that must neither throw nor read the rest, which could be gigabytes. It
+ *            is closed more than once: later closes come after the publication and must have no effect, as
+ *            {@link Closeable} demands. Without a declared length, the body itself must throw when its connection is
+ *            cut off: nothing here can tell, and without a digest the shortened content would be published. Whatever it
+ *            throws, unchecked exceptions included, can reach the log and must not contain a credential
  * @param length
  *            the length the upstream declared, which the body must have exactly; one below zero is refused. Content
  *            that the source rewrote needs the length and the digests of the result instead. With a length, readers get
@@ -66,8 +67,10 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
      *
      * @throws FillException
      *             if the mirror does not have the content, that is, at a 404 or 410
+     * @throws RefusedContentException
+     *             at a {@code Content-Encoding} on a 200
      * @throws IOException
-     *             at every other status but 200, and at a {@code Content-Encoding}
+     *             at every other status but 200
      */
     public static void requireContent(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
         final var status = answer.status();
@@ -79,7 +82,7 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
             throw new IOException(failure);
         }
         if (answer.compressed()) {
-            throw new IOException(failure + " with a Content-Encoding, although none was asked for");
+            throw new RefusedContentException(failure + " with a Content-Encoding, although none was asked for");
         }
     }
 
