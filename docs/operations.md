@@ -1466,14 +1466,26 @@ Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
 ```
 
-apt then asks nucleus for every file, and the archive only for a file that
-nucleus did not give it. It checks what the archive sends in the same way. The
+These settings belong to it, in `/etc/apt/apt.conf.d/90nucleus`:
+
+```text
+Acquire::PDiffs "false";
+Acquire::CompressionTypes::Order { "xz"; "gz"; };
+```
+
+Without them, apt gets index patches, and a `Packages` as `.bz2`, from the
+archive, since nucleus answers both with a 404. nucleus then never sees that
+list, and serves the packages that only it names [unchecked](#apt).
+
+Each source needs a list of its own, `debian-security` too. apt then asks
+nucleus for every file, and the archive only for a file that nucleus did not
+give it. It checks what the archive sends in the same way. The
 [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run such a list with apt 3.0.4.
 
-**Such a list goes past nucleus's rules.** apt goes on after any failure, a
-refusal included:
+**Such a list goes past nucleus's rules.** apt goes on after a download that
+failed, and a refusal is one:
 
 - **A denied package is installed from the archive,** after nucleus's 403. To
   keep a package out, leave the archive out of the list, or let a firewall allow
@@ -1482,14 +1494,17 @@ refusal included:
   asks nucleus for it four times first.
 - **A missing or expired token goes unnoticed:** after a 401, apt gets
   everything from the archive.
+- **nucleus learns no checksums from a list that apt got from the archive,** as
+  while nucleus was down. It serves the packages that only this list names
+  [unchecked](#apt) until the list passes through it.
 
 apt ends with success each time, `apt-get update --error-on=any` too. Only lines
 that start with `Ign:` and name nucleus's host show that it went past nucleus.
 
 **While nucleus is down, each command waits before it goes on,** since apt tries
 nucleus four times unless it gets an answer such as a 502. Measured on
-2026-12-30 with apt's own settings, for an update of one suite and then for one
-package:
+2026-12-30 with apt's own time limits, for an update of one suite and then for
+one package:
 
 | nucleus | Update | Package |
 | --- | --- | --- |
@@ -1497,7 +1512,7 @@ package:
 | refuses the connection, or its name is not found | 14 seconds | 7 seconds |
 | is on a machine of the client's network that is off | 17 seconds | 10 seconds |
 | is behind a firewall that drops packets | 44 seconds | 37 seconds |
-| accepts connections and sends nothing | over 4 minutes | over 2 minutes |
+| accepts connections and sends nothing, over `https` | over 4 minutes | over 2 minutes |
 
 Five packages in one command took no longer than one when the connection was
 refused; the other cases were tried with one alone. A shorter
@@ -1510,8 +1525,10 @@ that works, and gets the list from the archive.
 nucleus serves a stored `InRelease`, apt does not ask the archive for a newer
 one, and a new client does not find the packages that only the newer one lists.
 A client that has newer lists already keeps them, without a message. Once
-[`maxStale`](#when-an-upstream-fails) is over, nucleus answers with a 502 and
-apt goes on to the archive.
+[`maxStale`](#when-an-upstream-fails) is over, nucleus answers with an error and
+apt goes on to the archive. What apt does with a stored `InRelease` that is past
+its `Valid-Until` was not tried with such a list, so keep `maxStale` below that
+time here too.
 
 ## Backup
 

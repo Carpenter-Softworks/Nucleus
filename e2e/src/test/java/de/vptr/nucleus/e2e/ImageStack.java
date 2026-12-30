@@ -18,7 +18,7 @@ import org.testcontainers.containers.Network;
 record ImageStack<K extends Enum<K>>(Upstream upstream, Nucleus nucleus, Map<K, ImageClient> clients) {
 
     /** The registry of the images that a client asks the upstream for, past nucleus, unless it is set up otherwise. */
-    static final String ELSEWHERE = "elsewhere:" + UpstreamServer.PORT;
+    static final String ELSEWHERE = Upstream.ELSEWHERE + ":" + UpstreamServer.PORT;
 
     /** Starts the client of one key, which trusts these certificates. */
     @FunctionalInterface

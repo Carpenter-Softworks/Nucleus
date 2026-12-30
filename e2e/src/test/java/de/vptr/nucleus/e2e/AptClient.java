@@ -41,15 +41,21 @@ final class AptClient {
                 "/etc/apt/sources.list.d/debian.sources");
     }
 
+    /** Returns the URL of nucleus's repository, without a slash at its end. */
+    static String url(final String repository) {
+        return "http://nucleus:8080/" + repository;
+    }
+
     /** Makes this suite of nucleus's repository the client's only source, signed by the key of the certificate. */
     void use(final String repository, final String suite, final byte[] certificate) {
-        this.source("http://nucleus:8080/%s/".formatted(repository), suite, certificate);
+        this.source(url(repository) + "/", suite, certificate);
     }
 
     /**
      * Makes this suite the client's only source, through a list of mirrors in the order in which apt is to try them. A
      * further call replaces the list, and the source stays as it is. One mirror may be the archive on the host
-     * {@code elsewhere}, whose certificate, as PEM, apt trusts for that host alone.
+     * {@link Upstream#ELSEWHERE}, whose certificate, as PEM, apt trusts for that host alone. apt has the settings that
+     * {@code docs/operations.md} asks for: without them it gets from the archive what nucleus answers with a 404.
      */
     void useMirrors(final String suite, final byte[] certificate, final String archiveCertificate,
             final String... mirrors) {
@@ -59,13 +65,15 @@ final class AptClient {
         }
         this.container.copyFileToContainer(Transferable.of(list.toString()), MIRRORS);
         this.container.copyFileToContainer(Transferable.of(archiveCertificate), ARCHIVE_CERTIFICATE);
-        this.container.copyFileToContainer(
-                Transferable.of("Acquire::https::elsewhere::CaInfo \"%s\";%n".formatted(ARCHIVE_CERTIFICATE)),
-                "/etc/apt/apt.conf.d/e2e-mirrors");
+        this.container.copyFileToContainer(Transferable.of("""
+                Acquire::https::%s::CaInfo "%s";
+                Acquire::PDiffs "false";
+                Acquire::CompressionTypes::Order { "xz"; "gz"; };
+                """.formatted(Upstream.ELSEWHERE, ARCHIVE_CERTIFICATE)), "/etc/apt/apt.conf.d/e2e-mirrors");
         this.source("mirror+file:" + MIRRORS, suite, certificate);
     }
 
-    /** Makes apt give up an {@code http} server that sends nothing after this long. */
+    /** Sets how long apt waits for an {@code http} server that sends nothing. */
     void httpTimeout(final Duration timeout) {
         this.container.copyFileToContainer(
                 Transferable.of("Acquire::http::Timeout \"%d\";%n".formatted(timeout.toSeconds())),
@@ -85,10 +93,10 @@ final class AptClient {
      */
     void logIn(final String repository, final String token) {
         this.container.copyFileToContainer(Transferable.of("""
-                machine http://nucleus:8080/%s/
+                machine %s/
                 login %s
                 password %s
-                """.formatted(repository, Nucleus.USER, token), OWNER_ONLY), "/etc/apt/auth.conf.d/nucleus.conf");
+                """.formatted(url(repository), Nucleus.USER, token), OWNER_ONLY), "/etc/apt/auth.conf.d/nucleus.conf");
     }
 
     /** Runs {@code apt-get update}, which fails here at any list that it could not get. */

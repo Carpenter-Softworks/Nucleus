@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,8 @@ import org.testcontainers.containers.Network;
 
 /**
  * Real apt against nucleus, with packages and signed suites that the tests generate. Each test has a suite and packages
- * of its own, and each client is a new container. An index is packed with XZ alone unless a test says otherwise.
+ * of its own, except the denied package, which two tests publish, and each client is a new container. An index is
+ * packed with XZ alone unless a test says otherwise.
  */
 class AptIT {
 
@@ -29,18 +31,18 @@ class AptIT {
     /** What apt prints when nucleus cuts off a response that it reads. */
     private static final String APT_CUT_OFF = "Error reading from server. Remote end closed connection";
 
+    /** What nucleus logs when it cuts off a package with a wrong byte. */
+    private static final String WRONG_BYTE = "Security event, no content: UntrustedContentException";
+
     /** How often apt 3.0.4 tries one file on a mirror before it goes on: once, and three more times. */
     private static final int TRIES = 4;
 
     /** Longer than the {@code ttl} of the apt repositories, so that nucleus asks for an {@code InRelease} again. */
     private static final Duration PAST_TTL = Duration.ofMillis(5500);
 
-    /** The host of the archive, as a list of mirrors names it. The upstream records it with each request. */
-    private static final String ARCHIVE_HOST = "elsewhere";
-
     /** The archive in a list of mirrors: the upstream's good files, asked directly, past nucleus. */
     private static final String ARCHIVE =
-            "https://" + ARCHIVE_HOST + ":" + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment();
+            "https://" + Upstream.ELSEWHERE + ":" + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment();
 
     private static Network network;
     private static Upstream upstream;
@@ -78,7 +80,7 @@ class AptIT {
         assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
         assertEquals(1, upstream.asked(Behaviour.PLAIN, made.path()));
         // The other way to ask for the index was not taken.
-        assertEquals(List.of("/" + Behaviour.PLAIN.segment() + "/" + index),
+        assertEquals(List.of(plainPath(index)),
                 upstream.requests().stream().filter(line -> line.contains(suite.directory()))
                         .map(line -> line.substring(line.indexOf(' ') + 1)).toList());
         assertOnlyChecked(repository, made);
@@ -116,10 +118,9 @@ class AptIT {
                     install.output());
             assertEquals(1, upstream.asked(Behaviour.SPOILED, other.path()), install.output());
         }
-        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(),
-                "Security event, no content: UntrustedContentException");
-        // apt tries three times more, and nucleus asks the upstream again each time.
-        assertEquals(4, upstream.asked(Behaviour.SPOILED, spoiled.path()), install.output());
+        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(), WRONG_BYTE);
+        // nucleus asks the upstream again each time.
+        assertEquals(TRIES, upstream.asked(Behaviour.SPOILED, spoiled.path()), install.output());
     }
 
     /** apt tries again within the one install, and nucleus kept nothing of the first download. */
@@ -251,14 +252,15 @@ class AptIT {
         final var index = suite.publish(upstream, key, denied).getFirst();
         final var client = client(repository, suite);
         assertSucceeded(client.update());
+        final var refused = Nucleus.request(repository, denied.path(), 403);
+        final var before = nucleus.logLines(refused, 0);
 
         final var install = client.install(denied);
 
         assertEquals(100, install.exitCode(), install.output());
         assertTrue(install.output().contains("403  Forbidden"), install.output());
         assertEquals(Optional.empty(), install.sha256(denied.installedFile()), install.output());
-        final var refused = Nucleus.request(repository, denied.path(), 403);
-        assertTrue(nucleus.logWith(refused).contains(refused), install.output());
+        assertEquals(before + 1, nucleus.logLines(refused, (int) before + 1), install.output());
         assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
         assertEquals(0, upstream.asked(Behaviour.PLAIN, denied.path()));
     }
@@ -285,22 +287,33 @@ class AptIT {
         nucleus.assertHidesToken("apt", Nucleus.APT_RESTRICTED, made.path());
     }
 
-    /** With a list that names nucleus before the archive, everything goes through nucleus. */
+    /**
+     * With a list that names nucleus before the archive, everything goes through nucleus. The suite has an index in
+     * bzip2, which apt prefers to GZIP, and index patches. nucleus answers both with a 404, and without the client's
+     * settings apt would get them from the archive, and nucleus would learn no digest.
+     */
     @Test
-    void mirrorsAskNucleusFirst() throws IOException, InterruptedException, GeneralSecurityException {
+    void mirrorsAskNucleusAlone() throws IOException, InterruptedException, GeneralSecurityException {
         final var repository = Nucleus.apt(Behaviour.PLAIN);
-        final var made = built("p");
-        final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
-        final var index = suite.publish(upstream, key, made).getFirst();
+        final var first = built("p");
+        final var second = built("q");
+        final var suite =
+                new AptSuite(architecture, true, AptSuite.Index.BZIP2, AptSuite.Index.GZIP, AptSuite.Index.PATCHES);
+        suite.publish(upstream, key, first);
+        final var client = mirrored(suite, AptClient.url(repository), ARCHIVE);
+        assertInstalled(client, first);
 
-        assertInstalled(mirrored(suite, nucleusUrl(repository), ARCHIVE), made);
+        Thread.sleep(PAST_TTL);
+        final var index = suite.publish(upstream, key, first, second).get(1);
+        assertInstalled(client, second);
 
-        assertEquals(List.of(), upstream.requestsTo(ARCHIVE_HOST).stream()
-                .filter(path -> path.contains(suite.name()) || path.contains(made.name())).toList());
-        for (final var path : List.of(suite.inRelease(), index, made.path())) {
-            final var served = Nucleus.request(repository, path, 200);
-            assertTrue(nucleus.logWith(served).contains(served), served);
-        }
+        assertEquals(List.of(),
+                upstream.requestsTo(Upstream.ELSEWHERE).stream()
+                        .filter(path -> Stream.of(suite.name(), first.name(), second.name()).anyMatch(path::contains))
+                        .toList());
+        assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
+        assertOnlyChecked(repository, first);
+        assertOnlyChecked(repository, second);
     }
 
     /** A refused connection: apt tries each file four times, 7 seconds in all, then asks the archive. */
@@ -334,16 +347,16 @@ class AptIT {
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, made);
-        final var client = mirrored(suite, nucleusUrl(repository), ARCHIVE);
-        // Shorter than apt's 30 seconds, with which the four tries of one file take over four minutes: apt 3.0.4 waits
-        // twice the timeout for each, and 7 seconds between them.
+        final var client = mirrored(suite, AptClient.url(repository), ARCHIVE);
+        // Shorter than apt's 30 seconds, with which the four tries of one file take over four minutes over http: there
+        // apt 3.0.4 waits twice the timeout for each, and 7 seconds in all between them.
         client.httpTimeout(Duration.ofSeconds(3));
         assertSucceeded(client.update());
 
         final var install = nucleus.whilePaused(() -> client.install(made));
 
         assertInstalled(install, made);
-        assertEquals(TRIES, failedTries(install, nucleusUrl(repository)), install.output());
+        assertEquals(TRIES, failedTries(install, AptClient.url(repository)), install.output());
         assertAskedArchive(made.path());
         // nucleus serves again.
         assertInstalled(client(repository, suite), made);
@@ -360,7 +373,7 @@ class AptIT {
         final var denied = builder.build(Nucleus.APT_DENIED_PACKAGE, content());
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, denied);
-        final var client = mirrored(suite, nucleusUrl(repository), ARCHIVE);
+        final var client = mirrored(suite, AptClient.url(repository), ARCHIVE);
         assertSucceeded(client.update());
         final var refused = Nucleus.request(repository, denied.path(), 403);
         final var before = nucleus.logLines(refused, 0);
@@ -368,7 +381,7 @@ class AptIT {
         final var install = client.install(denied);
 
         assertInstalled(install, denied);
-        assertEquals(1, failedTries(install, nucleusUrl(repository)), install.output());
+        assertEquals(1, failedTries(install, AptClient.url(repository)), install.output());
         assertEquals(before + 1, nucleus.logLines(refused, (int) before + 1), install.output());
         assertEquals(List.of(), nucleus.cachedPaths(repository, denied.name()));
         assertAskedArchive(denied.path());
@@ -382,20 +395,19 @@ class AptIT {
         final var good = built("t");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, spoiled, good);
-        final var client = mirrored(suite, nucleusUrl(repository), ARCHIVE);
+        final var client = mirrored(suite, AptClient.url(repository), ARCHIVE);
         assertSucceeded(client.update());
 
         final var install = client.install(spoiled, good);
 
         assertInstalled(install, spoiled);
         assertInstalled(install, good);
-        assertEquals(TRIES, failedTries(install, nucleusUrl(repository)), install.output());
-        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(),
-                "Security event, no content: UntrustedContentException");
+        assertEquals(TRIES, failedTries(install, AptClient.url(repository)), install.output());
+        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(), WRONG_BYTE);
         assertEquals(TRIES, upstream.asked(Behaviour.SPOILED, spoiled.path()), install.output());
         assertEquals(1, upstream.asked(Behaviour.SPOILED, good.path()), install.output());
         assertAskedArchive(spoiled.path());
-        assertFalse(upstream.requestsTo(ARCHIVE_HOST).contains(archivePath(good.path())), install.output());
+        assertFalse(upstream.requestsTo(Upstream.ELSEWHERE).contains(plainPath(good.path())), install.output());
     }
 
     /**
@@ -414,34 +426,32 @@ class AptIT {
         Thread.sleep(PAST_TTL);
         suite.publish(upstream, key, first, second);
 
-        final var client = mirrored(suite, nucleusUrl(repository), ARCHIVE);
+        final var client = mirrored(suite, AptClient.url(repository), ARCHIVE);
         assertSucceeded(client.update());
         final var missing = client.install(second);
         assertEquals(100, missing.exitCode(), missing.output());
         assertTrue(missing.output().contains("Unable to locate package " + second.name()), missing.output());
         assertInstalled(client.install(first), first);
-        assertFalse(upstream.requestsTo(ARCHIVE_HOST).contains(archivePath(suite.inRelease())));
+        assertFalse(upstream.requestsTo(Upstream.ELSEWHERE).contains(plainPath(suite.inRelease())));
 
         final var newer = mirrored(suite, ARCHIVE);
         assertSucceeded(newer.update());
-        final var before = upstream.requestsTo(ARCHIVE_HOST);
-        use(newer, suite, nucleusUrl(repository), ARCHIVE);
+        final var before = upstream.requestsTo(Upstream.ELSEWHERE);
+        use(newer, suite, AptClient.url(repository), ARCHIVE);
 
         final var update = newer.update();
         final var install = newer.install(second);
 
         assertSucceeded(update);
-        assertTrue(update.output().contains(nucleusUrl(repository) + " " + suite.name() + " InRelease"),
+        assertTrue(update.output().contains(AptClient.url(repository) + " " + suite.name() + " InRelease"),
+                update.output());
+        assertTrue(update.output().lines().noneMatch(line -> line.startsWith("W:") || line.startsWith("N:")),
                 update.output());
         assertFalse(update.output().contains("Packages"), update.output());
         assertInstalled(install, second);
-        assertEquals(before, upstream.requestsTo(ARCHIVE_HOST), update.output() + install.output());
+        assertEquals(before, upstream.requestsTo(Upstream.ELSEWHERE), update.output() + install.output());
         // No list that passed through nucleus names the package, so it is served unchecked.
         assertEquals(List.of(second.cachedPath() + "/unverified"), nucleus.cachedPaths(repository, second.name()));
-    }
-
-    private static String nucleusUrl(final String repository) {
-        return "http://nucleus:8080/" + repository;
     }
 
     /** A new client of the suite, through a list of mirrors. */
@@ -464,15 +474,15 @@ class AptIT {
                 .count();
     }
 
-    /** Returns the path under which the upstream records that the archive was asked for this file. */
-    private static String archivePath(final String path) {
+    /** Returns the path under which the upstream, or the archive that it stands in for, is asked for a good file. */
+    private static String plainPath(final String path) {
         return "/" + Behaviour.PLAIN.segment() + "/" + path;
     }
 
     private static void assertAskedArchive(final String... paths) {
-        final var asked = upstream.requestsTo(ARCHIVE_HOST);
+        final var asked = upstream.requestsTo(Upstream.ELSEWHERE);
         for (final var path : paths) {
-            assertTrue(asked.contains(archivePath(path)), path + " in " + asked);
+            assertTrue(asked.contains(plainPath(path)), path + " in " + asked);
         }
     }
 
