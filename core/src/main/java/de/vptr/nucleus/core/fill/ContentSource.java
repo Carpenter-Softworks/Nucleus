@@ -29,11 +29,12 @@ public interface ContentSource {
      *             {@link FillException#notFound} for the first mirror, from {@link FillException#notFoundAtFallback}
      *             for a later one, or where nothing is to be remembered of the answer
      * @throws IOException
-     *             if there is no content, any other status but 200 included, whose message names the status. Content of
-     *             a 200 that is not served is refused with a {@link RefusedContentException} or a subtype of it, and
-     *             nothing else is. That, an {@code UpstreamUnavailableException} and a {@code BrokenBodyException} are
-     *             passed on unwrapped, since their type is what lets a stale copy stand in (ADR-23). Whatever this
-     *             throws, unchecked exceptions included, can reach the log and must not contain a credential
+     *             if there is no content, any other status but 200 included, whose message names the status. Where
+     *             content can change, what came with a 200 and is not served is refused with a
+     *             {@link RefusedContentException} or a subtype of it. That, an {@code UpstreamUnavailableException} and
+     *             a {@code BrokenBodyException} are passed on unwrapped, since their type is what lets a stale copy
+     *             stand in (ADR-23). Whatever this throws, unchecked exceptions included, can reach the log and must
+     *             not contain a credential
      */
     UpstreamResponse fetch() throws IOException;
 }

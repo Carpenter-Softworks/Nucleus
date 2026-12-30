@@ -40,7 +40,7 @@ final class Fetcher {
      * Where a refresh ended in refused content and a stale copy stood in: such a copy is served without asking, or the
      * same content would be downloaded and refused for each request.
      */
-    private final RecentPaths refused;
+    private final RecentPaths refusedPaths;
     private final RefreshPauses pauses;
 
     Fetcher(final BlobStore store, final FillLimits limits, final FillListener listener, final LongSupplier nanoClock) {
@@ -50,7 +50,7 @@ final class Fetcher {
         this.listener = listener;
         this.nanoClock = nanoClock;
         this.missing = new RecentPaths(nanoClock);
-        this.refused = new RecentPaths(nanoClock);
+        this.refusedPaths = new RecentPaths(nanoClock);
         this.pauses = new RefreshPauses(nanoClock);
     }
 
@@ -105,7 +105,7 @@ final class Fetcher {
             return new Published(kept.orElseThrow(() -> answer));
         }
         final var unasked = ofCurrency(stored, Currency.STALE).filter(
-                _ -> this.pauses.isPaused(resource.key().repository()) || this.refused.contains(resource.key()));
+                _ -> this.pauses.isPaused(resource.key().repository()) || this.refusedPaths.contains(resource.key()));
         return unasked.isPresent() ? new Published(unasked.get())
                 : this.refresh(fill, resource, client, source, stored);
     }
@@ -139,7 +139,7 @@ final class Fetcher {
         } catch (final RefusedContentException e) {
             final var copy = this.standIn(resource, stored, e);
             // Only once a copy stood in: clients choose the paths that have none.
-            this.refused.add(resource.key());
+            this.refusedPaths.add(resource.key());
             return copy;
         } catch (final FillException e) {
             return this.refused(resource, stored, e);

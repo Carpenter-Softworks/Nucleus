@@ -62,9 +62,8 @@ Fills run on `StoreThreads`, and once the store is open nothing else may write
 into it: its lock is freed only once none of these threads is left (ADR-33). A
 stop interrupts them. So what an adapter does in `ContentSource.fetch`, and the
 body it returns, end soon after an interrupt, with every thread they started,
-and not as an `UpstreamUnavailableException` or a `BrokenBodyException`, which
-would let a stale copy stand in. A format's bean closes its clients in
-`@PreDestroy` and does nothing else about the stop.
+and not as an exception that would let a stale copy stand in. A format's bean
+closes its clients in `@PreDestroy` and does nothing else about the stop.
 
 ## Responses
 
@@ -212,27 +211,27 @@ names the least scope itself, never the challenge's. A token service's status
 never becomes a `FillException`.
 
 An adapter passes `UpstreamUnavailableException` and `BrokenBodyException` on
-unwrapped, since their type is what permits a stale copy (ADR-23). What came
-with a 200 and is not served, it refuses with a `RefusedContentException` or a
-subtype, whose type permits one too; never a status, a refused URL or anything
-of a token service. It reports a 404 or 410 of the first mirror with
-`FillException.notFound` and one of a later mirror with `notFoundAtFallback`;
-`UpstreamResponse.notFound` chooses. An apt index is always the latter, so that
-nothing is remembered. The message for any other status names the status.
-`UpstreamResponse.requireContent` reports the statuses this way for every
-adapter. It names a later mirror that sent content which can change in
-`UpstreamResponse.laterMirror`, for the log. A body that it reads whole inside
-`fetch`, as Maven's metadata, it allows at most `UpstreamClient.SMALL_BODY`
-bytes: the fill cannot give such a read up, and a body of that size gets a
-minute. Only the document that names a file, npm's and PyPI's, may be as large
-as the repository's largest file; it is read as a stream, and nothing checks the
-fill's time limit meanwhile (#101). A fill takes everything of one resource from
-one mirror; a link in that mirror's document is fetched with `Mirror.get`, under
-the client's rules for the address, and with the login only if the mirror's own
-host sent that document (`UpstreamAnswer.fromOrigin`) and the link lies below
-the mirror's URL or one of its `credentialPaths` (ADR-30). Where a format allows
-relative links, as PyPI does, they are resolved against the URL that answered,
-`UpstreamAnswer.url`.
+unwrapped, since their type is what permits a stale copy (ADR-23). Where content
+can change, what came with a 200 and is not served is refused with a
+`RefusedContentException` or a subtype, whose type permits one too; never a
+status, a refused URL or anything of a token service. It reports a 404 or 410 of
+the first mirror with `FillException.notFound` and one of a later mirror with
+`notFoundAtFallback`; `UpstreamResponse.notFound` chooses. An apt index is
+always the latter, so that nothing is remembered. The message for any other
+status names the status. `UpstreamResponse.requireContent` reports the statuses
+this way for every adapter. It names a later mirror that sent content which can
+change in `UpstreamResponse.laterMirror`, for the log. A body that it reads
+whole inside `fetch`, as Maven's metadata, it allows at most
+`UpstreamClient.SMALL_BODY` bytes: the fill cannot give such a read up, and a
+body of that size gets a minute. Only the document that names a file, npm's and
+PyPI's, may be as large as the repository's largest file; it is read as a
+stream, and nothing checks the fill's time limit meanwhile (#101). A fill takes
+everything of one resource from one mirror; a link in that mirror's document is
+fetched with `Mirror.get`, under the client's rules for the address, and with
+the login only if the mirror's own host sent that document
+(`UpstreamAnswer.fromOrigin`) and the link lies below the mirror's URL or one of
+its `credentialPaths` (ADR-30). Where a format allows relative links, as PyPI
+does, they are resolved against the URL that answered, `UpstreamAnswer.url`.
 
 ## Parsing
 

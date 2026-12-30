@@ -177,9 +177,10 @@ you change the configuration.
   object. For PyPI it also does if the answer is not sent as that type, as a web
   page is not, or if its `files` is no list of objects. For p2 it does if a JAR
   is only damaged, and it then names the mirror that sent it. For an `InRelease`
-  of apt it always does. For content that can change, clients get the stored
-  copy instead of the 502 where [one may stand in](#when-an-upstream-fails), and
-  the line then says so. No setting raises a limit.
+  of apt it does for any reason. For content that can change, clients get the
+  stored copy instead of the 502 where [one may stand
+  in](#when-an-upstream-fails), and the line then says so, but not after such an
+  answer of a token service. No setting raises a limit.
 - **Removed upstream:** the upstream says that content nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
@@ -346,8 +347,8 @@ the rule: for a digest rule, look for the digest there. It comes with the first
 request, and then at most once an hour for each repository and rule. For an
 index or tag that is denied by its digest, nucleus asks the upstream for new
 content with every request, and clients get that once there is some. If there is
-none because no upstream could be reached or the download broke off, the same
-line says so.
+none because no upstream could be reached, the download broke off or what came
+was refused, the same line says so.
 
 A rule does not reach
 
@@ -572,14 +573,13 @@ a registry:
   too. While the upstream is down, nucleus serves a document until `ttl` and
   `maxStale` have passed since it last fetched it, which it does only when a
   client asks: after that, `npm ci` fails with a 502 although every tarball is
-  stored. It also fails for a package whose document nucleus refuses. Whoever
-  uses the setting sets `maxStale` to the longest outage that builds have to get
-  through plus the longest time between two runs of `npm ci`: it asks for the
-  abbreviated form of a document, which an `npm install` does not renew. pnpm's
-  lockfile holds no links. A lockfile from elsewhere whose links name
-  `registry.npmjs.org` works: npm asks the configured registry for those. One
-  that names a file without its version, such as `express-3.0.0rc3.tgz`, gets a
-  404 for it.
+  stored. Whoever uses the setting sets `maxStale` to the longest outage that
+  builds have to get through plus the longest time between two runs of `npm ci`:
+  it asks for the abbreviated form of a document, which an `npm install` does
+  not renew. pnpm's lockfile holds no links. A lockfile from elsewhere whose
+  links name `registry.npmjs.org` works: npm asks the configured registry for
+  those. One that names a file without its version, such as
+  `express-3.0.0rc3.tgz`, gets a 404 for it.
 - **The document of a package is refused if it links a version that is no
   semantic version.** If the upstream's document links a tarball for a version
   other than the likes of `1.2.3`, `1.2.3-rc.1` or `1.2.3+build.5`, clients get
@@ -811,11 +811,11 @@ nucleus serves manifests, by tag and by digest, and blobs:
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)).
   Signatures that are attached as the tag `sha256-<hex>` are served like any
   tag.
-- **Some manifests are refused** with a 502, and the log line names the reason:
-  one that names external URLs for its content (`A member "urls"`), one that
-  carries other content inside itself (`A member "data" other than "e30="`), one
-  of the old schema 1 (`not the media type of a manifest`), one that is not one
-  JSON object that nucleus can read ([a security
+- **Some manifests are refused**, and the log line names the reason: one that
+  names external URLs for its content (`A member "urls"`), one that carries
+  other content inside itself (`A member "data" other than "e30="`), one of the
+  old schema 1 (`not the media type of a manifest`), one that is not one JSON
+  object that nucleus can read ([a security
   event](#security-events-from-fetching) in most cases), and one [above 1
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past nucleus, its deny rules and its log. Embedded content
@@ -996,13 +996,14 @@ failed, serving the copy of", then the time that copy was fetched, and the
 reason. If the reason is a [security event](#security-events-from-fetching), the
 line starts with "Security event, refresh refused, serving the copy of". A
 download that is only slow logs nothing, and neither do the requests in those 30
-seconds or that minute. Clients are not told, so look for these lines: a
-document that outgrew a limit, or a login page that a registry sends with a 200,
-shows nowhere else until `maxStale` is over. This lists the copies that were
-used more than an hour after they were fetched and have not been replaced since.
-It leaves out checksum files and signatures, which stay as they are, like the
-files they belong to, and NVD's feeds, which are stored once for each of their
-dates:
+seconds or that minute. Clients are not told, so look for these lines, above all
+for a `RefusedContentException`, a `RefusedDocumentException` or an
+`UntrustedContentException` in them: a document that outgrew a limit, or a login
+page that a registry sends with a 200, does not go away like an outage. This
+lists the copies that were used more than an hour after they were fetched and
+have not been replaced since. It leaves out checksum files and signatures, which
+stay as they are, like the files they belong to, and NVD's feeds, which are
+stored once for each of their dates:
 
 ```sql
 SELECT repository, upstream, path, fetched_at FROM cache_entry c
@@ -1030,11 +1031,15 @@ Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 A 401 or 403, or a redirect that was refused, does not lead to the copy: clients
 get a 502, and a line that starts with "No content" or "Security event" says
 why. If that answer takes longer than five seconds, clients get the copy and
-only the line tells. After a 401 or 403, check the login of that upstream and,
-for an npm tarball or a PyPI file, whether its link gets the login: see [npm and
-pnpm](#npm-and-pnpm) and [pip and uv](#pip-and-uv). The token service of a
-container registry counts as part of the mirror, and the line then names its
-host.
+only the line tells. There are two exceptions, where nucleus goes on without the
+file and the line does not name the 401 or 403: the checksum files of Maven's
+metadata, without which it is refused, and the JAR of a p2 document, for which
+nucleus then takes the plain XML. So check the login too if the line says that
+such metadata "must be CORRUPTION_CHECKED", or that such a document is refused.
+After a 401 or 403, check the login of that upstream and, for an npm tarball or
+a PyPI file, whether its link gets the login: see [npm and pnpm](#npm-and-pnpm)
+and [pip and uv](#pip-and-uv). The token service of a container registry counts
+as part of the mirror, and the line then names its host.
 
 ## Reading the web UI
 
@@ -1283,10 +1288,9 @@ nucleus writes each document anew, so that clients stay at nucleus:
   was installed through nucleus looks for updates at the original site, unless
   you change its list of sites.
 
-A document is refused with a 502 if its JAR is damaged, if its root is not
-`repository`, or if a name in it has a prefix. If it is no XML, has a DOCTYPE or
-exceeds a limit, that is a [security event](#security-events-from-fetching) as
-well.
+A document is refused if its JAR is damaged, if its root is not `repository`, or
+if a name in it has a prefix. If it is no XML, has a DOCTYPE or exceeds a limit,
+that is a [security event](#security-events-from-fetching) as well.
 
 The checksums of an artifact are those in the `artifacts` document of its
 directory. nucleus reads that document, through the cache, when it does not have

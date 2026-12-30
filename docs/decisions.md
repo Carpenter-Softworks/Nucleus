@@ -1057,9 +1057,9 @@ upstream sent with a 200: a document that it does not serve, more bytes than
 allowed, or content without a digest that fits. A refused certificate or address
 counts as not reached
 ([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
-Every other failure ends the fill as such: a 401 or 403, a refused redirect, a
-token service that gives no token, new content that a deny rule names, an
-unreadable index.
+Every other failure ends the fill as such: a 401 or 403, a refused redirect, new
+content that a deny rule names, an unreadable index. For a token service see
+[ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest).
 
 Once a refresh has taken five seconds, requests get the stored copy, whatever
 the refresh ends in. It goes on, unless it still waits for a place in nucleus
@@ -1098,8 +1098,7 @@ Rejected:
 - **Serving stale at once and refreshing behind it.** Clients of a healthy
   upstream would get old content, and nobody would see a 403 or 404.
 - **A 502 for refused content, as at first.** Builds failed although the copy
-  was stored. Who can make an upstream send such content can also keep it from
-  answering, which ends in the copy anyway.
+  was stored.
 - **The copy only for a wrong digest and what a parser refuses.** The web page
   that a mirror sends with a 200 would still be a 502 for PyPI and apt, and a
   document above its limit for most formats.
@@ -1120,14 +1119,15 @@ Rejected:
 Consequences: a slow upstream can lead to a stale answer although it works. A
 failure that takes longer than five seconds, such as a 403 or a removal, is
 logged but does not reach the client, and during the pause nobody finds out.
-Refused content shows in the log alone, until `maxStale` is over: so does a
+Clients learn nothing of refused content until `maxStale` is over, nor of a
 login that expired, if the registry then sends a web page with a 200. A 401 or
-403 for the checksum files of Maven's metadata alone counts as no checksum file,
-and so ends in the copy too. New content above 64 KiB is not streamed while an
-old copy can stand in. A dead first mirror delays each refresh and each file
-that is not stored by its timeout. Stored content that never changes, such as a
-release file or an image by digest, is not asked for again, so a takedown does
-not reach it; stopping that takes a deny rule
+403 ends in the copy too, and is not in the log, where nucleus goes on without
+the file: for the checksum files of Maven's metadata, and for a p2 JAR if the
+plain XML in its place is then refused. New content above 64 KiB is not streamed
+while an old copy can stand in. A dead first mirror delays each refresh and each
+file that is not stored by its timeout. Stored content that never changes, such
+as a release file or an image by digest, is not asked for again, so a takedown
+does not reach it; stopping that takes a deny rule
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
 stored NVD feed is not asked for again under its date either, and is served for
 as long as its `.meta` is
@@ -1135,10 +1135,13 @@ as long as its `.meta` is
 downloads all of the content. Clients are not told that content is stale.
 
 Who can block the upstream holds back updates until `maxStale` is over, and so
-does a client that uses up the upstream's rate limit. If a later mirror answers
-instead, what it has replaces the copy, even if it is older, for as long as the
-first one is blocked. The log names that mirror's host, at first and then at
-most once an hour
+does a client that uses up the upstream's rate limit. So does who can make it
+send what nucleus refuses: the publisher of an npm package needs only one
+version for that, since its document lists them all, and a later version that
+repairs something does not arrive until the bad one is gone. If a later mirror
+answers instead, what it has replaces the copy, even if it is older, for as long
+as the first one is blocked. The log names that mirror's host, at first and then
+at most once an hour
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 A stale path on which the upstream keeps failing can win the one try after each
 pause and start the next one, which keeps the others stale. A clock that is set
@@ -1183,10 +1186,11 @@ A rule removes nothing, as a raised minimum does not
 still stored when the rule is gone is served again. Stored content with a denied
 digest is refused if the resource is immutable. For any other resource the
 upstream is asked, since it may have replaced the content. If that fails for a
-passing reason, or for want of a place or room, the request is refused, however
-old the denied copy is. Any other failure is answered as if nothing were stored:
-a 502, or a 404 if the content is gone and not kept. The store only marks such a
-copy as denied, and whoever looks it up must not serve it.
+passing reason, in refused content, or for want of a place or room, the request
+is refused, however old the denied copy is. Any other failure is answered as if
+nothing were stored: a 502, or a 404 if the content is gone and not kept. The
+store only marks such a copy as denied, and whoever looks it up must not serve
+it.
 
 New content that is denied is refused too, although an older copy may be stale;
 requests get that one only once the refresh has taken five seconds
@@ -1605,15 +1609,16 @@ A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
-document. More than the caller of `PackedEntry` allows is an ordinary
-`IOException`, since that limit says nothing about the document. For limits that
-the JDK's XML reader checks, only the code in its message is read, since the
-text around it quotes the document and is in the language of the machine.
-`FillLog` still withholds the messages of the libraries, a `ZipException` of the
-JDK's ZIP reader included. For bytes that are invalid in a document's encoding
-the JDK also writes a line to stderr, which an `XMLReporter` does not stop; it
-names the byte and quotes no text. An upstream can cause one with each
-`maven-metadata.xml` and each document of a p2 repository that is fetched.
+document. More than the caller of `PackedEntry` allows is a
+`RefusedContentException` and no security event, since that limit says nothing
+about the document. For limits that the JDK's XML reader checks, only the code
+in its message is read, since the text around it quotes the document and is in
+the language of the machine. `FillLog` still withholds the messages of the
+libraries, a `ZipException` of the JDK's ZIP reader included. For bytes that are
+invalid in a document's encoding the JDK also writes a line to stderr, which an
+`XMLReporter` does not stop; it names the byte and quotes no text. An upstream
+can cause one with each `maven-metadata.xml` and each document of a p2
+repository that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -1671,11 +1676,11 @@ Decision:
   since the fill cannot give it up while the adapter reads it. Clients get its
   bytes unchanged, and none before it is verified.
 - **It is checked** against the mirror's `.sha1`, or `.md5` if there is none,
-  and must reach `CORRUPTION_CHECKED`. Without either, the answer is a 502. No
-  SHA-256 of the mirror is passed on for it: nothing is sent before the store
-  has computed the one that deny rules check. Metadata that `deniedDigests`
-  names is thus downloaded before it is refused; a denied path is refused before
-  any request.
+  and must reach `CORRUPTION_CHECKED`. Without either, it is refused. No SHA-256
+  of the mirror is passed on for it: nothing is sent before the store has
+  computed the one that deny rules check. Metadata that `deniedDigests` names is
+  thus downloaded before it is refused; a denied path is refused before any
+  request.
 - **Its checksum files** are not fetched for clients. nucleus computes them from
   the metadata it has stored.
 - **Timestamped snapshot files** are treated as release artifacts: checked the
@@ -1801,9 +1806,9 @@ Decision:
   document's end was reached, so each response has a length and a strong `ETag`
   ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
   It follows the repository's `ttl` and `maxStale`. A document that is no single
-  JSON object, or links a tarball for a version outside the grammar, is refused
-  with a 502. So is one whose rewritten form is larger than the largest file of
-  the repository, since a link can be far longer than the one it replaces.
+  JSON object, or links a tarball for a version outside the grammar, is refused.
+  So is one whose rewritten form is larger than the largest file of the
+  repository, since a link can be far longer than the one it replaces.
 - **A tarball** is cached under `<name>/<version>`, which the file name gives.
   It is immutable and its first use is recorded. A fill asks the mirror for the
   document of that one version, and for the abbreviated package document where
