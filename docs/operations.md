@@ -141,10 +141,11 @@ you change the configuration.
   not an attack, and no setting admits the file. For Maven it means that the
   mirror has no checksum file beside the artifact that nucleus can read, neither
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
-  `.sha1` and `.md5` count. For npm it means that the registry's document names
-  neither an `integrity` in an algorithm that nucleus knows nor a `shasum` for
-  the version. For p2 it means that the `artifacts` document names no checksum
-  for the artifact.
+  `.sha1` and `.md5` count. It can also mean that the mirror answered 401 or 403
+  for those files, so check the login. For npm it means that the registry's
+  document names neither an `integrity` in an algorithm that nucleus knows nor a
+  `shasum` for the version. For p2 it means that the `artifacts` document names
+  no checksum for the artifact.
 - **An unreadable digest, or none that can be checked:** the document of an npm
   registry names an `integrity` or a `shasum` for the version that is malformed,
   the `artifacts` document of a p2 repository a malformed checksum, or the page
@@ -1033,13 +1034,14 @@ get a 502, and a line that starts with "No content" or "Security event" says
 why. If that answer takes longer than five seconds, clients get the copy and
 only the line tells. There are two exceptions, where nucleus goes on without the
 file and the line does not name the 401 or 403: the checksum files of Maven's
-metadata, without which it is refused, and the JAR of a p2 document, for which
-nucleus then takes the plain XML. So check the login too if the line says that
-such metadata "must be CORRUPTION_CHECKED", or that such a document is refused.
-After a 401 or 403, check the login of that upstream and, for an npm tarball or
-a PyPI file, whether its link gets the login: see [npm and pnpm](#npm-and-pnpm)
-and [pip and uv](#pip-and-uv). The token service of a container registry counts
-as part of the mirror, and the line then names its host.
+metadata, without which it is refused, and the JAR of a p2 document, if the
+plain XML in its place is then refused. So check the login too if the line says
+that such metadata "must be CORRUPTION_CHECKED", or that such a document is
+refused. After a 401 or 403, check the login of that upstream and, for an npm
+tarball or a PyPI file, whether its link gets the login: see [npm and
+pnpm](#npm-and-pnpm) and [pip and uv](#pip-and-uv). The token service of a
+container registry counts as part of the mirror, and the line then names its
+host.
 
 ## Reading the web UI
 
@@ -1289,8 +1291,9 @@ nucleus writes each document anew, so that clients stay at nucleus:
   you change its list of sites.
 
 A document is refused if its JAR is damaged, if its root is not `repository`, or
-if a name in it has a prefix. If it is no XML, has a DOCTYPE or exceeds a limit,
-that is a [security event](#security-events-from-fetching) as well.
+if a name in it has a prefix. If it is no XML, has a DOCTYPE or exceeds a limit
+of the parser, that is a [security event](#security-events-from-fetching) as
+well.
 
 The checksums of an artifact are those in the `artifacts` document of its
 directory. nucleus reads that document, through the cache, when it does not have

@@ -2588,7 +2588,8 @@ Decision:
 - **A failure of the token service counts as the mirror's**: no answer, a 5xx or
   a 429 lead to the next mirror and permit a stale copy
   ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
-  Any other status does neither, and none says that the content is gone.
+  An answer that breaks off permits one too. Anything else does neither, a 200
+  without a usable token included, and no status says that the content is gone.
 - **A token is used again** for the same mirror, scope and challenge, for the
   time that the token service says, but at least a minute and at most an hour.
   It is held in memory alone, at most 256 per mirror, and fills that need the
