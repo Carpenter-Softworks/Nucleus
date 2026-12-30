@@ -1466,11 +1466,24 @@ another machine and as safe as the secrets in it. Back up:
 
 If a command fails, delete the empty or cut file that it leaves.
 
-The store is optional: everything in it can be fetched again. The dump cannot be
-replaced: only the database holds which bytes each artifact had first. What was
-first seen after the last dump is trusted anew, packages of apt whose list
-passed after it are [unchecked](#apt) until it passes again, and what you
-accepted since is refused again.
+The dump cannot be replaced: only the database holds which bytes each artifact
+had first. What was first seen after the last dump is trusted anew, packages of
+apt whose list passed after it are [unchecked](#apt) until it passes again, and
+what you accepted since is refused again.
+
+The store is optional: nucleus fetches a lost file again, as long as the
+upstream still has it. If the upstream has deleted or replaced the file, the
+cached copy can be the only one left. nucleus can delete it to make room for
+others, so keep a file that you cannot do without somewhere else, such as in a
+registry of your own. To keep all of the store, copy it after each dump:
+
+```sh
+(umask 077 && docker compose run --rm --no-deps -T --entrypoint tar nucleus \
+  -C /var/lib/nucleus -c blobs >~/backup/nucleus-store.tar)
+```
+
+It is of use only with a dump, since its files are named by their digests alone.
+If `tar` reports only files that were removed meanwhile, the copy is good.
 
 ## Restore
 
@@ -1501,8 +1514,14 @@ docker compose stop nucleus &&
 Go on only if the last line is `ALTER DATABASE`. Otherwise use another dump: on
 a new machine, nucleus would start with an empty database and not say so.
 
-Only if the store is gone, empty the list of its content, or the start is
-[refused](#starting-with-an-empty-store):
+If the store is gone and you have a copy of it, put that back:
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint tar nucleus -C /var/lib/nucleus -x <~/backup/nucleus-store.tar
+```
+
+Only if the store is gone and you have no copy, empty the list of its content,
+or the start is [refused](#starting-with-an-empty-store):
 
 ```sh
 docker compose exec postgres psql -X -U nucleus -c 'DELETE FROM cache_entry; DELETE FROM blob;' nucleus
@@ -1514,7 +1533,8 @@ Then start:
 docker compose up -d --build --wait
 ```
 
-If the store was kept, nucleus deletes the files that the dump does not know.
+If the store was kept or put back, nucleus deletes the files that the dump does
+not know.
 
 ## What survives a crash
 
@@ -1771,3 +1791,39 @@ so an instance that overlaps and is refused can already have changed the tables.
 
 nucleus does not notice a second instance that uses the same database with
 another store directory. Each would remove index entries of the other.
+
+## Moving away from nucleus
+
+Clients use nucleus through settings of their own, so moving away means to set
+those back. Keep nucleus running until the last step.
+
+1. **Set the clients back.** Remove what names nucleus, and its tokens:
+   - Maven: the `<mirror>` and its `<server>` in `settings.xml`.
+   - npm and pnpm: `registry` and the login in `.npmrc`.
+   - pip and uv: the index in `pip.conf` or `pyproject.toml`, variables such as
+     `PIP_INDEX_URL` and `UV_DEFAULT_INDEX`, and the login.
+   - dependency-check: `nvdDatafeedUrl`. It then asks NVD's API, for which it
+     recommends a key. To stay with the feeds, name NVD's own:
+     `https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-{0}.json.gz`.
+   - Eclipse p2 and apt: put the upstream's address back in place of
+     `publicUrl`.
+   - Container clients: `registry-mirrors`, the `hosts.toml` or the
+     `[[registry]]` entry, and the login.
+2. **Rename images that are named by nucleus's host,** in Dockerfiles, compose
+   files and manifests: `oci.example.org/library/alpine:3` becomes
+   `docker.io/library/alpine:3`. A digest stays the same. Clients with nucleus
+   [in the place of a registry](#keeping-a-denied-image-out) use that registry's
+   names already.
+3. **Take nucleus out of the lockfiles.** Both commands keep the versions and
+   the hashes:
+   - `package-lock.json`, if it has [links to nucleus](#npm-and-pnpm):
+     `npm install --package-lock-only --omit-lockfile-registry-resolved`.
+   - `uv.lock`: `uv lock --default-index https://pypi.org/simple/`. Without the
+     option, uv keeps the links to nucleus if no index is configured.
+4. **Find what only nucleus still has.** nucleus has no list of it: it does not
+   ask again for a file that never changes. So build each project once without
+   nucleus and with empty client caches. If a file is missing or has another
+   checksum, fetch it through nucleus and put it into a registry of your own.
+5. **Stop nucleus** with `docker compose down`. Keep a last [dump](#backup) if
+   you may come back. `docker compose down --volumes` deletes the store and the
+   database for good.
