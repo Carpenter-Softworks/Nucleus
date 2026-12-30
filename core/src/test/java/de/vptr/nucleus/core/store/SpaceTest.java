@@ -540,11 +540,18 @@ class SpaceTest {
         store(store, changing, "xxxx");
         store(store, changing, "yyyy");
         arming.set(true);
-        final var publication = new FutureTask<>(() -> store(store, resource("again"), "xxxx"));
+        final var publication = new FutureTask<>(() -> {
+            try {
+                return store(store, resource("again"), "xxxx");
+            } finally {
+                // Also if it failed before the others wait, which shows below then.
+                othersWait.countDown();
+            }
+        });
         final var publisher = Thread.ofVirtual().unstarted(publication);
         publisher.start();
         try {
-            // Only then does BLOCKED mean the monitor: before, a lock inside the JDK can block it for a moment.
+            // Until the latch opens, a lock inside the JDK can block the publisher for a moment.
             othersWait.await();
             awaitState(publisher, Thread.State.BLOCKED);
             assertEquals(Thread.State.WAITING, evictor.getState());
