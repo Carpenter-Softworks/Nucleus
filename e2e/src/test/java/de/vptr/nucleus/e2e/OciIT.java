@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,9 @@ class OciIT {
 
     private static final String NO_LOGIN = "no basic auth credentials";
 
+    /** How nucleus's line about a layer with a wrong byte starts. */
+    private static final String WRONG_BYTE = "Security event, no content: UntrustedContentException";
+
     private static ImageStack<Kind> stack;
 
     @BeforeAll
@@ -41,18 +45,19 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void pullsByTagAndByDigest(final Kind kind) throws IOException, InterruptedException {
-        for (final var byDigest : List.of(false, true)) {
-            // An image of its own, so that what the first pull left cannot answer the second.
-            final var image = stack.published(OciImage.of());
-            final var reference = Registry.IMAGES + "/" + Nucleus.oci(Behaviour.PLAIN) + "/" + image.name()
-                    + (byDigest ? "@" + image.indexDigest() : ":" + OciImage.TAG);
+        assertPullsOnce(kind, OciImage::of);
+    }
 
-            stack.assertPulled(kind, stack.client(kind).pull(reference, Optional.empty()), image);
-            // crane keeps nothing between pulls, so nucleus answers this one, from its store.
-            stack.assertPulled(Kind.CRANE, stack.client(Kind.CRANE).pull(reference, Optional.empty()), image);
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void pullsManifestListOfDocker(final Kind kind) throws IOException, InterruptedException {
+        assertPullsOnce(kind, OciImage::ofDocker);
+    }
 
-            assertEquals(1, stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), kind.name() + " " + reference);
-        }
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void pullsSingleManifestOfDocker(final Kind kind) throws IOException, InterruptedException {
+        assertPullsOnce(kind, OciImage::ofDockerSingle);
     }
 
     @ParameterizedTest
@@ -100,13 +105,19 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void cutsOffWrongByte(final Kind kind) throws IOException, InterruptedException {
-        assertCutOff(kind, Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+        assertCutOff(kind, OciImage.of(), Behaviour.CORRUPT, WRONG_BYTE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void cutsOffWrongByteInImageOfDocker(final Kind kind) throws IOException, InterruptedException {
+        assertCutOff(kind, OciImage.ofDocker(), Behaviour.CORRUPT, WRONG_BYTE);
     }
 
     @ParameterizedTest
     @EnumSource(Kind.class)
     void cutsOffWhatTheUpstreamCutsShort(final Kind kind) throws IOException, InterruptedException {
-        assertCutOff(kind, Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(kind, OciImage.of(), Behaviour.TRUNCATED, "No content: BrokenBodyException");
     }
 
     /**
@@ -269,6 +280,23 @@ class OciIT {
         return true;
     }
 
+    /** Pulls an image by its tag and another by its digest, each of which the upstream is asked for once. */
+    private static void assertPullsOnce(final Kind kind, final Supplier<OciImage> images)
+            throws IOException, InterruptedException {
+        for (final var byDigest : List.of(false, true)) {
+            // An image of its own, so that what the first pull left cannot answer the second.
+            final var image = stack.published(images.get());
+            final var reference = Registry.IMAGES + "/" + Nucleus.oci(Behaviour.PLAIN) + "/" + image.name()
+                    + (byDigest ? "@" + image.taggedDigest() : ":" + OciImage.TAG);
+
+            stack.assertPulled(kind, stack.client(kind).pull(reference, Optional.empty()), image);
+            // crane keeps nothing between pulls, so nucleus answers this one, from its store.
+            stack.assertPulled(Kind.CRANE, stack.client(Kind.CRANE).pull(reference, Optional.empty()), image);
+
+            assertEquals(1, stack.upstream().asked(Behaviour.PLAIN, image.layerPath()), kind.name() + " " + reference);
+        }
+    }
+
     private static void assertRefused(final Kind kind, final Execution pull, final OciImage image)
             throws IOException, InterruptedException {
         assertTrue(pull.failed(), pull.output());
@@ -280,9 +308,9 @@ class OciIT {
      * A pull fails because nucleus cut off the layer, which it had begun with 200, also where the client asked again.
      * The event is how nucleus's line about the layer starts.
      */
-    private static void assertCutOff(final Kind kind, final Behaviour behaviour, final String event)
-            throws IOException, InterruptedException {
-        final var image = stack.published(OciImage.of());
+    private static void assertCutOff(final Kind kind, final OciImage made, final Behaviour behaviour,
+            final String event) throws IOException, InterruptedException {
+        final var image = stack.published(made);
         final var repository = Nucleus.oci(behaviour);
 
         final var pull = stack.client(kind).pull(reference(repository, image), Optional.empty());
