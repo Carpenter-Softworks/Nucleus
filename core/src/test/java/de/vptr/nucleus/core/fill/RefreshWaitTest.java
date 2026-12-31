@@ -226,6 +226,9 @@ class RefreshWaitTest {
         final var upstream = new FedUpstream(NEW);
         final var request = cache.request(INDEX, upstream);
         cache.awaitParked(1);
+        // Evicted only once the fill reads the body, and so has found the copy. Without one it would pass its content
+        // on as it arrives, and the request would wait for that.
+        upstream.send(NEW, 0, 0);
         Stored.evict(cache, INDEX);
         final var searched = new Checkpoint();
         cache.index().afterNextFind(searched);
