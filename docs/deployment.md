@@ -186,6 +186,8 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: nucleus_front
+      # Keeps the route while Nucleus restarts.
+      traefik.docker.allownonrunning: "true"
       traefik.http.services.nucleus.loadbalancer.server.port: "8080"
       # The host of every publicUrl.
       traefik.http.routers.nucleus.rule: Host(`maven.example.org`) || Host(`npm.example.org`)
@@ -214,6 +216,11 @@ networks:
     name: nucleus_front
     external: true
 ```
+
+With the label `traefik.docker.allownonrunning`, clients get a 502 or a 500 from
+Traefik while Nucleus restarts. Without it they also get a 404 for some seconds,
+and Maven remembers that: later builds fail without asking again until its
+update interval is over or they run with `-U`.
 
 Leave two options of Traefik off: with the middleware `compress`, a client that
 speaks HTTP/1.0 can take a cut-off file for a whole one, and with

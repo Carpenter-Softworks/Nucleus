@@ -1530,9 +1530,9 @@ Rejected:
   container, and a restart would not bring a database back. By default its route
   is on the main port, past the checks of host and path. A check of the database
   in Docker's own would make things worse behind a Traefik that finds its
-  containers through Docker: it drops the route of an unhealthy one and answers
-  404, which Maven remembers. Kubernetes or a monitor that needs readiness
-  reopens this, then on Quarkus's management port.
+  containers through Docker: by default it drops the route of an unhealthy one
+  and answers 404, which Maven remembers. Kubernetes or a monitor that needs
+  readiness reopens this, then on Quarkus's management port.
 - **The password in a file.** PostgreSQL and Quarkus need different formats, and
   Quarkus ignores a wrongly named file without a warning.
 - **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled
