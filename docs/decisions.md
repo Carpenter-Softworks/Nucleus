@@ -2161,7 +2161,7 @@ Not measured: whether NVD replaces a feed and its `.meta` together. On
 
 ## ADR-32: End-to-end tests with real clients, in a network without a way out
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-26
 
 Context: whether a client treats a cut-off response as a failed download
@@ -2290,12 +2290,14 @@ Rejected:
 Consequences: every client tested here treats a response that Nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
 one of them stops. Besides Tycho's, no real Maven plugin is run. Nor are the TLS
-proxy ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
-`deploy/Dockerfile`. Concurrent misses are tested with images alone, since a
-Maven build cannot prove that two requests overlapped. Clients that leave and
-eviction are tested below the client only: no client triggers an eviction
-reliably, and one that is killed is only a closed connection. Stale responses do
-not apply to releases
+proxy and `deploy/Dockerfile`: `deploy/checks/` checks these two, by hand
+([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint))
+and in the release workflow
+([ADR-39](#adr-39-releases-from-a-signed-tag-with-an-image-for-two-platforms)).
+Concurrent misses are tested with images alone, since a Maven build cannot prove
+that two requests overlapped. Clients that leave and eviction are tested below
+the client only: no client triggers an eviction reliably, and one that is killed
+is only a closed connection. Stale responses do not apply to releases
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 dependency-check runs with `--updateonly`, and with its version check, hosted
 suppressions, Known Exploited Vulnerabilities and RetireJS switched off: each of
@@ -2305,30 +2307,34 @@ damages the GZIP, so no end-to-end test reaches the check against the SHA-256 in
 a `.meta`, which is tested below the client. Allowed one retry, pnpm asked again
 for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
-from elsewhere is tested. Allowed one retry, pip and uv both get a wheel that
-was cut off once within the one install. pip asks for the rest of it, and
-Nucleus answers with the whole file
-([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a wheel
-that is cut off every time, uv asked four times. Both take JSON and install
-wheels, so neither the HTML page nor a source distribution is tested, nor is a
-stale page. docker unpacked and ran an image from Nucleus only by hand, on
-2026-12-28, with its new image store; with the older one that was not tried.
+from elsewhere is tested; with npm both were run by hand
+([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+Allowed one retry, pip and uv both get a wheel that was cut off once within the
+one install. pip asks for the rest of it, and Nucleus answers with the whole
+file ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a
+wheel that is cut off every time, uv asked four times. Both take JSON and
+install wheels, so neither the HTML page nor a source distribution is tested,
+nor is a stale page. docker unpacked and ran an image from Nucleus only by hand,
+on 2026-12-28, with its new image store; with the older one that was not tried.
 podman runs only with a variable of its own that is not documented and that a
 later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
-The text of docker's refusal can change with its image, and the tests of good
-pulls then fail. apt asks Nucleus over plain HTTP and is tested with suites. Not
-tested with it are flat repositories, a redirect to another host, a download
-that is cut short every time, and a list that is past its `Valid-Until`. The
-push hook does not run these tests, so only CI stops a
-regression that they alone find. Renovate proposes newer clients
-(`renovate.json`), so the versions named here, apt's aside, are those that were
-tested first, and `e2e/compose.images.yaml` pins the current ones. The tests
-need Docker Engine 28. Each CI run builds the images of the director and of
-Tycho anew, so it fails while `archive.eclipse.org` or Maven Central is down.
-The director asks once for a bundle that was cut off and does not try again. Its
-own checks would refuse the bundle too, so that test switches them off, and a
-direct install of the same wrong byte then succeeds. For each install the
-director also sends one `HEAD /` to the host, outside the repository's path.
+Not run with a real client are a login at a real registry, and containerd or
+podman with Nucleus in the registry's place where the repository needs a token
+([#143](https://github.com/Carpenter-Softworks/Nucleus/issues/143)). The text of
+docker's refusal can change with its image, and the tests of good pulls then
+fail. apt asks Nucleus over plain HTTP and is tested with suites. Not tested
+with it are flat repositories, a redirect to another host, a download that is
+cut short every time, and a list that is past its `Valid-Until`. The push hook
+does not run these tests, so only CI stops a regression that they alone find.
+Renovate proposes newer clients (`renovate.json`), so the versions named here,
+apt's aside, are those that were tested first, and `e2e/compose.images.yaml`
+pins the current ones. The tests need Docker Engine 28. Each CI run builds the
+images of the director and of Tycho anew, so it fails while
+`archive.eclipse.org` or Maven Central is down. The director asks once for a
+bundle that was cut off and does not try again. Its own checks would refuse the
+bundle too, so that test switches them off, and a direct install of the same
+wrong byte then succeeds. For each install the director also sends one `HEAD /`
+to the host, outside the repository's path.
 
 **Premise:** in an internal network in Docker's isolated mode, a container has
 no route out and the host has no address.
