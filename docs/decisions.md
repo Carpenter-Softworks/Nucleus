@@ -37,7 +37,7 @@ them against a list of the project's own
 Virtual threads let straightforward blocking code scale
 ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
 Quarkus's security extensions are used only where that decision allows them;
-nucleus checks its clients itself
+Nucleus checks its clients itself
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
 
 Rejected:
@@ -87,7 +87,7 @@ registries), and a combination of single-format tools (Reposilite for Maven,
 devpi or proxpi for PyPI, Verdaccio for npm, zot for OCI, a feed downloader for
 NVD, nginx for p2).
 
-Decision: build nucleus. Existing tools cover five of the six formats between
+Decision: build Nucleus. Existing tools cover five of the six formats between
 them, but:
 
 - **No open-source tool proxies p2.** Nexus's closed binary is the only proxy
@@ -138,11 +138,11 @@ now covers the security layer; if either does, reopen this decision.
 **Status:** Accepted
 **Date:** 2026-10-24
 
-Context: nucleus is an open-source product, published on GitHub by Carpenter
+Context: Nucleus is an open-source product, published on GitHub by Carpenter
 Softworks. An existing multi-package Python repository, with its own release
 and gate setup, could in principle have hosted it.
 
-Decision: nucleus lives in its own repository, with its own license decision
+Decision: Nucleus lives in its own repository, with its own license decision
 ([ADR-4](#adr-4-agpl-30-or-later)) and its own conventions, restated here as
 the project's own rather than inherited.
 
@@ -169,7 +169,7 @@ bare image name; that is a known cost.
 **Status:** Accepted
 **Date:** 2026-10-24 (AGPL); 2026-11-26 ("or later")
 
-Context: nucleus is a network service that the maintainer wants to publish
+Context: Nucleus is a network service that the maintainer wants to publish
 openly, with a single copyright holder.
 
 Decision: AGPL-3.0-or-later. The `LICENSE` file holds the unmodified GNU AGPL
@@ -195,7 +195,7 @@ through their ordinary mirror settings.
 Context: Nexus-class products also host a team's own packages. A homelab or
 small team can host those in a general package registry such as Gitea.
 
-Decision: nucleus is a pull-through cache only. Hosted repositories (publish,
+Decision: Nucleus is a pull-through cache only. Hosted repositories (publish,
 upload, deploy) are out of scope, tracked as issue #38 with what would bring
 them back in scope. Full offline mirroring is a different product and is
 likewise not built (#40).
@@ -475,7 +475,7 @@ Decision:
   refused response can end normally on HTTP/2
   ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 - Zero-copy sending happens only on cleartext HTTP/1.1. The baseline deployment
-  therefore terminates TLS at a reverse proxy in front of nucleus, which talks
+  therefore terminates TLS at a reverse proxy in front of Nucleus, which talks
   cleartext HTTP/1.1 to it ([issue #22
   comment](https://github.com/Carpenter-Softworks/Nucleus/issues/22#issuecomment-6390488446)).
   That proxy is configured as trusted
@@ -487,10 +487,10 @@ Consequences: the zero-copy finding was read from the Vert.x source, not
 observed (strace was unavailable), so it is an inference. What a range gets on a
 miss, and when a download is resumed, is in
 [ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content).
-The cleartext HTTP/1.1 listener of nucleus must be reachable only from the TLS
+The cleartext HTTP/1.1 listener of Nucleus must be reachable only from the TLS
 proxy (bound to loopback or an internal network); trusting the proxy's forwarded
 headers is not enough on its own. Bound to loopback, Quarkus would accept only
-loopback names as `Host`, so that check is off in production. nucleus's own
+loopback names as `Host`, so that check is off in production. Nucleus's own
 check, which sees REST requests only, takes its place. Every response with
 content carries `Content-Length`
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
@@ -584,7 +584,7 @@ then. Maven's resolver skips snapshots, as it has to for the project's own
 modules, so a dependency on a snapshot would pass. What only the gates and the
 tests resolve, and local builds other than `make closure`, which
 `docs/deployment.md` names for an installation, are covered by devkit's list
-alone. For local builds that go through nucleus (#36), what nucleus fetches
+alone. For local builds that go through Nucleus (#36), what Nucleus fetches
 takes the place of TLS to Central.
 
 ## ADR-15: Future versions can be relicensed
@@ -742,7 +742,7 @@ Rejected:
 - **Waiting 13 seconds instead of ten.** pip gives up after 15, and in what is
   left the upstream has to answer, for a file of PyPI with the project's page
   first. Of two installs with uv that failed at ten seconds, one still did,
-  tried against a stand-in for nucleus.
+  tried against a stand-in for Nucleus.
 - **Every free place of an upstream for one client.** A fill is not interrupted
   for another client, so the next client would find none until one ends.
 - **Defaults that suit uv, such as 50 places for a client and 64 for an
@@ -763,12 +763,12 @@ only four places of an upstream until its fills end, instead of eight.
 
 uv gives up at its fourth 503, whatever `Retry-After` says, about 50 seconds
 after it first asked. On 2026-12-29 it installed 20 files of 30 seconds each
-through nucleus with 12 places and failed with eight. 50 files of 12 seconds
+through Nucleus with 12 places and failed with eight. 50 files of 12 seconds
 passed too, but got their last place only as uv was about to give up. More files
-or slower ones still fail, and where nucleus's own connection is the limit, more
+or slower ones still fail, and where Nucleus's own connection is the limit, more
 places help little. `docs/operations.md` says what to set.
 
-Without a token, the share of a client is only worth something if nucleus sees
+Without a token, the share of a client is only worth something if Nucleus sees
 the client's address. Behind the TLS proxy
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy))
 every connection comes from the proxy, so without evaluated forwarding headers
@@ -776,7 +776,7 @@ such clients all share one client's places: eight by default, or up to 12 while
 little else runs, and one more download gets a 503 if none of them ends within
 ten seconds.
 [ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)
-settles how nucleus gets the address. The baseline sets its proxy up for that
+settles how Nucleus gets the address. The baseline sets its proxy up for that
 ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)),
 and `docs/nucleus.example.yaml` asks it of any other proxy. Clients behind one
 NAT or CI runner share an address and so a share, and all users of one token
@@ -862,7 +862,7 @@ refused HEAD have no `Content-Length`.
 **Status:** Proposed
 **Date:** 2026-12-25
 
-Context: an upstream, its DNS or a redirect can point nucleus at an address
+Context: an upstream, its DNS or a redirect can point Nucleus at an address
 inside the operator's network. A check made before the HTTP client resolves the
 name again can be bypassed, which a probe of the JDK's client showed.
 
@@ -983,7 +983,7 @@ cases:
   a row in it records at the end of the first opening. The first-use history is
   probably lost.
 - Another process holds the lock on the file `lock` in the store directory, or
-  nucleus cannot open that file, as when the directory is missing. nucleus never
+  Nucleus cannot open that file, as when the directory is missing. Nucleus never
   creates the directory.
 
 Rejected:
@@ -1001,7 +1001,7 @@ Rejected:
   the first-use history is lost before every artifact is trusted anew.
 - **An empty index as the sign of a lost one.** A crash during the first
   download looks the same.
-- **A default for the overall quota.** nucleus cannot know what else needs the
+- **A default for the overall quota.** Nucleus cannot know what else needs the
   disk.
 - **Choosing victims in SQL.** The list from the index is simpler and the rule
   stays in `core`, at the price of its size in memory.
@@ -1019,7 +1019,7 @@ blocks. The disk is only seen as a whole: an evicted file that a client still
 reads keeps its space, and content is not removed because the disk is short. A
 file that cannot be deleted stops the making of room and a start until someone
 sees to it. No eviction leaves an index entry whose file it removed; a commit
-that PostgreSQL carries out after nucleus gave up on it can, and such an entry
+that PostgreSQL carries out after Nucleus gave up on it can, and such an entry
 counts as a miss. A new database whose first start finds an empty directory,
 because the volume was not mounted, counts as opened: the files on the volume
 are then deleted at the next start.
@@ -1052,7 +1052,7 @@ its size, so it can still end in the copy. It does so if the upstreams could not
 be reached or answered 5xx or 429, if the body broke off, if a fallback mirror
 answered 404 or 410
 ([ADR-16](#adr-16-a-repositorys-upstreams-are-mirrors-tried-in-order-on-transient-failure)),
-if nucleus has no place or no room for the fill, and if nucleus refuses what an
+if Nucleus has no place or no room for the fill, and if Nucleus refuses what an
 upstream sent with a 200: a document that it does not serve, more bytes than
 allowed, or content without a digest that fits. A refused certificate or address
 counts as not reached
@@ -1062,7 +1062,7 @@ content that a deny rule names, an unreadable index. For a token service see
 [ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest).
 
 Once a refresh has taken five seconds, requests get the stored copy, whatever
-the refresh ends in. It goes on, unless it still waits for a place in nucleus
+the refresh ends in. It goes on, unless it still waits for a place in Nucleus
 and nobody waits for it, or until more than 1 GiB came that nobody waited for. A
 HEAD does the same, and its refresh downloads the content.
 
@@ -1121,7 +1121,7 @@ failure that takes longer than five seconds, such as a 403 or a removal, is
 logged but does not reach the client, and during the pause nobody finds out.
 Clients learn nothing of refused content until `maxStale` is over, nor of a
 login that expired, if the registry then sends a web page with a 200. A 401 or
-403 ends in the copy too, and is not in the log, where nucleus goes on without
+403 ends in the copy too, and is not in the log, where Nucleus goes on without
 the file: for the checksum files of Maven's metadata, and for a p2 JAR if the
 plain XML in its place is then refused. New content above 64 KiB is not streamed
 while an old copy can stand in. A dead first mirror delays each refresh and each
@@ -1136,7 +1136,7 @@ downloads all of the content. Clients are not told that content is stale.
 
 Who can block the upstream holds back updates until `maxStale` is over, and so
 does a client that uses up the upstream's rate limit. So does who can make it
-send what nucleus refuses: the publisher of an npm package needs only one
+send what Nucleus refuses: the publisher of an npm package needs only one
 version for that, since its document lists them all, and a later version that
 repairs something does not arrive until the bad one is gone. If a later mirror
 answers instead, what it has replaces the copy, even if it is older, for as long
@@ -1309,10 +1309,10 @@ checksum is wrong is refused, where Maven 3 only warns. A new artifact on
 Central costs up to four upstream requests, a HEAD for a large one each time,
 and a client that asks for its checksum file causes another; a missing one costs
 one. Central takes about ten times as long to say that a checksum file does not
-exist as to send one, so the first build through an empty nucleus is several
+exist as to send one, so the first build through an empty Nucleus is several
 times slower than from Central itself. Later ones are several times faster.
 
-A new URL or login of the first mirror makes nucleus fetch that repository
+A new URL or login of the first mirror makes Nucleus fetch that repository
 again. What another mirror sent stays cached when that mirror is removed or gets
 a new URL or login, until it is evicted or the operator deletes it. If its files
 were wrong, the genuine ones are then refused until the operator accepts each
@@ -1325,7 +1325,7 @@ sent it, at most once an hour (ADR-29).
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
 take more than its share. With forwarding headers evaluated, Quarkus reduces a
-repeated `Host` to its first value before nucleus sees it, and lets a trusted
+repeated `Host` to its first value before Nucleus sees it, and lets a trusted
 proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
 port, which can end in a 421, or in a client's choice among repositories that
 differ by port only, if the proxy passes on a client's own. The headers on
@@ -1337,7 +1337,7 @@ admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
 **Status:** Proposed
 **Date:** 2026-12-25
 
-Context: nucleus fetches with the operator's logins, so whoever may read a
+Context: Nucleus fetches with the operator's logins, so whoever may read a
 repository reads what those logins can. Its clients are build tools, which can
 send a password but not follow a login page.
 
@@ -1347,7 +1347,7 @@ cannot be anonymous, unless `readsOnlyPublic` declares that the login reads only
 public content ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 A token is an entry in the configuration file: a name, the SHA-256 of the token
-and the last day it works. nucleus accepts only the form of the documented
+and the last day it works. Nucleus accepts only the form of the documented
 command, 32 random bytes; a password of another form never works, even if its
 hash is in the file. Clients send the token as the password of HTTP Basic; the
 user name is ignored. A missing, malformed, unknown or expired token gets a 401
@@ -1371,7 +1371,7 @@ whatever address it is used. Verified content of a repository that needs one is
 sent with `Cache-Control: private`, whatever the adapter asks for, because not
 every proxy's cache heeds `Authorization`.
 
-People do not log in to nucleus. The UI
+People do not log in to Nucleus. The UI
 ([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) gets a host
 name of its own and is off until one is configured. The TLS proxy asks for the
 login there. A token never opens the UI, and a login there never opens a
@@ -1407,39 +1407,39 @@ fetched stays cached after the login is gone, so a repository that becomes
 anonymous opens that too, unless it is [deleted
 first](operations.md#tokens-for-clients). `/v2/` names no repository, so it asks
 for a login if any OCI repository on the host needs a token
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). nucleus cannot tell
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). Nucleus cannot tell
 whether the proxy asked for a login: where a server block without one takes
 requests for any host, a client can send the UI's `Host` and any header through
 it. So the proxy proves it with a value that a client cannot know
 ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
-nucleus refuses `anonymous` only beside `credentials` without `readsOnlyPublic`,
+Nucleus refuses `anonymous` only beside `credentials` without `readsOnlyPublic`,
 and takes the operator's word for that. An upstream with `privateAddresses` can
 be a public one, and a secret in the path of a URL looks like any other path. So
-the operator has to decide there whether everyone who reaches nucleus may read
+the operator has to decide there whether everyone who reaches Nucleus may read
 what it fetches.
 
 **Premise:** every token is random, which the fast hash and the missing limit on
 attempts rely on.
 **Guard:** watcher: `AccessRulesTest`, `refusesAnUnknownPassword`: no other form
 is accepted. The form alone does not make a token random; the documented command
-does. Reopen this before nucleus accepts a token that people choose.
+does. Reopen this before Nucleus accepts a token that people choose.
 
 ## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
 **Status:** Proposed
 **Date:** 2026-12-25
 
-Context: a homelab install needs nucleus, PostgreSQL and a TLS proxy. Only the
-proxy may reach nucleus
+Context: a homelab install needs Nucleus, PostgreSQL and a TLS proxy. Only the
+proxy may reach Nucleus
 ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)),
-and nucleus has to see each client's address
+and Nucleus has to see each client's address
 ([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). It does
 not notice when either is misconfigured.
 
-Decision: nucleus works behind any TLS proxy that alone reaches its port,
+Decision: Nucleus works behind any TLS proxy that alone reaches its port,
 overwrites `X-Forwarded-For`, removes `X-Forwarded-Proto`, `-Ssl` and `-Port`,
-passes `Host` and `Authorization` on, waits for an answer as long as nucleus
+passes `Host` and `Authorization` on, waits for an answer as long as Nucleus
 takes, and neither caches, compresses nor cuts ranges. With one of those three
 headers, Quarkus replaces the port in `Host`: a wrong port was accepted, and a
 `publicUrl` with a port of its own refused. Those that Traefik sets do no harm,
@@ -1452,19 +1452,19 @@ that `make` built, and a Caddyfile. Images are pinned by tag and digest. The
 image of a release is built from the same Dockerfile
 ([ADR-39](#adr-39-releases-from-a-signed-tag-with-an-image-for-two-platforms)).
 
-- nucleus listens only on its address in an internal network that it shares with
+- Nucleus listens only on its address in an internal network that it shares with
   the proxy and in which the host has no address. PostgreSQL shares another one
-  with nucleus. Only the proxy publishes a port, on IPv4: Docker hands IPv6
+  with Nucleus. Only the proxy publishes a port, on IPv4: Docker hands IPv6
   connections on from an address of its own, so those clients would all share
   one client's limit.
 - The example's proxy is Caddy, since it needs neither a domain nor
   certificates. They come from its own CA or from files, never from a public CA.
   `docs/deployment.md` also shows how a Traefik that is already there takes its
   place.
-- nucleus and the proxy run on a read-only file system and without capabilities,
-  the proxy as root. PostgreSQL keeps its image's defaults, and nucleus is its
+- Nucleus and the proxy run on a read-only file system and without capabilities,
+  the proxy as root. PostgreSQL keeps its image's defaults, and Nucleus is its
   superuser.
-- The health check expects nucleus's 421 for an unknown `Host`. The port opens
+- The health check expects Nucleus's 421 for an unknown `Host`. The port opens
   only after the migration and the opening of the store. PostgreSQL has its own
   check.
 - The database password is one environment variable, never part of the JDBC URL.
@@ -1473,7 +1473,7 @@ image of a release is built from the same Dockerfile
 Rejected:
 
 - **No proxy in the compose file, only the requirements.** Nobody could then
-  start nucleus with TLS from one command.
+  start Nucleus with TLS from one command.
 - **nginx in the example.** Its defaults replace `Host`, pass forged forwarding
   headers and give up after 60 seconds; a lost override is not reported.
 - **HAProxy in the example.** Sound, but every operator would have to make and
@@ -1494,15 +1494,15 @@ Consequences: whoever reaches the proxy can read every repository whose `access`
 is `anonymous`
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 so it does not belong on the internet, and certificates through a public port
-443 are not offered. Docker shows nucleus as healthy while the database is down.
+443 are not offered. Docker shows Nucleus as healthy while the database is down.
 Caddy's volume holds a CA key that can impersonate any host to clients that
-trust it. nucleus closes a connection on which nothing moved for 30 minutes,
+trust it. Nucleus closes a connection on which nothing moved for 30 minutes,
 also while it still works on the answer. The isolated networks need Docker
 Engine 28. What the proxy does with content is checked with `deploy/checks/`, by
 hand and before each release
 ([ADR-39](#adr-39-releases-from-a-signed-tag-with-an-image-for-two-platforms)).
 
-**Premise:** only the proxy can reach nucleus's port, and it overwrites
+**Premise:** only the proxy can reach Nucleus's port, and it overwrites
 `X-Forwarded-For`.
 **Guard:** watcher: the checks in `docs/deployment.md`, run after every change
 in `deploy/` and after every devkit bump, which moves Quarkus.
@@ -1624,7 +1624,7 @@ For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
 valid UTF-8 leave it as a `RefusedDocumentException`, and every other
 `IOException` leaves it as it is, an exception of the stream among them. A limit
-that nucleus sets is named, though a number that is longer than a string may be
+that Nucleus sets is named, though a number that is longer than a string may be
 can be refused as such a string. Only the name of Jackson's limit is read from
 its message, at its own place, in whatever digits the machine's language writes
 the counts before it. `getIntValue` and its siblings refuse a token of another
@@ -1681,7 +1681,7 @@ Decision:
   computed the one that deny rules check. Metadata that `deniedDigests` names is
   thus downloaded before it is refused; a denied path is refused before any
   request.
-- **Its checksum files** are not fetched for clients. nucleus computes them from
+- **Its checksum files** are not fetched for clients. Nucleus computes them from
   the metadata it has stored.
 - **Timestamped snapshot files** are treated as release artifacts: checked the
   same way, never asked for again while stored, and with their first use
@@ -1708,7 +1708,7 @@ Rejected:
   them, so nobody notices a wrong one. On 2026-12-26 a public snapshot
   repository served such files that did not match its metadata, while `.sha1`
   and `.md5` did.
-- **Metadata without a checksum file.** nucleus would vouch for what it never
+- **Metadata without a checksum file.** Nucleus would vouch for what it never
   checked.
 - **Passing metadata on unread.** A web page sent with a 200 would be cached for
   a `ttl`, and clients keep it longer.
@@ -1794,7 +1794,7 @@ Decision:
   `<name>/-/full` or `<name>/-/abbreviated`, each with its own entry, so one
   deny rule for the name covers both and the tarballs. A request is for the
   abbreviated one if its `Accept` names `application/vnd.npm.install-v1+json`,
-  whatever else it holds, as the registry decides it. nucleus sends an `Accept`
+  whatever else it holds, as the registry decides it. Nucleus sends an `Accept`
   of its own upstream, never the client's, and answers with `Vary: Accept`.
   Another format with representations does the same.
 - **A document is rewritten while the fill reads it.** Only the links of the
@@ -1853,7 +1853,7 @@ Rejected:
 - **The tarball under the registry's usual path instead of the link.** It fails
   for a registry with another layout, and for 28 old prereleases of express
   among the versions measured, whose file names lack a hyphen.
-- **A rule that maps such a file name to its version.** Links from nucleus use
+- **A rule that maps such a file name to its version.** Links from Nucleus use
   the version, so only a lockfile made elsewhere names such a file.
 - **The encoded slash for npm repositories only.** The path is checked before a
   repository is known, so the repository would be matched twice.
@@ -1864,7 +1864,7 @@ Rejected:
 - **The login for every link at the upstream's host,** as
   [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)
   allows. A document could then name a file of another repository on that host,
-  and nucleus would fetch it with the login.
+  and Nucleus would fetch it with the login.
 
 Consequences: a mirror that lies supplies the digest and the tarball together,
 as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
@@ -1889,7 +1889,7 @@ After a change of `publicUrl`, stored documents keep the old links until their
 upstream, only the representation that was asked for is forgotten; the other
 follows with its next request, and tarballs stay as release files do. A lockfile
 from elsewhere that names a file without its version gets a 404. npm writes the
-links of a document into its lockfile, so `npm ci` with it failed where nucleus
+links of a document into its lockfile, so `npm ci` with it failed where Nucleus
 could not be reached, also with the public registry configured; with
 `omit-lockfile-registry-resolved` npm wrote no links and the lockfile worked
 with either, at the price that `npm ci` then asked for each package's document
@@ -1919,7 +1919,7 @@ another JSON value than an object or has a second value after it, a link to a
 version outside the grammar, and a document that is larger than allowed, as it
 comes or rewritten.
 
-The rewrite keeps a client at nucleus only while the upstream means well. A
+The rewrite keeps a client at Nucleus only while the upstream means well. A
 package can name a dependency by a URL or a git repository, which a client
 fetches by itself: npm 10.9.9 installed one, and pnpm 12.30.1 asked the foreign
 host for it once and then refused to install it. Run against documents made for
@@ -1943,7 +1943,7 @@ on 2026-12-26, not tried; no other registry was checked for this. A redirect
 with which the host answers such a link keeps the login within the origin
 ([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)),
 so the limit is as good as that host's redirects. A link outside those paths is
-still fetched, without the login, and so gives what the host shows nucleus
+still fetched, without the login, and so gives what the host shows Nucleus
 without one. The price is a registry that links its tarballs outside its own
 path: it serves no private one until the operator lists the path. One that
 writes a character of its own path as an escape needs a listed path that ends
@@ -1977,7 +1977,7 @@ that is cut off, with one version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 Before a new major version of a client is supported, run it with that version,
 and by hand an install from a lockfile: with both clients from one that they
-wrote through nucleus, and with npm also from one whose links name another
+wrote through Nucleus, and with npm also from one whose links name another
 registry and from one without links.
 
 ## ADR-31: NVD feeds, cached by the date in their `.meta`
@@ -2093,7 +2093,7 @@ for once its four hours are over.
 Context: whether a client treats a cut-off response as a failed download
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response))
 was only ever checked by hand. A test that can reach the internet can pass
-because a client went around nucleus.
+because a client went around Nucleus.
 [#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) first asked for
 real clients of every format. This entry settles the harness, Maven,
 dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho, the clients for
@@ -2106,7 +2106,7 @@ Decision:
   [ADR-9](#adr-9-two-modules-core-without-a-framework) stays as it is.
 - `make e2e` builds the application and runs them, and so does CI on every pull
   request. `make test` compiles and checks them, and runs only `ImagesTest`.
-- nucleus, PostgreSQL, the upstream and the clients are containers in one
+- Nucleus, PostgreSQL, the upstream and the clients are containers in one
   internal network in which the host has no address. Testcontainers starts them.
   The tests reach them through Docker only.
 - `e2e/compose.images.yaml` lists every image by digest, where `make lint`
@@ -2127,16 +2127,16 @@ Decision:
   imported is read from that database.
 - npm 10.9.9 and pnpm 12.30.1 install packages that the tests generate
   ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
-  They follow the links that nucleus builds from `publicUrl`, which is `https`,
-  so a small TLS pipe on the JDK stands in front of nucleus for them, and for
+  They follow the links that Nucleus builds from `publicUrl`, which is `https`,
+  so a small TLS pipe on the JDK stands in front of Nucleus for them, and for
   the clients for images. It copies the bytes in both directions unread and ends
-  both connections when one ends, so a response that nucleus cuts off reaches
+  both connections when one ends, so a response that Nucleus cuts off reaches
   the client cut off.
 - pip 26.2.2 and uv 0.14.0 install wheels that the tests generate
   ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)),
   through the same pipe. Both come from one image, uv's with Python. The
   upstream gives a path that ends in a slash the type of a JSON page, since
-  nucleus takes a page only with it.
+  Nucleus takes a page only with it.
 - No published image with the p2 director was found. `make e2e-images` builds
   one from the pinned JRE image and the Equinox starter kit of Eclipse 4.42,
   which is pinned by its SHA-256. Such an image has a tag below
@@ -2159,19 +2159,19 @@ Decision:
   A key made for the run signs the suites, with the JDK's own cryptography, so
   no OpenPGP library is needed. apt itself checks the signature. The upstream
   also stands in for the archive in a list of mirrors that names it after
-  nucleus, under a host name of its own, so that a request past nucleus is
+  Nucleus, under a host name of its own, so that a request past Nucleus is
   recorded.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
   podman 6.2.1 and crane 0.22.1 pull images that the tests generate, with the
   media types of the OCI and with Docker's own
   ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
   stands in for Docker Hub and for another registry, so that a request past
-  nucleus is recorded.
+  Nucleus is recorded.
 - **No client is privileged** or gets a capability, a device or a security
   option, and `OciIT` checks its own. docker may then not unpack a layer. Its
   pull counts as good if the refusal to unpack is its only error: it begins to
   unpack only after its own check of the layer's digest, as a test shows with a
-  wrong layer that does not come through nucleus. For the other clients the
+  wrong layer that does not come through Nucleus. For the other clients the
   tests check the content themselves.
 - **Concurrent misses** are tested with two image clients. The upstream holds
   the rest of a layer back until both have written a part of it to their disks,
@@ -2182,7 +2182,7 @@ Rejected:
 - **Privileged containers for docker, containerd and podman.** Their pulls would
   end without an error, but where Docker runs as root, as it does by default,
   such a container is root on the machine of everyone who runs the tests. What
-  it adds is the unpacking, which nucleus has no part in. The capability to
+  it adds is the unpacking, which Nucleus has no part in. The capability to
   mount alone is hardly less.
 - **skopeo beside podman.** It reads registries with the same library.
 - **Tests in `app`, in every `make test`.** Each push would take longer and need
@@ -2208,12 +2208,12 @@ Rejected:
 - **Quarkus's own TLS listener.** It needs no code, but the tests would then run
   a listener that the baseline deployment does not use
   ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
-- **Caddy in front of nucleus.** `deploy/checks/` checks the proxy, and each of
+- **Caddy in front of Nucleus.** `deploy/checks/` checks the proxy, and each of
   these tests would also depend on what Caddy does with a response.
 - **pypiserver as the upstream of pip and uv.** It sends HTML alone, which
-  nucleus does not read.
+  Nucleus does not read.
 
-Consequences: every client tested here treats a response that nucleus cut off as
+Consequences: every client tested here treats a response that Nucleus cut off as
 a failed download, which ADR-11 demands of every client, and a test fails when
 one of them stops. Besides Tycho's, no real Maven plugin is run. Nor are the TLS
 proxy ([#22](https://github.com/Carpenter-Softworks/Nucleus/issues/22)) and
@@ -2233,16 +2233,16 @@ for a tarball that was cut off, and npm did not: a second `npm install` fetched
 it. Both only install without a lockfile, so neither `npm ci` nor a lockfile
 from elsewhere is tested. Allowed one retry, pip and uv both get a wheel that
 was cut off once within the one install. pip asks for the rest of it, and
-nucleus answers with the whole file
+Nucleus answers with the whole file
 ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). For a wheel
 that is cut off every time, uv asked four times. Both take JSON and install
 wheels, so neither the HTML page nor a source distribution is tested, nor is a
-stale page. docker unpacked and ran an image from nucleus only by hand, on
+stale page. docker unpacked and ran an image from Nucleus only by hand, on
 2026-12-28, with its new image store; with the older one that was not tried.
 podman runs only with a variable of its own that is not documented and that a
 later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
 The text of docker's refusal can change with its image, and the tests of good
-pulls then fail. apt asks nucleus over plain HTTP and is tested with suites. Not
+pulls then fail. apt asks Nucleus over plain HTTP and is tested with suites. Not
 tested with it are flat repositories, a redirect to another host, a download
 that is cut short every time, and a list that is past its `Valid-Until`. The
 push hook does not run these tests, so only CI stops a
@@ -2266,9 +2266,9 @@ an ordinary network.
 **Status:** Proposed
 **Date:** 2026-12-26
 
-Context: a lock keeps a second nucleus out of the store directory
+Context: a lock keeps a second Nucleus out of the store directory
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
-nucleus freed it while downloads could still run. Another one that started at
+Nucleus freed it while downloads could still run. Another one that started at
 that moment took their files for leftovers of a crash and deleted them.
 
 Decision: a stop interrupts the running downloads and waits up to five seconds
@@ -2277,14 +2277,14 @@ refused content
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)).
 No stale copy stands in for a download that the interrupt ended. Fills run on
 `StoreThreads`, and the lock is freed only if none of these threads is left.
-Otherwise it goes with the process, and nucleus keeps a reference to its file
+Otherwise it goes with the process, and Nucleus keeps a reference to its file
 until then, since a garbage collection frees a lock that nothing refers to. So
 no order in which Quarkus ends things can free it too early.
 
 Rejected:
 
 - **Waiting for running downloads.** Only Quarkus can, with
-  `quarkus.shutdown.timeout`, since it closes the connections before nucleus
+  `quarkus.shutdown.timeout`, since it closes the connections before Nucleus
   hears of the stop. It serves new requests meanwhile, so a withdrawn token or a
   new deny rule would take effect late. Large downloads would break off anyway,
   and Docker's ten seconds would have to be raised too. It can still be added by
@@ -2309,7 +2309,7 @@ connections close, the log blames the upstream. A lock that was left to the
 process fails a second start in the same JVM, which only dev mode and tests
 make, and that failure frees it for other processes. An interrupted publication
 can leave a file without an entry, which the next start deletes. PostgreSQL can
-still carry out a statement that the interrupt ended for nucleus, also after the
+still carry out a statement that the interrupt ended for Nucleus, also after the
 lock is free: an entry without its file counts as a miss
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
 A recorded first use stays. Quarkus sets no limit on the stop as a whole; if it
@@ -2320,7 +2320,7 @@ entries.
 **Guard:** watcher: before anything else does, run it on `StoreThreads`, or move
 the lock into `BlobStore`.
 
-## ADR-34: PyPI indexes, asked for JSON alone, with pages that nucleus writes
+## ADR-34: PyPI indexes, asked for JSON alone, with pages that Nucleus writes
 
 **Status:** Proposed
 **Date:** 2026-12-27
@@ -2363,7 +2363,7 @@ Decision:
 - **`publicUrl` is the index.** A page is at `<publicUrl><project>/` and a file
   at `<publicUrl><project>/<filename>`. The `url` of an upstream is its index
   too, what a user gives pip as `--index-url`.
-- **An upstream is asked for JSON alone.** nucleus sends
+- **An upstream is asked for JSON alone.** Nucleus sends
   `Accept: application/vnd.pypi.simple.v1+json`, never the client's, and takes
   only a 200 of that type as a page. No HTML is read.
 - **A page is cached once for each representation,** under `<project>/-/json`
@@ -2373,13 +2373,13 @@ Decision:
   weights, otherwise the HTML page.
 - **The JSON page is the upstream's, rewritten while the fill reads it.** In
   each entry of `files`, by its place in the document and at every occurrence,
-  `url` becomes nucleus's own link, and `core-metadata` the digests that nucleus
+  `url` becomes Nucleus's own link, and `core-metadata` the digests that Nucleus
   will check for the metadata file, or `false`. `dist-info-metadata` and
   `data-dist-info-metadata` are left out. Everything else passes as it is.
-- **The HTML page is written by nucleus** from the same JSON, in memory, at most
+- **The HTML page is written by Nucleus** from the same JSON, in memory, at most
   16 MiB and 65,536 characters for one text of the index, always as version 1.4,
   with both `data-core-metadata` and `data-dist-info-metadata`.
-- **A file that nucleus cannot name is left out of both pages.** An entry whose
+- **A file that Nucleus cannot name is left out of both pages.** An entry whose
   `filename` is missing, is no string or is outside the grammar is not written,
   and no fill finds it; the rest of the page is served. The rewrite holds one
   entry at a time for this, at most 64 KiB, since the name is not the first
@@ -2390,13 +2390,13 @@ Decision:
   resolves against the URL that answered the page, and fetches the link from the
   same mirror, with the upstream's login only under the rules of ADR-30. The
   file must reach `CORRUPTION_CHECKED`: with `md5` alone it is served, without a
-  digest that nucleus knows, or with a malformed one, it is refused before the
+  digest that Nucleus knows, or with a malformed one, it is refused before the
   download, with a 502 and a security event. The page still lists such a file.
 - **A metadata file** is cached under `<project>/<filename>/metadata`, so that a
   deny rule for the file covers it, with its own first use and the digests that
   the page names for it in `core-metadata`, or in `dist-info-metadata` where the
-  entry has no `core-metadata`. A page of nucleus names one only with a digest
-  that nucleus knows; a request for another gets a 404.
+  entry has no `core-metadata`. A page of Nucleus names one only with a digest
+  that Nucleus knows; a request for another gets a 404.
 
 Rejected:
 
@@ -2424,18 +2424,18 @@ Rejected:
 - **Remembering the entries of a page** for the next file. It needs a bound in
   bytes, a lifetime, and the mirror and login rule that they came with, and
   nobody measured what it saves.
-- **The upstream's path inside nucleus's link.** The client would choose what is
+- **The upstream's path inside Nucleus's link.** The client would choose what is
   fetched and under which project, so a denied file could be reached under
   another name, and its digest would have to come from the request.
 - **Reading the stored page for a file's link,** as an NVD feed's `.meta` is
   read
   ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). The stored
-  page holds nucleus's links, is larger than such a read allows, and could come
+  page holds Nucleus's links, is larger than such a read allows, and could come
   from another mirror than the file.
 - **Refusing relative links.** devpi's are relative unless it is started with
   `--absolute-urls`.
-- **Naming a metadata file that nucleus will refuse,** or serving one unchecked.
-  pip fails the install on the first, and with the second nucleus would vouch
+- **Naming a metadata file that Nucleus will refuse,** or serving one unchecked.
+  pip fails the install on the first, and with the second Nucleus would vouch
   for what it never checked.
 - **Reading the weights of `Accept`.** A parser with many branches for clients
   that both name JSON.
@@ -2485,11 +2485,11 @@ A deny rule needs the project's normalised name, and a version has no path of
 its own: it takes a rule for each of its files. A rule with another spelling of
 the project would cover nothing, and one whose second part does not end as an
 archive or an installer does is mostly a version or a part of a name, which
-cover nothing either: nucleus starts with neither. A file with another ending,
-which nucleus serves, needs a rule for its project or its digest. After a change
+cover nothing either: Nucleus starts with neither. A file with another ending,
+which Nucleus serves, needs a rule for its project or its digest. After a change
 of `publicUrl`, stored pages keep the old links until their `ttl` is over, and
 for `maxStale` after that while the upstream is down. A lockfile that holds
-links names nucleus. A browser downloads the HTML page instead of showing it,
+links names Nucleus. A browser downloads the HTML page instead of showing it,
 for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
 
@@ -2500,7 +2500,7 @@ page, and fail on a response that is cut off.
 that is cut off, the last two of a wheel and of its metadata file, with one
 version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
-For the digests the clients ask the upstream itself, since nucleus lets no whole
+For the digests the clients ask the upstream itself, since Nucleus lets no whole
 file with a wrong byte through. Before a new major version of pip or a new minor
 version of uv is supported, run it with that version, and by hand an install
 with a client that takes the HTML page, one from a source distribution, and
@@ -2516,7 +2516,7 @@ manifest by tag or by digest, and then for what that manifest names, each by its
 digest ([#17](https://github.com/Carpenter-Softworks/Nucleus/issues/17)). A
 digest fixes content; only a tag can change. Most registries answer that first
 request with a challenge for a Bearer token: seven of the eight that were asked
-on 2026-12-27. The clients were run against nucleus a day later
+on 2026-12-27. The clients were run against Nucleus a day later
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 No valid login was tried at a registry.
 
@@ -2535,7 +2535,7 @@ Decision:
 - **The name goes to the upstream as the client sent it.** `library/` is never
   added: on 2026-12-27 Docker Hub, asked with a token for each name, answered
   `library/nginx` with a 200 and `nginx` with a 401.
-- **One representation.** nucleus asks for an index or an image manifest, in the
+- **One representation.** Nucleus asks for an index or an image manifest, in the
   OCI and in the Docker form, and serves what comes, with its content type,
   whatever the client's `Accept` names. Any other type is refused.
 - **A manifest is read whole inside the fill**, to its end and at most 1 MiB,
@@ -2556,7 +2556,7 @@ Decision:
   its path, `VERIFIED` and immutable, and records its first use
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
 - **`Docker-Content-Digest`** is the digest that the client asked for, or for a
-  tag the SHA-256 that nucleus computed of what it stored. The upstream's field
+  tag the SHA-256 that Nucleus computed of what it stored. The upstream's field
   is not passed on.
 - **Refusals** of an OCI repository with 401, 403 and 404 carry the
   specification's JSON errors. `FillResponder.send` takes the text of its own
@@ -2572,13 +2572,13 @@ Decision:
   of the empty object that artifacts without a configuration carry. By their
   sources, containerd and crane take what a descriptor embeds there without a
   request. An index could so carry a manifest with `urls`, or one that
-  `deniedDigests` names, and nucleus would see a string.
+  `deniedDigests` names, and Nucleus would see a string.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
   instead, which is a tag like any other.
 - **A token for the upstream.** If a mirror's own host answers 401 with a Bearer
-  challenge, nucleus asks for a token that pulls this one image
+  challenge, Nucleus asks for a token that pulls this one image
   (`repository:<name>:pull`), whatever scope the challenge names, and sends the
   request once more with it. A second 401 is the answer. The token goes where
   the login may go, never to a download host.
@@ -2634,7 +2634,7 @@ Rejected:
   where a login goes, and one written without the token service would end
   tokens.
 - **A token from any realm, if no login is sent.** An upstream would then choose
-  whom nucleus asks, and an operator who adds a login later would find that
+  whom Nucleus asks, and an operator who adds a login later would find that
   pulls stop.
 - **No open repository with a login**, as before. An open mirror of Docker Hub
   would have to run without one, at the limit for anonymous clients. Nor asking
@@ -2647,7 +2647,7 @@ Rejected:
 - **Only OCI repositories on a host with one.** Nothing needs it once the paths
   on top of `/v2/` are refused.
 - **Passing a manifest with external URLs on**, or fetching those layers through
-  nucleus. Clients ask such a URL themselves.
+  Nucleus. Clients ask such a URL themselves.
 - **Decoding embedded content and checking it** like a manifest of its own, or
   only documenting it. The first refuses fewer images, for documents within
   documents that need limits and digest rules of their own; the second leaves a
@@ -2663,7 +2663,7 @@ Rejected:
 Consequences: on 2026-12-27 `mcr.microsoft.com`, `quay.io` and `registry.k8s.io`
 served the manifest of a public image to `curl` without a token. Docker Hub,
 `ghcr.io`, `public.ecr.aws` and `registry.gitlab.com` did it with an anonymous
-token for the scope that nucleus names; the last has them made at `gitlab.com`.
+token for the scope that Nucleus names; the last has them made at `gitlab.com`.
 A registry is not served if its token service wants a scope of another form, if
 its realm has a query, or if it names a scheme without parameters before the
 Bearer challenge.
@@ -2672,7 +2672,7 @@ Docker Hub and `quay.io` answer 401 also for an image that they do not have,
 with a token too, and `ghcr.io`'s token service a 403. So clients get a 502 for
 it, `whenRemoved` does not apply, and each such request costs up to three
 requests to the registry and its token service. A login that was withdrawn works
-until its tokens expire or nucleus restarts. A cached token that a registry
+until its tokens expire or Nucleus restarts. A cached token that a registry
 refuses with a 403, or with a 401 without a Bearer challenge, is sent until then
 too. A refused realm asks no later mirror and permits no stale copy, so a
 registry that moves its token service stops its pulls, stored tags past their
@@ -2682,8 +2682,8 @@ requests to each mirror before its first byte, each with the limits of
 and holds its place meanwhile, as
 [#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101) has it for
 npm. The login also goes to the registry itself, with each request for which
-nucleus holds no token. `tokenHost` and `readsOnlyPublic` are no part of the
-upstream's identity, so stored content stays when they change. nucleus takes the
+Nucleus holds no token. `tokenHost` and `readsOnlyPublic` are no part of the
+upstream's identity, so stored content stays when they change. Nucleus takes the
 operator's word for `readsOnlyPublic`, also after the secret behind it was
 replaced by one that reads more.
 
@@ -2701,7 +2701,7 @@ So a tag in steady use costs six pulls an hour at the default `ttl`, where the
 client's own HEAD would cost none. A longer `ttl` lowers that, which is why the
 example configuration sets an hour for Docker Hub, and a refresh with a
 condition would end it. A tag and the digest it stands for are two entries, so a
-client that asks for a tag and then for its digest makes nucleus fetch that
+client that asks for a tag and then for its digest makes Nucleus fetch that
 manifest twice, and while the registry is down it gets a 502 for a digest that
 nobody asked for before. A manifest asked for by a digest in `deniedDigests` is
 read before it is refused, and is a 502 instead of a 403 if it would not be
@@ -2734,18 +2734,18 @@ and so does not read the open ones either. The others ask for the image all the
 same. So `docs/operations.md` advises a host for each kind where docker's older
 store is in use.
 
-After a refusal with a 401 or a 403, a client that is set up with nucleus as a
+After a refusal with a 401 or a 403, a client that is set up with Nucleus as a
 mirror goes on to the registry itself. By the clients' source, a 5xx or no
 answer has the same effect. docker does so with both stores, containerd with a
-`host` and podman with a `registry.mirror`. With nucleus in the place of the
+`host` and podman with a `registry.mirror`. With Nucleus in the place of the
 registry, as `server` for containerd and as `location` for podman, a denied
 image stayed out. `docs/operations.md` names these set-ups, and a firewall as
 the second line. docker has none for its `registry-mirrors`, and its new store
 sends a mirror no login, so a mirror of Docker Hub has to be `anonymous`. The
-older store sends it the login for Docker Hub, which nucleus refuses without
+older store sends it the login for Docker Hub, which Nucleus refuses without
 logging it.
 
-A layer that breaks off while nucleus fetches it is sent whole to a client that
+A layer that breaks off while Nucleus fetches it is sent whole to a client that
 asks for the rest
 ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). docker and
 containerd take it, the older store with a third request. podman fails for it,
@@ -2785,7 +2785,7 @@ Decision:
 
 - **A configured repository is a tree.** p2 repositories lie at any depth below
   its `publicUrl`. No directory may be named `-`.
-- **Every document is served in one form, a JAR that nucleus packs.** It is made
+- **Every document is served in one form, a JAR that Nucleus packs.** It is made
   from the upstream's `.jar`, or from its `.xml` where the same mirror answers
   with another status than 200, 5xx or 429, rewritten while the fill reads it,
   and stored without a digest, `UNVERIFIED`. A mirror lacks it only if it says
@@ -2802,7 +2802,7 @@ Decision:
   404. A reference that none covers, `p2.mirrorsURL`, `p2.mirrorsBaseURL`,
   `p2.statsURI`, `artifact.reference`, `p2.blobstore.name` and all mapping rules
   whose output does not start with `${repoUrl}/` are left out. For a reference
-  or a rule that was left out, nucleus logs the host, the same text at most once
+  or a rule that was left out, Nucleus logs the host, the same text at most once
   an hour for each repository.
 - **Edits go by the element's name at any depth,** and a document with a prefix
   in a name is refused: p2's parser compares local names, trims attribute values
@@ -2855,7 +2855,7 @@ Rejected:
   disable all.
 - **A dead address for a reference too.** Clients can save a reference as an
   update site, or fail for one that they never needed.
-- **Rewriting `addRepository` instructions.** They would write nucleus's address
+- **Rewriting `addRepository` instructions.** They would write Nucleus's address
   into what is installed, and into products built through it.
 - **A `Last-Modified` from the document's `p2.timestamp`.** p2 tests the date
   for equality only, so changed bytes under an unchanged timestamp would stay in
@@ -2863,7 +2863,7 @@ Rejected:
 
 Consequences: an upstream that offers a document as XZ alone is not served. p2's
 own transport goes by `Last-Modified` alone. So it downloads the documents from
-nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
+Nucleus on every load, 2.5 MB to list the release train of 2026-12, although it
 keeps copies, and logs a warning for each. Tycho, by its source, keeps them by
 `ETag`. It also asks Maven repositories first for a bundle whose Maven
 coordinates and repository the document names, so a deny rule for p2 does not
@@ -2873,7 +2873,7 @@ feature, a binary and a source bundle each have an id of their own. A document
 and the upstream can disagree for a `ttl`: a file that the upstream replaced is
 refused until the document is fetched again, and one that left the document gets
 a 404 unless it is stored. A version republished with other bytes fails at the
-client's own check while nucleus still holds the old bytes, and nucleus logs
+client's own check while Nucleus still holds the old bytes, and Nucleus logs
 nothing. Each request for an artifact that is not stored costs one read of its
 directory's document. One client can take all places for these reads, which
 delays new p2 artifacts and apt indexes for the others, and each request that
@@ -2904,11 +2904,11 @@ Context: the UI
 ([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) has a host of
 its own, and the TLS proxy asks for the login there
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)).
-nucleus knows that host only from `Host`. A server block without a login that
+Nucleus knows that host only from `Host`. A server block without a login that
 takes requests for any host can pass on the UI's `Host` and any header that a
 client sends. The catch-all of the example got it as `<ui.host>:443[`: Caddy
 does not know that name, and Quarkus reads it as the UI's. No identity reaches
-nucleus, so everyone who passes the login sees the same.
+Nucleus, so everyone who passes the login sees the same.
 
 Decision:
 
@@ -2918,7 +2918,7 @@ Decision:
 - **The proof** is a random value, `nucleus_ui_` and 64 hex digits. The proxy
   sends it in the header `Nucleus-UI-Proof`, only from the site that asks for
   the login, and removes `Authorization` there. Every other site removes the
-  header, and the example's catch-all refuses a malformed `Host`. nucleus holds
+  header, and the example's catch-all refuses a malformed `Host`. Nucleus holds
   the proof's SHA-256 alone and compares as it does for tokens. A GET or HEAD
   for the UI's host without exactly one valid proof gets a 403 and a line in the
   log, which never holds the value. A path, a query or a method that every host
@@ -2950,13 +2950,13 @@ Rejected:
 - **The presence of a header.** A client can send it through a block without a
   login.
 - **A listener of its own.** Quarkus has one plain port for REST endpoints. Its
-  TLS port needs certificates between the proxy and nucleus
+  TLS port needs certificates between the proxy and Nucleus
   ([ADR-12](#adr-12-serving-cache-hits-project-range-code-no-pathpart-over-http2-tls-at-a-reverse-proxy)).
   A domain socket needs a volume that the proxy shares, loses the client's
   address, and needs code that reads the local address
   ([ADR-10](#adr-10-the-threading-model-blocking-code-on-virtual-threads)).
-- **The proof itself in nucleus,** from an environment variable or a file. One
-  value would do for both ends, but nucleus would hold a secret.
+- **The proof itself in Nucleus,** from an environment variable or a file. One
+  value would do for both ends, but Nucleus would hold a secret.
 - **A resource class of its own.** Paths are not per host, so its `browse` would
   take a package of that name on every repository's host.
 - **Static resources.** They skip the checks of `Host` and of the path on every
@@ -2970,7 +2970,7 @@ Rejected:
   the client's URL, which only Maven's cache path is.
 - **A script.** No page needs one. The first that does adds `script-src 'self'`.
 - **A read-only database role for the UI.** It needs a role, a password and a
-  second pool, where nucleus is the database's superuser
+  second pool, where Nucleus is the database's superuser
   ([ADR-27](#adr-27-the-single-node-baseline-behind-a-replaceable-tls-proxy-without-a-health-endpoint)).
 - **An index for the listing,** on
   `(repository, upstream, path COLLATE "C")`. With a million entries in one
@@ -2984,7 +2984,7 @@ Rejected:
 
 Consequences: whoever passes the login learns the paths, sizes and digests of
 everything cached, also in repositories that need a token, and so does whoever
-gets the proof and reaches nucleus past the login, through a site that passes
+gets the proof and reaches Nucleus past the login, through a site that passes
 the header on or from the proxy's network. Neither gets a byte. Caddy sets no
 limit on guesses at the login, so the password is a random one, and each guess
 costs the proxy CPU time. A proof is replaced at both ends, with a restart of
@@ -3013,7 +3013,7 @@ SHA-256 of every index. From there it fetches `Packages`, which lists the
 SHA-256 of every `.deb`, and then the `.deb` files
 ([#26](https://github.com/Carpenter-Softworks/Nucleus/issues/26)). It checks
 each step itself. A request for a `.deb` names neither the suite nor the index,
-so nucleus cannot tell from it which digest the file must have. After an
+so Nucleus cannot tell from it which digest the file must have. After an
 unchanged `InRelease`, apt does not ask for `Packages` again. Measured on
 2026-12-28 in 16 public repositories: all have an `InRelease`, of at most 256
 KB, and each of 297,414 packages has a SHA-256. Debian offers the indexes of its
@@ -3026,14 +3026,14 @@ Decision:
   flat repositories.
 - **`InRelease` can change** and nothing vouches for it, so it is `UNVERIFIED`.
   A fill reads it whole and refuses what is not a clearsigned text with a
-  `SHA256` section, such as a web page. nucleus does not check the signature.
+  `SHA256` section, such as a web page. Nucleus does not check the signature.
 - **An index never changes.** It is cached by its hash, also when it is asked
-  for by name: nucleus looks the name up in the stored `InRelease`. So a name
+  for by name: Nucleus looks the name up in the stored `InRelease`. So a name
   and its SHA-256 share one entry. They are two paths upstream, and apt asks for
   the name after a 404 for the hash, so a 404 of an index is not remembered. If
   the upstream declares another length than `InRelease` names, it has moved on,
   and that is no security event. Another hash is one.
-- **The digest of a `.deb` comes from a `Packages` that passed.** Before nucleus
+- **The digest of a `.deb` comes from a `Packages` that passed.** Before Nucleus
   first sends one, it reads it from the cache and records the digest of each
   file in PostgreSQL. Below `dists/`, one that is asked for by its hash is read
   only in a directory `binary-*`. A `.deb` with such a digest is checked against
@@ -3048,7 +3048,7 @@ Decision:
 - **A `.deb` with neither is served all the same,** under a key of its own that
   ends in `/unverified`. It counts as content that can change, with the
   repository's `ttl` and `maxStale`, and claims no first use.
-- **What nucleus would learn nothing from is a 404:** index patches (such as
+- **What Nucleus would learn nothing from is a 404:** index patches (such as
   `Packages.diff/`), and a `Packages` in another compression than GZIP or XZ.
   apt then takes the full index, or the next compression. It prefers bzip2 to
   GZIP where both are listed, as docker.com does. Asked for by its hash, a
@@ -3077,7 +3077,7 @@ Rejected:
 - **A 404 for a `.deb` without a recorded digest.** With an emptied database,
   clients that have current lists would get no package until the suite changes,
   which can take months, and `apt-get update` would not help.
-- **Checking the signature of `InRelease` in nucleus.** It needs a library for
+- **Checking the signature of `InRelease` in Nucleus.** It needs a library for
   OpenPGP, keys in the configuration, and an outage at each change of a key that
   the operator misses. A replayed old file would still pass.
 - **Replacing a recorded digest by a later one.** A forged index could displace
@@ -3101,7 +3101,7 @@ Consequences: a stored `.deb` is not always a checked one: the web UI and
 `cache_entry` show which. A wrong one is served until its `ttl` is over, and
 while the upstream does not answer for `maxStale` more, and apt refuses it. A
 forged `InRelease` from a hostile or later mirror is refused by apt and not by
-nucleus. Until the next refresh, updates fail. A forged index can also add a
+Nucleus. Until the next refresh, updates fail. A forged index can also add a
 digest, and a wrong `.deb` that fits it can claim the first use: the right file
 is then refused until the operator accepts it
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
@@ -3117,17 +3117,17 @@ emptied together, and packages without a first use are then unchecked until
 their index passes again. What a forged index added outlives the mirror that
 sent it, until the operator deletes it ([operations](operations.md)). After a
 move to an archive with other files under the same names, those are refused
-until its indexes have passed, and a package that nucleus had before until the
-operator accepts it. The first client of a new `Packages` waits until nucleus
+until its indexes have passed, and a package that Nucleus had before until the
+operator accepts it. The first client of a new `Packages` waits until Nucleus
 has all of it. A hostile one of 256 MiB, packed as XZ in tiny pieces, holds its
 place for over a minute, once. `Valid-Until` is not looked at: a stored
 `InRelease` that is past it makes apt fail, which is the purpose of that field.
 Without `by-hash`, an index that nobody fetched yet can fail for a `ttl` after
 the upstream moved on. In a flat repository whose source line names a directory
 (`deb URL dir/`), the packages are never matched with their digests, since they
-lie relative to the URL and nucleus cannot see where that ends. A client with a
-list of mirrors that names the archive after nucleus gets what is a 404 here
-from the archive, so nucleus learns nothing, unless the client's settings
+lie relative to the URL and Nucleus cannot see where that ends. A client with a
+list of mirrors that names the archive after Nucleus gets what is a 404 here
+from the archive, so Nucleus learns nothing, unless the client's settings
 exclude index patches and bzip2, as [operations](operations.md) tells operators.
 
 **Premise:** apt asks for the full `Packages` when an index patch or a
@@ -3136,14 +3136,14 @@ compression is a 404, and checks each file itself.
 bzip2, and for the signature of an `InRelease`, which apt checks. That apt
 refuses a package with other bytes than its list names was seen by hand with apt
 3.0.4 on 2026-12-28: repeat that before a new major version of apt is supported.
-It matters for a package under `/unverified`, which nucleus serves unchecked.
+It matters for a package under `/unverified`, which Nucleus serves unchecked.
 
 ## ADR-39: Releases from a signed tag, with an image for two platforms
 
 **Status:** Proposed
 **Date:** 2026-12-29
 
-Context: whoever wanted to run nucleus had to build it from a checkout. A
+Context: whoever wanted to run Nucleus had to build it from a checkout. A
 deployment that pins images by digest, and gets its updates as pull requests,
 could not use it.
 

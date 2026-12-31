@@ -54,8 +54,8 @@ class UiPagesTest {
     /** So that the log line names an address that does not depend on the machine. */
     private static final String FORWARDED = "X-Forwarded-For: 203.0.113.7";
     private static final String REFUSAL =
-            "nucleus got no proof that the proxy asked for a login. See \"The web UI\" in docs/deployment.md.";
-    private static final String NOT_FOUND = "nucleus has no such page.";
+            "Nucleus got no proof that the proxy asked for a login. See \"The web UI\" in docs/deployment.md.";
+    private static final String NOT_FOUND = "Nucleus has no such page.";
     private static final String HTML = "text/html;charset=UTF-8";
     private static final String CSS = "text/css;charset=UTF-8";
     private static final String TEXT = "text/plain;charset=UTF-8";
@@ -117,9 +117,9 @@ class UiPagesTest {
         assertAnswer("200 OK", HTML, response.body(), response);
         final var page = response.body();
         // "no answer": no test that shares this configuration asks the mirror.
-        for (final var part : List.of("<h1>nucleus</h1>", "<p>Running since " + STARTED + "</p>",
+        for (final var part : List.of("<h1>Nucleus</h1>", "<p>Running since " + STARTED + "</p>",
                 "<p>Downloads from upstreams: 0 running, at most 32 at once</p>", "<p>Store: at most 1 GiB</p>",
-                "<p>At its start nucleus found nothing to remove from the store.</p>", "<th scope=\"row\">npm</th>",
+                "<p>At its start Nucleus found nothing to remove from the store.</p>", "<th scope=\"row\">npm</th>",
                 "<td>npm</td>", "<td>https://npm.example.org/</td>", "<td>anonymous</td>", "<td>none of its own</td>",
                 "<td>registry.example.net</td>", "<td class=\"nowrap\">no answer and no failure since the start</td>",
                 "What goes wrong with a file after its answer began is not noticed here: ")) {
@@ -263,7 +263,7 @@ class UiPagesTest {
         this.cached("a/b");
         final var response = this.send("GET", "/cache", PROVEN);
         assertAnswer("200 OK", HTML, response.body(), response);
-        for (final var part : List.of("<title>nucleus: cache</title>", "<a href=\"/\">Status</a>",
+        for (final var part : List.of("<title>Nucleus: cache</title>", "<a href=\"/\">Status</a>",
                 "<a href=\"/cache\">Cache</a>", "<p>Store: 5 bytes of at most 1 GiB</p>",
                 "<th scope=\"row\"><a href=\"/browse/npm/\">npm</a></th>")) {
             assertTrue(response.body().contains(part), part);
@@ -276,7 +276,7 @@ class UiPagesTest {
 
     @Test
     void keepsStatusTitle() throws IOException {
-        assertTrue(this.send("GET", "/", PROVEN).body().contains("<title>nucleus</title>"));
+        assertTrue(this.send("GET", "/", PROVEN).body().contains("<title>Nucleus</title>"));
     }
 
     /** Names and a content type as no request could store them, and one whose link needs escaping. */
@@ -292,7 +292,7 @@ class UiPagesTest {
         assertTrue(root.contains("<a href=\"/browse/npm/x&amp;&#39;y/\">x&amp;&#39;y/</a>"), root);
 
         final var below = this.send("GET", "/browse/npm/x&'y/", PROVEN).body();
-        for (final var part : List.of("<title>nucleus: npm/x&amp;&#39;y/</title>", "<td>" + escaped + "</td>",
+        for (final var part : List.of("<title>Nucleus: npm/x&amp;&#39;y/</title>", "<td>" + escaped + "</td>",
                 "<th scope=\"row\">" + escaped + "</th>", "<a href=\"/browse/npm/x&amp;&#39;y/d&amp;&#39;/\">")) {
             assertTrue(below.contains(part), part);
         }

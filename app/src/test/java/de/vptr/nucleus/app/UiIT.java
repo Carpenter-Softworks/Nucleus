@@ -31,14 +31,14 @@ class UiIT extends LinkRequests {
         final var response = this.getTarget("/", UI_HOST, "Nucleus-UI-Proof: nucleus_ui_" + "ab".repeat(32));
         assertTrue(response.startsWith("HTTP/1.1 200 "), response);
         assertTrue(response.toLowerCase(Locale.ROOT).contains("\r\ncontent-security-policy: default-src "), response);
-        assertTrue(response.contains("<h1>nucleus</h1>"), response);
+        assertTrue(response.contains("<h1>Nucleus</h1>"), response);
     }
 
     @Test
     void sendsCachePageWithProof() throws IOException {
         final var response = this.getTarget("/cache", UI_HOST, "Nucleus-UI-Proof: nucleus_ui_" + "ab".repeat(32));
         assertTrue(response.startsWith("HTTP/1.1 200 "), response);
-        assertTrue(response.contains("<title>nucleus: cache</title>"), response);
+        assertTrue(response.contains("<title>Nucleus: cache</title>"), response);
     }
 
     @Test

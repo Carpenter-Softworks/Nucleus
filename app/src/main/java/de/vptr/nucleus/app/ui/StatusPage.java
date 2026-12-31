@@ -44,8 +44,8 @@ record StatusPage(String since, String running, String limit, String quota, Stri
     }
 
     private static String recovery(final Recovered recovered) {
-        return recovered.equals(Recovered.NOTHING) ? "At its start nucleus found nothing to remove from the store."
-                : "At its start nucleus removed " + recovered.inWords() + ".";
+        return recovered.equals(Recovered.NOTHING) ? "At its start Nucleus found nothing to remove from the store."
+                : "At its start Nucleus removed " + recovered.inWords() + ".";
     }
 
     /** The mirrors in the order they are asked. Two of them may be below different paths of one host. */

@@ -53,7 +53,7 @@ final class UiResponder {
 
     /** For a path that names no page, or a listing without content. */
     void notFound(final RoutingContext context) {
-        this.text(context, Status.NOT_FOUND, "nucleus has no such page.");
+        this.text(context, Status.NOT_FOUND, "Nucleus has no such page.");
     }
 
     private static void write(final RoutingContext context, final Status status, final String type, final byte[] body) {
