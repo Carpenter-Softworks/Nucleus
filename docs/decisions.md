@@ -878,7 +878,7 @@ refused HEAD have no `Content-Length`.
 
 ## ADR-21: One client for upstream fetches, checking the address it connects to
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: an upstream, its DNS or a redirect can point Nucleus at an address
@@ -892,11 +892,13 @@ the public internet is refused, unless that upstream's `privateAddresses` permit
 it. Only https and the hosts named for the upstream are fetched from, with
 defaults for well-known registries; redirects are followed by hand, at most
 five, with each hop checked. Credentials go to the origin of `url` and to
-`tokenHost` only, and stay dropped once a redirect left it. There is no global
-switch. Permitted addresses and CA certificates hold for all hosts of their
-upstream, since a private registry can hand downloads to private storage.
-`UpstreamFenceTest` fails when production code outside `core`'s `upstream`
-package connects in one of the usual ways.
+`tokenHost` only, and stay dropped once a redirect left it. A link that a
+document names gets them only below the mirror's URL or a `credentialPaths`
+([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+There is no global switch. Permitted addresses and CA certificates hold for all
+hosts of their upstream, since a private registry can hand downloads to private
+storage. `UpstreamFenceTest` fails when production code outside `core`'s
+`upstream` package connects in one of the usual ways.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute
@@ -937,20 +939,22 @@ Rejected:
   the next mirror anyway.
 
 Consequences: when a registry moves its downloads to another host, fetches fail
-until the operator adds it, which the log names, or a release updates the
-defaults. `registry.k8s.io` has no defaults, because its project declares its
-hosts unstable. Where IPv4 is reached through NAT64, an IPv4-only registry needs
-the translator's range, usually `64:ff9b::/96`, in `privateAddresses`, which
-also admits private IPv4 addresses behind the translator. Outbound proxies are
-not supported yet (#67), and a JVM started with `-DsocksProxyHost` sends every
-connection to that proxy. Of a name's addresses the first 16 are tried, and the
-minute cannot end the library's way from one to the next: each that accepts no
-connection takes its 10 seconds. An answer other than a 200 costs its connection
-if its body is longer than 8 KiB, and waits for a shorter one that stalls. The
-limits of ADR-19 count by the name in the cache, so there is none for a single
-mirror. After an `Error` in a fetch, such as memory running out, the library
-closes all connections to that upstream: downloads that use them break off, and
-the next request opens new ones. Three jars join the closure of ADR-14.
+until the operator lists it, which the log names, or a release updates the
+defaults. A list replaces the defaults, so an upstream that has one gets nothing
+from such a release. `registry.k8s.io` has no defaults, because its project
+declares its hosts unstable. Where IPv4 is reached through NAT64, an IPv4-only
+registry needs the translator's range, usually `64:ff9b::/96`, in
+`privateAddresses`, which also admits private IPv4 addresses behind the
+translator. Outbound proxies are not supported yet (#67), and a JVM started with
+`-DsocksProxyHost` sends every connection to that proxy. Of a name's addresses
+the first 16 are tried, and the minute cannot end the library's way from one to
+the next: each that accepts no connection takes its 10 seconds. An answer other
+than a 200 costs its connection if its body is longer than 8 KiB, and waits for
+a shorter one that stalls. The limits of ADR-19 count by the name in the cache,
+so there is none for a single mirror. After an `Error` in a fetch, such as
+memory running out, the library closes all connections to that upstream:
+downloads that use them break off, and the next request opens new ones. Three
+jars join the closure of ADR-14.
 
 **Premise:** HttpClient asks its resolver for every new connection, also for one
 to an address in the URL, and connects to nothing but the addresses returned.
