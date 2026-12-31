@@ -801,7 +801,7 @@ estimates.
 
 ## ADR-20: Ranges and conditions only for verified content
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: a response that begins before its content is verified is safe because
@@ -811,10 +811,13 @@ A range that ends earlier would complete without that protection. A client can
 send HEAD for many files that it never downloads.
 
 Decision: content counts as verified if it is published when the response
-begins. It gets its SHA-256 as a strong `ETag`; one range gets a 206 or a 416,
-and a matching `If-None-Match` a 304. A range is ignored, which means a 200 with
-everything, if there are several, if it is malformed or not understood, if the
-content is empty, for a HEAD, and if `If-Range` is anything but that `ETag`.
+begins, whatever its level
+([ADR-18](#adr-18-a-minimum-verification-level-per-kind-of-content)): an npm
+document is `UNVERIFIED` there and verified here. It gets its SHA-256 as a
+strong `ETag`; one range gets a 206 or a 416, and a matching `If-None-Match` a
+304. A range is ignored, which means a 200 with everything, if there are
+several, if it is malformed or not understood, if the content is empty, for a
+HEAD, and if `If-Range` is anything but that `ETag`.
 Without a modification date to compare, `If-Modified-Since` and
 `If-Unmodified-Since` are ignored. `If-Match` is ignored too, which RFC 9110
 allows a cache.
@@ -863,7 +866,10 @@ puts together from several. `curl -C -` can keep the beginning of a refused
 download, or of content that has changed since, and add the end of the current
 one. wget does so even when it is sent everything. A 416 tells both that their
 file is complete, whatever it holds. Only a digest check of the client's own
-notices. pip starts over even if only the network failed during the first
+notices. Maven does not resume: after a download that was cut off, the next
+build with 3.9.16, 3.10.3 and 4.0.0-rc-7 asked for the whole file, although it
+was stored by then (tried once each on 2026-12-31, against a stand-in for
+Nucleus). pip starts over even if only the network failed during the first
 download. podman's reconnect and `curl -C -` fail while the content still
 arrives. Each HEAD for large missing content asks the upstream anew, and so does
 a GET after it. Without a declared length, a client that always gives up on its
