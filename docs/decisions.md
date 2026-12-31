@@ -963,7 +963,7 @@ to an address in the URL, and connects to nothing but the addresses returned.
 
 ## ADR-22: The store makes room for fills, with one lock against publications
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: a blob that was renamed into place and has no entry yet looks like
@@ -1031,7 +1031,10 @@ Rejected:
 - **Access times collected in memory.** A crash would lose them, for a write per
   entry and hour.
 
-Consequences: a fill can wait for an eviction, a running one included. If the
+Consequences: a fill can wait for an eviction, a running one included. Each
+eviction and each start reads the list of all stored content into memory. That
+took about half a second for 100,000 files, and more were not tried
+([#72](https://github.com/Carpenter-Softworks/Nucleus/issues/72)). If the
 database goes silent instead of failing, an eviction can hold up other downloads
 for two minutes, and several waits can follow each other: 200 seconds were
 measured, and there is no overall limit. Files already stored need no eviction,
