@@ -1,7 +1,7 @@
 # Operations
 
 With [the compose file](deployment.md), run commands in `deploy/`. There,
-`docker compose stop nucleus` stops nucleus, `docker compose up -d --wait`
+`docker compose stop nucleus` stops Nucleus, `docker compose up -d --wait`
 starts it and reports a failed start, and `docker compose restart nucleus`
 applies a change to `nucleus.yaml`. `psql` is
 `docker compose exec postgres psql -X -U nucleus nucleus`.
@@ -65,7 +65,7 @@ it, and so are the checksum files and signatures beside it, which belong to the
 old content. So is the metadata of a PyPI file. Its path is the file's with
 `/metadata`, and it has a first use of its own: if it changed too, it is refused
 like this, and you accept it the same way. For a wheel, its digest is that of
-the `METADATA` file in the publisher's wheel. The project's page that nucleus
+the `METADATA` file in the publisher's wheel. The project's page that Nucleus
 stored can name the old digest until its `ttl` is over, and for `maxStale` after
 that while the upstream is down. Clients refuse the file until then.
 
@@ -73,8 +73,8 @@ Do not delete the row in `first_use`: that trusts whatever arrives next.
 
 ## Security events from fetching
 
-A message that starts with "Security event" says that nucleus refused something
-an upstream did, that an upstream no longer has what nucleus has stored, or that
+A message that starts with "Security event" says that Nucleus refused something
+an upstream did, that an upstream no longer has what Nucleus has stored, or that
 a [deny rule](#denying-a-package-or-a-file) applied. The same words further on
 can come from a client, which chooses the path at the end. Find out why before
 you change the configuration.
@@ -86,7 +86,7 @@ you change the configuration.
   hosts](../core/src/main/java/de/vptr/nucleus/core/config/DownloadHosts.java),
   so name those you still need as well.
 - **A token realm:** the challenge of a container registry named a place to get
-  a token that nucleus does not ask. If it is `at another host than tokenHost`,
+  a token that Nucleus does not ask. If it is `at another host than tokenHost`,
   see `tokenHost` under [Container images](#container-images); `allowedHosts`
   does not help. For any other reason no setting permits it. None permits a
   token service that redirects to another host either: the line then says
@@ -98,17 +98,17 @@ you change the configuration.
   through NAT64, which makes every IPv4-only registry look like this. Permitting
   the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
   but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
-  wrong or tampered with. nucleus went on to the next mirror if there is one, so
+  wrong or tampered with. Nucleus went on to the next mirror if there is one, so
   the download may have worked, or clients got the copy it has stored.
 - **A certificate that was refused:** it has expired, belongs to another name or
-  comes from an unknown CA. nucleus went on to the host's other addresses, then
+  comes from an unknown CA. Nucleus went on to the host's other addresses, then
   to the next mirror if there is one, so the download may have worked, or
   clients got the copy it has stored. For a registry of your own with a private
   CA, set `caFile` to the CA's certificate as its operator gives it to you,
   never as the connection shows it. For a public one, something may be
   intercepting the connection.
 - **Not https, a login in the URL, or a URL without a host:** the upstream
-  redirected to a URL that nucleus never fetches, the document of an npm
+  redirected to a URL that Nucleus never fetches, the document of an npm
   registry names one as the link to a tarball, the page of a PyPI index as the
   link to a file, or a container registry as the place to get a token. A host
   name with an underscore counts as none. No setting permits it.
@@ -122,8 +122,8 @@ you change the configuration.
   document is fetched again: see [Eclipse p2](#eclipse-p2). For an apt
   repository it is in the `Packages` of the suite, or in `InRelease` for an
   index. If the `Packages` there names the digest that arrived, the package was
-  published again: the new list has to pass nucleus first, so run
-  `apt-get update` once the `ttl` is over. If nucleus had the package before,
+  published again: the new list has to pass Nucleus first, so run
+  `apt-get update` once the `ttl` is over. If Nucleus had the package before,
   its new bytes have to be accepted after that. If the digest that was expected
   is the one in `first_use` and no list names it, see [Accepting changed
   bytes](#accepting-changed-bytes-for-an-immutable-coordinate). That of a
@@ -139,31 +139,31 @@ you change the configuration.
 - **Content that must be VERIFIED or CORRUPTION_CHECKED:** the upstream
   announced no digest that is strong enough. This is a gap in what it offers,
   not an attack, and no setting admits the file. For Maven it means that the
-  mirror has no checksum file beside the artifact that nucleus can read, neither
+  mirror has no checksum file beside the artifact that Nucleus can read, neither
   `.sha512`, `.sha256`, `.sha1` nor `.md5`. For a `maven-metadata.xml` only
   `.sha1` and `.md5` count. It can also mean that the mirror answered 401 or 403
   for those files, so check the login. For npm it means that the registry's
-  document names neither an `integrity` in an algorithm that nucleus knows nor a
+  document names neither an `integrity` in an algorithm that Nucleus knows nor a
   `shasum` for the version. For p2 it means that the `artifacts` document names
   no checksum for the artifact.
 - **An unreadable digest, or none that can be checked:** the document of an npm
   registry names an `integrity` or a `shasum` for the version that is malformed,
   the `artifacts` document of a p2 repository a malformed checksum, or the page
   of a PyPI project no hash of the file that counts: see [pip and
-  uv](#pip-and-uv). nucleus does not download the file then, and no setting
+  uv](#pip-and-uv). Nucleus does not download the file then, and no setting
   admits it: tell the operator of the registry, the repository or the index.
 - **A document that was refused:** the line names a `RefusedDocumentException`
   and the reason. For Maven it is a `maven-metadata.xml` that is no XML, is cut
   off, has a DOCTYPE or exceeds a limit: mostly a web page that a mirror, or
   something on the way to it, sent with a 200. The line names that mirror's
   host: fetch the file from it yourself to see it. Clients get a 502 and keep
-  their own copy. For npm it is a package's document, or the one that nucleus
+  their own copy. For npm it is a package's document, or the one that Nucleus
   reads for a tarball, that ends early or is otherwise no well-formed JSON, is
   not valid UTF-8 or exceeds a limit. The request for the document or the
   tarball gets a 502. The line names the first mirror, also where one of the
   others sent the document: ask each of them for `<name>` and
   `<name>/<version>`. For PyPI it is a project's page, refused for the same
-  reasons, also where nucleus reads it for a file or its metadata: ask each
+  reasons, also where Nucleus reads it for a file or its metadata: ask each
   mirror for `<project>/` with `Accept: application/vnd.pypi.simple.v1+json`.
   For p2 it is one of the documents of a repository, or a JAR that does not hold
   it. That line names the first mirror too. For apt it is a `Packages` that
@@ -182,11 +182,11 @@ you change the configuration.
   stored copy instead of the 502 where [one may stand
   in](#when-an-upstream-fails), and the line then says so, but not after such an
   answer of a token service. No setting raises a limit.
-- **Removed upstream:** the upstream says that content nucleus has stored is
+- **Removed upstream:** the upstream says that content Nucleus has stored is
   gone. Somebody may have withdrawn it because it is compromised, or by mistake,
   or a private registry answers like this because a login expired. The line says
   whether the copy was kept or dropped, as the repository's `whenRemoved` has
-  it. If a login expired, renew it in the configuration. nucleus asks again
+  it. If a login expired, renew it in the configuration. Nucleus asks again
   after a minute at the earliest, so content that comes back is served again,
   and a copy that is kept logs this line up to once a minute. Stored content
   that never changes, such as a release file or an image by digest, is not asked
@@ -194,14 +194,14 @@ you change the configuration.
   it](#denying-a-package-or-a-file). A stored NVD feed is not asked for again
   under its date either, and is served for as long as its `.meta` is.
 
-nucleus knows private networks by their address ranges. It cannot tell that a
+Nucleus knows private networks by their address ranges. It cannot tell that a
 public address is one of yours, such as your own router's: keep it from those
 with a firewall.
 
 ## Denying a package or a file
 
 Deleting a compromised file does not help, since the next request fetches it
-again. Deny it in the [configuration](nucleus.example.yaml) and restart nucleus.
+again. Deny it in the [configuration](nucleus.example.yaml) and restart Nucleus.
 Clients then get a 403.
 
 - **`deniedPaths` of a repository is the way to block a package.** Each path
@@ -210,7 +210,7 @@ Clients then get a 403.
   upstream is asked for it. A version on PyPI can take one entry for each of its
   files. A data feed of NVD is denied by its file name, such as
   `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its `.meta` is an
-  entry of its own, and nucleus still asks the upstream for it while only the
+  entry of its own, and Nucleus still asks the upstream for it while only the
   feed is denied: it reads the `.meta` before it looks for the feed. So an entry
   for the `.meta` alone refuses the feed too. And while the `.meta` cannot be
   fetched and no stored copy may stand in, a request for a denied feed gets that
@@ -223,12 +223,12 @@ Clients then get a 403.
   `lib/-/abbreviated`; deny the package, not one of them.
 - **In a PyPI repository, a path is a project or a file:** `zope-interface` or
   `zope-interface/zope_interface-8.7.tar.gz`. Write the project's name in lower
-  case, with a single `-` in place of each run of `-`, `_` and `.`: nucleus does
+  case, with a single `-` in place of each run of `-`, `_` and `.`: Nucleus does
   not start with a rule whose project is written otherwise. The file's name
   keeps its exact case, and a rule for a file covers its metadata too. A version
   covers none of its files: deny each of them, the wheels as well as the
   `.tar.gz`, or the project. A file that is added to the version later is not
-  covered, so deny the project while it is in the wrong hands. nucleus does not
+  covered, so deny the project while it is in the wrong hands. Nucleus does not
   start with a rule whose second part does not end as an archive or an installer
   does, such as `zope-interface/8.7` or `zope-interface/zope_interface-8.7`. If
   an index has a file with another ending, deny its digest or the project. A
@@ -251,11 +251,11 @@ Clients then get a 403.
   the file, since it can differ from what apt shows: the file leaves out the
   epoch of a version (`1:`). Where a file name does hold a colon, only the
   package can be denied. A digest is refused before the download if it is the
-  only one that nucleus has on record for the file, from a `Packages` that
+  only one that Nucleus has on record for the file, from a `Packages` that
   passed or from the file's first use, otherwise only at its end. If it is one
   of several on record, clients get nothing of the file before that. An index is
   cached by its hash, so a rule for its name covers nothing, and one for its
-  directory works. If a list is asked for by its name, nucleus reads the
+  directory works. If a list is asked for by its name, Nucleus reads the
   `InRelease` before it refuses the list. A source package has several packages,
   each with an entry of its own. The path of the URL, such as `pool/main/f/foo`,
   is accepted as a rule and covers nothing.
@@ -272,16 +272,16 @@ Clients then get a 403.
   repositories.** Write each as `sha256:` and 64 hex digits. Use both if you
   know the digest. It covers exactly these bytes, and it is not enough alone for
   files above 64 KiB: if the upstream does not announce the SHA-256, as Maven
-  Central mostly does not and an npm registry never does, nucleus knows it only
+  Central mostly does not and an npm registry never does, Nucleus knows it only
   at the end of the download. Each request then downloads the file again, and
   clients get all of it but the last 64 KiB. That includes a stored index, a
-  stored NVD feed, and a file that nucleus had stored and has evicted since:
+  stored NVD feed, and a file that Nucleus had stored and has evicted since:
   deny a feed by its file name. npm unpacks a package while it downloads it, so
   its install fails but can leave some of the files in `node_modules`. The
   `sha256` in an NVD `.meta` is no digest for this list, since it is of the
-  unpacked JSON and nucleus goes by the `.json.gz` as it is stored. For a PyPI
+  unpacked JSON and Nucleus goes by the `.json.gz` as it is stored. For a PyPI
   file whose page names its SHA-256, as that of pypi.org did for every file
-  sampled, a digest is enough alone: nucleus refuses the file before it
+  sampled, a digest is enough alone: Nucleus refuses the file before it
   downloads it, whatever its size. It does not cover the file's metadata, which
   is other content.
 - **For a container image, put the digest of its manifest into
@@ -293,7 +293,7 @@ Clients then get a 403.
   content as well.
 
 The paths are those in the log, which are not always those of the URLs. This
-finds the path and the digest of what nucleus has stored, and of content that
+finds the path and the digest of what Nucleus has stored, and of content that
 never changes and that it once had, such as a release file, an npm tarball, a p2
 artifact or an image by digest, but not a digest that was replaced as under
 [Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
@@ -319,10 +319,10 @@ docker compose cp ~/find.sql postgres:/tmp/find.sql
 docker compose exec postgres psql -X -U nucleus -f /tmp/find.sql nucleus
 ```
 
-For a file at hand, `sha256sum` gives the digest. If nucleus never had the
+For a file at hand, `sha256sum` gives the digest. If Nucleus never had the
 package, look up another one of the same format to see what its paths look like.
 
-nucleus does not start with an entry that cannot be a path, such as
+Nucleus does not start with an entry that cannot be a path, such as
 `group:artifact:version`, `name@version` or one with a wildcard. If it refuses a
 path that the query shows, deny the path above it. It does not start with an
 empty list either: remove the key together with its last entry. It cannot tell a
@@ -337,7 +337,7 @@ gets a 401 or 403, whatever the rules say:
   (`curl -I https://apt.example.org/debian/pool/libfoo_1.2-1_amd64.deb`). The
   answer is a 403. That does not show that the file exists, since a made-up path
   that the rule covers gets one too: copy the path from the query above, or the
-  name of a PyPI file from the project's page. What nucleus never serves, such
+  name of a PyPI file from the project's page. What Nucleus never serves, such
   as a directory, gets a 404 either way.
 - **A digest:** download the file with `curl -f -o /dev/null` under a path that
   no path rule covers, or before you add the path rule. The answer is a 403, or
@@ -346,7 +346,7 @@ gets a 401 or 403, whatever the rules say:
 The log then has a line that starts with "Security event, no content" and names
 the rule: for a digest rule, look for the digest there. It comes with the first
 request, and then at most once an hour for each repository and rule. For an
-index or tag that is denied by its digest, nucleus asks the upstream for new
+index or tag that is denied by its digest, Nucleus asks the upstream for new
 content with every request, and clients get that once there is some. If there is
 none because no upstream could be reached, the download broke off or what came
 was refused, the same line says so.
@@ -354,19 +354,19 @@ was refused, the same line says so.
 A rule does not reach
 
 - the caches of your clients;
-- clients that have another source. Container clients that use nucleus as a
-  mirror go on to the registry itself once nucleus refuses or fails: see
+- clients that have another source. Container clients that use Nucleus as a
+  mirror go on to the registry itself once Nucleus refuses or fails: see
   [Keeping a denied image out](#keeping-a-denied-image-out). So does apt with a
   list that names the archive too: see [Going on to the archive without
-  nucleus](#going-on-to-the-archive-without-nucleus);
+  Nucleus](#going-on-to-the-archive-without-nucleus);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
-  a package: the client asks there, not nucleus. Only a network that leaves the
+  a package: the client asks there, not Nucleus. Only a network that leaves the
   clients no other way out prevents that;
 - Tycho, for a bundle whose p2 repository names its Maven coordinates and the
   Maven repository that it is from. Tycho looks for it in the repositories of
-  Maven's settings first, Maven Central among them, and does not ask nucleus's
-  p2 repository for it if one has the same file. So deny the bundle in nucleus's
+  Maven's settings first, Maven Central among them, and does not ask Nucleus's
+  p2 repository for it if one has the same file. So deny the bundle in Nucleus's
   Maven repositories too, by the path of its Maven coordinates, and leave builds
   no other Maven repository. Maven's option
   `-Dtycho.p2.transport.mavenmirror.enabled=false` is not enough. It turns off
@@ -388,7 +388,7 @@ of its files. `org/example/lib/1.5-20261226.101500-3` therefore covers nothing
 that is served, although a request made up below it gets a 403. Deny the whole
 `1.5-SNAPSHOT`, or each file of the build below it, its checksum files and
 signatures included. A rule for a `maven-metadata.xml` covers its checksum files
-too, which nucleus computes from it. One that names only such a checksum file
+too, which Nucleus computes from it. One that names only such a checksum file
 has no effect.
 
 A rule removes nothing. What is still stored once the rule is gone is served
@@ -407,9 +407,9 @@ for npm and p2 the documents, for PyPI the pages and for apt the lists that name
 the digests. Do the following for each repository that named it.
 
 Remove it from `upstreams`, or replace it if it is the only one, and restart
-nucleus. That alone is not enough: files that it sent as a fallback are still
+Nucleus. That alone is not enough: files that it sent as a fallback are still
 served, and those that it sent as the first mirror are served again if it is
-ever named first again. So make nucleus forget what it has cached for the
+ever named first again. So make Nucleus forget what it has cached for the
 repository, with its name in place of `maven`:
 
 ```sql
@@ -417,7 +417,7 @@ DELETE FROM cache_entry WHERE repository = 'maven';
 ```
 
 For an apt repository, also delete the digests that the mirror's lists may have
-named. Stop nucleus before, since a list that it records meanwhile could end up
+named. Stop Nucleus before, since a list that it records meanwhile could end up
 without its digests:
 
 ```sql
@@ -434,14 +434,14 @@ files that were right. Until you run the statement, they can get the wrong ones.
 An apt package without a first use is unchecked until its list passes again; see
 [apt](#apt) for how to have a list recorded.
 
-nucleus still goes by the bytes it saw first. So where the bad mirror sent a
+Nucleus still goes by the bytes it saw first. So where the bad mirror sent a
 wrong artifact first, the genuine one is now refused, and builds that need it
 fail until you accept it. Settle each refusal as described under "Accepting
 changed bytes for an immutable coordinate". Most likely the wrong one is on
 record, but the publisher's SHA-256 decides, not this guess.
 
 Clients keep what they downloaded and do not ask for it again, so not every
-wrong artifact shows up as a refusal. This lists all artifacts that nucleus
+wrong artifact shows up as a refusal. This lists all artifacts that Nucleus
 first saw since a day, right ones included; take the day on which the mirror was
 added:
 
@@ -461,12 +461,12 @@ snapshots pick those. Accept nothing for such a path.
 
 NVD's feeds, the tags of images and the [unchecked packages of apt](#apt) are
 not in this list, since their first use is not recorded. For them the `DELETE`
-is all there is to do in nucleus; what a client took in the meantime stays with
+is all there is to do in Nucleus; what a client took in the meantime stays with
 it until it loads the feeds, pulls the tag or installs the package anew.
 
 ## Tokens for clients
 
-nucleus stores only the SHA-256 of a token. Make one for each person, machine or
+Nucleus stores only the SHA-256 of a token. Make one for each person, machine or
 CI system, so that you can withdraw each alone:
 
 ```sh
@@ -508,13 +508,13 @@ To withdraw a token at once, set its `expires` to `2000-01-01` and restart,
 which breaks off running downloads. The log then names each address that still
 sends it. To replace a token, add a second one under a new name to the same
 `access` lists and restart, and withdraw the old one once every client has the
-new one. If you delete an entry, delete its name in every `access` too. nucleus
+new one. If you delete an entry, delete its name in every `access` too. Nucleus
 does not start with an empty `access` or `tokens`.
 
 All users of a token share its eight downloads of content that is not cached
-yet, or up to 12 while nucleus has little else to do. A second token gives a
+yet, or up to 12 while Nucleus has little else to do. A second token gives a
 large group of runners up to eight more. A third does not help with one
-upstream, from which nucleus runs 16 at most. These are the defaults of
+upstream, from which Nucleus runs 16 at most. These are the defaults of
 `downloads` in [nucleus.example.yaml](nucleus.example.yaml).
 
 The proxy has to pass `Authorization` on unchanged, so it cannot ask for a login
@@ -525,7 +525,7 @@ anonymous one needs a proxy that refuses a malformed `Host`, as the top of
 Cached files stay readable to everyone whom `access` names, also those that came
 through a login or a mirror that you removed since. So before you make a
 repository anonymous that ever had an upstream with `credentials`,
-`privateAddresses` or a secret in its URL, stop nucleus, run the `DELETE` under
+`privateAddresses` or a secret in its URL, stop Nucleus, run the `DELETE` under
 "After a mirror turned out to be compromised" for it, and start with the new
 `access`.
 
@@ -534,7 +534,7 @@ repository anonymous that ever had an upstream with `credentials`,
 A repository can be `anonymous` although its upstreams have `credentials`, if
 each of these logins has `readsOnlyPublic: true`, as the comment under
 `dockerhub` in the [example](nucleus.example.yaml) shows. With it you declare
-that the login can read only what everyone can. nucleus cannot check that.
+that the login can read only what everyone can. Nucleus cannot check that.
 
 For Docker Hub, a personal access token with the permission "Repo Public
 Read-only" is such a login: by
@@ -545,35 +545,35 @@ it pulls images from public repositories, and it is the default for a new token.
 What can go wrong:
 
 - The password or token also reads private images. Then everyone who reaches
-  nucleus can read them.
-- A broader secret is put later into the same variable or file. nucleus cannot
+  Nucleus can read them.
+- A broader secret is put later into the same variable or file. Nucleus cannot
   notice that.
-- Everyone who reaches nucleus uses up the login's pull limit.
+- Everyone who reaches Nucleus uses up the login's pull limit.
 
 ## npm and pnpm
 
 Name the repository's `publicUrl` as `registry` in the client's `.npmrc`.
-nucleus serves the documents of packages and their tarballs, and nothing else of
+Nucleus serves the documents of packages and their tarballs, and nothing else of
 a registry:
 
 - **No audit.** `npm audit` and `pnpm audit` fail, and `npm install` skips its
   audit without a message. Set `audit=false` in `.npmrc`, which saves the
   requests for it, and audit with a tool that reads the lockfile, or against
   the registry itself. The registry's signing keys are not served either, so
-  `npm audit signatures` cannot check through nucleus.
+  `npm audit signatures` cannot check through Nucleus.
 - **No search, login, publishing or dist-tag commands.** They get a 404 or 405.
 - **No document of a single version,** such as `lib/latest`. pnpm asks for it
   when it adds a package without a version while `minimumReleaseAge` is 0, and
   fails with the 404. `pnpm add lib@latest`, or a version or range, works.
-- **Lockfiles name nucleus, or need its documents.** The links in a package's
+- **Lockfiles name Nucleus, or need its documents.** The links in a package's
   document are built from `publicUrl`, and npm writes them to
   `package-lock.json`. With such a lockfile, `npm ci` asks only for the
-  tarballs, and nucleus serves a stored tarball however long the upstream is
-  down. It fails where nucleus cannot be reached, also with the public registry
+  tarballs, and Nucleus serves a stored tarball however long the upstream is
+  down. It fails where Nucleus cannot be reached, also with the public registry
   configured there. With `omit-lockfile-registry-resolved=true` in the `.npmrc`
   of those who write the lockfile, npm leaves the links out, keeps the checksums
   and asks the configured registry. `npm ci` then needs each package's document
-  too. While the upstream is down, nucleus serves a document until `ttl` and
+  too. While the upstream is down, Nucleus serves a document until `ttl` and
   `maxStale` have passed since it last fetched it, which it does only when a
   client asks: after that, `npm ci` fails with a 502 although every tarball is
   stored. Whoever uses the setting sets `maxStale` to the longest outage that
@@ -592,10 +592,10 @@ a registry:
   No such version turned up in a sample of the public registry.
 
 A tarball is fetched from the link that the registry's document names. If the
-upstream has `credentials`, nucleus sends them with a link only if a document
+upstream has `credentials`, Nucleus sends them with a link only if a document
 from the upstream's own host names it and its path begins with the path of the
 upstream's `url` or with one in its `credentialPaths`. Any other link gets no
-login: nucleus fetches it without one, if it is at the upstream's host or one of
+login: Nucleus fetches it without one, if it is at the upstream's host or one of
 its `allowedHosts`. A private tarball then fails as the registry answers such a
 request: with a 502 after its 401 or 403, where the line that starts with
 "No content" names the status, or with a 404 after its 404.
@@ -613,7 +613,7 @@ request: with a 502 after its 401 or 403, where the line that starts with
   project. Also by its source, it takes a deploy token as the password of such a
   login, and nothing in the routes read takes a personal access token that way.
   The source was read, not tried: no private package of GitLab was fetched
-  through nucleus, and nothing was published to it.
+  through Nucleus, and nothing was published to it.
 - The start of the path is compared as the link writes it, in its exact case, so
   an escape there, such as `%2F`, gets no login. If the registry writes a
   character of `url` itself as an escape, list a path that ends before it. Nor
@@ -621,7 +621,7 @@ request: with a 502 after its 401 or 403, where the line that starts with
   one that ends in `;`, or holds a `%`, `?`, `#`, a backslash, a space or
   anything outside printable ASCII, whatever is listed. Nor does a link in a
   document that a redirect to another host produced.
-- Whoever can make the registry's documents name a link gets through nucleus
+- Whoever can make the registry's documents name a link gets through Nucleus
   what the login may read below `url` and the listed paths, and what a redirect
   of the registry's host leads to from there, since the login stays with a
   redirect within that host. So list no more than the links need, and give the
@@ -650,7 +650,7 @@ longer `ttl` than the default saves the most here.
 
 After a change of `publicUrl`, stored documents keep their old links until their
 `ttl` is over, and for `maxStale` after that while the upstream does not answer.
-To drop them at once, stop nucleus, run this with the repository's name in place
+To drop them at once, stop Nucleus, run this with the repository's name in place
 of `npm`, and start it with the new `publicUrl`:
 
 ```sql
@@ -669,25 +669,25 @@ the repository's `publicUrl` as `--index-url` or in `PIP_INDEX_URL`, and uv in
 `https://pypi.org/simple/`, and not `https://pypi.org/`. Tried with pip 26.2.2,
 25.1.1 and 22.1.2 and uv 0.14.0.
 
-nucleus serves the pages of projects, their files and the metadata of those
+Nucleus serves the pages of projects, their files and the metadata of those
 files. It asks every upstream for the JSON page of a project (PEP 691). A client
-that does not ask for JSON, such as pip 22.1.2, gets an HTML page that nucleus
+that does not ask for JSON, such as pip 22.1.2, gets an HTML page that Nucleus
 writes from it. What it does not do:
 
 - **No list of all projects and no search.** The repository's URL itself gets a
   404.
-- **No upstream that sends only HTML.** nucleus reads no HTML. PyTorch's index
+- **No upstream that sends only HTML.** Nucleus reads no HTML. PyTorch's index
   is such a one, and so are pypiserver and Gitea by their documentation or
   source. Artifactory sends JSON only when that is switched on. A page sent as
   `application/json` is refused too.
 - **No proxy index of uv.** uv needs the file paths of the index behind it, and
-  nucleus has paths of its own.
+  Nucleus has paths of its own.
 - **No signatures,** though a page can still say that a file has one.
 - **Links other than those to the files are passed on as they are,** such as
-  `provenance`, so they lead past nucleus.
+  `provenance`, so they lead past Nucleus.
 - **No view in a browser:** it downloads a page instead of showing it.
 
-A file is served only if the page names a hash for it that nucleus knows, which
+A file is served only if the page names a hash for it that Nucleus knows, which
 is SHA-256, SHA-384, SHA-512, SHA-1 or MD5. All that it names must match, and if
 one of them is malformed, none counts. Without a hash that counts, such as with
 `blake2b_256` alone, the page still lists the file, and its download gets a 502
@@ -696,7 +696,7 @@ for every file sampled. The metadata of a file is offered only with such a hash
 of its own; without one, the page says that there is none, and a request for it
 gets a 404.
 
-A file whose name nucleus cannot serve is missing from the page, without an
+A file whose name Nucleus cannot serve is missing from the page, without an
 error or a log line. A name may hold letters, digits, `.`, `_`, `+`, `!` and
 `-`, begins with a letter, a digit or `_`, and does not end in `.metadata`. On
 pypi.org, 36 of 448,083 file names in a sample of 1,999 projects did not fit:
@@ -731,7 +731,7 @@ url = "https://pypi.example.org/simple/"
 default = true
 ```
 
-`uv.lock` holds nucleus's link for every file, with its hash, size and upload
+`uv.lock` holds Nucleus's link for every file, with its hash, size and upload
 time, and `uv sync --locked` works from it.
 
 pip also takes the login in the index URL, but do not put it there: when pip
@@ -742,7 +742,7 @@ With [Caddy's own CA](deployment.md#caddys-own-ca), name its root certificate to
 pip in `PIP_CERT` and to uv in `SSL_CERT_FILE`. pip 22.1.2 does not pass
 `--cert` on when it builds a source distribution.
 
-uv asks for up to 50 files at once. nucleus fetches eight at a time for one
+uv asks for up to 50 files at once. Nucleus fetches eight at a time for one
 client, or up to 12 while it has little else to do. It answers the others with a
 503 after ten seconds, and uv gives up after three more tries, about 50 seconds
 after it first asked. So a first install of many large files can fail, most
@@ -766,14 +766,14 @@ quotas too: a document that no longer fits is not refreshed any more, and is a
 places. The upstream sees up to 64 downloads at once from one address, and it
 was not tried how registries take that.
 
-A `uv.lock` that was written elsewhere can take uv past nucleus.
+A `uv.lock` that was written elsewhere can take uv past Nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
-so nucleus sees no request and no deny rule applies. `uv sync --locked` refuses
+so Nucleus sees no request and no deny rule applies. `uv sync --locked` refuses
 it if another index is configured, and a plain `uv sync` writes it anew with the
 links of that one. If none is configured, both take the links as they are. Only
 a firewall keeps clients from other indexes for certain.
 
-Whoever cannot reach nucleus cannot install from a `uv.lock` that names it
+Whoever cannot reach Nucleus cannot install from a `uv.lock` that names it
 ([#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113)). For a
 project that is shared with them,
 `uv export --frozen --no-emit-project --format requirements-txt` writes the
@@ -782,14 +782,14 @@ file. All of this was tried with uv 0.14.0.
 
 A project's page is fetched whole again once its `ttl` is over, and a new
 release shows up that much later. Stored files need no upstream, but pip needs
-the pages to find them. While the upstream is down, nucleus serves a page until
+the pages to find them. While the upstream is down, Nucleus serves a page until
 `ttl` and `maxStale` have passed since it last fetched it, which it does only
 when a client asks. Fetching the JSON page does not renew the HTML page, nor the
 other way round. So set `maxStale` to the longest outage that builds have to get
 through plus the longest time between two builds.
 
 After a change of `publicUrl`, stored pages keep their old links, as npm's
-documents do. To drop them at once, stop nucleus, run this with the repository's
+documents do. To drop them at once, stop Nucleus, run this with the repository's
 name in place of `pypi`, and start it with the new `publicUrl`:
 
 ```sql
@@ -805,10 +805,10 @@ it.
 An image is named by `publicUrl` without `https://`, followed by its name at the
 registry: `oci.example.org/library/alpine:3` for the repository at the root of
 the host, `oci.example.org/ghcr.io/owner/image:1.0` for one under `ghcr.io/`.
-Write `library/` out: nucleus passes the name on as it comes, and Docker Hub
+Write `library/` out: Nucleus passes the name on as it comes, and Docker Hub
 does not know `alpine` alone.
 
-nucleus serves manifests, by tag and by digest, and blobs:
+Nucleus serves manifests, by tag and by digest, and blobs:
 
 - **No list of tags, no catalogue, no push and no referrers API**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)).
@@ -818,14 +818,14 @@ nucleus serves manifests, by tag and by digest, and blobs:
   names external URLs for its content (`A member "urls"`), one that carries
   other content inside itself (`A member "data" other than "e30="`), one of the
   old schema 1 (`not the media type of a manifest`), one that is not one JSON
-  object that nucleus can read ([a security
+  object that Nucleus can read ([a security
   event](#security-events-from-fetching) in most cases), and one [above 1
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
-  two name or carry past nucleus, its deny rules and its log. Embedded content
+  two name or carry past Nucleus, its deny rules and its log. Embedded content
   is refused also where it is harmless, unless it is `e30=`, the empty object
   `{}`, and no setting lets it through.
 
-**nucleus fetches a token where a registry asks for one,** anonymously or with
+**Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
 `mcr.microsoft.com` and `registry.k8s.io` served the manifests of public images
 without a token, and Docker Hub, `ghcr.io`, `public.ecr.aws` and
@@ -837,17 +837,17 @@ login can be `anonymous` only if the login [reads only public
 content](#a-login-that-reads-only-public-content).
 
 `public.ecr.aws` limits requests without a login: on that day it answered single
-ones with a 429, to nucleus as to `curl`, and served the same content a moment
-later. nucleus does not repeat such a request. The client gets a 502, unless [a
+ones with a 429, to Nucleus as to `curl`, and served the same content a moment
+later. Nucleus does not repeat such a request. The client gets a 502, unless [a
 stored copy stands in](#when-an-upstream-fails), and has to ask again.
 
-nucleus uses a token for as long as the token service says, at least a minute
+Nucleus uses a token for as long as the token service says, at least a minute
 and at most an hour. So a login that was withdrawn at the registry can work that
-long, or until nucleus is restarted. If the registry answers such a token with a
-403, or with a 401 that asks for no token, nucleus still sends it until then:
-restart nucleus after you changed what the login may read.
+long, or until Nucleus is restarted. If the registry answers such a token with a
+403, or with a 401 that asks for no token, Nucleus still sends it until then:
+restart Nucleus after you changed what the login may read.
 
-- **`tokenHost`.** nucleus asks for a token only at this host: by default the
+- **`tokenHost`.** Nucleus asks for a token only at this host: by default the
   host and port of `url`, `auth.docker.io` for Docker Hub and `gitlab.com` for
   `registry.gitlab.com`. Set it for another registry whose challenge names a
   host of its own, as `tokenHost: auth.example.org`, or with a port as
@@ -885,7 +885,7 @@ restart nucleus after you changed what the login may read.
 - **Download hosts.** On that day `mcr.microsoft.com` sent blobs to a host of
   the region (`westeurope.data.mcr.microsoft.com`), and `registry.k8s.io` sent
   manifests and blobs to other hosts. List them in `allowedHosts`; the log names
-  a host that was refused. nucleus knows those of Docker Hub, `ghcr.io`,
+  a host that was refused. Nucleus knows those of Docker Hub, `ghcr.io`,
   `public.ecr.aws`, `quay.io` and `registry.gitlab.com`, as they were in
   December 2026. If such a registry moves its downloads, its blobs get a 502
   until you list the new host.
@@ -896,15 +896,15 @@ restart nucleus after you changed what the login may read.
   [removed](#security-events-from-fetching): stored tags stay, and can stand in
   while the registry is down. [Deny](#denying-a-package-or-a-file) the image to
   stop that.
-- **An upstream below a path.** nucleus asks for `<url>v2/<name>`, so `url`
+- **An upstream below a path.** Nucleus asks for `<url>v2/<name>`, so `url`
   cannot name a path that follows the registry's own `/v2/`, such as a project
-  in Harbor or the prefix of another nucleus. Clients write it as part of the
+  in Harbor or the prefix of another Nucleus. Clients write it as part of the
   image name.
 - **A repository that needs a [token](#tokens-for-clients)** takes it as the
   password of a login, with any user name: `docker login oci.example.org` or
   `podman login oci.example.org`. crane reads it from its input with
   `crane auth login -u any --password-stdin oci.example.org`, and stores it
-  without asking nucleus. `ctr` with `-u any` asks for it. Do not write it on
+  without asking Nucleus. `ctr` with `-u any` asks for it. Do not write it on
   the command line, as in `-u any:TOKEN`: other users of the machine can read it
   there. `ctr` sends the login to every host that asks for one, the registry
   itself included, if it goes on to that. On a host where any image repository
@@ -916,9 +916,9 @@ restart nucleus after you changed what the login may read.
   store, containerd, podman and crane read the open images there without a
   login. If you have clients with the older store, give the repositories that
   need a token a host of their own.
-- **A download that breaks off while nucleus fetches the layer** is continued by
+- **A download that breaks off while Nucleus fetches the layer** is continued by
   docker and containerd. podman and crane fail: crane does not ask again, and
-  podman asks for the rest and refuses the whole layer that nucleus sends then.
+  podman asks for the rest and refuses the whole layer that Nucleus sends then.
   Pull again. Not tried with skopeo, which uses podman's library.
 - **How fresh a tag is, and what it costs.** A tag is asked for again once `ttl`
   is over, 10 minutes by default, and an image by digest not while it is stored.
@@ -935,15 +935,15 @@ restart nucleus after you changed what the login may read.
 
 ### Keeping a denied image out
 
-After a refusal, a client that is set up with nucleus as a mirror goes on to the
+After a refusal, a client that is set up with Nucleus as a mirror goes on to the
 registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
 in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
-also do so after a 502 for a manifest that nucleus refuses, and while nucleus is
+also do so after a 502 for a manifest that Nucleus refuses, and while Nucleus is
 down. The [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run each set-up below, containerd with `ctr` alone.
 
-- **Every client: name images by nucleus's host,** as above. The client then has
+- **Every client: name images by Nucleus's host,** as above. The client then has
   nothing to go on to.
 - **docker:**
   [`registry-mirrors`](https://docs.docker.com/docker-hub/image-library/mirror/)
@@ -951,9 +951,9 @@ run each set-up below, containerd with `ctr` alone.
   it to keep an image out. Give the mirror a repository at the root of its host:
   one below a path was not tried. It has to be `anonymous`: docker's new image
   store sends a mirror no login at all, so it never uses one that needs a token.
-  The older store sends it the login for Docker Hub. Do not put a nucleus token
+  The older store sends it the login for Docker Hub. Do not put a Nucleus token
   in the place of that login: `docker login` sends it to Docker Hub.
-- **containerd:** make nucleus the `server` in
+- **containerd:** make Nucleus the `server` in
   [`hosts.toml`](https://github.com/containerd/containerd/blob/main/docs/hosts.md),
   not a `host`, after which the registry itself is used. For a repository under
   a path, write `server = "https://oci.example.org/v2/quay.io"` and
@@ -965,7 +965,7 @@ run each set-up below, containerd with `ctr` alone.
   not use `[[registry.mirror]]`, after which the registry itself is tried last.
   Tried with podman only.
 
-As a second line, let a firewall allow only nucleus to reach the registries,
+As a second line, let a firewall allow only Nucleus to reach the registries,
 their token services and their download hosts. That also holds for a client that
 somebody set up differently.
 
@@ -977,13 +977,13 @@ and their layers, and the indexes and checked packages of apt. Content that can
 change, such as a `maven-metadata.xml`, the page of a PyPI project, an index, a
 tag, the `.meta` of an NVD feed, a document or the `p2.index` of a p2
 repository, or an `InRelease` of apt, is asked for again once its `ttl` is over.
-For as long as `maxStale` allows, clients get the copy that nucleus has if
+For as long as `maxStale` allows, clients get the copy that Nucleus has if
 
 - no upstream can be reached, or each of them answers 5xx or 429;
 - the download breaks off;
 - only a later mirror answers, and with a 404 or 410;
-- nucleus has no place or no room for the download;
-- nucleus refuses what an upstream sent with a 200: a web page or another
+- Nucleus has no place or no room for the download;
+- Nucleus refuses what an upstream sent with a 200: a web page or another
   document that it does not serve, more bytes than allowed, or content whose
   checksum is missing or does not fit;
 - the download takes longer than five seconds. It goes on, so a later request
@@ -991,7 +991,7 @@ For as long as `maxStale` allows, clients get the copy that nucleus has if
 
 After no upstream could be reached, or each answered 5xx or 429, the
 repository's copies are served without asking for 30 seconds at a time. After
-nucleus refused what was sent, the copy of that one path is served without
+Nucleus refused what was sent, the copy of that one path is served without
 asking for a minute.
 
 Each download that fails like this logs a WARN line that starts with "Refresh
@@ -1021,10 +1021,10 @@ So a copy shows up an hour after it was fetched at the earliest. For a `ttl` of
 more than an hour, put that in place of the hour. A copy stays in the list until
 it is fetched again. If the URL or login of the repository's first upstream has
 changed since, that never happens; `upstream` tells such entries apart. The
-database's clock and that of nucleus have to agree.
+database's clock and that of Nucleus have to agree.
 
 Content that can change and that a later mirror sends replaces the copy, even if
-it is older. nucleus then logs a WARN line that starts with "Later mirror
+it is older. Nucleus then logs a WARN line that starts with "Later mirror
 answered" and names the mirror's host: the first time for a repository and host,
 and after that at most once an hour, so not for every document.
 
@@ -1034,7 +1034,7 @@ Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 A 401 or 403, or a redirect that was refused, does not lead to the copy: clients
 get a 502, and a line that starts with "No content" or "Security event" says
 why. If that answer takes longer than five seconds, clients get the copy and
-only the line tells. There are two exceptions, where nucleus goes on without the
+only the line tells. There are two exceptions, where Nucleus goes on without the
 file and the line does not name the 401 or 403: the checksum files of Maven's
 metadata, without which it is refused, and the JAR of a p2 document, if the
 plain XML in its place is then refused. So check the login too if the line says
@@ -1054,7 +1054,7 @@ cached file can be fetched through it.
 
 ### The status page
 
-It shows what the configuration says and what nucleus saw since it started.
+It shows what the configuration says and what Nucleus saw since it started.
 
 - `Running since` is when the process started. What the page says about mirrors
   is counted from then and is gone after a restart.
@@ -1077,7 +1077,7 @@ The table of mirrors has a row for each upstream of a repository, in the order
 they are asked, such as `(1 of 2)`:
 
 - `last answered at` is the last time a request to the mirror got an answer that
-  nucleus took as one. A 404 counts, and so does a 401 or 403: the line says
+  Nucleus took as one. A 404 counts, and so does a 401 or 403: the line says
   that the mirror was reached, not that it had the file or took the login. For
   the token service of a container registry such a status counts as a failure.
 - `last failed at` is the last request that failed before an answer began, with
@@ -1087,7 +1087,7 @@ they are asked, such as `(1 of 2)`:
   more than allowed. A later answer does not remove it, and does not say that it
   is over: the two can be about different files.
 - `no answer and no failure since the start` means that no request to the mirror
-  has ended yet. nucleus asks an upstream only when a client asks for something
+  has ended yet. Nucleus asks an upstream only when a client asks for something
   that is not stored or is due again, and a later mirror only after the one
   before it failed. So such a mirror is not known to work.
 
@@ -1099,7 +1099,7 @@ What these lines leave out:
 - A link that a mirror's document names, such as an npm tarball on another host,
   counts for that mirror, and so does the token service of a container registry.
   So a reason can name a host that is not the mirror's,
-  and a link that nucleus refuses to follow (`a host that is not allowed`) is
+  and a link that Nucleus refuses to follow (`a host that is not allowed`) is
   listed as a failure although nothing was sent.
 - Whether clients were served. With a stored copy that is still allowed they
   are, whatever the mirror does.
@@ -1112,12 +1112,12 @@ as using a cached file.
 - `Store` is the size of all stored files. A file that several entries share
   counts once, so the sizes of the repositories can add up to more. They can
   also add up to less: a file that no entry refers to any more, such as one that
-  a newer one replaced, is in `Store` until room is needed or nucleus starts
+  a newer one replaced, is in `Store` until room is needed or Nucleus starts
   again. Running downloads are not in it, though they need room below the quota
   too.
-- `Latest fetch` is in 1970 for entries from before nucleus recorded the time.
+- `Latest fetch` is in 1970 for entries from before Nucleus recorded the time.
 - `Of an earlier upstream` counts the entries from before the URL or the login
-  of the repository's first upstream was changed. nucleus does not serve them
+  of the repository's first upstream was changed. Nucleus does not serve them
   unless it is changed back, and they stay until their room is needed. The other
   columns include them; the listing and the table of feeds do not.
 - `Repositories that are not configured` are those that an earlier configuration
@@ -1149,7 +1149,7 @@ for each format.
 - `Verification` is how far a digest that the upstream gave vouches for the
   file: `verified` with a SHA-256, SHA-384 or SHA-512, `checked for corruption`
   with only a SHA-1 or MD5, and `not verified` with none. An NVD feed is always
-  `not verified`: nucleus checks it against its `.meta`, but the digest there is
+  `not verified`: Nucleus checks it against its `.meta`, but the digest there is
   of the unpacked content.
 - `SHA-256` is the digest as `deniedDigests` takes it.
 - `Last used` can be up to an hour behind: a use within an hour of that time is
@@ -1165,7 +1165,7 @@ and a half seconds on one machine.
 
 ## NVD data feeds
 
-nucleus serves NVD's yearly feeds and the modified feed, each as
+Nucleus serves NVD's yearly feeds and the modified feed, each as
 `nvdcve-2.0-<name>.json.gz` with its `.meta`, and answers every other path with
 a 404. It asks NVD without an API key. dependency-check needs the pattern of the
 file names, as the [README](../README.md#status) shows: with the directory
@@ -1191,7 +1191,7 @@ line says why:
   that way, the mirror may pack the feeds itself: what it then has to change is
   under "A GZIP header with optional fields" below.
 - **"a feed of another length than its .meta names":** the same for a feed that
-  declared no length, which nucleus notices only while it downloads it. It does
+  declared no length, which Nucleus notices only while it downloads it. It does
   not ask a second time; the next request does.
 - **"a feed older than the .meta that is stored":** this mirror is behind the
   one that the stored `.meta` came from. It passes once this mirror has caught
@@ -1219,7 +1219,7 @@ line says why:
     packed or unpacked, which no quota admits. The largest feed unpacked to
     705 MB on 2026-12-26, so suspect the file, and compare it with NVD's.
 
-  If NVD's own files do either, a newer nucleus is needed.
+  If NVD's own files do either, a newer Nucleus is needed.
 
 To check a feed by hand, compare the SHA-256 of its unpacked content with the
 `sha256` line of its `.meta`, case aside. That is not the digest that
@@ -1244,7 +1244,7 @@ together had 261 MB.
 
 ## Eclipse p2
 
-nucleus serves every p2 repository that lies below the upstream's `url`, each at
+Nucleus serves every p2 repository that lies below the upstream's `url`, each at
 the same path below `publicUrl`. With `https://download.eclipse.org/` as the
 upstream, `https://p2.example.org/releases/2026-12` is the release train of that
 name. For each it serves `p2.index`, the documents `content.jar`,
@@ -1252,12 +1252,12 @@ name. For each it serves `p2.index`, the documents `content.jar`,
 artifacts at `plugins/<id>_<version>.jar`, `features/<id>_<version>.jar` and
 `binary/<id>_<version>`. Every other path gets a 404 without a request to the
 upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
-asks for the JAR, which nucleus also has where the upstream offers only the
+asks for the JAR, which Nucleus also has where the upstream offers only the
 `.xml`. A repository that offers its documents only as `.xml.xz` is not served,
 nor is an artifact whose version is not three numbers, with or without a
 qualifier.
 
-nucleus writes each document anew, so that clients stay at nucleus:
+Nucleus writes each document anew, so that clients stay at Nucleus:
 
 - **Name the root of a host as `url`,** not one release. A composite repository
   names its children by their addresses, and they often lie elsewhere on the
@@ -1266,7 +1266,7 @@ nucleus writes each document anew, so that clients stay at nucleus:
   has a character that needs an escape, or a directory named `-`, after the
   `url`.
 - **For addresses on another host, configure a p2 repository for that host.**
-  nucleus then leads to it, also from the documents of other repositories. So
+  Nucleus then leads to it, also from the documents of other repositories. So
   clients can see the `publicUrl` of a repository that they may not read: its
   `access` still applies.
 - **A child that no p2 repository here covers** keeps its place in the
@@ -1274,12 +1274,12 @@ nucleus writes each document anew, so that clients stay at nucleus:
   of its host and answers with a 404. p2 logs "No repository found at" with that
   address and goes on, or fails if the composite asks for that.
 - **A reference that no p2 repository here covers is left out,** and so is every
-  mapping rule whose output does not start with `${repoUrl}/`. nucleus logs a
+  mapping rule whose output does not start with `${repoUrl}/`. Nucleus logs a
   line that starts with "Left out of" and names the repository, the document and
   the host. For a repository, it names the same host for the same reason at most
   once an hour, so not for every document. One document causes at most 20 of
   these lines. Look for them when a build resolves directly but not through
-  nucleus. If one names a reference, configure a repository for its host if you
+  Nucleus. If one names a reference, configure a repository for its host if you
   want it.
 - **Lists of mirrors and addresses for statistics are left out,** and so are the
   properties `artifact.reference` and `p2.blobstore.name`, which name another
@@ -1289,7 +1289,7 @@ nucleus writes each document anew, so that clients stay at nucleus:
   description of an update. An Eclipse that shows one asks its host.
 - **What is installed keeps the original addresses.** An instruction in a
   document that adds an update site is passed on as it is. So an Eclipse that
-  was installed through nucleus looks for updates at the original site, unless
+  was installed through Nucleus looks for updates at the original site, unless
   you change its list of sites.
 
 A document is refused if its JAR is damaged, if its root is not `repository`, or
@@ -1298,33 +1298,33 @@ of the parser, that is a [security event](#security-events-from-fetching) as
 well.
 
 The checksums of an artifact are those in the `artifacts` document of its
-directory. nucleus reads that document, through the cache, when it does not have
+directory. Nucleus reads that document, through the cache, when it does not have
 the artifact yet. A stored artifact is served without it, also while the
 upstream is down.
 
 - **An artifact that the document does not list gets a 404,** and so does one
   that it lists only in a packed form.
-- **An artifact for which the document names no checksum is refused.** nucleus
+- **An artifact for which the document names no checksum is refused.** Nucleus
   reads those named `download.checksum.sha-256`, `…sha-512`, `…sha-1` and
   `…md5`, and `download.md5`.
 - **The document can be older than the upstream** by the repository's `ttl`. If
   the upstream replaces a file in that time, the new one does not fit the old
   checksum: it is refused until the document is fetched again.
 - **A version that was published again with other bytes** fails at the client,
-  which compares the bytes with the new document, while nucleus still has the
+  which compares the bytes with the new document, while Nucleus still has the
   old ones and logs nothing. See [Accepting changed
   bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 
 p2 itself downloads the documents again whenever it loads a repository, since it
-compares only `Last-Modified`, which nucleus does not send. They come from the
+compares only `Last-Modified`, which Nucleus does not send. They come from the
 store. For each, p2 logs the warning "Server returned lastModified <= 0", which
-needs nothing done. The p2 director and Tycho are tested with nucleus; a
+needs nothing done. The p2 director and Tycho are tested with Nucleus; a
 repository that needs a token was not tried.
 
 After a change of `publicUrl`, or of the p2 repositories that are configured,
 stored documents keep the old addresses until their `ttl` is over, and for
 `maxStale` after that while the upstream does not answer. To drop them at once,
-stop nucleus, run this, and start it again. It reaches every p2 repository,
+stop Nucleus, run this, and start it again. It reaches every p2 repository,
 since the documents of each can name the others:
 
 ```sql
@@ -1337,17 +1337,17 @@ Artifacts stay.
 
 ## apt
 
-nucleus serves every apt repository that lies below the upstream's `url`, each
+Nucleus serves every apt repository that lies below the upstream's `url`, each
 at the same path below `publicUrl`. An archive on another host needs a
-repository of its own. Tried with apt 3.0.4 of Debian 13. nucleus serves
+repository of its own. Tried with apt 3.0.4 of Debian 13. Nucleus serves
 `InRelease`, every file that it lists, also under `by-hash`, and the packages
 (`.deb`). apt goes on checking the signature of `InRelease`, and every file
-against it. nucleus does not check the signature. So a source with
+against it. Nucleus does not check the signature. So a source with
 `[trusted=yes]` or `Trusted: yes` has nobody who checks.
 
 What a client needs:
 
-- **The key of the archive,** in `Signed-By`, as without nucleus.
+- **The key of the archive,** in `Signed-By`, as without Nucleus.
 - **`ca-certificates`,** which small images such as `debian:trixie-slim` lack:
   without it, apt trusts no `https` server. Install it from the archive itself
   first, or copy the certificates into the image. With Caddy's own CA, the
@@ -1363,12 +1363,12 @@ What a client needs:
   ```
 
 - **`/` for a flat repository,** one without `dists`: write `deb URL /`, not
-  `deb URL ./`, which asks for a path that nucleus refuses with a 400.
+  `deb URL ./`, which asks for a path that Nucleus refuses with a 400.
 
 These are not served, and get a 404 unless something else is said:
 
 - **Source packages, `.udeb` and `.ddeb` files, and the installer's files**
-  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)). nucleus
+  ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)). Nucleus
   first asks the archive for an `InRelease` beside such a file, so it is a 502
   while the archive does not answer, or answers that with a 403. The list of
   source packages, `Sources`, is served.
@@ -1390,22 +1390,22 @@ Configure these:
   `https://pkgs.k8s.io/` that is `prod-cdn.packages.k8s.io`.
 - **A `maxStale` below the time for which the archive's lists are valid.** An
   `InRelease` can name the day until which it counts (`Valid-Until`), about a
-  week for Debian's updates and security updates. nucleus does not look at it.
+  week for Debian's updates and security updates. Nucleus does not look at it.
   apt refuses a list that is past it, and the error does not say that the
   upstream was down. With `5 days`, clients get a 502 before that.
 - **`apt-get update --error-on=any` in builds.** By default, `apt-get update`
-  ends with success if it cannot reach nucleus at all, and goes on with its old
+  ends with success if it cannot reach Nucleus at all, and goes on with its old
   lists. A 502 makes it fail either way.
 
-Which packages nucleus checks:
+Which packages Nucleus checks:
 
-- **When a `Packages` passes, nucleus records the SHA-256 of each file in it.**
+- **When a `Packages` passes, Nucleus records the SHA-256 of each file in it.**
   It checks a package against that before it stores it for good.
 - **A package that no such list named is served unchecked,** and fetched again
   once the `ttl` is over. apt still checks it. That happens after the records
   were emptied or an older dump was restored, for a client that got its lists
   elsewhere, and in a flat repository whose source names a directory
-  (`deb URL dir/`). A package that nucleus has checked before stays bound to the
+  (`deb URL dir/`). A package that Nucleus has checked before stays bound to the
   bytes it had then. The log does not tell of an unchecked one, but its path
   ends in `/unverified`:
 
@@ -1430,20 +1430,20 @@ Which packages nucleus checks:
   ```
 
   To free the room, run `TRUNCATE listed_digest, listing;`, always both tables
-  and in this order, since the other one can fail while nucleus records a list.
-  Packages that nucleus has not checked before are then unchecked until their
+  and in this order, since the other one can fail while Nucleus records a list.
+  Packages that Nucleus has not checked before are then unchecked until their
   list passes again.
 
 A failed update has one of these causes:
 
-- **`502 Bad Gateway` for an `InRelease`, and "is no longer signed":** nucleus
+- **`502 Bad Gateway` for an `InRelease`, and "is no longer signed":** Nucleus
   got no list that it serves. Its log names the reason. It uses a stored copy
   only for [some failures](#when-an-upstream-fails) and within `maxStale`: for a
   web page, but not for a 401 or a 403. Nothing is wrong with the signature, and
   apt keeps the lists it has.
-- **A timeout at the first update after the archive changed:** nucleus sends
+- **A timeout at the first update after the archive changed:** Nucleus sends
   nothing of a `Packages` until it has all of it, and apt waits 30 seconds. It
-  asks again several times, while nucleus goes on with the download. If that is
+  asks again several times, while Nucleus goes on with the download. If that is
   not enough, raise `Acquire::http::Timeout` and `Acquire::https::Timeout` in
   the client's configuration, or run the update again.
 - **`Hash Sum mismatch` for a package:** apt got other bytes than its list
@@ -1453,16 +1453,16 @@ A failed update has one of these causes:
   [Accepting changed
   bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 - **A 502 with "the index has moved on" in the log:** the archive replaced the
-  list after nucleus had fetched `InRelease`, and has no `by-hash`. It passes
+  list after Nucleus had fetched `InRelease`, and has no `by-hash`. It passes
   once the `ttl` is over, and a shorter `ttl` makes it rarer. If it stays, fetch
   the list from the archive yourself: it may send a web page.
 - **A 502 with "The content on record is" for a package:** see [Accepting
   changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
 
-### Going on to the archive without nucleus
+### Going on to the archive without Nucleus
 
 With `publicUrl` in place of the archive's host, as above, a client gets nothing
-while nucleus is down. apt's `mirror` method takes a list on the client that
+while Nucleus is down. apt's `mirror` method takes a list on the client that
 names the archive as well. This writes one, with the tab that apt wants before
 `priority`; apt tries the lowest number first:
 
@@ -1491,39 +1491,39 @@ Acquire::CompressionTypes::Order { "xz"; "gz"; };
 ```
 
 Without them, apt gets index patches, and a `Packages` as `.bz2`, from the
-archive, since nucleus answers both with a 404. nucleus then never sees that
+archive, since Nucleus answers both with a 404. Nucleus then never sees that
 list, and serves the packages that only it names [unchecked](#apt).
 
 Each source needs a list of its own, `debian-security` too. apt then asks
-nucleus for every file, and the archive only for a file that nucleus did not
+Nucleus for every file, and the archive only for a file that Nucleus did not
 give it. It checks what the archive sends in the same way. The
 [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run such a list with apt 3.0.4.
 
-**Such a list goes past nucleus's rules.** apt goes on after a download that
+**Such a list goes past Nucleus's rules.** apt goes on after a download that
 failed, and a refusal is one:
 
-- **A denied package is installed from the archive,** after nucleus's 403. To
+- **A denied package is installed from the archive,** after Nucleus's 403. To
   keep a package out, leave the archive out of the list, or let a firewall allow
-  only nucleus to reach it.
-- **So is a package that nucleus cut off** because its bytes were wrong. apt
-  asks nucleus for it four times first.
+  only Nucleus to reach it.
+- **So is a package that Nucleus cut off** because its bytes were wrong. apt
+  asks Nucleus for it four times first.
 - **A missing or expired token goes unnoticed:** after a 401, apt gets
   everything from the archive.
-- **nucleus learns no checksums from a list that apt got from the archive,** as
-  while nucleus was down. It serves the packages that only this list names
+- **Nucleus learns no checksums from a list that apt got from the archive,** as
+  while Nucleus was down. It serves the packages that only this list names
   [unchecked](#apt) until the list passes through it.
 
 apt ends with success each time, `apt-get update --error-on=any` too. Only lines
-that start with `Ign:` and name nucleus's host show that it went past nucleus.
+that start with `Ign:` and name Nucleus's host show that it went past Nucleus.
 
-**While nucleus is down, each command waits before it goes on,** since apt tries
-nucleus four times unless it gets an answer such as a 502. Measured on
+**While Nucleus is down, each command waits before it goes on,** since apt tries
+Nucleus four times unless it gets an answer such as a 502. Measured on
 2026-12-30 with apt's own time limits, for an update of one suite and then for
 one package:
 
-| nucleus | Update | Package |
+| Nucleus | Update | Package |
 | --- | --- | --- |
 | is stopped behind its proxy, which answers 502 | 1 second | under 1 second |
 | refuses the connection, or its name is not found | 14 seconds | 7 seconds |
@@ -1534,15 +1534,15 @@ one package:
 Five packages in one command took no longer than one when the connection was
 refused; the other cases were tried with one alone. A shorter
 `Acquire::https::Timeout` than apt's 30 seconds helps in the last case: with 5
-seconds, the update took 54 seconds. But nucleus sends nothing of a new
-`Packages` until it has all of it, so apt then also gives up sooner on a nucleus
+seconds, the update took 54 seconds. But Nucleus sends nothing of a new
+`Packages` until it has all of it, so apt then also gives up sooner on a Nucleus
 that works, and gets the list from the archive.
 
-**A copy in nucleus that is older than the archive's stays in use.** While
-nucleus serves a stored `InRelease`, apt does not ask the archive for a newer
+**A copy in Nucleus that is older than the archive's stays in use.** While
+Nucleus serves a stored `InRelease`, apt does not ask the archive for a newer
 one, and a new client does not find the packages that only the newer one lists.
 A client that has newer lists already keeps them, without a message. Once
-[`maxStale`](#when-an-upstream-fails) is over, nucleus answers with an error and
+[`maxStale`](#when-an-upstream-fails) is over, Nucleus answers with an error and
 apt goes on to the archive. What apt does with a stored `InRelease` that is past
 its `Valid-Until` was not tried with such a list, so keep `maxStale` below that
 time here too.
@@ -1554,7 +1554,7 @@ another machine and as safe as the secrets in it. Back up:
 
 - `.env`, `nucleus.yaml` and the files that it names and, if you have them,
   `compose.override.yaml` and your certificate files.
-- The database, daily and before an upgrade. A dump works while nucleus runs. It
+- The database, daily and before an upgrade. A dump works while Nucleus runs. It
   names your private artifacts.
 
   ```sh
@@ -1578,9 +1578,9 @@ had first. What was first seen after the last dump is trusted anew, packages of
 apt whose list passed after it are [unchecked](#apt) until it passes again, and
 what you accepted since is refused again.
 
-The store is optional: nucleus fetches a lost file again, as long as the
+The store is optional: Nucleus fetches a lost file again, as long as the
 upstream still has it. If the upstream has deleted or replaced the file, the
-cached copy can be the only one left. nucleus can delete it to make room for
+cached copy can be the only one left. Nucleus can delete it to make room for
 others, so keep a file that you cannot do without somewhere else, such as in a
 registry of your own. To keep all of the store, copy it after a dump. The copy
 takes as much room as the store:
@@ -1592,7 +1592,7 @@ takes as much room as the store:
 
 It is of use only with a dump, since its files are named by their digests alone.
 The copy is good if `tar` reports nothing but `file changed as we read it` and
-`File removed before we read it`, which a running nucleus causes.
+`File removed before we read it`, which a running Nucleus causes.
 
 ## Restore
 
@@ -1621,10 +1621,10 @@ docker compose stop nucleus &&
 ```
 
 Go on only if the last line is `ALTER DATABASE`. Otherwise use another dump: on
-a new machine, nucleus would start with an empty database and not say so.
+a new machine, Nucleus would start with an empty database and not say so.
 
 If the store is gone and you have a copy of it, put that back. Go on only if
-`tar` reports nothing, since nucleus forgets every file that is missing:
+`tar` reports nothing, since Nucleus forgets every file that is missing:
 
 ```sh
 store=~/backup/nucleus-store-2026-12-25T0310+0100.tar
@@ -1648,7 +1648,7 @@ docker compose up -d --build --wait
 ## What survives a crash
 
 Once a client has received the last byte of a download, its content and its
-index entry survive a crash of nucleus, of PostgreSQL or of the machine, power
+index entry survive a crash of Nucleus, of PostgreSQL or of the machine, power
 loss included. This needs disks that honour a flush, and PostgreSQL with `fsync`
 and `synchronous_commit` on, which is its default. A crash or a stop loses at
 most downloads that were still running; they are fetched again. The first digest
@@ -1659,17 +1659,17 @@ altered in place with the same length is not noticed.
 ## Starting with an empty store
 
 If the index lists content and none of it is intact in the store directory,
-nucleus refuses to start and deletes nothing. Check first that the volume is
+Nucleus refuses to start and deletes nothing. Check first that the volume is
 mounted, and that `store.directory` and the database both belong to this
-nucleus. If the volume was only not mounted, the statements below cost the whole
-cache: once it is back, nucleus deletes the files that its index does not know.
+Nucleus. If the volume was only not mounted, the statements below cost the whole
+cache: once it is back, Nucleus deletes the files that its index does not know.
 
-If the files are lost and you have a copy of the store, stop nucleus, put the
+If the files are lost and you have a copy of the store, stop Nucleus, put the
 copy back as under [Restore](#restore), without touching the database, and start
 again. The statements below would make the copy useless.
 
 If there is no copy, or the database was restored without the files, stop
-nucleus, run `BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` in that
+Nucleus, run `BEGIN; DELETE FROM cache_entry; DELETE FROM blob; COMMIT;` in that
 database and start again. Never delete from `first_use`.
 
 The same refusal follows a restore when everything that the dump lists has been
@@ -1679,16 +1679,16 @@ start after these statements deletes them.
 ## Starting with an empty database
 
 If the store directory holds content and no store was ever opened with the
-database, nucleus refuses to start and deletes nothing: the record of which
+database, Nucleus refuses to start and deletes nothing: the record of which
 bytes each artifact had first is probably lost with the old database. Check
-first that `store.directory` and the database both belong to this nucleus.
+first that `store.directory` and the database both belong to this Nucleus.
 
 Then [restore](#restore) the database from a backup. Without the compose file,
 restore into a new one: the refused start has already created tables in this
 one. Artifacts first seen after the backup was made are trusted anew.
 
-Only if there is no backup, stop nucleus, delete the directories `blobs` and
-`staging` in the store directory and start again. From then on nucleus trusts
+Only if there is no backup, stop Nucleus, delete the directories `blobs` and
+`staging` in the store directory and start again. From then on Nucleus trusts
 the first bytes it sees for every artifact. With the compose file, this deletes
 them:
 
@@ -1702,7 +1702,7 @@ are deleted without a warning.
 
 ## When a client gets no file
 
-nucleus logs a WARN line for a 502, for a 403 (for a deny rule at most one an
+Nucleus logs a WARN line for a 502, for a 403 (for a deny rule at most one an
 hour) and for a 401 to a request with a login. It logs none for a 400, 404,
 405, 421 or a 401 to a request without one; Quarkus's access log shows those
 (`quarkus.http.access-log.enabled=true`). While an upstream is down, cached
@@ -1744,7 +1744,7 @@ files are still served.
 - **A 421 for every request:** the proxy does not pass `Host` on, or it sends an
   `X-Forwarded-Port`, `X-Forwarded-Proto` or `X-Forwarded-Ssl` that does not fit
   `publicUrl` or `ui.host`. The example configuration has the lines for nginx.
-- **A 404 for a file that exists:** for Maven, nucleus serves
+- **A 404 for a file that exists:** for Maven, Nucleus serves
   `maven-metadata.xml` with its checksum files, and files whose name begins with
   their artifact and version. In a directory that ends in `-SNAPSHOT`, the name
   has date, time and build number in place of `SNAPSHOT`: a file named
@@ -1761,13 +1761,13 @@ files are still served.
   p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
   not list is a 404 too. For apt, see [apt](#apt): a list that is asked for by
   its name and that `InRelease` does not name is a 404 too. After a mirror's 404
-  it asks no other. nucleus remembers a 404 for a minute, except that of an apt
-  list, and Maven for a day; `mvn -U` asks nucleus again.
-- **A build that does not see a new version or snapshot:** nucleus asks for a
+  it asks no other. Nucleus remembers a 404 for a minute, except that of an apt
+  list, and Maven for a day; `mvn -U` asks Nucleus again.
+- **A build that does not see a new version or snapshot:** Nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
 - **A 404 for a container image:** the body names the reason:
-  `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN`, or `NAME_UNKNOWN` for a path that nucleus
+  `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN`, or `NAME_UNKNOWN` for a path that Nucleus
   does not serve. It is empty for a HEAD, and if the path does not begin with
   `/v2` and the path of an OCI repository's `publicUrl`.
 - **A 502 for a container image with "status 401" or "status 403" in the log,**
@@ -1775,7 +1775,7 @@ files are still served.
   image, or the login in `credentials` may not read it or no longer works. For
   an image that does not exist, Docker Hub and `quay.io` answer 401, and the
   token service of `ghcr.io` 403. A login that no longer works stops public
-  images too. Without `credentials` nucleus asks for them anonymously, but then
+  images too. Without `credentials` Nucleus asks for them anonymously, but then
   fetches everything again. See [Container images](#container-images).
 - **A 502 for a `maven-metadata.xml` or one of its checksum files:** the log
   says why. See [Security events](#security-events-from-fetching) for a document
@@ -1786,11 +1786,11 @@ files are still served.
 - **A 502 for the document of an npm package, each time:** it was refused as
   JSON (see [Security events](#security-events-from-fetching)), it is empty,
   starts with another JSON value than an object or has a second value after it,
-  it links a version that nucleus does not serve (see
+  it links a version that Nucleus does not serve (see
   [npm and pnpm](#npm-and-pnpm)), or it is
   [larger than allowed](#when-a-file-is-larger-than-allowed), as the registry
-  sends it or with the links of nucleus. The log line says which. A tarball gets
-  the 502 too where nucleus cannot use the document that it reads for it.
+  sends it or with the links of Nucleus. The log line says which. A tarball gets
+  the 502 too where Nucleus cannot use the document that it reads for it.
 - **A 502 for the page of a PyPI project, each time:** the upstream sends no
   JSON page, as one with only HTML does or one that sends `application/json`, or
   the page was refused as JSON (see
@@ -1798,18 +1798,18 @@ files are still served.
   another JSON value than an object or has a second value after it, its `files`
   is no list of objects, or it is
   [larger than allowed](#when-a-file-is-larger-than-allowed). The log line says
-  which. A file and its metadata get the 502 too where nucleus cannot use the
+  which. A file and its metadata get the 502 too where Nucleus cannot use the
   page that it reads for them, and where the page has no link to the file that
-  nucleus can fetch.
+  Nucleus can fetch.
 - **A 502 for the document of a p2 repository, each time:** it was refused or
   its JAR is damaged (see [Eclipse p2](#eclipse-p2)), or it is [larger than
   allowed](#when-a-file-is-larger-than-allowed). The log line says which. The
   artifacts below that directory that are not stored get a 502 too, if it is the
   `artifacts` document.
-- **A 405:** nucleus accepts no upload and no `npm audit`.
+- **A 405:** Nucleus accepts no upload and no `npm audit`.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
-  nucleus breaks downloads off as well, with or without a line: ask again.
+  Nucleus breaks downloads off as well, with or without a line: ask again.
   Otherwise, without a line, the proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
@@ -1823,20 +1823,20 @@ files are still served.
 
 ## When downloads get a 503 because the store is full
 
-nucleus logs a WARN line for each such download; its cause says which case it
+Nucleus logs a WARN line for each such download; its cause says which case it
 is. Files already stored are still served.
 
 - **The running downloads leave no room below a quota.** Each holds the room for
   its declared length until it ends, at most two hours. It passes by itself, or
   the quota is too small for what is downloaded at once.
-- **Less than 1 GiB of the disk would stay free.** nucleus removes content only
+- **Less than 1 GiB of the disk would stay free.** Nucleus removes content only
   to keep to a quota, never because the disk is short. Free the disk of what
   else is on it. Or lower `store.quota` to more than 1 GiB below what `blobs`
   holds and restart: the next download then removes what is above it.
 - **The content was evicted before a client could open it.** The store is too
   small for what is asked for at once.
 
-A file that nucleus cannot delete, such as one in a directory that has another
+A file that Nucleus cannot delete, such as one in a directory that has another
 owner after a restore, stops it from making room: downloads that need room fail,
 and a start does too. The error names the file.
 
@@ -1849,12 +1849,12 @@ A refusal with "larger than allowed" has one of these causes:
   repository, 16 at most, from holding all the room. With another number in
   `downloads.perUpstream` it is one part in one more than that number. Raise
   that quota: a file of 660 MB needs 11 GiB. The document of an npm package is
-  such a file, both as the registry sends it and as nucleus stores it with its
+  such a file, both as the registry sends it and as Nucleus stores it with its
   own links: the largest found had 79 MB, which needs 2 GiB. The page of a PyPI
-  project is one too, as the index sends it and with nucleus's links: the
+  project is one too, as the index sends it and with Nucleus's links: the
   largest found on pypi.org, that of `ddtrace`, had 31 MB, which needs 512 MiB.
   The largest file seen there had 645 MB, which needs 11 GiB. The document of a
-  p2 repository is such a file too, both as the upstream sends it and as nucleus
+  p2 repository is such a file too, both as the upstream sends it and as Nucleus
   packs it. Where the quota admits more, a document or a page above 256 MiB is
   refused all the same, as a [security event](#security-events-from-fetching)
   with a text of its own: "A document larger than the 268435456 bytes allowed".
@@ -1866,7 +1866,7 @@ A refusal with "larger than allowed" has one of these causes:
   HTML page, use a client that asks for JSON, as pip 25.1.1 and uv do.
 - **A checksum file, a signature, the `.meta` of an NVD feed or a `p2.index`**
   has more than 64 KiB, so it is not what its name says. No quota changes that.
-  nucleus also reads an artifact's checksum files to check it, and the `.meta`
+  Nucleus also reads an artifact's checksum files to check it, and the `.meta`
   of a feed to check that, and the line then names the artifact or the feed:
   some servers answer with a long web page where a file is missing. Ask the
   mirror for the path with `.sha512`, `.sha256`, `.sha1` and `.md5` added, or
@@ -1883,17 +1883,17 @@ A refusal with "larger than allowed" has one of these causes:
   registry's challenge (`a WWW-Authenticate field larger than allowed`) more
   than 4096 characters. No quota changes that, and the line names the host.
 
-## One nucleus per store
+## One Nucleus per store
 
-Run only one nucleus on a store directory and on a database. nucleus holds a
+Run only one Nucleus on a store directory and on a database. Nucleus holds a
 lock on the file `lock` in the store directory while it runs, and a second one
 on that directory refuses to start. The lock goes with the process, however it
-ends. When nucleus stops, it breaks off running downloads and frees the lock
+ends. When Nucleus stops, it breaks off running downloads and frees the lock
 once they have ended. If one has not ended after five seconds, the log says
 `Downloads did not end within 5000 ms of the stop`, and the lock can stay until
 the process has ended. Nothing needs doing then: ending the process is safe, and
-a nucleus that starts before that refuses, as on any store in use. Do not delete
-the file while nucleus runs: a second one would then lock a new file. A file
+a Nucleus that starts before that refuses, as on any store in use. Do not delete
+the file while Nucleus runs: a second one would then lock a new file. A file
 system without locks cannot hold a store.
 
 Stop the old instance before the new one starts, also for an upgrade; in
@@ -1902,15 +1902,15 @@ Kubernetes, use a Deployment with the strategy `Recreate`. With
 first. The new one brings the database up to date before it looks at the lock,
 so an instance that overlaps and is refused can already have changed the tables.
 
-nucleus does not notice a second instance that uses the same database with
+Nucleus does not notice a second instance that uses the same database with
 another store directory. Each would remove index entries of the other.
 
-## Moving away from nucleus
+## Moving away from Nucleus
 
-Clients use nucleus through settings of their own, so moving away means to set
-those back. Keep nucleus running until the last step.
+Clients use Nucleus through settings of their own, so moving away means to set
+those back. Keep Nucleus running until the last step.
 
-1. **Set the clients back.** Remove what names nucleus, and keep one token for
+1. **Set the clients back.** Remove what names Nucleus, and keep one token for
    step 4 if a repository needs one:
    - Maven: the `<mirror>` and its `<server>` in `settings.xml`.
    - npm and pnpm: `registry`, the login and `audit=false` in `.npmrc`.
@@ -1925,27 +1925,27 @@ those back. Keep nucleus running until the last step.
      `[[registry]]` entry, and the login.
    - Everywhere: the trust in [Caddy's own CA](deployment.md#caddys-own-ca),
      with `PIP_CERT` and `SSL_CERT_FILE`, and firewall rules that let only
-     nucleus reach the upstreams.
-2. **Rename images that are named by nucleus's host,** in Dockerfiles, compose
+     Nucleus reach the upstreams.
+2. **Rename images that are named by Nucleus's host,** in Dockerfiles, compose
    files and manifests: `oci.example.org/library/alpine:3` becomes
-   `docker.io/library/alpine:3`. A digest stays the same. Clients with nucleus
+   `docker.io/library/alpine:3`. A digest stays the same. Clients with Nucleus
    [in the place of a registry](#keeping-a-denied-image-out) use that registry's
    names already.
-3. **Take nucleus out of the lockfiles:**
-   - `package-lock.json`, if it has [links to nucleus](#npm-and-pnpm):
+3. **Take Nucleus out of the lockfiles:**
+   - `package-lock.json`, if it has [links to Nucleus](#npm-and-pnpm):
      `npm install --package-lock-only --omit-lockfile-registry-resolved`. It
      keeps the versions and the hashes.
    - `uv.lock`: `uv lock --default-index https://pypi.org/simple/`. Without the
-     option, uv keeps the links to nucleus if no index is configured. Look at
+     option, uv keeps the links to Nucleus if no index is configured. Look at
      the diff: uv takes another hash without a word if the index has other bytes
      now. A version, a file or a hash that changed belongs to step 4.
-4. **Find what only nucleus still has.** nucleus has no list of it: it does not
+4. **Find what only Nucleus still has.** Nucleus has no list of it: it does not
    ask again for a file that never changes. So build each project once without
-   nucleus and with empty client caches. If a file is missing, fetch it through
-   nucleus and put it into a registry of your own. A file that the upstream
+   Nucleus and with empty client caches. If a file is missing, fetch it through
+   Nucleus and put it into a registry of your own. A file that the upstream
    replaced shows only where a lockfile or a digest names its checksum. For
    others, compare with the digest in `first_use`.
-5. **Stop nucleus.** If you may come back, make a last [backup](#backup) before.
+5. **Stop Nucleus.** If you may come back, make a last [backup](#backup) before.
    `docker compose down` keeps the data. With `--volumes`, it deletes the
    database, the CA of Caddy and the store for good, except a store on
    [another disk](deployment.md#another-disk-for-the-store).

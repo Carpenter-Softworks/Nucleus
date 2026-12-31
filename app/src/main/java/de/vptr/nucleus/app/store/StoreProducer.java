@@ -122,8 +122,8 @@ public class StoreProducer {
                     + "a file (" + e.getClass().getSimpleName() + ")");
         }
         if (lock == null) {
-            throw new IOException("Another nucleus uses the store directory. Stop it first: see "
-                    + "\"One nucleus per store\" in docs/operations.md");
+            throw new IOException("Another Nucleus uses the store directory. Stop it first: see "
+                    + "\"One Nucleus per store\" in docs/operations.md");
         }
     }
 }

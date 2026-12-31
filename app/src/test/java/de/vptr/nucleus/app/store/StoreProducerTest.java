@@ -205,7 +205,7 @@ class StoreProducerTest {
                     .supplyAsync(() -> holder.inputReader().lines().anyMatch(line -> line.endsWith(LockHolder.LOCKED)));
             assertTrue(held.get(20, TimeUnit.SECONDS));
             final var listing = this.listing();
-            assertEquals("Another nucleus uses the store directory. Stop it first: see \"One nucleus per store\" in "
+            assertEquals("Another Nucleus uses the store directory. Stop it first: see \"One Nucleus per store\" in "
                     + "docs/operations.md", assertThrows(IOException.class, () -> this.open(MIB)).getMessage());
             assertEquals(listing, this.listing());
             assertTrue(holder.destroyForcibly().waitFor(5, TimeUnit.SECONDS));

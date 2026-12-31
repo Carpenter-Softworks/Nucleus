@@ -1,11 +1,11 @@
-# nucleus configuration. Name this file in the property nucleus.config.file (or
+# Nucleus configuration. Name this file in the property nucleus.config.file (or
 # the environment variable NUCLEUS_CONFIG_FILE) and mount it read-only; changes
 # apply on restart. An unknown, duplicate or invalid key stops the start with its
 # line number.
 #
 # Everything else, such as the address to listen on, is Quarkus configuration.
 #
-# nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it, which
+# Nucleus speaks cleartext HTTP/1.1 and needs a TLS proxy in front of it, which
 # alone may reach it. deploy/compose.yaml sets up both, with Caddy as an
 # example, and docs/deployment.md has an example for Traefik. Any other proxy
 # works too:
@@ -28,7 +28,7 @@
 #     proxy_set_header X-Forwarded-Port "";
 #     proxy_set_header X-Forwarded-Proto "";
 #     proxy_set_header X-Forwarded-Ssl "";
-# - The proxy waits for an answer as long as nucleus takes. A client whose
+# - The proxy waits for an answer as long as Nucleus takes. A client whose
 #   downloads are all in use waits 10 seconds for its 503, and content without a
 #   declared length sends nothing until all of it is verified, for up to 30
 #   minutes. nginx gives up after 60 seconds unless proxy_read_timeout is set.
@@ -36,14 +36,14 @@
 #   sets the header Nucleus-UI-Proof to the proof, replacing what a client sent,
 #   and removes Authorization. Every other site removes that header.
 # - If a site asks for a login, whichever it is, no other site passes on a
-#   malformed Host such as npm.example.org:443[, which nucleus reads as that
+#   malformed Host such as npm.example.org:443[, which Nucleus reads as that
 #   host. Caddy's catch-all does, unless it is told otherwise.
 
 # Where cached files are. Their index is in PostgreSQL.
 store:
-  # An absolute path of a directory that exists and that nucleus can write to, on
-  # one file system. nucleus does not create it, so that a mistyped one stops the
-  # start. Only one nucleus can use it: see operations.md.
+  # An absolute path of a directory that exists and that Nucleus can write to, on
+  # one file system. Nucleus does not create it, so that a mistyped one stops the
+  # start. Only one Nucleus can use it: see operations.md.
   directory: /var/lib/nucleus
   # The most that content may take, downloads under way included: a whole number
   # of MiB, GiB or TiB. When a download does not fit, what was not used for
@@ -80,7 +80,7 @@ downloads:
   perClientWhenIdle: 12
 
 # Optional: tokens that clients read with, each under a name like a
-# repository's, but not anonymous. Make them as operations.md describes; nucleus
+# repository's, but not anonymous. Make them as operations.md describes; Nucleus
 # accepts no other form.
 tokens:
   ci:
@@ -98,7 +98,7 @@ ui:
   # publicUrl may have its host name, whatever the port.
   host: nucleus.example.org
   # The SHA-256 of the proof that the proxy sends, never the proof. Make it as
-  # "The web UI" in deployment.md describes; nucleus accepts no other form. No
+  # "The web UI" in deployment.md describes; Nucleus accepts no other form. No
   # proof has this one, so it lets nobody in.
   proofSha256: "0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -122,7 +122,7 @@ repositories:
     # connection error, timeout, 5xx or 429, never after a 404. Never list a
     # private registry beside a public one: during an outage of the private one,
     # the public one would answer for its names. Name only mirrors you trust as
-    # much as the first: nucleus notices damage, not a mirror that lies. Later
+    # much as the first: Nucleus notices damage, not a mirror that lies. Later
     # ones can be added or removed without losing the cache, and what a removed
     # one sent stays in it: docs/operations.md says how to forget it. With a new
     # url or login of the first, everything is fetched again.
@@ -140,7 +140,7 @@ repositories:
     #   for this upstream and its allowedHosts. If one of those is public, add its
     #   CA to the file.
     # - tokenHost: for the format oci alone, the only host, as host or host:port,
-    #   that nucleus takes tokens from; a login goes there too. By default the host
+    #   that Nucleus takes tokens from; a login goes there too. By default the host
     #   and port of url, auth.docker.io for registry-1.docker.io and gitlab.com for
     #   registry.gitlab.com. privateAddresses and caFile hold for it too. See
     #   "Container images" in operations.md.
@@ -159,9 +159,9 @@ repositories:
     # minutes, hours or days, of up to four digits.
     ttl: 10 minutes
     # How much longer it may be served while a refresh fails, takes more than five
-    # seconds or finds no place in nucleus. Someone who can block the upstream,
-    # make it send what nucleus refuses, as the publisher of an npm package may,
-    # use up its rate limit through nucleus or take the places for downloads can
+    # seconds or finds no place in Nucleus. Someone who can block the upstream,
+    # make it send what Nucleus refuses, as the publisher of an npm package may,
+    # use up its rate limit through Nucleus or take the places for downloads can
     # hold back updates for that long. If a later mirror answers instead and lags
     # behind, clients get its older content for as long as that lasts.
     maxStale: 7 days
@@ -214,7 +214,7 @@ repositories:
         # link from a document of this upstream only below `url` or one of
         # them; any other link gets none. Name no more than the registry's
         # links need: whoever can make its documents name a link gets through
-        # nucleus what the login may read below these paths, and what a
+        # Nucleus what the login may read below these paths, and what a
         # redirect of this host leads to from there. GitLab links the tarballs
         # of each project under its number, so there is one entry for each
         # project of the group that holds packages, and a project that is not
@@ -263,7 +263,7 @@ repositories:
         # Take the "# " out of the four lines below only for a login that can read
         # nothing but public images, such as a personal access token with the
         # permission "Repo Public Read-only": anyone can read here what the login
-        # can. readsOnlyPublic declares that, and nucleus cannot check it. See "A
+        # can. readsOnlyPublic declares that, and Nucleus cannot check it. See "A
         # login that reads only public content" in operations.md. The password can
         # also be {file: /run/secrets/dockerhub}, an absolute path, but never the
         # secret itself.
@@ -297,7 +297,7 @@ repositories:
     access: [anonymous]
     upstreams:
       - url: https://registry.k8s.io/
-        # The first depends on where nucleus runs, and its project says that these
+        # The first depends on where Nucleus runs, and its project says that these
         # hosts change at any time. The log names a host that is refused.
         allowedHosts:
           - europe-west3-docker.pkg.dev

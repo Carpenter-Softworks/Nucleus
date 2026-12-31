@@ -41,7 +41,7 @@ class UiCheck {
             case final Refusal refusal -> {
                 refusal.reason().ifPresent(reason -> this.log.accessRefused("the UI", address, reason));
                 this.responder.text(context, Status.fromStatusCode(refusal.status()),
-                        "nucleus got no proof that the proxy asked for a login. See \"The web UI\" in "
+                        "Nucleus got no proof that the proxy asked for a login. See \"The web UI\" in "
                                 + "docs/deployment.md.");
                 yield Optional.empty();
             }

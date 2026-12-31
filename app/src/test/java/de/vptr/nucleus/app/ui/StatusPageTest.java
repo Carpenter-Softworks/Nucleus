@@ -67,8 +67,8 @@ class StatusPageTest {
         final var page =
                 StatusPage.of(config(), Map.of(), SINCE, 0, 16, new Recovered(temporary, unreferenced, damaged));
         assertEquals(
-                temporary + unreferenced + damaged == 0 ? "At its start nucleus found nothing to remove from the store."
-                        : "At its start nucleus removed " + temporary + " temporary files, " + unreferenced
+                temporary + unreferenced + damaged == 0 ? "At its start Nucleus found nothing to remove from the store."
+                        : "At its start Nucleus removed " + temporary + " temporary files, " + unreferenced
                                 + " files that no entry referred to, and the entries of " + damaged
                                 + " contents whose file was missing or of another size.",
                 page.recovery());

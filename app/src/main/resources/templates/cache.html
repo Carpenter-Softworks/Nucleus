@@ -1,6 +1,6 @@
 {@de.vptr.nucleus.app.ui.CachePage page}
 {#include layout}
-{#title}nucleus: cache{/title}
+{#title}Nucleus: cache{/title}
 <p>Store: {page.stored} of at most {page.quota}</p>
 <section>
 <h2 id="repositories">Repositories</h2>
@@ -87,7 +87,7 @@
 </tbody>
 </table>
 </div>
-<p>nucleus fetches a feed only when a client asks for it, so an old time can mean that nobody asked.</p>
+<p>Nucleus fetches a feed only when a client asks for it, so an old time can mean that nobody asked.</p>
 {/if}
 {#for name in page.withoutFeeds}
 <p>No feed of {name} is stored for its current upstream.</p>

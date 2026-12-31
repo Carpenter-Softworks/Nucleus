@@ -1,12 +1,12 @@
 # Deployment
 
-nucleus, PostgreSQL and a TLS proxy run on one machine from
+Nucleus, PostgreSQL and a TLS proxy run on one machine from
 [deploy/compose.yaml](../deploy/compose.yaml). Its proxy, Caddy, is an example:
-nucleus works behind any TLS proxy that does what the top of
+Nucleus works behind any TLS proxy that does what the top of
 [nucleus.example.yaml](nucleus.example.yaml) lists. If you already run one, see
 [A proxy of your own](#a-proxy-of-your-own).
 
-nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
+Nucleus is pre-alpha and so far serves only Maven repositories, npm packages,
 PyPI projects, NVD's data feeds, Eclipse p2 repositories, the packages of apt
 repositories and [container images](operations.md#container-images) by tag and
 digest ([Status](../README.md#status)). Each release has an image for
@@ -197,9 +197,9 @@ services:
       traefik.http.middlewares.nucleus-clients.ipallowlist.sourcerange: 192.168.1.0/24
 ```
 
-Start nucleus, which creates the network `nucleus_front`. If Caddy ran before,
+Start Nucleus, which creates the network `nucleus_front`. If Caddy ran before,
 add `--remove-orphans`. Then let Traefik join that network, in its own compose
-file. nucleus believes only the container that is called `proxy` there:
+file. Nucleus believes only the container that is called `proxy` there:
 
 ```yaml
 services:
@@ -227,10 +227,10 @@ name=maven.example.org
 ask() { curl -s -o /dev/null -w '%{http_version} %{http_code}\n' "$@" "https://$name/"; }
 ```
 
-1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches nucleus, which
+1. `ask -H "Host: $name:8444"` prints `2 421`: Traefik reaches Nucleus, which
    refuses a wrong port. A 404 here is Traefik's own.
 2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
-   repository and its `publicUrl` has no path: nucleus accepts a configured
+   repository and its `publicUrl` has no path: Nucleus accepts a configured
    host. From outside your network it prints `2 403`.
 3. After `ask -H 'X-Forwarded-For: 203.0.113.7'`, the last line of
    `docker compose logs nucleus` has the address of the machine that asked, not
@@ -241,7 +241,7 @@ same, with `image=$(docker compose images -q postgres)`.
 
 ## The web UI
 
-nucleus has a read-only web UI, which is off until you turn it on. It answers on
+Nucleus has a read-only web UI, which is off until you turn it on. It answers on
 a host name of its own, where the proxy asks for a login.
 [Reading the web UI](operations.md#reading-the-web-ui) explains its pages.
 
@@ -250,9 +250,9 @@ what its mirrors last answered and the paths, sizes and digests of everything
 cached, also for repositories that need a token. Nobody gets a byte of a cached
 file through the UI, and a token never opens it.
 
-The proxy shows nucleus that it asked for the login by sending a secret, the
-proof, in the header `Nucleus-UI-Proof`. Without it, nucleus could not tell a
-request that passed the login from one that went around it. nucleus has only the
+The proxy shows Nucleus that it asked for the login by sending a secret, the
+proof, in the header `Nucleus-UI-Proof`. Without it, Nucleus could not tell a
+request that passed the login from one that went around it. Nucleus has only the
 proof's SHA-256.
 
 Pick a host name that no `publicUrl` uses and give it an A record. Leave it out
@@ -322,9 +322,9 @@ services:
           create_host_path: false
 ```
 
-Do not put these values into `.env`: Compose hands all of that file to nucleus,
+Do not put these values into `.env`: Compose hands all of that file to Nucleus,
 which is not to have the proof. Then apply both files. The first `up` recreates
-the proxy, the restart makes nucleus read `nucleus.yaml` again, and the last
+the proxy, the restart makes Nucleus read `nucleus.yaml` again, and the last
 command waits until it is healthy:
 
 ```sh
@@ -334,8 +334,8 @@ docker compose up -d &&
 ```
 
 Then run the [checks](#check-the-installation), those of the UI included. A 421
-on the UI's host after the login means that nucleus has no section `ui` or
-another `host` in it. If the page says that nucleus got no proof, `UI_PROOF` and
+on the UI's host after the login means that Nucleus has no section `ui` or
+another `host` in it. If the page says that Nucleus got no proof, `UI_PROOF` and
 `proofSha256` do not match.
 
 Always write the `https://` in front of the UI's host. Nothing of the example
@@ -361,13 +361,13 @@ as above.
 
 [ui.caddy](../deploy/ui.caddy) is for the example's Caddy, and no other proxy's
 configuration for the UI was tried. Make the proof, its hash and the section
-`ui` as above, and restart nucleus. The four `UI_` variables, the mount and the
+`ui` as above, and restart Nucleus. The four `UI_` variables, the mount and the
 hash of the password are for Caddy alone. Whatever the proxy, it has to:
 
 - Ask for a login on the UI's host, over TLS.
 - Set `Nucleus-UI-Proof` to the proof there, replacing what a client sent.
 - Remove that header on every other site, and for unknown hosts.
-- Refuse a malformed `Host` such as `nucleus.example.org:443[`. nucleus takes it
+- Refuse a malformed `Host` such as `nucleus.example.org:443[`. Nucleus takes it
   for that host, so a site without a login could pass it on. The same goes for a
   login that you put in front of a repository.
 - Remove `Authorization` on the UI's host, which holds the login's password.
@@ -404,15 +404,15 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
   "$(docker compose ps -q proxy)")
 ```
 
-1. `docker compose ps`: all three run, nucleus and postgres are healthy, and
+1. `docker compose ps`: all three run, Nucleus and postgres are healthy, and
    only the proxy publishes a port (`->`), on no address in `[ ]`. The start
    succeeded, and the port is open on IPv4 only.
 2. `ask` prints `2 404`, or `2 401` if the repository needs a token, is no OCI
-   repository and its `publicUrl` has no path: TLS works and nucleus accepts a
+   repository and its `publicUrl` has no path: TLS works and Nucleus accepts a
    configured host.
 3. `ask -H 'Host: unknown.example.org'` prints `2 421`: the proxy passes unknown
-   hosts on and nucleus refuses them.
-4. A wrong port, with headers that would make nucleus ignore it:
+   hosts on and Nucleus refuses them.
+4. A wrong port, with headers that would make Nucleus ignore it:
 
    ```sh
    ask -H "Host: $name:8444" -H 'X-Forwarded-Ssl: on' -H 'X-Forwarded-Port: 443'
@@ -429,7 +429,7 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    ```
 
    `wget` reports the 404 or 401. The log line has the address that
-   `hostname -i` printed: nucleus takes the client's address from the proxy, and
+   `hostname -i` printed: Nucleus takes the client's address from the proxy, and
    the proxy overwrites a forged one.
 6. A forged client address, sent past the proxy:
 
@@ -440,10 +440,10 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    docker compose logs --since 10s nucleus | grep check-trust
    ```
 
-   The log line again has the container's address: nucleus believes only the
+   The log line again has the container's address: Nucleus believes only the
    proxy.
-7. The ports of nucleus and PostgreSQL from the host. Every line ends in 7 or
-   28: nucleus listens for the proxy only, and nothing on the host reaches
+7. The ports of Nucleus and PostgreSQL from the host. Every line ends in 7 or
+   28: Nucleus listens for the proxy only, and nothing on the host reaches
    PostgreSQL.
 
    ```sh
@@ -456,7 +456,7 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    ```
 
 8. `docker compose exec nucleus stat -c '%a %u:%g' /var/lib/nucleus` prints
-   `700 10001:10001`: only nucleus's user can read the store.
+   `700 10001:10001`: only Nucleus's user can read the store.
 9. With [the web UI](#the-web-ui) on, set `ui` to its host, and make up a proof
    of the right form:
 
@@ -472,15 +472,15 @@ proxy=$(docker inspect -f '{{(index .NetworkSettings.Networks "nucleus_inbound")
    This prints `2 401` and `2 400`: the proxy asks for a login, a client's proof
    does not stand in for it, and a malformed host does not get around it.
    Another proxy may refuse that host with another status, but a `403` or `200`
-   means that it reached nucleus.
+   means that it reached Nucleus.
 10. With the login, for which `curl` asks:
 
     ```sh
     askui -u admin -H "Nucleus-UI-Proof: $forged" | grep -E '<title>|^2 '
     ```
 
-    This prints `<title>nucleus</title>` and `2 200`: the page arrives, and the
-    proxy replaced the made-up proof, which nucleus would refuse.
+    This prints `<title>Nucleus</title>` and `2 200`: the page arrives, and the
+    proxy replaced the made-up proof, which Nucleus would refuse.
 11. The same proof, sent past the proxy:
 
     ```sh
@@ -533,14 +533,14 @@ check. With `baseline`, the Caddyfile as it is, every line has to say `PASS`:
   file. Over HTTP/2, 1.1 and 1.0, with and without `--compressed`, every
   download is cut off with an error of curl, or refused with a 502.
 - `short`: the same for an upstream that closes after half of a file.
-- `cache`: every request reaches nucleus, so the proxy keeps nothing.
+- `cache`: every request reaches Nucleus, so the proxy keeps nothing.
 - `range-jar` and `range-pom`: a range of content that is still arriving gets
-  all of it with a 200 and `no-store`, and afterwards a 206, and nucleus answers
+  all of it with a 200 and `no-store`, and afterwards a 206, and Nucleus answers
   each of these requests itself.
 - `silence`: an answer whose first byte comes after 80 seconds arrives whole.
-  nucleus can be silent for far longer ([Long waits](#long-waits)), which this
+  Nucleus can be silent for far longer ([Long waits](#long-waits)), which this
   does not try.
-- `busy`: nucleus's 503 with `Retry-After` reaches the client.
+- `busy`: Nucleus's 503 with `Retry-After` reaches the client.
 
 Then run the control, which takes as long, and remove the stack:
 
@@ -570,14 +570,14 @@ Tried on 2026-12-26 with Caddy 2.11.9 and curl 8.14.1: `baseline` passed, and
 
 ## Health
 
-`docker compose ps` shows it. nucleus is healthy once its start is finished and
+`docker compose ps` shows it. Nucleus is healthy once its start is finished and
 it answers. It stays healthy if the database fails later: PostgreSQL's own check
 shows that. Docker does not restart an unhealthy container.
 
 ## Memory
 
 Java takes at most a quarter of the machine's memory for its heap. Most content
-passes in small pieces, but nucleus holds the HTML page of a PyPI project in
+passes in small pieces, but Nucleus holds the HTML page of a PyPI project in
 memory while it writes it: one of 14 MB needed a heap of 56 MB, and up to 16 of
 them are written at once for one upstream, unless `downloads.perUpstream` says
 otherwise. Only clients that ask for no JSON get that page, such as pip 22.1.2.
@@ -591,14 +591,14 @@ services:
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 ```
 
-nucleus reads each new `Packages` of an apt repository. For the largest
+Nucleus reads each new `Packages` of an apt repository. For the largest
 measured, with 64,755 packages, that takes about a second and some 30 MB, and up
 to 65 MB more for one that was packed with `xz -9`. At most half as many are
 read at once as there are processors, and at least one.
 
 ## Long waits
 
-nucleus ends a connection on which nothing moved for 30 minutes, also while it
+Nucleus ends a connection on which nothing moved for 30 minutes, also while it
 still works on the answer. Content without a declared length sends nothing until
 all of it is verified, so a very large one can hit this. The download goes on
 within its limits, so ask again later.
@@ -634,7 +634,7 @@ Then run the [checks](#check-the-installation). With an image of your own, run
 those of [content](#check-content-through-the-proxy) too after a change to a
 file in `deploy/` or a devkit bump.
 
-Compose stops the old nucleus, which breaks off running downloads, before it
+Compose stops the old Nucleus, which breaks off running downloads, before it
 starts the new one. A repository whose format the old version accepted but did
 not serve yet starts to serve, and the new version can refuse a deny rule in it
 that the old one took: it then does not start, and the log names the file, the
