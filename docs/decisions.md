@@ -2130,7 +2130,10 @@ Decision:
   installs packages that they build with `dpkg-deb`
   ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
   A key made for the run signs the suites, with the JDK's own cryptography, so
-  no OpenPGP library is needed. apt itself checks the signature.
+  no OpenPGP library is needed. apt itself checks the signature. The upstream
+  also stands in for the archive in a list of mirrors that names it after
+  nucleus, under a host name of its own, so that a request past nucleus is
+  recorded.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
   podman 6.2.1 and crane 0.22.1 pull images that the tests generate, with the
   media types of the OCI and with Docker's own
@@ -2212,10 +2215,10 @@ stale page. docker unpacked and ran an image from nucleus only by hand, on
 podman runs only with a variable of its own that is not documented and that a
 later version can drop, and containerd is asked with `ctr`, not by Kubernetes.
 The text of docker's refusal can change with its image, and the tests of good
-pulls then fail. apt is tested over plain HTTP and with suites. Not tested with
-it are flat repositories, a package that no index named, a redirect to another
-host, a download that is cut short every time, and a list that is past its
-`Valid-Until`. The push hook does not run these tests, so only CI stops a
+pulls then fail. apt asks nucleus over plain HTTP and is tested with suites. Not
+tested with it are flat repositories, a redirect to another host, a download
+that is cut short every time, and a list that is past its `Valid-Until`. The
+push hook does not run these tests, so only CI stops a
 regression that they alone find. Renovate proposes newer clients
 (`renovate.json`), so the versions named here, apt's aside, are those that were
 tested first, and `e2e/compose.images.yaml` pins the current ones. The tests
@@ -3095,7 +3098,10 @@ place for over a minute, once. `Valid-Until` is not looked at: a stored
 Without `by-hash`, an index that nobody fetched yet can fail for a `ttl` after
 the upstream moved on. In a flat repository whose source line names a directory
 (`deb URL dir/`), the packages are never matched with their digests, since they
-lie relative to the URL and nucleus cannot see where that ends.
+lie relative to the URL and nucleus cannot see where that ends. A client with a
+list of mirrors that names the archive after nucleus gets what is a 404 here
+from the archive, so nucleus learns nothing, unless the client's settings
+exclude index patches and bzip2, as [operations](operations.md) tells operators.
 
 **Premise:** apt asks for the full `Packages` when an index patch or a
 compression is a 404, and checks each file itself.

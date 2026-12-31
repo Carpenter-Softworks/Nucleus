@@ -127,6 +127,8 @@ final class UpstreamServer {
             final var path = words[1];
             this.record(host + " " + path);
             this.answer("HEAD".equals(words[0]), path, authorization, connection.getOutputStream());
+            // A close alone sends a user_canceled alert first under TLS 1.3, and apt 3.0.4 then fails a short download.
+            connection.shutdownOutput();
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }

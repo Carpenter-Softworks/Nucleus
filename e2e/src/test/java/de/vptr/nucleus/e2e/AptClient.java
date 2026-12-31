@@ -1,6 +1,7 @@
 package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,10 @@ final class AptClient {
 
     private static final String KEYRING = "/etc/apt/keyrings/e2e.pgp";
 
+    private static final String MIRRORS = "/etc/apt/mirrors/e2e.list";
+
+    private static final String ARCHIVE_CERTIFICATE = "/etc/apt/keyrings/elsewhere.pem";
+
     /** The mode of a file with a login, which only root can read. */
     private static final int OWNER_ONLY = 0b110_000_000;
 
@@ -36,12 +41,49 @@ final class AptClient {
                 "/etc/apt/sources.list.d/debian.sources");
     }
 
+    /** Returns the URL of nucleus's repository, without a slash at its end. */
+    static String url(final String repository) {
+        return "http://nucleus:8080/" + repository;
+    }
+
     /** Makes this suite of nucleus's repository the client's only source, signed by the key of the certificate. */
     void use(final String repository, final String suite, final byte[] certificate) {
+        this.source(url(repository) + "/", suite, certificate);
+    }
+
+    /**
+     * Makes this suite the client's only source, through a list of mirrors in the order in which apt is to try them. A
+     * further call replaces the list, and the source stays as it is. One mirror may be the archive on the host
+     * {@link Upstream#ELSEWHERE}, whose certificate, as PEM, apt trusts for that host alone. apt has the settings that
+     * {@code docs/operations.md} asks for: without them it gets from the archive what nucleus answers with a 404.
+     */
+    void useMirrors(final String suite, final byte[] certificate, final String archiveCertificate,
+            final String... mirrors) {
+        final var list = new StringBuilder();
+        for (var i = 0; i < mirrors.length; i++) {
+            list.append("%s\tpriority:%d\n".formatted(mirrors[i], i + 1));
+        }
+        this.container.copyFileToContainer(Transferable.of(list.toString()), MIRRORS);
+        this.container.copyFileToContainer(Transferable.of(archiveCertificate), ARCHIVE_CERTIFICATE);
+        this.container.copyFileToContainer(Transferable.of("""
+                Acquire::https::%s::CaInfo "%s";
+                Acquire::PDiffs "false";
+                Acquire::CompressionTypes::Order { "xz"; "gz"; };
+                """.formatted(Upstream.ELSEWHERE, ARCHIVE_CERTIFICATE)), "/etc/apt/apt.conf.d/e2e-mirrors");
+        this.source("mirror+file:" + MIRRORS, suite, certificate);
+    }
+
+    /** Sets how long apt waits for an {@code http} server that sends nothing. */
+    void httpTimeout(final Duration timeout) {
+        this.container.copyFileToContainer(
+                Transferable.of("Acquire::http::Timeout \"%d\";%n".formatted(timeout.toSeconds())),
+                "/etc/apt/apt.conf.d/e2e-timeout");
+    }
+
+    private void source(final String uri, final String suite, final byte[] certificate) {
         this.container.copyFileToContainer(Transferable.of(certificate), KEYRING);
         this.container.copyFileToContainer(
-                Transferable.of(
-                        "deb [signed-by=%s] http://nucleus:8080/%s/ %s main%n".formatted(KEYRING, repository, suite)),
+                Transferable.of("deb [signed-by=%s] %s %s main%n".formatted(KEYRING, uri, suite)),
                 "/etc/apt/sources.list.d/nucleus.list");
     }
 
@@ -51,10 +93,10 @@ final class AptClient {
      */
     void logIn(final String repository, final String token) {
         this.container.copyFileToContainer(Transferable.of("""
-                machine http://nucleus:8080/%s/
+                machine %s/
                 login %s
                 password %s
-                """.formatted(repository, Nucleus.USER, token), OWNER_ONLY), "/etc/apt/auth.conf.d/nucleus.conf");
+                """.formatted(url(repository), Nucleus.USER, token), OWNER_ONLY), "/etc/apt/auth.conf.d/nucleus.conf");
     }
 
     /** Runs {@code apt-get update}, which fails here at any list that it could not get. */

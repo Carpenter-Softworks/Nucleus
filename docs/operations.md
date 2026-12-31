@@ -354,7 +354,9 @@ A rule does not reach
 - the caches of your clients;
 - clients that have another source. Container clients that use nucleus as a
   mirror go on to the registry itself once nucleus refuses or fails: see
-  [Keeping a denied image out](#keeping-a-denied-image-out);
+  [Keeping a denied image out](#keeping-a-denied-image-out). So does apt with a
+  list that names the archive too: see [Going on to the archive without
+  nucleus](#going-on-to-the-archive-without-nucleus);
 - what a client fetches by itself. A package can name a dependency by a URL or
   a git repository, and the document of a registry can send npm to any link for
   a package: the client asks there, not nucleus. Only a network that leaves the
@@ -1439,6 +1441,94 @@ A failed update has one of these causes:
   the list from the archive yourself: it may send a web page.
 - **A 502 with "The content on record is" for a package:** see [Accepting
   changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate).
+
+### Going on to the archive without nucleus
+
+With `publicUrl` in place of the archive's host, as above, a client gets nothing
+while nucleus is down. apt's `mirror` method takes a list on the client that
+names the archive as well. This writes one, with the tab that apt wants before
+`priority`; apt tries the lowest number first:
+
+```sh
+mkdir -p /etc/apt/mirrors
+printf '%s\tpriority:%d\n' \
+  https://apt.example.org/debian 1 \
+  https://deb.debian.org/debian 2 > /etc/apt/mirrors/debian.list
+```
+
+The source names the list, here in `/etc/apt/sources.list.d/debian.sources`:
+
+```text
+Types: deb
+URIs: mirror+file:/etc/apt/mirrors/debian.list
+Suites: trixie trixie-updates
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
+```
+
+These settings belong to it, in `/etc/apt/apt.conf.d/90nucleus`:
+
+```text
+Acquire::PDiffs "false";
+Acquire::CompressionTypes::Order { "xz"; "gz"; };
+```
+
+Without them, apt gets index patches, and a `Packages` as `.bz2`, from the
+archive, since nucleus answers both with a 404. nucleus then never sees that
+list, and serves the packages that only it names [unchecked](#apt).
+
+Each source needs a list of its own, `debian-security` too. apt then asks
+nucleus for every file, and the archive only for a file that nucleus did not
+give it. It checks what the archive sends in the same way. The
+[end-to-end
+tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
+run such a list with apt 3.0.4.
+
+**Such a list goes past nucleus's rules.** apt goes on after a download that
+failed, and a refusal is one:
+
+- **A denied package is installed from the archive,** after nucleus's 403. To
+  keep a package out, leave the archive out of the list, or let a firewall allow
+  only nucleus to reach it.
+- **So is a package that nucleus cut off** because its bytes were wrong. apt
+  asks nucleus for it four times first.
+- **A missing or expired token goes unnoticed:** after a 401, apt gets
+  everything from the archive.
+- **nucleus learns no checksums from a list that apt got from the archive,** as
+  while nucleus was down. It serves the packages that only this list names
+  [unchecked](#apt) until the list passes through it.
+
+apt ends with success each time, `apt-get update --error-on=any` too. Only lines
+that start with `Ign:` and name nucleus's host show that it went past nucleus.
+
+**While nucleus is down, each command waits before it goes on,** since apt tries
+nucleus four times unless it gets an answer such as a 502. Measured on
+2026-12-30 with apt's own time limits, for an update of one suite and then for
+one package:
+
+| nucleus | Update | Package |
+| --- | --- | --- |
+| is stopped behind its proxy, which answers 502 | 1 second | under 1 second |
+| refuses the connection, or its name is not found | 14 seconds | 7 seconds |
+| is on a machine of the client's network that is off | 17 seconds | 10 seconds |
+| is behind a firewall that drops packets | 44 seconds | 37 seconds |
+| accepts connections and sends nothing, over `https` | over 4 minutes | over 2 minutes |
+
+Five packages in one command took no longer than one when the connection was
+refused; the other cases were tried with one alone. A shorter
+`Acquire::https::Timeout` than apt's 30 seconds helps in the last case: with 5
+seconds, the update took 54 seconds. But nucleus sends nothing of a new
+`Packages` until it has all of it, so apt then also gives up sooner on a nucleus
+that works, and gets the list from the archive.
+
+**A copy in nucleus that is older than the archive's stays in use.** While
+nucleus serves a stored `InRelease`, apt does not ask the archive for a newer
+one, and a new client does not find the packages that only the newer one lists.
+A client that has newer lists already keeps them, without a message. Once
+[`maxStale`](#when-an-upstream-fails) is over, nucleus answers with an error and
+apt goes on to the archive. What apt does with a stored `InRelease` that is past
+its `Valid-Until` was not tried with such a list, so keep `maxStale` below that
+time here too.
 
 ## Backup
 
