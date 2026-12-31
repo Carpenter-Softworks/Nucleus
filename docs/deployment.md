@@ -382,6 +382,12 @@ hash of the password are for Caddy alone. Whatever the proxy, it has to:
 - Pass the path and the query unchanged, without a prefix: the UI is at the root
   of its host.
 
+Everything else is as for the repositories, at the top of
+[nucleus.example.yaml](nucleus.example.yaml). Then run the
+[checks](#check-the-installation) from the ninth on, with `askui` without
+`--cacert` and `--resolve`, and `image` as
+[above](#a-proxy-of-your-own).
+
 ### The UI with Traefik
 
 This adds the UI to the [example for Traefik](#a-proxy-of-your-own), and was
@@ -436,12 +442,6 @@ askui() { curl -s -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
 ```
 
 For the malformed host, the ninth prints `2 404` here, which is Traefik's own.
-
-Everything else is as for the repositories, at the top of
-[nucleus.example.yaml](nucleus.example.yaml). Then run the
-[checks](#check-the-installation) from the ninth on, with `askui` without
-`--cacert` and `--resolve`, and `image` as
-[above](#a-proxy-of-your-own).
 
 ## Who can reach what
 
