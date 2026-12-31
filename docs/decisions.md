@@ -2891,8 +2891,8 @@ nothing watches that part.
 
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 
-**Status:** Proposed
-**Date:** 2026-12-27
+**Status:** Accepted
+**Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31)
 
 Context: a p2 repository describes itself in documents that a client finds by
 trying names: `p2.index`, then `content` and `artifacts` as `.xml.xz`, `.jar` or
@@ -3006,7 +3006,18 @@ downloads. Clients of one repository can see the `publicUrl` of another.
 Metadata has no digest, so a mirror that lies in a document is believed, as with
 Maven's. An update of the JDK can bring another zlib, which packs the same
 document into other bytes. Only artifacts at the three default paths with a
-version of three numbers, with or without a qualifier, are served.
+version of three numbers, with or without a qualifier, are served. PyDev's site
+keeps all its files in one directory, since it is hosted as a GitHub release,
+which has no folders: none of them is served
+([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
+
+Read on 2026-12-31: 32 update sites with 10,823 artifacts. Each has its
+documents as a JAR or as plain XML, and every id and version fits the paths
+above. PyDev's is the only one whose mapping rules lead elsewhere. 50 artifacts
+of three sites have no checksum and are refused, among them both of the Eclipse
+Color Theme. On the same day the p2 director of Eclipse 4.42 installed a feature
+and a binary through Nucleus. The 29 files of its features and plugins were the
+same as after a direct install.
 
 **Premise:** p2 goes on to the next form after a 404 for `.xml.xz`, asks for
 artifacts at the paths above, and treats a response that is cut off as a failed

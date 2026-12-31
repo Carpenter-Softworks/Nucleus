@@ -1257,7 +1257,9 @@ upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
 asks for the JAR, which Nucleus also has where the upstream offers only the
 `.xml`. A repository that offers its documents only as `.xml.xz` is not served,
 nor is an artifact whose version is not three numbers, with or without a
-qualifier.
+qualifier. Nor are the artifacts of a site that keeps them outside these three
+folders, as PyDev's does and every site that is hosted as a GitHub release
+([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Nucleus writes each document anew, so that clients stay at Nucleus:
 
