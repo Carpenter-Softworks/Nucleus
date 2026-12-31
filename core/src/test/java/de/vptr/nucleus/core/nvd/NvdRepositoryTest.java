@@ -43,6 +43,7 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -175,8 +176,9 @@ class NvdRepositoryTest {
     @Test
     void refusesMetaThatDoesNotParse() throws Exception {
         try (var server = serving(Map.of(META_PATH, file("<html></html>"))); var repository = repository(server)) {
-            assertFails(IOException.class, NOT_A_META, server, () -> repository.metaSource(META).fetch());
-            assertFails(IOException.class, NOT_A_META, server, () -> repository.feedSource(FEED, asked(DATE)).fetch());
+            assertFails(RefusedContentException.class, NOT_A_META, server, () -> repository.metaSource(META).fetch());
+            assertFails(RefusedContentException.class, NOT_A_META, server,
+                    () -> repository.feedSource(FEED, asked(DATE)).fetch());
             assertEquals(List.of(META_PATH, META_PATH), paths(server));
         }
     }

@@ -27,6 +27,7 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.RewrittenXml;
 
 class MetadataEditsTest {
@@ -171,7 +172,7 @@ class MetadataEditsTest {
             "<repository><property p:q='r' name='p2.statsURI'/></repository>",
             "<repository><rule a:output='b'/></repository>", "<repository><repository x:uri='a'/></repository>" })
     void refusesNameWithPrefix(final String document) {
-        final var refused = assertThrows(IOException.class, () -> this.rewritten(document));
+        final var refused = assertThrows(RefusedContentException.class, () -> this.rewritten(document));
         assertEquals("A name with a prefix, which is not read", refused.getMessage());
         assertEquals(List.of(), this.reports);
     }
@@ -179,7 +180,7 @@ class MetadataEditsTest {
     @ParameterizedTest
     @ValueSource(strings = { "<project/>", "<Repository/>", "<child location='a'/>" })
     void refusesOtherRoot(final String document) {
-        final var refused = assertThrows(IOException.class, () -> this.rewritten(document));
+        final var refused = assertThrows(RefusedContentException.class, () -> this.rewritten(document));
         assertEquals("The document is not a p2 repository", refused.getMessage());
     }
 
@@ -229,7 +230,7 @@ class MetadataEditsTest {
         assertEquals(List.of("a reference to a.example.com", "a reference that names no host",
                 "a mapping rule to b.example.com", "a mapping rule that names no host"), this.reports);
         for (final var document : List.of("<marker value='marker'/>", "<repository marker:marker='marker'/>")) {
-            final var refused = assertThrows(IOException.class, () -> this.rewritten(document));
+            final var refused = assertThrows(RefusedContentException.class, () -> this.rewritten(document));
             assertFalse(String.valueOf(refused.getMessage()).contains("marker"));
         }
     }

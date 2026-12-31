@@ -41,6 +41,7 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
@@ -159,7 +160,7 @@ class NpmRepositoryTest {
         try (var server = serving(Map.of(LISTING, file(document)));
                 var repository = repository(server);
                 var response = repository.source(FULL).fetch()) {
-            final var failure = assertThrows(IOException.class, () -> response.body().readAllBytes());
+            final var failure = assertThrows(RefusedContentException.class, () -> response.body().readAllBytes());
 
             assertEquals("localhost:" + server.port() + ": a version outside the grammar", failure.getMessage());
         }
@@ -504,7 +505,7 @@ class NpmRepositoryTest {
             try (var server = serving(Map.of(LISTING, file(document)));
                     var repository = repository(server, document.length() + 10);
                     var response = repository.source(FULL).fetch()) {
-                final var failure = assertThrows(IOException.class, () -> response.body().readAllBytes());
+                final var failure = assertThrows(RefusedContentException.class, () -> response.body().readAllBytes());
 
                 assertEquals("The rewritten document is larger than allowed", failure.getMessage());
             }

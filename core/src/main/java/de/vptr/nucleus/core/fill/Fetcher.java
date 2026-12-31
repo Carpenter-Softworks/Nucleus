@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
 
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Freshness.Currency;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.DeniedException;
@@ -21,8 +22,8 @@ import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
 
 /**
  * The work of a fill, done on its thread: from the upstream into the store, within the {@link FillLimits}. Where the
- * upstream fails for a passing reason, a stored copy that is stale stands in (ADR-23). A copy that a deny rule names
- * never does: the fill is refused instead (ADR-24).
+ * upstream fails for a passing reason, or what it sent with a 200 is refused, a stored copy that is stale stands in
+ * (ADR-23). A copy that a deny rule names never does: the fill is refused instead (ADR-24).
  */
 final class Fetcher {
 
@@ -33,7 +34,13 @@ final class Fetcher {
     private final AdmissionGate gate;
     private final FillListener listener;
     private final LongSupplier nanoClock;
-    private final Missing missing;
+    /** What the first mirror said that it does not have, unless {@link FillException#atFallback}: not asked again. */
+    private final RecentPaths missing;
+    /**
+     * Where a refresh ended in refused content and a stale copy stood in: such a copy is served without asking, or the
+     * same content would be downloaded and refused for each request.
+     */
+    private final RecentPaths refusedPaths;
     private final RefreshPauses pauses;
 
     Fetcher(final BlobStore store, final FillLimits limits, final FillListener listener, final LongSupplier nanoClock) {
@@ -42,7 +49,8 @@ final class Fetcher {
         this.gate = new AdmissionGate(limits);
         this.listener = listener;
         this.nanoClock = nanoClock;
-        this.missing = new Missing(nanoClock);
+        this.missing = new RecentPaths(nanoClock);
+        this.refusedPaths = new RecentPaths(nanoClock);
         this.pauses = new RefreshPauses(nanoClock);
     }
 
@@ -54,9 +62,9 @@ final class Fetcher {
     /**
      * Returns the published content, fetching it unless it is stored and current: the request that started this fill
      * may have looked for it just before an earlier fill published it. The result is the stored copy, although it is
-     * not current, if the upstream is not to be asked or the refresh fails for a passing reason. If the fill ends at
-     * the upstream's head, because no request ever wanted the content, this returns it as {@link Arriving}, which only
-     * describes it.
+     * not current, if the upstream is not to be asked, or if the refresh fails for a passing reason or in refused
+     * content. If the fill ends at the upstream's head, because no request ever wanted the content, this returns it as
+     * {@link Arriving}, which only describes it.
      *
      * @throws FillException
      *             with {@link Reason#DENIED} for whatever the deny rules refuse, among its other reasons
@@ -96,9 +104,10 @@ final class Fetcher {
             refuseDenied(kept, answer);
             return new Published(kept.orElseThrow(() -> answer));
         }
-        final var paused =
-                ofCurrency(stored, Currency.STALE).filter(_ -> this.pauses.isPaused(resource.key().repository()));
-        return paused.isPresent() ? new Published(paused.get()) : this.refresh(fill, resource, client, source, stored);
+        final var unasked = ofCurrency(stored, Currency.STALE).filter(
+                _ -> this.pauses.isPaused(resource.key().repository()) || this.refusedPaths.contains(resource.key()));
+        return unasked.isPresent() ? new Published(unasked.get())
+                : this.refresh(fill, resource, client, source, stored);
     }
 
     /** The fills that have a place. */
@@ -127,6 +136,11 @@ final class Fetcher {
             throw e;
         } catch (final UpstreamUnavailableException | BrokenBodyException e) {
             return this.standIn(resource, stored, e);
+        } catch (final RefusedContentException e) {
+            final var copy = this.standIn(resource, stored, e);
+            // Only once a copy stood in: clients choose the paths that have none.
+            this.refusedPaths.add(resource.key());
+            return copy;
         } catch (final FillException e) {
             return this.refused(resource, stored, e);
         }
@@ -215,7 +229,7 @@ final class Fetcher {
         try (var response = this.ask(resource.key().repository(), source, stale.isPresent());
                 var staged = this.store.stage(resource, response.advertised())) {
             if (response.length().orElse(0) < 0) {
-                throw new IOException("The upstream declared a length of " + response.length().getAsLong()
+                throw new RefusedContentException("The upstream declared a length of " + response.length().getAsLong()
                         + " bytes, which is below zero");
             }
             // A method of its own: JaCoCo does not see through a try with resources that has two returns.
@@ -270,7 +284,7 @@ final class Fetcher {
         final var buffer = new byte[CHUNK];
         for (var count = response.body().read(buffer); count >= 0; count = response.body().read(buffer)) {
             if (count > declared - staged.size()) {
-                throw new IOException("The upstream sent more than the " + declared + " bytes it declared");
+                throw new RefusedContentException("The upstream sent more than the " + declared + " bytes it declared");
             }
             // Before the content is passed on, so that an overdue fill begins no response that it cuts off at once.
             if (this.nanoClock.getAsLong() - start > TimeUnit.NANOSECONDS.convert(this.limits.fillDuration())) {

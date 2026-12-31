@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.upstream.UpstreamUnavailableException;
@@ -38,6 +39,9 @@ final class Stored {
     };
     static final ContentSource UNREACHABLE = () -> {
         throw new UpstreamUnavailableException("upstream.example: 503");
+    };
+    static final ContentSource REFUSED = () -> {
+        throw new RefusedContentException("upstream.example: a web page");
     };
     static final ContentSource GONE = () -> {
         throw FillException.notFound("upstream.example: 404");

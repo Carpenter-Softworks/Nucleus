@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 /**
  * Reads the {@code InRelease} of a suite: a clearsigned list of the suite's indexes. Only the signed part counts. The
@@ -34,7 +35,7 @@ public final class SuiteRelease {
      * Refuses a document that is not clearsigned, such as a web page or a cut-off file, or whose signed part has no
      * field {@code SHA256}.
      *
-     * @throws IOException
+     * @throws RefusedContentException
      *             which quotes nothing of the document
      */
     public static void check(final byte[] document) throws IOException {
@@ -42,7 +43,7 @@ public final class SuiteRelease {
         final var last = lines.reversed().stream().filter(line -> !line.isEmpty()).findFirst();
         if (signed(lines).stream().noneMatch(SuiteRelease::isField)
                 || lines.indexOf(SIGNATURE) != lines.lastIndexOf(SIGNATURE) || !last.equals(Optional.of(END))) {
-            throw new IOException("Not a clearsigned InRelease with SHA256 checksums");
+            throw new RefusedContentException("Not a clearsigned InRelease with SHA256 checksums");
         }
     }
 

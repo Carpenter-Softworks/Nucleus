@@ -7,6 +7,8 @@ import java.util.Optional;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /**
  * Reads a document that is one JSON object. Of two equal names in an object the parser passes on both: a reading lets
  * the later one replace the earlier entirely, also with another type, as {@code JSON.parse} does it.
@@ -59,14 +61,14 @@ public final class JsonObjects {
     /** Refuses a document whose first token does not begin an object. */
     static void requireObject(final JsonToken first) throws IOException {
         if (first != JsonToken.START_OBJECT) {
-            throw new IOException("The document is not a JSON object");
+            throw new RefusedContentException("The document is not a JSON object");
         }
     }
 
     /** Refuses anything but white space after the root, which the parser would pass on as further tokens. */
     static void requireEnd(final JsonParser parser) throws IOException {
         if (parser.nextToken() != null) {
-            throw new IOException("More follows the document");
+            throw new RefusedContentException("More follows the document");
         }
     }
 }

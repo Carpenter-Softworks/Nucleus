@@ -4,6 +4,7 @@ import static de.vptr.nucleus.core.fill.Stored.EXPIRED;
 import static de.vptr.nucleus.core.fill.Stored.INDEX;
 import static de.vptr.nucleus.core.fill.Stored.NEW;
 import static de.vptr.nucleus.core.fill.Stored.OLD;
+import static de.vptr.nucleus.core.fill.Stored.REFUSED;
 import static de.vptr.nucleus.core.fill.Stored.STALE;
 import static de.vptr.nucleus.core.fill.Stored.UNUSED;
 import static de.vptr.nucleus.core.fill.Stored.assertRefused;
@@ -217,6 +218,23 @@ class RefreshWaitTest {
         cache.assertNothingLeft();
         assertEquals(2, cache.failures().size());
         assertEquals(List.of(), cache.stale());
+    }
+
+    @Test
+    void refusedContentAfterTheCopyWasHandedOutIsToldAsRefreshThatFailed() throws Exception {
+        final var cache = this.cache();
+        final var failing = new Checkpoint();
+        final var request = cache.request(INDEX, () -> {
+            failing.run();
+            return REFUSED.fetch();
+        });
+        cache.awaitParked(1);
+        cache.passTime(WAIT);
+        assertArrayEquals(OLD, request.body());
+        failing.open();
+        cache.assertNothingLeft();
+        assertEquals(1, cache.stale().size());
+        assertEquals(List.of(), cache.failures());
     }
 
     /** The request does not get the file that is gone once more, but waits for the fill that it had joined. */

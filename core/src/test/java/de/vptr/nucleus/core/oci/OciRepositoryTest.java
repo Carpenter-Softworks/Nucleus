@@ -40,6 +40,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
@@ -190,7 +191,7 @@ class OciRepositoryTest {
     void refusesAnotherMediaType(final String type) throws Exception {
         final var answer = type.isEmpty() ? file(DOCUMENT) : typed(DOCUMENT, type);
         try (var server = serving(Map.of(TAG_PATH, answer)); var repository = repository(server)) {
-            final var failure = assertThrows(IOException.class, () -> repository.source(TAG).fetch());
+            final var failure = assertThrows(RefusedContentException.class, () -> repository.source(TAG).fetch());
 
             assertEquals("localhost:" + server.port() + ": not the media type of a manifest", failure.getMessage());
         }
@@ -220,13 +221,15 @@ class OciRepositoryTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = { "{ | RefusedDocumentException: JSON that is not well-formed",
-            "[] | IOException: The document is not a JSON object", "{\"urls\":[]} | IOException: A member \"urls\"",
-            "{\"data\":\"W10=\"} | IOException: A member \"data\" other than \"e30=\"" })
+    @CsvSource(delimiter = '|',
+            value = { "{ | RefusedDocumentException: JSON that is not well-formed",
+                    "[] | RefusedContentException: The document is not a JSON object",
+                    "{\"urls\":[]} | RefusedContentException: A member \"urls\"",
+                    "{\"data\":\"W10=\"} | RefusedContentException: A member \"data\" other than \"e30=\"" })
     void refusesDocumentThatIsNoServedManifest(final String document, final String reason) throws Exception {
         try (var server = serving(Map.of(TAG_PATH, typed(document, MANIFEST_TYPE)));
                 var repository = repository(server)) {
-            final var failure = assertThrows(IOException.class, () -> repository.source(TAG).fetch());
+            final var failure = assertThrows(RefusedContentException.class, () -> repository.source(TAG).fetch());
 
             assertEquals("localhost:" + server.port() + ": not a manifest that is served", failure.getMessage());
             final var cause = assertInstanceOf(IOException.class, failure.getCause());

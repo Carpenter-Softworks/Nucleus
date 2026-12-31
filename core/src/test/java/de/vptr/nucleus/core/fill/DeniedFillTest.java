@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.CacheEntry;
 import de.vptr.nucleus.core.store.DeniedException;
@@ -329,20 +330,26 @@ class DeniedFillTest {
         assertTold(cache, OLD);
     }
 
-    private static Stream<ContentSource> lastingFailures() {
-        return Stream.of(() -> {
-            throw new IOException("upstream.example: 401");
-        }, Contents.sending(Contents.corrupted(NEW), NEW));
-    }
-
-    @ParameterizedTest
-    @MethodSource("lastingFailures")
-    void lastingFailureStaysThatFailure(final ContentSource source) throws Exception {
+    @Test
+    void lastingFailureStaysThatFailure() throws Exception {
         final var cache = this.denied(STALE);
-        final var request = cache.request(INDEX, source);
+        final var request = cache.request(INDEX, () -> {
+            throw new IOException("upstream.example: 401");
+        });
         assertEquals(Reason.FAILED, request.failure(FillException.class).reason());
         cache.assertNothingLeft();
         assertEquals(1, cache.failures().size());
+    }
+
+    /** Refused content would let a copy stand in, so the denied one is refused, as after a passing failure. */
+    @Test
+    void refusedContentNeverGivesTheDeniedCopy() throws Exception {
+        final var cache = this.denied(STALE);
+        final var request = cache.request(INDEX, Contents.sending(Contents.corrupted(NEW), NEW));
+        assertEquals(Reason.DENIED, request.failure(FillException.class).reason());
+        cache.assertNothingLeft();
+        assertTold(cache, OLD);
+        cause(assertDenial(cache.failures().getFirst(), OLD), UntrustedContentException.class);
     }
 
     /** The old content is fine here, and could stand in if the new one were not refused. */

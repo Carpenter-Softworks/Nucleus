@@ -470,7 +470,9 @@ class TokenServiceTest {
         assertEquals("200 content", this.read(this.upstream()));
 
         this.fromTokens = file(largest + " ");
-        this.assertFails(IOException.class, this.tokenHost() + ": a body larger than allowed");
+        // Not the type of a refusal of content, which would let a stale copy stand in.
+        this.assertFails(IOException.class,
+                this.tokenHost() + ": an answer to a request for a token that cannot be read");
     }
 
     @ParameterizedTest

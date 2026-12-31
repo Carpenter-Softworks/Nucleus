@@ -257,4 +257,28 @@ class MavenFillTest {
             }
         }
     }
+
+    /** Each but the last is a 200 that is refused, so the stored metadata stands in. */
+    @ParameterizedTest
+    @ValueSource(strings = { "web page", "another root", "above 1 MiB", "no checksum file", "wrong checksum", "403" })
+    void keepsStoredMetadataIfItsRefreshIsRefused(final String answer, @TempDir final Path root) throws Exception {
+        final var file = new MavenFile(METADATA);
+        final var document = "/" + METADATA;
+        final var other = DOCUMENT.replace(">g<", ">h<");
+        final var files = new ConcurrentHashMap<>(
+                Map.of(document, file(DOCUMENT), document + ".sha1", file(hex("SHA-1", DOCUMENT))));
+        final var changed = switch (answer) {
+            case "web page" -> Map.of(document, file("<!DOCTYPE html><html></html>"));
+            case "another root" -> Map.of(document, file("<project/>"));
+            case "above 1 MiB" -> Map.of(document, file(DOCUMENT + " ".repeat(1 << 20)));
+            case "no checksum file" -> Map.of(document, file(other), document + ".sha1", status(404));
+            case "wrong checksum" -> Map.of(document, file(other));
+            default -> Map.of(document, status(403));
+        };
+        try (var server = serving(files);
+                var repository = repository(server, new Freshness(Duration.ofHours(1), Duration.ofDays(1), false))) {
+            TestFills.assertRefresh(root, repository.resource(file), repository.source(file), server, files, changed,
+                    !"403".equals(answer));
+        }
+    }
 }

@@ -10,6 +10,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -103,7 +104,7 @@ public final class OciRepository extends Adapter {
         try {
             ManifestDocument.check(document);
         } catch (final IOException e) {
-            throw new IOException(mirror.host() + ": not a manifest that is served", e);
+            throw new RefusedContentException(mirror.host() + ": not a manifest that is served", e);
         }
         final var digest = manifest.digest();
         return new UpstreamResponse(new ByteArrayInputStream(document), OptionalLong.empty(), Optional.of(type),
@@ -116,7 +117,7 @@ public final class OciRepository extends Adapter {
         final var parameters = contentType.indexOf(';');
         final var essence = (parameters < 0 ? contentType : contentType.substring(0, parameters)).strip();
         return MANIFEST_TYPES.stream().filter(essence::equalsIgnoreCase).findFirst()
-                .orElseThrow(() -> new IOException(mirror.host() + ": not the media type of a manifest"));
+                .orElseThrow(() -> new RefusedContentException(mirror.host() + ": not the media type of a manifest"));
     }
 
     /** The one way by which this class asks a registry. */

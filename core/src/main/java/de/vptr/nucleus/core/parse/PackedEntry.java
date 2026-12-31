@@ -8,6 +8,8 @@ import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /**
  * An archive with this one entry. Equal content gives equal bytes.
  *
@@ -17,8 +19,8 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>
  * The archive is complete only at the end of this stream. No byte beyond the given limit leaves it, which fails
- * instead. That is an ordinary {@link IOException}, since the limit is the caller's and no property of the content.
- * What the content's stream throws leaves as it is. After an exception, every further read fails.
+ * instead. That is a {@link RefusedContentException}, since what the upstream sent is then not served. What the
+ * content's stream throws leaves as it is. After an exception, every further read fails.
  */
 public final class PackedEntry extends SteppedStream {
 
@@ -56,7 +58,7 @@ public final class PackedEntry extends SteppedStream {
         // The deflater holds its input back, so most blocks add nothing here.
         this.size += this.packed.size();
         if (this.size > this.maxBytes) {
-            throw new IOException("The packed archive is larger than allowed");
+            throw new RefusedContentException("The packed archive is larger than allowed");
         }
         return taken(this.packed);
     }

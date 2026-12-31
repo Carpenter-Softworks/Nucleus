@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /**
  * Writes HTML in UTF-8, up to a limit. Markup is written as given, so only fixed text of nucleus's own may be markup;
  * everything else goes through {@link #text} or {@link #attribute}, which escape it and take at most {@link #MAX_TEXT}
@@ -37,7 +39,7 @@ public final class HtmlWriter {
     /** Writes a text between tags. */
     public HtmlWriter text(final String text) throws IOException {
         if (text.length() > MAX_TEXT) {
-            throw new IOException("A text of the HTML document is larger than allowed");
+            throw new RefusedContentException("A text of the HTML document is larger than allowed");
         }
         return this.markup(escaped(text));
     }
@@ -54,7 +56,7 @@ public final class HtmlWriter {
 
     private HtmlWriter write(final byte[] bytes) throws IOException {
         if (this.written.size() + (long) bytes.length > this.maxBytes) {
-            throw new IOException("The HTML document is larger than allowed");
+            throw new RefusedContentException("The HTML document is larger than allowed");
         }
         this.written.writeBytes(bytes);
         return this;

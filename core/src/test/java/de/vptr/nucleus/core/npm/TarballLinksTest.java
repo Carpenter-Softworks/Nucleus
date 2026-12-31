@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 
@@ -87,7 +88,7 @@ class TarballLinksTest {
     void failsIfOnlyTheRewrittenDocumentIsLargerThanAllowed() throws IOException {
         final var document = "{\"versions\":{\"" + "1".repeat(100) + "\":{\"dist\":{\"tarball\":0,\"tarball\":0}}}}";
         try (var rewritten = rewriting(document, 2L * document.length(), version -> LINK + version)) {
-            final var failure = assertThrows(IOException.class, rewritten::readAllBytes);
+            final var failure = assertThrows(RefusedContentException.class, rewritten::readAllBytes);
             assertEquals("The rewritten document is larger than allowed", failure.getMessage());
         }
     }

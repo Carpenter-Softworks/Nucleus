@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.RewrittenXml;
 
 /** The edits to one p2 document that keep its readers at nucleus. One instance for each document. */
@@ -44,7 +45,7 @@ final class MetadataEdits implements RewrittenXml.Edits {
             throws IOException {
         requireNoPrefix(name, attributes);
         if (depth == 1 && !"repository".equals(name)) {
-            throw new IOException("The document is not a p2 repository");
+            throw new RefusedContentException("The document is not a p2 repository");
         }
         return switch (name) {
             case "child" -> Optional.of(this.child(attributes));
@@ -59,7 +60,7 @@ final class MetadataEdits implements RewrittenXml.Edits {
     /** p2 matches a name by the part behind the colon, which would get it past the rules. */
     private static void requireNoPrefix(final String name, final Map<String, String> attributes) throws IOException {
         if (name.indexOf(':') >= 0 || attributes.keySet().stream().anyMatch(key -> key.indexOf(':') >= 0)) {
-            throw new IOException("A name with a prefix, which is not read");
+            throw new RefusedContentException("A name with a prefix, which is not read");
         }
     }
 

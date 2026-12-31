@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
 class ManifestDocumentTest {
@@ -25,7 +26,7 @@ class ManifestDocumentTest {
     }
 
     private static void assertRefused(final String reason, final String document) {
-        assertEquals(reason, assertThrows(IOException.class, () -> check(document)).getMessage());
+        assertEquals(reason, assertThrows(RefusedContentException.class, () -> check(document)).getMessage());
     }
 
     private static String nested(final int depth) {

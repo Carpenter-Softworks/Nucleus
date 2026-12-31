@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Downloads;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException.Reason;
 import de.vptr.nucleus.core.store.BlobStore;
@@ -138,7 +139,7 @@ class LimitedFillTest {
                 new StoreLimits(CONTENT.length - 1, Map.of(), 0));
         cache.fills().request(TestCache.resource("stored"), "client", Contents.sending(small, small)).open().close();
         final var failure = cache.request(Contents.sending(CONTENT, CONTENT)).fillFailure(IOException.class);
-        assertEquals(IOException.class, failure.getClass());
+        assertEquals(RefusedContentException.class, failure.getClass());
         cache.awaitFillsOver();
         assertEquals(1, cache.filesIn("blobs").size(), "nothing went for it");
         assertEquals(1, cache.failures().size());

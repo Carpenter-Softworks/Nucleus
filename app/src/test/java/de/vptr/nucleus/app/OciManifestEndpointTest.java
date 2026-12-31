@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
+import de.vptr.nucleus.app.fill.WireClient;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -150,10 +151,7 @@ class OciManifestEndpointTest extends RepositoryTests {
     @Test
     void servesTagThatChangedAfterItsTimeToLive() throws IOException, SQLException {
         final var path = image() + "/manifests/latest";
-        this.upstream.publish("/oci-root/v2/" + path, MANIFEST, INDEX);
-        final var client = this.connect(OCI);
-        client.request("GET", "/v2/" + path);
-        assertManifest(MANIFEST, INDEX, client.response());
+        final var client = this.storeTag(path);
 
         final var changed = "{\"schemaVersion\":2}".getBytes(US_ASCII);
         final var type = "application/vnd.docker.distribution.manifest.v2+json";
@@ -163,6 +161,18 @@ class OciManifestEndpointTest extends RepositoryTests {
         this.expireEntry();
         client.request("GET", "/v2/" + path, "If-None-Match: " + Capture.tag(MANIFEST));
         assertManifest(changed, type, client.response());
+    }
+
+    @Test
+    void servesStoredTagWhoseNewManifestIsRefused() throws IOException, SQLException {
+        final var path = image() + "/manifests/latest";
+        final var client = this.storeTag(path);
+
+        this.upstream.publish("/oci-root/v2/" + path, "{}<html></html>".getBytes(US_ASCII), INDEX);
+        this.expireEntry();
+        client.request("GET", "/v2/" + path);
+        assertManifest(MANIFEST, INDEX, client.response());
+        this.awaitLine("WARN Security event, refresh refused, serving the copy of ");
     }
 
     /** Its own repository: an upstream that was not reached pauses the refreshes of the whole repository. */
@@ -187,10 +197,7 @@ class OciManifestEndpointTest extends RepositoryTests {
     void stopsServingStaleTagThatTheUpstreamRefuses(final int upstreamStatus, final String status)
             throws IOException, SQLException {
         final var path = image() + "/manifests/latest";
-        this.upstream.publish("/oci-root/v2/" + path, MANIFEST, INDEX);
-        final var client = this.connect(OCI);
-        client.request("GET", "/v2/" + path);
-        assertManifest(MANIFEST, INDEX, client.response());
+        final var client = this.storeTag(path);
 
         this.upstream.refuse("/oci-root/v2/" + path, upstreamStatus);
         this.expireEntry();
@@ -247,6 +254,15 @@ class OciManifestEndpointTest extends RepositoryTests {
             this.awaitLine("WARN Security event");
         }
         assertEquals(List.of(), this.cached());
+    }
+
+    /** Publishes {@link #MANIFEST} at this path of the {@code /v2/} mirror and has a client fetch it into the store. */
+    private WireClient storeTag(final String path) throws IOException {
+        this.upstream.publish("/oci-root/v2/" + path, MANIFEST, INDEX);
+        final var client = this.connect(OCI);
+        client.request("GET", "/v2/" + path);
+        assertManifest(MANIFEST, INDEX, client.response());
+        return client;
     }
 
     /** Makes the one stored entry older than the default time to live, so that it is stale. */

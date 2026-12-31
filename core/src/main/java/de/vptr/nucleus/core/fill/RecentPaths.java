@@ -8,10 +8,10 @@ import java.util.function.LongSupplier;
 import de.vptr.nucleus.core.store.ResourceKey;
 
 /**
- * Remembers for a minute what the first mirror said that it does not have, unless {@link FillException#atFallback}.
- * Clients choose the paths, so there is a bound on how many, and the oldest goes first. Safe for concurrent use.
+ * Remembers paths for a minute. Clients choose them, so there is a bound on how many, and the oldest goes first. Safe
+ * for concurrent use.
  */
-final class Missing {
+final class RecentPaths {
 
     private static final long TIME = Duration.ofMinutes(1).toNanos();
     private static final int MAX = 4096;
@@ -20,7 +20,7 @@ final class Missing {
     /** When each was remembered, the oldest first. */
     private final SequencedMap<ResourceKey, Long> since = new LinkedHashMap<>();
 
-    Missing(final LongSupplier nanoClock) {
+    RecentPaths(final LongSupplier nanoClock) {
         this.nanoClock = nanoClock;
     }
 

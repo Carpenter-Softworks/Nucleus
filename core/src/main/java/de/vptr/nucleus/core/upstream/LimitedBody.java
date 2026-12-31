@@ -9,6 +9,8 @@ import java.util.concurrent.Future.State;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 /**
  * The body of an answer. It refuses more bytes than allowed, ends when its time is up, and replaces the library's
  * exceptions, whose text can quote what the server sent. Closing cancels the request: closing the library's stream
@@ -56,7 +58,7 @@ final class LimitedBody extends InputStream {
         }
         this.count += Math.max(read, 0);
         if (this.count > this.maxBytes) {
-            throw new IOException(this.host + ": a body larger than allowed");
+            throw new RefusedContentException(this.host + ": a body larger than allowed");
         }
         return read;
     }

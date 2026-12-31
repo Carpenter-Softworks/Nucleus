@@ -206,4 +206,30 @@ class P2FillTest {
             assertTrue(stored.startsWith("PK"));
         }
     }
+
+    /**
+     * Each but the last is a 200 that is refused, so the stored document stands in. A JAR that is cut short arrives
+     * whole here: its length is that of what is left of it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "no ZIP", "a wrong checksum", "cut inside the entry", "cut after the entry",
+            "another root", "403" })
+    void keepsStoredDocumentIfItsRefreshIsRefused(final String answer, @TempDir final Path root) throws Exception {
+        final var jar = jar(DOCUMENT);
+        final var files = new ConcurrentHashMap<>(Map.of(JAR_PATH, file(jar)));
+        final var changed = Map.of(JAR_PATH, switch (answer) {
+            case "no ZIP" -> file("<html></html>");
+            case "a wrong checksum" ->
+                file(new String(P2RepositoryTest.damaged(COMPOSITE.entry(), DOCUMENT), ISO_8859_1));
+            case "cut inside the entry" -> file(jar.substring(0, 45));
+            // Inside the descriptor that follows the entry's data.
+            case "cut after the entry" -> file(jar.substring(0, jar.indexOf("PK\7\10") + 4));
+            case "another root" -> file(jar("<project/>"));
+            default -> status(403);
+        });
+        try (var server = serving(files); var repository = refreshing(server)) {
+            TestFills.assertRefresh(root, repository.resource(COMPOSITE), repository.source(COMPOSITE), server, files,
+                    changed, !"403".equals(answer));
+        }
+    }
 }

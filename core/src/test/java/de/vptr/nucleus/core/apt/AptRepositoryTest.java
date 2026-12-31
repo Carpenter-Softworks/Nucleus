@@ -27,6 +27,7 @@ import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
@@ -40,7 +41,7 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
 class AptRepositoryTest {
 
     private static final Freshness FRESHNESS = new Freshness(Duration.ofMinutes(5), Duration.ofMinutes(1), false);
-    private static final String IN_RELEASE = """
+    static final String IN_RELEASE = """
             -----BEGIN PGP SIGNED MESSAGE-----
             Hash: SHA256
 
@@ -52,8 +53,8 @@ class AptRepositoryTest {
             c2lnbmF0dXJl
             -----END PGP SIGNATURE-----
             """.formatted("a".repeat(64));
-    private static final AptFile.Release RELEASE = new AptFile.Release("dists/stable/");
-    private static final String RELEASE_PATH = "/dists/stable/InRelease";
+    static final AptFile.Release RELEASE = new AptFile.Release("dists/stable/");
+    static final String RELEASE_PATH = "/dists/stable/InRelease";
     private static final String CONTENT = "Package: a";
     private static final Digest DIGEST = Digest.sha256Of(CONTENT.getBytes(ISO_8859_1));
     private static final String BINARY = "dists/stable/main/binary-amd64/";
@@ -66,7 +67,7 @@ class AptRepositoryTest {
                 }, Duration.ofMinutes(1));
     }
 
-    private static AptRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
+    static AptRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
         return repository(10_000, server.mirrors());
     }
 
@@ -148,7 +149,7 @@ class AptRepositoryTest {
     @Test
     void refusesWebPageAsInRelease() throws Exception {
         try (var server = serving(Map.of(RELEASE_PATH, file("<html>"))); var repository = repository(server)) {
-            final var failure = assertThrows(IOException.class, () -> repository.source(RELEASE).fetch());
+            final var failure = assertThrows(RefusedContentException.class, () -> repository.source(RELEASE).fetch());
 
             assertEquals("localhost:" + server.port() + ": not an InRelease that is served", failure.getMessage());
         }

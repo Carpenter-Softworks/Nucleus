@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.JsonToken;
 
 import de.vptr.nucleus.core.config.Secret;
 import de.vptr.nucleus.core.config.Upstream;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.JsonObjects;
 
 /**
@@ -70,8 +71,8 @@ final class TokenService {
      * @throws BrokenBodyException
      *             if its answer broke off
      * @throws IOException
-     *             for a realm with a character outside ASCII, at any other status but 200, and for an answer without a
-     *             usable token
+     *             for a realm with a character outside ASCII, at any other status but 200, and for an answer that
+     *             cannot be read, being too large included, or has no usable token
      */
     Token fetch(final Challenge challenge, final String scope) throws IOException {
         final var url = this.url(challenge, scope);
@@ -89,6 +90,9 @@ final class TokenService {
                 throw new IOException(status + " with a Content-Encoding, although none was asked for");
             }
             document = answer.body().readAllBytes();
+        } catch (final RefusedContentException e) {
+            // Its type would let a stale copy of the content stand in, which no answer of a token service may.
+            throw this.unreadable(e);
         }
         return this.token(document);
     }
@@ -132,12 +136,16 @@ final class TokenService {
                 && parser.getNumberType() == JsonParser.NumberType.INT ? parser.getIntValue() : 0;
     }
 
+    private IOException unreadable(final IOException cause) {
+        return new IOException(this.host + ": an answer to a request for a token that cannot be read", cause);
+    }
+
     private Token token(final byte[] document) throws IOException {
         final Optional<Token> found;
         try {
             found = JsonObjects.read(new ByteArrayInputStream(document), TokenService::usable);
         } catch (final IOException e) {
-            throw new IOException(this.host + ": an answer to a request for a token that cannot be read", e);
+            throw this.unreadable(e);
         }
         return found.orElseThrow(
                 () -> new IOException(this.host + ": an answer to a request for a token without a usable one"));

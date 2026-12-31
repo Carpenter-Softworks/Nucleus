@@ -40,6 +40,7 @@ import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
@@ -396,7 +397,7 @@ class P2RepositoryTest {
             "<repository><x:secret/></repository> | A name with a prefix, which is not read" })
     void refusesWhatIsNoRepository(final String document, final String message) throws Exception {
         try (var server = serving(Map.of(JAR_PATH, file(jar(document)))); var repository = repository(server)) {
-            assertEquals(message, failsToRead(IOException.class, repository).getMessage());
+            assertEquals(message, failsToRead(RefusedContentException.class, repository).getMessage());
         }
     }
 
@@ -415,7 +416,7 @@ class P2RepositoryTest {
         try (var server = serving(Map.of(JAR_PATH, file(new String(jar, ISO_8859_1))));
                 var repository = repository(server)) {
             assertEquals("localhost:" + server.port() + ": a damaged archive",
-                    failsToRead(IOException.class, repository).getMessage());
+                    failsToRead(RefusedContentException.class, repository).getMessage());
         }
     }
 
@@ -486,7 +487,7 @@ class P2RepositoryTest {
                 var repository = repository(server, 100, (document, what) -> {
                 })) {
             assertEquals("The packed archive is larger than allowed",
-                    failsToRead(IOException.class, repository).getMessage());
+                    failsToRead(RefusedContentException.class, repository).getMessage());
         }
     }
 

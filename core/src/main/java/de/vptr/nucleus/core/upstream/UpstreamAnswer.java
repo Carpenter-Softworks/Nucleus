@@ -19,9 +19,9 @@ import java.util.regex.Pattern;
  *            the length of the body, empty for a chunked one
  * @param body
  *            of a 200, and empty for every other status, whatever the headers say. It fails with a
- *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, with a plain {@link IOException}
- *            if it grows beyond the limit, and with an {@code InterruptedIOException} if an interrupt of the reading
- *            thread ended the read
+ *            {@link BrokenBodyException} if it stalls, is cut off or takes too long, with a
+ *            {@code RefusedContentException} if it grows beyond the limit, and with an {@code InterruptedIOException}
+ *            if an interrupt of the reading thread ended the read
  * @param fromOrigin
  *            whether the upstream's own host sent it, without a request elsewhere on the way
  * @param url

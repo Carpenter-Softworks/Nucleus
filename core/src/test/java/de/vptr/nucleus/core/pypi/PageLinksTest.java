@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.Parsers;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 
@@ -145,7 +146,7 @@ class PageLinksTest {
     @ParameterizedTest
     @MethodSource("noListOfFiles")
     void refusesFilesThatListNoEntries(final String document) {
-        final var failure = assertThrows(IOException.class, () -> rewritten(document));
+        final var failure = assertThrows(RefusedContentException.class, () -> rewritten(document));
         assertEquals("The page does not list its files as objects", failure.getMessage());
     }
 
@@ -153,11 +154,11 @@ class PageLinksTest {
     @ValueSource(strings = { "[]", "1", "{\"files\":[{\"filename\":", "{\"files\":[{\"url\":",
             "{\"files\":[{\"filename\":\"a\"}", "{\"files\":[{\"core-metadata\":{", "{\"files\":[]}{}" })
     void failsOnPageThatIsNotOneObject(final String document) {
-        assertThrows(IOException.class, () -> rewritten(document));
+        assertThrows(RefusedContentException.class, () -> rewritten(document));
     }
 
     private static void assertTooLarge(final String document) {
-        final var failure = assertThrows(IOException.class, () -> rewritten(document));
+        final var failure = assertThrows(RefusedContentException.class, () -> rewritten(document));
         assertEquals("An entry of the page is larger than allowed", failure.getMessage());
     }
 

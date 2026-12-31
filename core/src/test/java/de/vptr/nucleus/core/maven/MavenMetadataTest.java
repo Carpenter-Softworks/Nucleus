@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
@@ -116,8 +117,8 @@ class MavenMetadataTest {
             "<metadata></metadata><metadata/>", "" })
     void refusesDocumentThatCannotBeReadAsMetadata(final String body) throws Exception {
         try (var server = serving(Map.of("/" + METADATA, file(body))); var repository = repository(server)) {
-            final var failure = assertFails(IOException.class, ": not the metadata that was asked for", server,
-                    repository, new MavenFile(METADATA));
+            final var failure = assertFails(RefusedContentException.class, ": not the metadata that was asked for",
+                    server, repository, new MavenFile(METADATA));
 
             assertInstanceOf(RefusedDocumentException.class, failure.getCause());
             assertEquals(List.of("/" + METADATA), paths(server));
@@ -129,8 +130,8 @@ class MavenMetadataTest {
     @ValueSource(strings = { "<html></html>", "<project><metadata/></project>", "<m:metadata xmlns:m=\"urn:m\"/>" })
     void refusesDocumentWithAnotherRoot(final String body) throws Exception {
         try (var server = serving(Map.of("/" + METADATA, file(body))); var repository = repository(server)) {
-            final var failure = assertFails(IOException.class, ": not the metadata that was asked for", server,
-                    repository, new MavenFile(METADATA));
+            final var failure = assertFails(RefusedContentException.class, ": not the metadata that was asked for",
+                    server, repository, new MavenFile(METADATA));
 
             assertNull(failure.getCause());
             assertEquals(List.of("/" + METADATA), paths(server));

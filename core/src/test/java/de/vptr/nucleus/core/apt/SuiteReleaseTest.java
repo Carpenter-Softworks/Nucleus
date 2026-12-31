@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 
 class SuiteReleaseTest {
 
@@ -64,8 +65,8 @@ class SuiteReleaseTest {
     @ParameterizedTest
     @MethodSource("noDocuments")
     void refusesOtherDocuments(final String document) {
-        final var refused =
-                assertThrows(IOException.class, () -> SuiteRelease.check(document.getBytes(StandardCharsets.UTF_8)));
+        final var refused = assertThrows(RefusedContentException.class,
+                () -> SuiteRelease.check(document.getBytes(StandardCharsets.UTF_8)));
 
         assertEquals("Not a clearsigned InRelease with SHA256 checksums", refused.getMessage());
     }

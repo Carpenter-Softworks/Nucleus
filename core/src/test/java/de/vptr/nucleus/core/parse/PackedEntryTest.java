@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
+
 class PackedEntryTest {
 
     private static final String NAME = "content.xml";
@@ -98,9 +100,9 @@ class PackedEntryTest {
         final var limit = expected.length - 1;
         try (var packed = new PackedEntry(NAME, new ByteArrayInputStream(content), limit)) {
             final var out = new ByteArrayOutputStream();
-            final var failure = assertThrows(IOException.class, () -> packed.transferTo(out));
+            final var failure = assertThrows(RefusedContentException.class, () -> packed.transferTo(out));
             assertEquals("The packed archive is larger than allowed", failure.getMessage());
-            assertEquals(IOException.class, failure.getClass());
+            assertEquals(RefusedContentException.class, failure.getClass());
             assertTrue(out.size() <= limit, () -> "gave out " + out.size());
             assertFailed(packed);
         }

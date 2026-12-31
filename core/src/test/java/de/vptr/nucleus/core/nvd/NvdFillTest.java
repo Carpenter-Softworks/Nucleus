@@ -13,6 +13,7 @@ import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.packed;
 import static de.vptr.nucleus.core.nvd.NvdRepositoryTest.repository;
 import static de.vptr.nucleus.core.upstream.TestUpstream.file;
 import static de.vptr.nucleus.core.upstream.TestUpstream.serving;
+import static de.vptr.nucleus.core.upstream.TestUpstream.status;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -31,6 +33,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.config.Freshness;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
@@ -117,6 +121,24 @@ class NvdFillTest {
                 }
             }
             assertEquals(1, server.requests().size());
+        }
+    }
+
+    /** A 200 that is refused leaves the stored {@code .meta} in place; a 403 does not. */
+    @ParameterizedTest
+    @ValueSource(strings = { "no .meta", "403" })
+    void keepsStoredMetaIfItsRefreshIsRefused(final String answer, @TempDir final Path root) throws Exception {
+        final var files = new ConcurrentHashMap<>(Map.of(META_PATH, file(meta(DATE, 7, JSON))));
+        final var changed = Map.of(META_PATH, "403".equals(answer) ? status(403) : file("<html></html>"));
+        // The repository of the other tests keeps no stale copy.
+        final var freshness = new Freshness(Duration.ofHours(1), Duration.ofHours(1), false);
+        try (var server = serving(files);
+                var repository = new NvdRepository(
+                        TestFills.repository(Format.NVD, "https://nucleus.example/nvd/", freshness, server.mirrors()),
+                        1000, (host, cause) -> {
+                        }, Duration.ofMinutes(1))) {
+            TestFills.assertRefresh(root, repository.meta(META), repository.metaSource(META), server, files, changed,
+                    !"403".equals(answer));
         }
     }
 }

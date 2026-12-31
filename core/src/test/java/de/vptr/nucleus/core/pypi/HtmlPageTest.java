@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.HtmlWriter;
 
 class HtmlPageTest {
@@ -76,7 +77,7 @@ class HtmlPageTest {
             assertEquals(size, html.readAllBytes().length);
         }
         try (var html = html(stream(upstream), size - 1L)) {
-            final var failure = assertThrows(IOException.class, html::read);
+            final var failure = assertThrows(RefusedContentException.class, html::read);
             assertEquals("The HTML document is larger than allowed", failure.getMessage());
         }
     }
@@ -92,7 +93,7 @@ class HtmlPageTest {
         assertTrue(size <= HtmlWriter.MAX_BYTES && size > HtmlWriter.MAX_BYTES - 5 * HtmlWriter.MAX_TEXT);
         final var upstream =
                 files.substring(0, files.length() - 1) + ",\"project-status\":{\"reason\":\"" + longest + "\"}}";
-        final var failure = assertThrows(IOException.class, () -> written(upstream));
+        final var failure = assertThrows(RefusedContentException.class, () -> written(upstream));
         assertEquals("The HTML document is larger than allowed", failure.getMessage());
     }
 
@@ -100,7 +101,7 @@ class HtmlPageTest {
     void refusesValueThatIsTooLong() {
         final var entry = "{\"filename\":\"kept-1.0.tar.gz\",\"requires-python\":\""
                 + "&".repeat(HtmlWriter.MAX_TEXT + 1) + "\"}";
-        final var failure = assertThrows(IOException.class, () -> written(page(entry)));
+        final var failure = assertThrows(RefusedContentException.class, () -> written(page(entry)));
         assertEquals("A text of the HTML document is larger than allowed", failure.getMessage());
     }
 
@@ -108,7 +109,7 @@ class HtmlPageTest {
     void refusesEntriesBeyondTheLimitWhileItReadsThem() throws IOException {
         // The page breaks off, which only a reading that goes on past the limit would reach.
         try (var html = html(stream("{\"files\":[" + (KEPT + ",").repeat(10)), 100)) {
-            final var failure = assertThrows(IOException.class, html::read);
+            final var failure = assertThrows(RefusedContentException.class, html::read);
             assertEquals("The HTML document is larger than allowed", failure.getMessage());
         }
     }
@@ -116,7 +117,7 @@ class HtmlPageTest {
     @ParameterizedTest
     @MethodSource("noListOfFiles")
     void refusesFilesThatListNoEntries(final String upstream) {
-        final var failure = assertThrows(IOException.class, () -> written(upstream));
+        final var failure = assertThrows(RefusedContentException.class, () -> written(upstream));
         assertEquals("The page does not list its files as objects", failure.getMessage());
     }
 

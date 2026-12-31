@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
@@ -233,7 +234,7 @@ public final class AptRepository extends Adapter {
         try {
             SuiteRelease.check(document);
         } catch (final IOException e) {
-            throw new IOException(mirror.host() + ": not an InRelease that is served", e);
+            throw new RefusedContentException(mirror.host() + ": not an InRelease that is served", e);
         }
         return new UpstreamResponse(new ByteArrayInputStream(document), OptionalLong.empty(), Optional.of("text/plain"),
                 Set.of(), laterMirror(mirror));

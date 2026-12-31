@@ -29,8 +29,10 @@ import de.vptr.nucleus.core.store.StoredBlob;
  *
  * <p>
  * Stored content that is no longer current is fetched again in the same way (ADR-23). If it is stale, not yet expired,
- * a fill that fails for a passing reason ends with that copy, and a request that found it gets it once the fill has run
- * for {@link FillLimits#refreshWait}, while the fill goes on. Such a fill passes nothing on as it arrives.
+ * a fill that fails for a passing reason, or because what the upstream sent is refused, ends with that copy, and a
+ * request that found it gets it once the fill has run for {@link FillLimits#refreshWait}, while the fill goes on. Such
+ * a fill passes nothing on as it arrives. After such a refusal, stale copies of that path are served for a minute
+ * without asking.
  *
  * <p>
  * The fill does not depend on the request that started it: it continues when that request ends, within
