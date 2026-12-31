@@ -3146,8 +3146,8 @@ That no other site sends the proof is seen only by reading those sites.
 
 ## ADR-38: apt repositories, with checksums recorded from the indexes that pass
 
-**Status:** Proposed
-**Date:** 2026-12-28
+**Status:** Accepted
+**Date:** 2026-12-28 (SHA-512 and more archives: 2026-12-31)
 
 Context: an apt client fetches `InRelease`, which is signed and lists the
 SHA-256 of every index. From there it fetches `Packages`, which lists the
@@ -3158,7 +3158,10 @@ so Nucleus cannot tell from it which digest the file must have. After an
 unchanged `InRelease`, apt does not ask for `Packages` again. Measured on
 2026-12-28 in 16 public repositories: all have an `InRelease`, of at most 256
 KB, and each of 297,414 packages has a SHA-256. Debian offers the indexes of its
-updates and security suites as XZ alone.
+updates and security suites as XZ alone. Of 51 archives read on 2026-12-31, one
+`Packages` each, every one of 51,547 packages has a SHA-256 too. Two more
+differ: the `InRelease` of NVIDIA's container toolkit names SHA-512 alone, and
+Jenkins has a `Release` with `Release.gpg` instead of an `InRelease`.
 
 Decision:
 
@@ -3167,7 +3170,11 @@ Decision:
   flat repositories.
 - **`InRelease` can change** and nothing vouches for it, so it is `UNVERIFIED`.
   A fill reads it whole and refuses what is not a clearsigned text with a
-  `SHA256` section, such as a web page. Nucleus does not check the signature.
+  `SHA256` section, such as a web page. A `SHA512` section is enough where there
+  is no `SHA256` one. That is not built yet: such an `InRelease` is refused
+  until then
+  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)). Nucleus
+  does not check the signature.
 - **An index never changes.** It is cached by its hash, also when it is asked
   for by name: Nucleus looks the name up in the stored `InRelease`. So a name
   and its SHA-256 share one entry. They are two paths upstream, and apt asks for
@@ -3203,8 +3210,9 @@ Decision:
   Each is also recorded in its place, so that clients that ask for a new one at
   the same time do not all parse it. The last 4096 of each repository that were
   refused are remembered until a restart. So a place is also held while the
-  database works, for 15 seconds to look an index up and 65 to record it at
-  most, and p2's look-ups wait meanwhile.
+  database works, and p2's look-ups wait meanwhile. With a silent database,
+  looking an index up took 15 to 20 seconds. Recording one has a limit that is
+  50 seconds longer, so up to 70.
 
 Rejected:
 
@@ -3223,8 +3231,9 @@ Rejected:
   the operator misses. A replayed old file would still pass.
 - **Replacing a recorded digest by a later one.** A forged index could displace
   the right digest for good, since the genuine index is recorded already.
-- **`Release` with `Release.gpg`.** No repository needed it, and the pair can
-  disagree.
+- **`Release` with `Release.gpg`**
+  ([#166](https://github.com/Carpenter-Softworks/Nucleus/issues/166)), for now.
+  Of the archives looked at, Jenkins alone needs it, and the pair can disagree.
 - **Source packages and the installer's files**
   ([#129](https://github.com/Carpenter-Softworks/Nucleus/issues/129)), for now:
   their checksums stand in lists of another form. **Index patches**
@@ -3276,8 +3285,10 @@ compression is a 404, and checks each file itself.
 **Guard:** watcher: `AptIT` for the first half, with index patches and with
 bzip2, and for the signature of an `InRelease`, which apt checks. That apt
 refuses a package with other bytes than its list names was seen by hand with apt
-3.0.4 on 2026-12-28: repeat that before a new major version of apt is supported.
-It matters for a package under `/unverified`, which Nucleus serves unchecked.
+3.0.4 on 2026-12-28, and on 2026-12-31 with 2.6.2, 2.8.4, 3.0.4, 3.2.1 and
+3.3.9, which also installed a package through Nucleus: repeat that before a new
+major version of apt is supported. It matters for a package under `/unverified`,
+which Nucleus serves unchecked.
 
 ## ADR-39: Releases from a signed tag, with an image for two platforms
 

@@ -1386,7 +1386,13 @@ These are not served, and get a 404 unless something else is said:
   Asked for by its hash, such a list is downloaded and stored before the 404. In
   a flat repository, the path of a list under `by-hash` does not say which list
   it is, so there each one in another compression is a 404.
-- **An archive without an `InRelease`,** and a suite with a slash in its name.
+- **An archive without an `InRelease`,** such as Jenkins's
+  ([#166](https://github.com/Carpenter-Softworks/Nucleus/issues/166)), and a
+  suite with a slash in its name.
+- **An archive whose `InRelease` names no SHA-256,** such as the one of NVIDIA's
+  container toolkit, which names SHA-512 alone
+  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)): its
+  `InRelease` is a 502.
 
 Configure these:
 
