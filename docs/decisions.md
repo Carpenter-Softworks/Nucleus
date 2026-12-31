@@ -630,10 +630,13 @@ Rejected:
 
 Consequences: the recorded digest belongs to the repository and the immutable
 coordinate, so different bytes from another mirror are a security event. Stale
-content is served only after every upstream asked has failed. A fallback's 404
-or 410 counts as such a failure, though it ends the search: the client gets the
-stale copy if there is one, otherwise that answer, which is not cached and is
-not an unpublish.
+content is served once every upstream asked has failed, and also after a slow
+refresh, during the pause after a failed one, for want of a place or room, in
+place of refused content and with `keep`
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+A fallback's 404 or 410 counts as such a failure, though it ends the search: the
+client gets the stale copy if there is one, otherwise that answer, which is not
+cached and is not an unpublish.
 
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
@@ -1057,7 +1060,7 @@ into the database.
 
 ## ADR-23: A stored copy stands in when a refresh fails for a passing reason
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: indexes, tags and snapshots change upstream, so a stored copy has to be
@@ -1068,9 +1071,10 @@ Decision: an immutable resource is not fetched again while it is stored, and
 neither are the checksum files and signatures of Maven's artifacts
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror))
 nor an NVD feed under its date
-([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)).
-Any other is current for its repository's `ttl` after its download was complete,
-and for `maxStale` after that it may stand in for a refresh that failed.
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). Any other is
+current for its repository's `ttl` after its download was complete, by default
+ten minutes. for `maxStale` after that, by default seven days, it may stand in
+for a refresh that failed.
 
 Requests for content that is not current share one fill. While a copy may stand
 in, the fill holds all of the new content back until that is published, whatever
@@ -1113,9 +1117,9 @@ After a refresh ended in refused content and the copy stood in, stale copies of
 that path are served without asking again for a minute, for at most 4096 paths,
 in memory. The repository's other paths are asked for as before.
 
-This narrows ADR-16, which serves stale content only after every upstream asked
-has failed: a slow refresh, the pause, a lack of places or room, refused content
-and `keep` lead to it too.
+This adds to ADR-16, which serves stale content once every upstream asked has
+failed: a slow refresh, the pause, a lack of places or room, refused content and
+`keep` lead to it too.
 
 Rejected:
 
