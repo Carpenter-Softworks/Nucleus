@@ -1559,7 +1559,7 @@ in `deploy/` and after every devkit bump, which moves Quarkus.
 
 ## ADR-28: One place that reads XML, JSON and archives, with fixed limits
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: adapters have to read metadata from upstreams, to rewrite links and to
@@ -1603,14 +1603,18 @@ that is not valid UTF-8 is refused.
 An archive is never written to disk. It is refused if two entries have the same
 name, if it has none, or if an entry starts like a ZIP.
 
-The package also writes. `Parsers.jsonWriter` makes the writer for JSON,
-`RewrittenXml` is an XML document with changes, and `PackedEntry` an archive
-with one entry. The last two are streams that write while they are read.
+The package also writes. `Parsers.jsonWriter` makes the writer for JSON, and
+`HtmlWriter` writes HTML of at most 16 MiB
+([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)).
+`RewrittenJson`
+([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version))
+and `RewrittenXml` are a document with changes, and `PackedEntry` is an archive
+with one entry. These three are streams that write while they are read.
 `RewrittenXml` has fixed limits for the document and for each item in it, so
-that this package can read again what was stored. `PackedEntry` takes the limit
-of its caller, which is the repository's largest file. The time of its entry is
-fixed: otherwise each refresh would give the same content other bytes and
-another `ETag`.
+that this package can read again what was stored. `PackedEntry` and
+`RewrittenJson` take the limit of their caller, which is the repository's
+largest file. The time of a packed entry is fixed: otherwise each refresh would
+give the same content other bytes and another `ETag`.
 
 An exception of the stream that is read is passed on as it is, by readers and
 writers alike, since its type decides whether a stale copy may stand in
@@ -1640,12 +1644,14 @@ Rejected:
 - **The JDK's `XMLStreamWriter`.** It leaves tabs and line breaks in attribute
   values as they are, and the next parser reads them as spaces.
 
-Consequences: a document that outgrows a limit cannot be served until a release
-raises it. A refusal can come after content was handed out, so an adapter uses
-nothing from a document or an archive until its end was reached. Two equal names
-in a JSON object are both passed on, and clients such as npm take the last one,
-so an adapter has to do the same or refuse. An XML attribute looked up by its
-local name can be one with a prefix.
+Consequences: a document that outgrows a limit cannot be served anew until a
+release raises it. A stored copy stands in for it, for seven days by default
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+A refusal can come after content was handed out, so an adapter uses nothing from
+a document or an archive until its end was reached. Two equal names in a JSON
+object are both passed on, and clients such as npm take the last one, so an
+adapter has to do the same or refuse. An XML attribute looked up by its local
+name can be one with a prefix.
 
 What follows the entries of a ZIP, its directory included, is read to the end of
 the stream but not looked at. An archive that is cut off or damaged there looks
@@ -1659,7 +1665,7 @@ A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
-document. More than the caller of `PackedEntry` allows is a
+document. More than the caller of `PackedEntry` or `RewrittenJson` allows is a
 `RefusedContentException` and no security event, since that limit says nothing
 about the document. For limits that the JDK's XML reader checks, only the code
 in its message is read, since the text around it quotes the document and is in
