@@ -719,7 +719,7 @@ Exempt from a minimum are:
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-23
 
 Context: a fill goes on when the client that started it leaves, so one client
@@ -732,7 +732,9 @@ waits for it gets a 503 with `Retry-After`, or the stale copy where one can
 stand in
 ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 It is given up earlier if nobody waits for it any more; one that is running goes
-on, within a limit on its time and one on the bytes that nobody waited for.
+on, within a limit on its time and one on the bytes that nobody waited for. One
+that only HEADs asked for does not
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
 Requests that wait for their first byte and open readers are bounded in total,
 and one too many gets the 503 at once. By default the total and an upstream's
 share exceed a client's share. A client goes beyond its share only while few
@@ -740,7 +742,9 @@ fills run in all, by default fewer than 12. The four numbers of places for fills
 are keys of the configuration file.
 "Client" means the token that a request was let in with
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
-or without one the client's own network address.
+or without one the client's own network address. "Upstream" means the URL and
+login of a repository's first mirror: repositories that share both share its
+places, and a later mirror has no limit of its own.
 
 Rejected:
 
