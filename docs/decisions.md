@@ -1372,8 +1372,8 @@ admit cached scripts: so the UI has a host that no `publicUrl` uses
 
 ## ADR-26: Access per repository, with tokens from the configuration file
 
-**Status:** Proposed
-**Date:** 2026-12-25
+**Status:** Accepted
+**Date:** 2026-12-25 (`Bearer` as a second form: 2026-12-31)
 
 Context: Nucleus fetches with the operator's logins, so whoever may read a
 repository reads what those logins can. Its clients are build tools, which can
@@ -1388,8 +1388,11 @@ A token is an entry in the configuration file: a name, the SHA-256 of the token
 and the last day it works. Nucleus accepts only the form of the documented
 command, 32 random bytes; a password of another form never works, even if its
 hash is in the file. Clients send the token as the password of HTTP Basic; the
-user name is ignored. A missing, malformed, unknown or expired token gets a 401
-with a challenge, since Maven sends nothing without one, and a token that the
+user name is ignored. The token alone as `Bearer` is to count as well, in every
+repository, which is not built yet
+([#99](https://github.com/Carpenter-Softworks/Nucleus/issues/99)). The challenge
+stays Basic. A missing, malformed, unknown or expired token gets a 401 with a
+challenge, since Maven sends nothing without one, and a token that the
 repository does not list a 403. Both come before the file is looked at. An
 anonymous repository ignores credentials, which a proxy may have left in the
 request.
@@ -1410,7 +1413,7 @@ sent with `Cache-Control: private`, whatever the adapter asks for, because not
 every proxy's cache heeds `Authorization`.
 
 People do not log in to Nucleus. The UI
-([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) gets a host
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)) gets a host
 name of its own and is off until one is configured. The TLS proxy asks for the
 login there. A token never opens the UI, and a login there never opens a
 repository.
@@ -1424,6 +1427,8 @@ Rejected:
   which
   [ADR-6](#adr-6-configuration-as-a-read-only-file-postgresql-for-the-cache-index)
   rules out, and it needs a login for people first.
+- **Basic alone.** npm sends the `_authToken` that its own documentation shows
+  as `Bearer`. It is the same random token, under the same checks.
 - **A slow hash.** It protects passwords that people choose, and would cost time
   on every request of a build.
 - **A 404 that hides the repository.** Maven would never send its token, and it
@@ -1438,18 +1443,18 @@ Rejected:
 
 Consequences: a Docker Hub login that is only there for the rate limit makes
 every client need a token, unless `readsOnlyPublic` declares it. Withdrawing a
-token takes a restart. Refusals are logged without a limit on the rate, and
-nothing logs which token read a file. A restricted repository loses what its
-adapter says about caching, a lifetime as well as a `no-store`. What a login
-fetched stays cached after the login is gone, so a repository that becomes
-anonymous opens that too, unless it is [deleted
-first](operations.md#tokens-for-clients). `/v2/` names no repository, so it asks
-for a login if any OCI repository on the host needs a token
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). Nucleus cannot tell
-whether the proxy asked for a login: where a server block without one takes
-requests for any host, a client can send the UI's `Host` and any header through
-it. So the proxy proves it with a value that a client cannot know
-([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
+token takes a restart. Refusals are logged without a limit on the rate
+([#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61)), and nothing
+logs which token read a file. A restricted repository loses what its adapter
+says about caching, a lifetime as well as a `no-store`. What a login fetched
+stays cached after the login is gone, so a repository that becomes anonymous
+opens that too, unless it is [deleted first](operations.md#tokens-for-clients).
+`/v2/` names no repository, so it asks for a login if any OCI repository on the
+host needs a token ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
+Nucleus cannot tell whether the proxy asked for a login: where a server block
+without one takes requests for any host, a client can send the UI's `Host` and
+any header through it. So the proxy proves it with a value that a client cannot
+know ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 Nucleus refuses `anonymous` only beside `credentials` without `readsOnlyPublic`,
 and takes the operator's word for that. An upstream with `privateAddresses` can
