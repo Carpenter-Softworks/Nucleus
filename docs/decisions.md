@@ -2049,14 +2049,16 @@ registry and from one without links.
 
 ## ADR-31: NVD feeds, cached by the date in their `.meta`
 
-**Status:** Proposed
-**Date:** 2026-12-26
+**Status:** Accepted
+**Date:** 2026-12-26 (dependency-check measured: 2026-12-31)
 
 Context: NVD publishes each feed as a `.json.gz` beside a small `.meta`, which
 gives the feed's date, its packed size and the SHA-256 of the unpacked JSON.
-dependency-check is understood to compare that date with the one it imported
-last, so that with a new date and an old feed it would take the old content for
-current. That was not measured: it is what the design guards against.
+dependency-check compares that date with the one it imported last. Given a new
+date and the old feed, version 13.1.0 imported the old content and reported
+success, and it did not ask again once the right feed was there under that date.
+That was measured on 2026-12-31 with generated feeds, and it is what the design
+guards against.
 
 Decision:
 
@@ -2140,17 +2142,22 @@ newer date.
 A feed that outgrows the limit, or whose GZIP header gains a field, needs a
 release. A mirror that packs the feeds itself can cause a security event with
 each download, since `gzip` writes into the header the name of the file it
-packs. A request for a denied feed still reads its `.meta` first: a rule on
-the `.meta` refuses the feed too, and while the `.meta` cannot be had, the feed
-gets that failure and not the 403. A stored feed that only its digest denies is
+packs. A request for a denied feed still reads its `.meta` first
+([#88](https://github.com/Carpenter-Softworks/Nucleus/issues/88)): a rule on the
+`.meta` refuses the feed too, and while the `.meta` cannot be had, the feed gets
+that failure and not the 403. A stored feed that only its digest denies is
 downloaded again for every request, like a stored index
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
-Unpacking and hashing are CPU work on a virtual thread: a file at the limit,
-2 MB that unpack to 2 GiB, took 0.85 s of one core where it was measured.
+Unpacking and hashing are CPU work on a virtual thread: a file at the limit, 2
+MB that unpack to 2 GiB, took 0.85 s of one core where it was measured.
 
-Not measured: whether NVD replaces a feed and its `.meta` together, whether
-dependency-check compares a feed with the hash in its `.meta`, and what it asks
-for once its four hours are over.
+dependency-check 13.1.0 does not compare a feed with the hash in its `.meta`, so
+the check of Nucleus is the only one. Once its four hours are over, it asks for
+every `.meta` again. In a run soon after the first import it then downloaded
+only the modified feed, not that of a year whose date was new too.
+
+Not measured: whether NVD replaces a feed and its `.meta` together. On
+2026-12-31 both files had the same `Last-Modified` for each of three feeds.
 
 ## ADR-32: End-to-end tests with real clients, in a network without a way out
 
