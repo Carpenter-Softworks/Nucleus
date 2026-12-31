@@ -2414,8 +2414,8 @@ the lock into `BlobStore`.
 
 ## ADR-34: PyPI indexes, asked for JSON alone, with pages that Nucleus writes
 
-**Status:** Proposed
-**Date:** 2026-12-27
+**Status:** Accepted
+**Date:** 2026-12-27 (pages and clients checked again: 2026-12-31)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2542,12 +2542,14 @@ Rejected:
 - **A comma in the grammar.** Some name is outside every grammar, so the rule
   for it is needed either way.
 
-Consequences: an index that sends HTML alone cannot be an upstream. Such are
+Consequences: an index that sends HTML alone cannot be an upstream
+([#112](https://github.com/Carpenter-Softworks/Nucleus/issues/112)). Such are
 pypiserver and Gitea, read in their source, and PyTorch's index, which answered
 with HTML alone; Artifactory sends JSON only where that is switched on. Nor can
 uv's proxy index be served: it asks for PyPI's own path of a file, which names
-no project to deny by and no digest to check. An upstream that sends JSON as
-`application/json` is refused.
+no project to deny by and no digest to check
+([#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113)). An upstream
+that sends JSON as `application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
 with npm. Each new file costs the mirror's page once more, 31 MB for `ddtrace`,
@@ -2584,6 +2586,20 @@ for `maxStale` after that while the upstream is down. A lockfile that holds
 links names Nucleus. A browser downloads the HTML page instead of showing it,
 for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
+
+Two open issues can change this entry:
+[#118](https://github.com/Carpenter-Softworks/Nucleus/issues/118) would read a
+page once for several files, and
+[#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113) needs a
+decision of its own on paths that name no project.
+
+Checked again on 2026-12-31: in the pages of the 400 most downloaded projects of
+pypi.org, with 357,920 files, every file had a SHA-256 and an absolute link. 12
+of 306,474 wheels named no digest of their metadata file, for which Nucleus's
+page names none either. The installs that the guard asks for by hand were run
+with pypi.org out of the clients' reach: pip 26.2.2 built two source
+distributions, pip 22.1.2 installed from the HTML page, and `uv sync --locked`
+worked with uv 0.14.0.
 
 **Premise:** pip and uv ask for a file under the link in the page and for its
 metadata under that link with `.metadata`, check both against the digests of the
