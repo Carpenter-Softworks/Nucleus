@@ -1709,15 +1709,16 @@ thousands overflow the stack. The fence does not see every way around it:
 
 ## ADR-29: Maven metadata and snapshots, with checksums made from the stored metadata
 
-**Status:** Proposed
-**Date:** 2026-12-26
+**Status:** Accepted
+**Date:** 2026-12-26 (Maven 4 measured: 2026-12-31)
 
 Context: version ranges, plugins called by prefix and snapshots need
 `maven-metadata.xml`, which changes. Maven asks for the document and then for
-its `.sha1`. If the two do not fit, it asks for both once more, then warns, or
-fails with `-C`. A web page or half a document sent with a 200 replaces the
-client's own copy, and Maven does not ask again until its update interval is
-over. A 404 deletes that copy. A 502 does neither.
+its `.sha1`. If the two do not fit, it asks for both once more. Then Maven 3
+warns, or fails with `-C`, and Maven 4 fails. A web page or half a document sent
+with a 200 replaces the copy that Maven 3 has, and it does not ask again until
+its update interval is over. Maven 4 kept its copy when it got a web page. A 404
+deletes that copy. A 502 does neither.
 
 Decision:
 
@@ -1753,7 +1754,9 @@ Decision:
   ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
   Another root, or more than 1 MiB, is an ordinary failure.
 - **A later mirror** that sends content which can change is named in the log, at
-  first and then at most once an hour for each repository and mirror host.
+  first and then at most once an hour for each repository and mirror host. Only
+  npm's documents and NVD's `.meta` files lack that line so far
+  ([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)).
 
 Rejected:
 
@@ -1787,7 +1790,8 @@ a release raises the limit, and neither is metadata with a DOCTYPE or an entity
 that XML does not define. Repositories that keep only `-SNAPSHOT` names are not
 supported ([#86](https://github.com/Carpenter-Softworks/Nucleus/issues/86)). A
 deny rule that names only a checksum file of metadata has no effect: the rule
-for the metadata covers both. Maven 4 and Gradle were not measured.
+for the metadata covers both. Of Maven 4, only 4.0.0-rc-7 was measured, and only
+what it does with metadata. Gradle was not measured.
 
 If the copy is replaced after a client got the document and before it gets the
 checksum, the two do not fit, and Maven asks for both once more. Metadata that

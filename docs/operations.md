@@ -1026,7 +1026,9 @@ database's clock and that of Nucleus have to agree.
 Content that can change and that a later mirror sends replaces the copy, even if
 it is older. Nucleus then logs a WARN line that starts with "Later mirror
 answered" and names the mirror's host: the first time for a repository and host,
-and after that at most once an hour, so not for every document.
+and after that at most once an hour, so not for every document. For npm's
+documents and NVD's `.meta` files that line is still missing
+([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)).
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
