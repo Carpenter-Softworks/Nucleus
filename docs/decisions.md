@@ -2616,8 +2616,8 @@ with a client that takes the HTML page, one from a source distribution, and
 
 ## ADR-35: OCI images, pulled by tag and digest
 
-**Status:** Proposed
-**Date:** 2026-12-27
+**Status:** Accepted
+**Date:** 2026-12-27 (embedded configurations decided: 2026-12-31)
 
 Context: a container client can ask a registry for `/v2/` first. It asks for a
 manifest by tag or by digest, and then for what that manifest names, each by its
@@ -2626,7 +2626,8 @@ digest fixes content; only a tag can change. Most registries answer that first
 request with a challenge for a Bearer token: seven of the eight that were asked
 on 2026-12-27. The clients were run against Nucleus a day later
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
-No valid login was tried at a registry.
+No valid login was tried at a registry
+([#143](https://github.com/Carpenter-Softworks/Nucleus/issues/143)).
 
 Decision:
 
@@ -2681,6 +2682,13 @@ Decision:
   sources, containerd and crane take what a descriptor embeds there without a
   request. An index could so carry a manifest with `urls`, or one that
   `deniedDigests` names, and Nucleus would see a string.
+- **An embedded configuration is to pass**, which is not built yet
+  ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)): a member
+  `data` of the root's `config` in an image manifest, if its bytes have the
+  digest and the size that stand beside it and no rule in `deniedDigests` names
+  that digest. A configuration names no content to fetch, so nothing leads past
+  Nucleus. Docker's official `debian` images embed theirs, and until this is
+  built none of them can be pulled.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
@@ -2756,8 +2764,8 @@ Rejected:
   on top of `/v2/` are refused.
 - **Passing a manifest with external URLs on**, or fetching those layers through
   Nucleus. Clients ask such a URL themselves.
-- **Decoding embedded content and checking it** like a manifest of its own, or
-  only documenting it. The first refuses fewer images, for documents within
+- **Decoding all embedded content and checking it** like a manifest of its own,
+  or only documenting it. The first refuses fewer images, for documents within
   documents that need limits and digest rules of their own; the second leaves a
   way past the deny rules open that no log shows.
 - **The referrers API as content that can change.** Its answer can come in
@@ -2799,7 +2807,8 @@ replaced by one that reads more.
 an operator lists in `allowedHosts`, as the two of `registry.k8s.io` are. Those
 of `public.ecr.aws` and `registry.gitlab.com` are defaults, from one pull each.
 ECR's is a generated name of a CDN. When one changes, blobs of that registry get
-a 502 until the operator lists the new host.
+a 502 until the operator lists the new host. On 2026-12-31 all defaults for
+registries, `tokenHost` included, were still right.
 
 A client's HEAD of a tag costs the upstream nothing while the tag is fresh, and
 one GET of the manifest once it is older than `ttl`. Docker Hub counts that GET
@@ -2817,18 +2826,21 @@ served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
 some Windows base images are understood to have, and every image with a member
-`data` other than `e30=`. How many have one was not counted. A member named
-`urls` or `data` refuses a manifest wherever it is, also inside an annotation.
-The `mediaType` in a document is not compared with its content type; by digest,
-a wrong type stays until the entry is evicted or deleted. A manifest above 1 MiB
-is not served, though the specification expects registries to take pushes of at
-least 4 MB. A rule in `deniedPaths` for an image also covers the images whose
-names begin with it and a slash. The first-use history grows by a row for each
-name and digest, and clients choose the names: on 2026-12-27 `quay.io`,
-`mcr.microsoft.com` and `registry.k8s.io` did not answer a made-up name with a
-blob that they have, and no other registry was asked. The name follows the
-upstream's URL and `v2/` directly, so where a registry's images lie below a path
-after its own `/v2/`, clients write that path into the image name.
+`data` other than `e30=`. Counted on 2026-12-31 in Docker's official images and
+in more than 50 of other registries, seven tags of Windows base images among
+them: none had `urls`, and only `debian` had such a `data`, in each of 15 tags.
+A member named `urls` or `data` refuses a manifest wherever it is, also inside
+an annotation. The `mediaType` in a document is not compared with its content
+type; by digest, a wrong type stays until the entry is evicted or deleted. A
+manifest above 1 MiB is not served, though the specification expects registries
+to take pushes of at least 4 MB. A rule in `deniedPaths` for an image also
+covers the images whose names begin with it and a slash. The first-use history
+grows by a row for each name and digest, and clients choose the names: on
+2026-12-27 `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did not answer a
+made-up name with a blob that they have, and no other registry was asked. The
+name follows the upstream's URL and `v2/` directly, so where a registry's images
+lie below a path after its own `/v2/`, clients write that path into the image
+name.
 
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can
@@ -2848,10 +2860,12 @@ answer has the same effect. docker does so with both stores, containerd with a
 `host` and podman with a `registry.mirror`. With Nucleus in the place of the
 registry, as `server` for containerd and as `location` for podman, a denied
 image stayed out. `docs/operations.md` names these set-ups, and a firewall as
-the second line. docker has none for its `registry-mirrors`, and its new store
-sends a mirror no login, so a mirror of Docker Hub has to be `anonymous`. The
-older store sends it the login for Docker Hub, which Nucleus refuses without
-logging it.
+the second line. docker's new store can have Nucleus in that place too, which
+was tried once and has no test
+([#141](https://github.com/Carpenter-Softworks/Nucleus/issues/141)). docker has
+none for its `registry-mirrors`, and its new store sends a mirror no login, so a
+mirror of Docker Hub has to be `anonymous`. The older store sends it the login
+for Docker Hub, which Nucleus refuses without logging it.
 
 A layer that breaks off while Nucleus fetches it is sent whole to a client that
 asks for the rest
