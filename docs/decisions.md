@@ -667,46 +667,55 @@ the publisher names ([operations](operations.md)). The history only grows, and a
 renamed repository starts a new one. A crash after the claim leaves a history
 row without a cached file, which is correct.
 
-## ADR-18: A minimum verification level per repository
+## ADR-18: A minimum verification level per kind of content
 
-**Status:** Proposed
-**Date:** 2026-12-23
+**Status:** Accepted
+**Date:** 2026-12-23 (set by the adapters, without a setting: 2026-12-31)
 
 Context: upstreams advertise digests of different strength, several at once, or
-none. Something has to decide which content a repository may store.
+none. Something has to decide which content may be stored.
 
 Decision: the digests advertised put content on one of three levels: `VERIFIED`
 with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1
-or MD5, `UNVERIFIED` with none of a known algorithm. Each repository states the
-lowest level it accepts, and the index records the level of each entry. A
-minimum that was raised applies to stored content too: what is below it counts
-as missing.
+or MD5, `UNVERIFIED` with none of a known algorithm. Each format's adapter
+states the lowest level it accepts for each kind of content, such as a release
+file or a package's document. There is no setting. the cache index records the
+level of each entry. A minimum that a release raises applies to stored content
+too: what is below it counts as missing.
 
 Rejected:
 
 - **A list of accepted algorithms per format.** It needs a second rule for a
   missing digest, which the lowest level covers.
+- **A setting for each repository.** None has needed one, and it would gain
+  little: the upstream that sends a file names its digest too, so one that lies
+  passes at any level. On Maven Central, where only some artifacts have more
+  than SHA-1 and MD5, demanding `VERIFIED` would refuse the others.
 - **Serving stored content below a raised minimum.** Whether a client gets it
   would depend on when it was first requested.
 
-Consequences: a repository cannot demand SHA-512, or tell SHA-1 from MD5.
-Content whose digest covers another form, such as NVD's uncompressed JSON (#18),
-is verified by its adapter, and is `UNVERIFIED` here unless the adapter passes a
-digest of the stored form. After a minimum was raised, content below it is
+Consequences: nothing can demand SHA-512, or tell SHA-1 from MD5. Content whose
+digest covers another form, such as NVD's uncompressed JSON (#18), is verified
+by its adapter, and is `UNVERIFIED` here unless the adapter passes a digest of
+the stored form. After a release raised a minimum, content below it is
 unavailable while the upstream is down, stale serving
 ([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
-no strong enough digest. The checksum files and signatures of Maven's artifacts
-are exempt from the minimum, and Maven's minimum is fixed until a repository
-needs another
-([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-npm's package documents are exempt too, and its minimum for tarballs is fixed
-([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
-The same holds for p2's documents and artifacts
-([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)).
-The tags of OCI images are exempt as well
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)), and so are apt's
-`InRelease` and a package without a digest on record
-([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
+no strong enough digest.
+
+Exempt from a minimum are:
+
+- The checksum files and signatures of Maven's artifacts
+  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror));
+- npm's package documents
+  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version));
+- PyPI's pages
+  ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes));
+- p2's documents
+  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one));
+- The tags of OCI images
+  ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest));
+- apt's `InRelease`, and a package without a digest on record
+  ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -1182,7 +1191,7 @@ If the upstream announces several and a rule names one of them, nobody gets any
 of the content before its end was checked.
 
 A rule removes nothing, as a raised minimum does not
-([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), so what is
+([ADR-18](#adr-18-a-minimum-verification-level-per-kind-of-content)), so what is
 still stored when the rule is gone is served again. Stored content with a denied
 digest is refused if the resource is immutable. For any other resource the
 upstream is asked, since it may have replaced the content. If that fails for a
@@ -2018,8 +2027,8 @@ Decision:
   says: dependency-check 13.1.0, sent a feed that ended 64 KiB early, failed
   its update and imported nothing of that feed.
 - **Both files** are `UNVERIFIED` in the index
-  ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)), and their
-  first use is not recorded
+  ([ADR-18](#adr-18-a-minimum-verification-level-per-kind-of-content)), and
+  their first use is not recorded
   ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)):
   a `.meta` changes, and the feed stored under a date can be a newer one, so
   that a first use on record would later refuse the genuine feed of that date.
@@ -2548,7 +2557,7 @@ Decision:
   and `whenRemoved`
   ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)),
   and its entry holds the manifest. It is `UNVERIFIED`
-  ([ADR-18](#adr-18-a-minimum-verification-level-per-repository)): what an
+  ([ADR-18](#adr-18-a-minimum-verification-level-per-kind-of-content)): what an
   upstream sends with a body does not vouch for it
   ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
   While the first mirror cannot be reached, a later one decides what a tag is,
