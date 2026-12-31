@@ -1193,7 +1193,7 @@ that the content is gone. The numbers are estimates.
 
 ## ADR-24: Deny rules are applied by the store and remove nothing
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: a compromised package has to stop being served. Deleting its file does
@@ -1255,11 +1255,17 @@ stored is safe from that until it is evicted. Denied content is evicted like any
 other, and content under a denied path sooner, since nothing records its use.
 Nothing remembers a denied digest either, so each request for a denied index or
 tag asks the upstream and counts against its rate limit. Path rules are only as
-good as the one canonical path an adapter gives each resource. One version on
-PyPI can take a rule for each of its files. A denied tag leaves the image
-reachable by its digest and its other tags; the digest of its manifest covers
-them all, since content of up to 64 KiB is never sent before it is checked.
-Metadata can list a version that is then refused.
+good as the one canonical path an adapter gives each resource. One that is
+written as a URL, a lockfile or package coordinates have the file is accepted
+and covers nothing, except for PyPI, whose rules are checked against its own
+format ([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One
+version on PyPI can take a rule for each of its files. A denied tag leaves the
+image reachable by its digest and its other tags; the digest of its manifest
+covers them all, since content of up to 64 KiB is never sent before it is
+checked. Metadata can list a version that is then refused. A rule does not reach
+a client that has another source: docker, containerd and podman with Nucleus as
+a mirror go on to the registry itself after a 403
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 ## ADR-25: Maven releases, checked by the checksum files of their mirror
 
