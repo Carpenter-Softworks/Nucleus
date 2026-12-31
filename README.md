@@ -5,9 +5,8 @@ images, NVD data feeds, Eclipse p2 and apt repositories. It is built for
 operators who want one trustworthy cache in front of their build network,
 without the usage caps of a vendor's free tier.
 
-Pull-through only: everything nucleus caches can be fetched again from its
-upstream, and hosting your own packages is out of scope
-([ADR-5](docs/decisions.md#adr-5-pull-through-only)).
+Pull-through only: nucleus caches what its upstreams offer, and hosting your own
+packages is out of scope ([ADR-5](docs/decisions.md#adr-5-pull-through-only)).
 
 ## Status
 
@@ -118,6 +117,23 @@ Every repository states in `access` who may read it. If it needs a token,
 [operations](docs/operations.md#tokens-for-clients) says how to make one and
 where Maven, npm, dependency-check, pip, uv, container clients and apt take it
 from.
+
+## Lock-in
+
+Clients reach nucleus through standard protocols and the mirror settings of
+their own tools, so to leave, you set those back.
+[Moving away from nucleus](docs/operations.md#moving-away-from-nucleus) lists
+the steps. Some things cost more than a setting: images that are named by
+nucleus's host change their names, and the lockfiles of npm and uv and the
+addresses of p2 and apt repositories can name nucleus in project files.
+
+A cached copy can be the only one left, once the upstream has deleted or
+replaced a file. nucleus is no archive, and deletes files to make room for
+others. So [back up](docs/operations.md#backup) the configuration and the
+database: only that holds the digest that each artifact had first. Back up the
+store as well if you could not do without such a file.
+
+nucleus has no telemetry, no license checks and no feature tiers.
 
 ## Building
 
