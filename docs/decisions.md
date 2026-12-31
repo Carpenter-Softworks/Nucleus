@@ -3292,8 +3292,8 @@ which Nucleus serves unchecked.
 
 ## ADR-39: Releases from a signed tag, with an image for two platforms
 
-**Status:** Proposed
-**Date:** 2026-12-29
+**Status:** Accepted
+**Date:** 2026-12-29 (tried by hand without a tag: 2027-01-01)
 
 Context: whoever wanted to run Nucleus had to build it from a checkout. A
 deployment that pins images by digest, and gets its updates as pull requests,
@@ -3346,6 +3346,14 @@ Rejected:
 - **A `latest` tag.** It would move under a deployment that names it.
 - **An emulator for arm64.** None is needed: the Dockerfile runs commands only
   on the platform that builds.
+
+Tried by hand on 2027-01-01, on x86-64 and with a registry on the same machine:
+the build of a version 0.1.0 from listed artifacts, the image for both platforms
+with the workflow's BuildKit and no emulator, and a start of the x86-64 image
+named by its digest. No tag exists yet, so the workflow has never run. What only
+the first one can show is listed in
+[#167](https://github.com/Carpenter-Softworks/Nucleus/issues/167): the run
+itself, arm64, GitHub's registry, the attestation and the draft.
 
 Consequences: a fault in the workflow shows only once a tag is pushed, since
 nothing else starts it. The image can be pulled by its version as soon as it is
