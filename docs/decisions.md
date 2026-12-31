@@ -1269,7 +1269,7 @@ a mirror go on to the registry itself after a 403
 
 ## ADR-25: Maven releases, checked by the checksum files of their mirror
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: Maven Central has a SHA-1 and an MD5 file beside nearly every artifact,
@@ -1354,9 +1354,10 @@ a new URL or login, until it is evicted or the operator deletes it. If its files
 were wrong, the genuine ones are then refused until the operator accepts each
 ([operations](operations.md)). Whoever reads the database can try out weak
 passwords against the hash, slowly; the log leaves the hash out. The log and the
-first-use record name the first mirror, also where another sent the file. For
-content that can change, a line of its own names the host of a later mirror that
-sent it, at most once an hour (ADR-29).
+first-use record name the first mirror, also where another sent the file
+([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)). For content
+that can change, a line of its own names the host of a later mirror that sent
+it, at most once an hour (ADR-29).
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
@@ -1366,7 +1367,8 @@ proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
 port, which can end in a 421, or in a client's choice among repositories that
 differ by port only, if the proxy passes on a client's own. The headers on
 content do not protect a UI on the same host, whose `script-src 'self'` would
-admit cached scripts: the UI needs a host that no `publicUrl` uses (#20).
+admit cached scripts: so the UI has a host that no `publicUrl` uses
+([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 ## ADR-26: Access per repository, with tokens from the configuration file
 
