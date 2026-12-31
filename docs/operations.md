@@ -1812,7 +1812,8 @@ files are still served.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
   Nucleus breaks downloads off as well, with or without a line: ask again.
-  Otherwise, without a line, the proxy or the client ended it.
+  `Worker thread pool exhaustion` at a stop is such a line, and no threads are
+  short. Otherwise, without a line, the proxy or the client ended it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
   all clients without a token share its places. If it counts eight or more of a

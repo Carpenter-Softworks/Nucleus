@@ -2343,8 +2343,8 @@ an ordinary network.
 
 ## ADR-33: A stop breaks off running downloads and frees the store last
 
-**Status:** Proposed
-**Date:** 2026-12-26
+**Status:** Accepted
+**Date:** 2026-12-26 (a stop measured: 2026-12-31)
 
 Context: a lock keeps a second Nucleus out of the store directory
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
@@ -2380,20 +2380,32 @@ Rejected:
 Consequences: a restart fails builds that are downloading, and what had arrived
 is fetched again. A fill that the interrupt ended is logged with it, or with the
 index as the reason if a statement was interrupted. Not every download that a
-stop breaks off leaves a line: one from a stored file does not. The interrupts
-go out one after another, and one that meets an fsync returns only after it. A
-fill that gets its interrupt late for that reason, or that does not notice it,
-such as one waiting for DNS, delays the stop by up to five seconds. One whose
-interrupt has not come by then goes on, and if a request of it fails as the
-connections close, the log blames the upstream. A lock that was left to the
-process fails a second start in the same JVM, which only dev mode and tests
-make, and that failure frees it for other processes. An interrupted publication
-can leave a file without an entry, which the next start deletes. PostgreSQL can
-still carry out a statement that the interrupt ended for Nucleus, also after the
-lock is free: an entry without its file counts as a miss
+stop breaks off leaves a line: one from a stored file does not, or only
+Quarkus's `Worker thread pool exhaustion` with a 503 that no client gets. The
+connections are closed then; no threads are short. The interrupts go out one
+after another, and one that meets an fsync returns only after it. A fill that
+gets its interrupt late for that reason, or that does not notice it, such as one
+waiting for DNS, delays the stop by up to five seconds. One whose interrupt has
+not come by then goes on, and if a request of it fails as the connections close,
+the log blames the upstream. A lock that was left to the process fails a second
+start in the same JVM, which only dev mode and tests make, and that failure
+frees it for other processes. An interrupted publication can leave a file
+without an entry, which the next start deletes. PostgreSQL can still carry out a
+statement that the interrupt ended for Nucleus, also after the lock is free: an
+entry without its file counts as a miss
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
-A recorded first use stays. Quarkus sets no limit on the stop as a whole; if it
-hangs, Docker kills the process, which is safe like a crash.
+A recorded first use stays. So do the checksums that apt's indexes name
+([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)):
+a request's own thread records them in the database, outside `StoreThreads`. The
+lock need not cover that, since one statement adds all those of an index and
+nothing removes them. Quarkus sets no limit on the stop as a whole; if it hangs,
+Docker kills the process, which is safe like a crash.
+
+Measured on 2026-12-31 with eight downloads running: Nucleus was gone 0.4 s
+after the signal, and all eight clients saw a failed download. With
+`quarkus.shutdown.timeout` at 20 seconds, all eight completed and Nucleus was
+gone after 5.9 s. A request sent one second after the signal was still answered
+then, and a second Nucleus that started meanwhile was refused.
 
 **Premise:** once the store is open, only fills write into it or remove index
 entries.
