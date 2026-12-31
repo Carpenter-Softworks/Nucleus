@@ -1,16 +1,16 @@
-# nucleus
+# Nucleus
 
-nucleus is a self-hosted pull-through cache for Maven, PyPI, npm, OCI/Docker
+Nucleus is a self-hosted pull-through cache for Maven, PyPI, npm, OCI/Docker
 images, NVD data feeds, Eclipse p2 and apt repositories. It is built for
 operators who want one trustworthy cache in front of their build network,
 without the usage caps of a vendor's free tier.
 
-Pull-through only: nucleus caches what its upstreams offer, and hosting your own
+Pull-through only: Nucleus caches what its upstreams offer, and hosting your own
 packages is out of scope ([ADR-5](docs/decisions.md#adr-5-pull-through-only)).
 
 ## Status
 
-Pre-alpha. nucleus serves Maven repositories: release artifacts, snapshots,
+Pre-alpha. Nucleus serves Maven repositories: release artifacts, snapshots,
 `maven-metadata.xml`, checksum files and signatures. It serves the packages of
 npm registries to npm and pnpm, without `npm audit`: name the repository's
 `publicUrl` as `registry`, and see
@@ -31,13 +31,13 @@ For Maven, name the repository's `publicUrl` as a mirror in `settings.xml`:
 ```
 
 With `*` instead of `central`, Maven would also ask Maven Central, through
-nucleus, for your private artifacts by name.
+Nucleus, for your private artifacts by name.
 
-A snapshot repository is a repository of its own in nucleus, with its own
+A snapshot repository is a repository of its own in Nucleus, with its own
 `publicUrl`. It takes a second `<mirror>`, whose `mirrorOf` is the id that the
 POM gives that repository.
 
-nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
+Nucleus asks the upstream for a `maven-metadata.xml` again once the repository's
 `ttl` is over, which is 10 minutes by default. A new version or snapshot build
 is seen only once it is over, also with `mvn -U`.
 
@@ -69,9 +69,9 @@ asks for names that NVD does not have:
 https://nvd.example.org/nvdcve-2.0-{0}.json.gz
 ```
 
-nucleus fetches the feeds without an API key.
+Nucleus fetches the feeds without an API key.
 
-For Eclipse p2, one repository in nucleus serves the update sites of a host. Put
+For Eclipse p2, one repository in Nucleus serves the update sites of a host. Put
 its `publicUrl` in place of the host's address, such as
 `https://p2.example.org/releases/2026-12` for
 `https://download.eclipse.org/releases/2026-12`, and see
@@ -84,11 +84,11 @@ if it has one, before the image's name at the registry:
 docker pull oci.example.org/library/alpine:3
 ```
 
-As a mirror that a client asks before the registry, nucleus cannot keep an image
+As a mirror that a client asks before the registry, Nucleus cannot keep an image
 out: the client goes on to the registry after a refusal. See
 [operations](docs/operations.md#keeping-a-denied-image-out).
 
-For apt, one repository in nucleus serves the archives of a host. Put its
+For apt, one repository in Nucleus serves the archives of a host. Put its
 `publicUrl` in place of the host's address and keep the archive's key. For
 Debian, in `/etc/apt/sources.list.d/debian.sources`:
 
@@ -120,20 +120,20 @@ from.
 
 ## Lock-in
 
-Clients reach nucleus through standard protocols and the mirror settings of
+Clients reach Nucleus through standard protocols and the mirror settings of
 their own tools, so to leave, you set those back.
-[Moving away from nucleus](docs/operations.md#moving-away-from-nucleus) lists
+[Moving away from Nucleus](docs/operations.md#moving-away-from-nucleus) lists
 the steps. Some things cost more than a setting: images that are named by
-nucleus's host change their names, and the lockfiles of npm and uv and the
-addresses of p2 and apt repositories can name nucleus in project files.
+Nucleus's host change their names, and the lockfiles of npm and uv and the
+addresses of p2 and apt repositories can name Nucleus in project files.
 
 A cached copy can be the only one left, once the upstream has deleted or
-replaced a file. nucleus is no archive, and deletes files to make room for
+replaced a file. Nucleus is no archive, and deletes files to make room for
 others. So [back up](docs/operations.md#backup) the configuration and the
 database: only that holds the digest that each artifact had first. Back up the
 store as well if you could not do without such a file.
 
-nucleus has no telemetry, no license checks and no feature tiers.
+Nucleus has no telemetry, no license checks and no feature tiers.
 
 ## Building
 
@@ -164,7 +164,7 @@ with Compose, and the internet to pull and build its images. See
 
 - [docs/decisions.md](docs/decisions.md) records the design decisions and the
   reasoning behind them.
-- [docs/deployment.md](docs/deployment.md) sets up nucleus on one machine,
+- [docs/deployment.md](docs/deployment.md) sets up Nucleus on one machine,
   with the image of a release or one built from a checkout.
 - [docs/nucleus.example.yaml](docs/nucleus.example.yaml) shows every
   configuration key and how to name the file.
