@@ -2067,8 +2067,8 @@ Context: whether a client treats a cut-off response as a failed download
 ([ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response))
 was only ever checked by hand. A test that can reach the internet can pass
 because a client went around nucleus.
-[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) asks for real
-clients of every format. This entry settles the harness, Maven,
+[#21](https://github.com/Carpenter-Softworks/Nucleus/issues/21) first asked for
+real clients of every format. This entry settles the harness, Maven,
 dependency-check, npm, pnpm, pip, uv, the p2 director, Tycho, the clients for
 container images and apt.
 
@@ -2132,7 +2132,8 @@ Decision:
   A key made for the run signs the suites, with the JDK's own cryptography, so
   no OpenPGP library is needed. apt itself checks the signature.
 - docker 29.10.2 with each of its two image stores, the containerd 2.4.3 in it,
-  podman 6.2.1 and crane 0.22.1 pull images that the tests generate
+  podman 6.2.1 and crane 0.22.1 pull images that the tests generate, with the
+  media types of the OCI and with Docker's own
   ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)). The upstream also
   stands in for Docker Hub and for another registry, so that a request past
   nucleus is recorded.
@@ -2729,7 +2730,7 @@ challenge at the default `tokenHost`, also one with a Basic login (measured with
 a made-up one). `public.ecr.aws` and `registry.gitlab.com` do so for one without
 a login.
 **Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
-crane, with images of the OCI types: those of Docker's own types were not tried.
+crane, with images of the OCI types, and `OciIT` with Docker's own types too.
 They see the digest check with a layer alone. skopeo was run by hand on
 2026-12-28 and has no watcher, so the README does not name it. For the
 registries, the two commands under "Container images" in `docs/operations.md`,

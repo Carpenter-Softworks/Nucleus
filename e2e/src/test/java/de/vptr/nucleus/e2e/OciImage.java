@@ -7,11 +7,34 @@ import java.util.Random;
 
 /**
  * An image that no other test has, as a registry holds it: an index of the manifests for two platforms, each with a
- * configuration of its own and the same layer. The layer has one member of random content above the 64 KiB up to which
- * nucleus verifies before it answers. It is the only one, since a client that fails to unpack a first layer may give up
- * the download of a second.
+ * configuration of its own and the same layer, or a single manifest without an index. The layer has one member of
+ * random content above the 64 KiB up to which nucleus verifies before it answers. It is the only one, since a client
+ * that fails to unpack a first layer may give up the download of a second.
  */
 final class OciImage {
+
+    /** The media types that an image is made of. */
+    private enum Types {
+
+        OCI("application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+                "application/vnd.oci.image.config.v1+json", "application/vnd.oci.image.layer.v1.tar+gzip"),
+        /** Docker's own, which many public images still have. */
+        DOCKER("application/vnd.docker.distribution.manifest.list.v2+json",
+                "application/vnd.docker.distribution.manifest.v2+json",
+                "application/vnd.docker.container.image.v1+json", "application/vnd.docker.image.rootfs.diff.tar.gzip");
+
+        private final String index;
+        private final String manifest;
+        private final String config;
+        private final String layer;
+
+        Types(final String index, final String manifest, final String config, final String layer) {
+            this.index = index;
+            this.manifest = manifest;
+            this.config = config;
+            this.layer = layer;
+        }
+    }
 
     static final String TAG = "1.0";
 
@@ -20,21 +43,18 @@ final class OciImage {
 
     private static final int CONTENT = 128 * 1024;
 
-    private static final String INDEX_TYPE = "application/vnd.oci.image.index.v1+json";
+    /** The platform of the tests' machine: a client may refuse a single manifest for another one. */
+    private static final String ARCHITECTURE = "aarch64".equals(System.getProperty("os.arch")) ? "arm64" : "amd64";
 
-    private static final String MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json";
-
-    private static final String CONFIG_TYPE = "application/vnd.oci.image.config.v1+json";
-
-    private static final String LAYER_TYPE = "application/vnd.oci.image.layer.v1.tar+gzip";
-
+    private final Types types;
     private final String name;
     private final String memberSha256;
     private final String layerDigest;
-    private final String indexDigest;
+    private final String taggedDigest;
     private final Map<String, byte[]> files = new LinkedHashMap<>();
 
-    private OciImage(final String name, final int size) {
+    private OciImage(final String name, final int size, final Types types, final boolean single) {
+        this.types = types;
         this.name = name;
         final var content = new byte[size];
         new Random().nextBytes(content);
@@ -43,13 +63,14 @@ final class OciImage {
         final var layer = Tar.gzip(tar);
         this.layerDigest = digest(layer);
         this.files.put(this.layerPath(), layer);
-        final var index = """
-                {"schemaVersion":2,"mediaType":"%s","manifests":[%s,%s]}""".formatted(INDEX_TYPE,
-                this.platform("amd64", digest(tar), layer), this.platform("arm64", digest(tar), layer))
-                .getBytes(StandardCharsets.US_ASCII);
-        this.indexDigest = digest(index);
-        this.files.put(this.path("manifests", TAG), index);
-        this.files.put(this.path("manifests", this.indexDigest), index);
+        final var tagged = single ? this.manifest(ARCHITECTURE, digest(tar), layer)
+                : """
+                        {"schemaVersion":2,"mediaType":"%s","manifests":[%s,%s]}""".formatted(types.index,
+                        this.platform("amd64", digest(tar), layer), this.platform("arm64", digest(tar), layer))
+                        .getBytes(StandardCharsets.US_ASCII);
+        this.taggedDigest = digest(tagged);
+        this.files.put(this.path("manifests", TAG), tagged);
+        this.files.put(this.path("manifests", this.taggedDigest), tagged);
     }
 
     /** An image whose name is one segment. */
@@ -59,12 +80,22 @@ final class OciImage {
 
     /** As {@link #of()}, with a member of this many bytes. */
     static OciImage of(final int size) {
-        return new OciImage(Library.unique("i"), size);
+        return new OciImage(Library.unique("i"), size, Types.OCI, false);
     }
 
     /** An image whose name is this segment, as {@code library}, and one of its own. */
     static OciImage below(final String segment) {
-        return new OciImage(segment + "/" + Library.unique("i"), CONTENT);
+        return new OciImage(segment + "/" + Library.unique("i"), CONTENT, Types.OCI, false);
+    }
+
+    /** As {@link #of()}, with Docker's own media types: a manifest list and what it names. */
+    static OciImage ofDocker() {
+        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, false);
+    }
+
+    /** As {@link #ofDocker()}, with the manifest for the platform of this machine alone. */
+    static OciImage ofDockerSingle() {
+        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, true);
     }
 
     String name() {
@@ -86,9 +117,9 @@ final class OciImage {
         return this.path("blobs", this.layerDigest);
     }
 
-    /** Returns the digest of the index, with its algorithm. */
-    String indexDigest() {
-        return this.indexDigest;
+    /** Returns the digest of what the tag names, the index or the single manifest, with its algorithm. */
+    String taggedDigest() {
+        return this.taggedDigest;
     }
 
     /** Returns the files of the upstream by their paths. */
@@ -98,18 +129,23 @@ final class OciImage {
 
     /** Adds the configuration and the manifest of a platform, and returns the manifest's entry in the index. */
     private String platform(final String architecture, final String diffId, final byte[] layer) {
+        final var manifest = this.manifest(architecture, diffId, layer);
+        this.files.put(this.path("manifests", digest(manifest)), manifest);
+        return """
+                {%s,"platform":{"architecture":"%s","os":"linux"}}"""
+                .formatted(descriptor(this.types.manifest, manifest), architecture);
+    }
+
+    /** Adds the configuration of a platform and returns its manifest. */
+    private byte[] manifest(final String architecture, final String diffId, final byte[] layer) {
         final var config = """
                 {"architecture":"%s","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":["%s"]}}"""
                 .formatted(architecture, diffId).getBytes(StandardCharsets.US_ASCII);
         this.files.put(this.path("blobs", digest(config)), config);
-        final var manifest = """
-                {"schemaVersion":2,"mediaType":"%s","config":{%s},"layers":[{%s}]}"""
-                .formatted(MANIFEST_TYPE, descriptor(CONFIG_TYPE, config), descriptor(LAYER_TYPE, layer))
-                .getBytes(StandardCharsets.US_ASCII);
-        this.files.put(this.path("manifests", digest(manifest)), manifest);
         return """
-                {%s,"platform":{"architecture":"%s","os":"linux"}}""".formatted(descriptor(MANIFEST_TYPE, manifest),
-                architecture);
+                {"schemaVersion":2,"mediaType":"%s","config":{%s},"layers":[{%s}]}""".formatted(this.types.manifest,
+                descriptor(this.types.config, config), descriptor(this.types.layer, layer))
+                .getBytes(StandardCharsets.US_ASCII);
     }
 
     private String path(final String kind, final String reference) {
