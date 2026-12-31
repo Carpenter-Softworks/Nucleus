@@ -3030,8 +3030,8 @@ test runs it and a feature and a binary are installed by hand.
 
 ## ADR-37: The web UI, behind a login that the proxy proves
 
-**Status:** Proposed
-**Date:** 2026-12-27
+**Status:** Accepted
+**Date:** 2026-12-27 (checked behind Traefik too: 2026-12-31)
 
 Context: the UI
 ([#20](https://github.com/Carpenter-Softworks/Nucleus/issues/20)) has a host of
@@ -3129,6 +3129,14 @@ make the browser of somebody who is logged in run such a read; it gets nothing
 back, and the limits above bound what it costs. `quarkus-qute` brings one more
 build extension that only the project's own list of checksums covers
 ([ADR-14](#adr-14-dependency-closure-verified-by-checksum-in-ci-and-release-builds)).
+
+Checked on 2026-12-31 behind the example's Caddy and behind Traefik 3.8.3, set
+up as `docs/deployment.md` says: without the login, a request with a made-up
+proof got a 401, and a malformed `Host` never reached Nucleus. With the login
+the page came, and a made-up proof sent past the proxy got a 403. Behind
+Traefik, the real proof without the login got a 401 too, and the console of a
+browser stayed empty on the three main pages. Whoever can open Traefik's
+dashboard or its API reads the proof there, and the hash of the password.
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
 it only from a site that asks for a login.
