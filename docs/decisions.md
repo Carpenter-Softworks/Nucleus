@@ -1820,8 +1820,8 @@ would mean acting on what the document says.
 
 ## ADR-30: npm packages, with rewritten metadata and tarballs keyed by version
 
-**Status:** Proposed
-**Date:** 2026-12-26
+**Status:** Accepted
+**Date:** 2026-12-26 (npm 11 measured: 2026-12-31)
 
 Context: the npm registry describes a package in one JSON document, which
 `Accept` selects in a full or an abbreviated form and which links each version's
@@ -1965,14 +1965,15 @@ search and its dist-tags. Nor is the document of a single version
 `<name>/latest` and fails. With a version, a range or a tag, and with its
 default setting, it does not ask.
 
-The document of a package that links one version outside the grammar is
-refused, so nothing new can be installed of it; the tarballs of its other
-versions are still served. None of 34,895 versions in 66 documents was outside
-it, and none of the 472 packages whose documents the run by hand fetched was
-refused. A name in a document that holds half of a surrogate pair fails the
-document too, since the JSON library refuses it (jackson-core 2.21.10). A
-document that the `parse` package refuses is logged as a security event that
-names the reason
+The document of a package that links one version outside the grammar is refused,
+so nothing new can be installed of it; the tarballs of its other versions are
+still served
+([#158](https://github.com/Carpenter-Softworks/Nucleus/issues/158)). None of
+34,895 versions in 66 documents was outside it, and none of the 472 packages
+whose documents the run by hand fetched was refused. A name in a document that
+holds half of a surrogate pair fails the document too, since the JSON library
+refuses it (jackson-core 2.21.10). A document that the `parse` package refuses
+is logged as a security event that names the reason
 ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
 Ordinary failures are, among others, an answer that is empty, starts with
 another JSON value than an object or has a second value after it, a link to a
@@ -2026,8 +2027,14 @@ none there.
 A repository that needs a token takes it as the password of a Basic login
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 which both clients send for `_auth`, or for `username` with `_password`. The
-`_authToken` of npm's own documentation is sent as `Bearer` and gets a 401
+`_authToken` of npm's own documentation is sent as `Bearer` and gets a 401 until
+that form is built too
 ([#99](https://github.com/Carpenter-Softworks/Nucleus/issues/99)).
+
+npm 11.21.3 was run by hand on 2026-12-31, as the guard asks: it asked for the
+same documents as npm 10.9.9, and the installs without a lockfile and from all
+three kinds of lockfile, the audits and both forms of the token ended as
+described here. What npm does with foreign links was not run again.
 
 **Premise:** npm and pnpm ask for a tarball under the link in the document, or
 under `<name>/-/<unscoped>-<version>.tgz` on the configured registry, and fail
