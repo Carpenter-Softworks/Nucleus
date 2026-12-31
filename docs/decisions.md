@@ -1470,7 +1470,7 @@ does. Reopen this before Nucleus accepts a token that people choose.
 
 ## ADR-27: The single-node baseline, behind a replaceable TLS proxy, without a health endpoint
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 
 Context: a homelab install needs Nucleus, PostgreSQL and a TLS proxy. Only the
@@ -1486,8 +1486,10 @@ passes `Host` and `Authorization` on, waits for an answer as long as Nucleus
 takes, and neither caches, compresses nor cuts ranges. With one of those three
 headers, Quarkus replaces the port in `Host`: a wrong port was accepted, and a
 `publicUrl` with a port of its own refused. Those that Traefik sets do no harm,
-since they name the port in `Host`. On the site of the web UI the proxy asks for
-a login and removes `Authorization`
+since they name the port in `Host`. If any site of the proxy asks for a login,
+no other site passes on a malformed `Host` such as `npm.example.org:443[`, which
+Nucleus reads as that host. On the site of the web UI the proxy asks for a login
+and removes `Authorization`
 ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 As a working example, `deploy/` holds a compose file, a Dockerfile for the jar
@@ -1524,8 +1526,13 @@ Rejected:
 - **Traefik as the only example.** Sound, but it has no CA of its own, and
   without certificates it serves a self-signed one unasked.
 - **`quarkus-smallrye-health`.** Five jars and a build extension for an answer
-  that nothing in a compose file acts on. Kubernetes or a monitor that needs
-  readiness reopens this.
+  that nothing in a compose file acts on: Docker does not restart an unhealthy
+  container, and a restart would not bring a database back. By default its route
+  is on the main port, past the checks of host and path. A check of the database
+  in Docker's own would make things worse behind a Traefik that finds its
+  containers through Docker: it drops the route of an unhealthy one and answers
+  404, which Maven remembers. Kubernetes or a monitor that needs readiness
+  reopens this, then on Quarkus's management port.
 - **The password in a file.** PostgreSQL and Quarkus need different formats, and
   Quarkus ignores a wrongly named file without a warning.
 - **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled
