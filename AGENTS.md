@@ -374,6 +374,16 @@ past nucleus.
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application, pulls missing images and builds its own first, and
   needs Docker Engine 28 with Compose. `make coverage` does not run these tests.
+- CodeQL runs by GitHub's default setup, not by a workflow here: on `main`,
+  every week and on pull requests, except those from forks. It blocks no merge.
+  On a pull request it reports only alerts on changed lines, so one that the
+  change causes elsewhere first shows on `main`. What it takes for untrusted is
+  named in `.github/codeql/extensions/nucleus-java/models/untrusted.yml`: a new
+  way in for a request, an upstream's answer or stored content gets a row there,
+  and `CodeqlModelsTest` checks that the methods exist. Only the operator
+  dismisses an alert. An alert stands for the line where the data ends up, not
+  for each way there, so a dismissed one hides later ways too: after a change to
+  what its reason names, look at it again.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

@@ -1,0 +1,8 @@
+# GitHub's default setup of CodeQL finds this pack by its directory. What it is for: models/untrusted.yml.
+name: carpenter-softworks/nucleus-java
+version: 0.0.1
+library: true
+extensionTargets:
+  codeql/java-all: "*"
+dataExtensions:
+  - models/*.yml
