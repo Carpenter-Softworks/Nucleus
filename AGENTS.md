@@ -77,14 +77,17 @@ canonical path, percent-decoded and without a leading slash: deny rules and the
 first-use history go by it. Its tests request a denied path in each spelling it
 accepts. The package, and where the format allows it the version, are leading
 segments of the path, so that one entry in `deniedPaths` covers them, and
-`docs/operations.md` shows what the paths of its format look like. It passes on
-the SHA-256 that the format names for exactly these bytes, so that denied
-content is refused before it is downloaded, and from one source only, apt's
-indexes excepted: `Digester` takes several values of one algorithm as
-alternatives. Metadata may still list a denied version. Checksum files of
-content that can change are never cached: `FillResponder.sendChecksum` computes
-them from the stored content (ADR-29). Maven's metadata passes on no SHA-256,
-and none of it is sent before it is stored.
+`docs/operations.md` shows what the paths of its format look like.
+`DeniedPathForms` refuses a rule that it knows to cover no such path and warns
+of likely mistakes: a new format, a new kind of path or a wider grammar gets its
+check there and a sample in its test. An adapter passes on the SHA-256 that the
+format names for exactly these bytes, so that denied content is refused before
+it is downloaded, and from one source only, apt's indexes excepted: `Digester`
+takes several values of one algorithm as alternatives. Metadata may still list a
+denied version. Checksum files of content that can change are never cached:
+`FillResponder.sendChecksum` computes them from the stored content (ADR-29).
+Maven's metadata passes on no SHA-256, and none of it is sent before it is
+stored.
 
 PyPI's page names no `.metadata` without a digest that nucleus knows, and no
 file whose name is outside the grammar. A file without such a digest stays on
@@ -126,11 +129,11 @@ nucleus reads its own settings from one file, named by `nucleus.config.file`;
 listener and proxy settings stay in Quarkus's configuration (ADR-6).
 `docs/nucleus.example.yaml` is the file's reference and is loaded by a test. The
 model and its checks are in `core`'s `config` package. Further keys land with
-the code that acts on them. No error quotes a value from the file, nor an
-unknown key, since a misplaced secret can become one. There are two exceptions.
-Once nucleus has locked its file in `store.directory`, a path below it may
-appear in errors, since it is a directory and no secret. A denial names its
-rule, which is the start of the requested path or the content's digest.
+the code that acts on them. No error or warning quotes a value from the file,
+nor an unknown key, since a misplaced secret can become one. There are two
+exceptions. Once nucleus has locked its file in `store.directory`, a path below
+it may appear in errors, since it is a directory and no secret. A denial names
+its rule, which is the start of the requested path or the content's digest.
 
 A URL given to a client is built from the repository's `publicUrl`, never from
 the request; redirects need an absolute URL, because JAX-RS resolves a relative

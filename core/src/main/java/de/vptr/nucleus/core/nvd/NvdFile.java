@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
  */
 public record NvdFile(String path) {
 
+    // DeniedPathForms has a copy.
     private static final Pattern SERVED = Pattern.compile("nvdcve-2\\.0-(modified|20\\d\\d)\\.(meta|json\\.gz)");
     private static final String META = ".meta";
     private static final String FEED = ".json.gz";

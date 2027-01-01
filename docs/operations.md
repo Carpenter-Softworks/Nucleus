@@ -208,21 +208,26 @@ Clients then get a 403.
 
 - **`deniedPaths` of a repository is the way to block a package.** Each path
   covers itself and everything below it, by whole segments and in its exact
-  case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. No
-  upstream is asked for it. A version on PyPI can take one entry for each of its
-  files. A data feed of NVD is denied by its file name, such as
-  `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its `.meta` is an
-  entry of its own, and Nucleus still asks the upstream for it while only the
-  feed is denied: it reads the `.meta` before it looks for the feed. So an entry
-  for the `.meta` alone refuses the feed too. And while the `.meta` cannot be
-  fetched and no stored copy may stand in, a request for a denied feed gets that
-  failure, a 404, 502 or 503, instead of the 403, and logs no denial.
+  case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. So write
+  a version in full, with p2's qualifier (`1.2.0.v20260101-1200`) and apt's
+  revision (`5.6.1-1`), or deny the package. Leave out what `publicUrl` and the
+  upstream's `url` already name, such as `maven2/` for Maven Central: Nucleus
+  does not always notice it. No upstream is asked for a denied path. A version
+  on PyPI can take one entry for each of its files. A data feed of NVD is denied
+  by its file name, such as `nvdcve-2.0-2024.json.gz`, which covers it under
+  every date. Its `.meta` is an entry of its own, and Nucleus still asks the
+  upstream for it while only the feed is denied: it reads the `.meta` before it
+  looks for the feed. So an entry for the `.meta` alone refuses the feed too.
+  And while the `.meta` cannot be fetched and no stored copy may stand in, a
+  request for a denied feed gets that failure, a 404, 502 or 503, instead of the
+  403, and logs no denial.
 - **In an npm repository, a path is a scope, a package or a version:**
   `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
-  `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. The path that a
-  lockfile shows, `lib/-/lib-1.4.2.tgz`, is accepted as a rule and covers
-  nothing. The package's documents are stored as `lib/-/full` and
-  `lib/-/abbreviated`; deny the package, not one of them.
+  `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. Nucleus does not
+  start with another form, such as the path that a lockfile shows,
+  `lib/-/lib-1.4.2.tgz`, or a part of a version, `lib/1.4`. The package's
+  documents are stored as `lib/-/full` and `lib/-/abbreviated`; deny the
+  package, not one of them.
 - **In a PyPI repository, a path is a project or a file:** `zope-interface` or
   `zope-interface/zope_interface-8.7.tar.gz`. Write the project's name in lower
   case, with a single `-` in place of each run of `-`, `_` and `.`: Nucleus does
@@ -242,11 +247,11 @@ Clients then get a 403.
   `plugins/<id>/<version>` one version. `features/…` and `binary/…` work the
   same. A feature, its bundles and their source bundles have an id each, so each
   takes an entry. The id of a feature is the one in its file name, without the
-  `.feature.group` that p2 adds to it elsewhere. The path of the URL, such as
-  `releases/2026-12/plugins/<id>_<version>.jar`, is accepted as a rule and
-  covers nothing. A directory, such as `releases/2026-12`, covers the documents
-  below it, and with them the artifacts that are not stored yet; a stored one is
-  still served.
+  `.feature.group` that p2 adds to it elsewhere. Nucleus does not start with the
+  path of an artifact's `.jar` in the URL, such as
+  `releases/2026-12/plugins/<id>_<version>.jar`. A directory, such as
+  `releases/2026-12`, covers the documents below it, and with them the artifacts
+  that are not stored yet; a stored one is still served.
 - **In an apt repository, a path is a package or one version of it:** `libfoo`
   or `libfoo/1.2-1`, as the file `libfoo_1.2-1_amd64.deb` has them. It covers
   every architecture, suite and archive of the repository. Copy the name from
@@ -259,13 +264,18 @@ Clients then get a 403.
   cached by its hash, so a rule for its name covers nothing, and one for its
   directory works. If a list is asked for by its name, Nucleus reads the
   `InRelease` before it refuses the list. A source package has several packages,
-  each with an entry of its own. The path of the URL, such as `pool/main/f/foo`,
-  is accepted as a rule and covers nothing.
+  each with an entry of its own. Nucleus does not start with the path of a
+  `.deb` in the URL, such as `pool/main/f/foo/foo_1.2-1_amd64.deb`, nor with
+  `foo=1.2-1`. The path of a directory in the pool covers no package.
 - **In an OCI repository, deny an image or a tag by its path:**
   `example-org/example-image` (the image and every image below that name) or
   `example-org/example-image/manifests/1.4.2` (one tag). Leave out `v2` and the
-  path of `publicUrl`. To check a rule with `curl -I`, ask for the URL with
-  both, such as
+  path of `publicUrl`. **An official image of Docker Hub is `library/<name>`:**
+  `nginx` alone covers only images of an organisation with that name. It is
+  accepted without a line in the log, and `curl -I` for it gets a 403 all the
+  same. Nucleus does not start with a name that is no image's, such as one with
+  a capital letter, nor with a digest that is not whole. To check a rule with
+  `curl -I`, ask for the URL with both, such as
   `https://oci.example.org/v2/quay.io/example-org/example-image/manifests/1.4.2`.
   A digest has a path too, `<image>/manifests/sha256:<hex>` or
   `<image>/blobs/sha256:<hex>`, but a rule for it leaves the same content open
@@ -325,12 +335,36 @@ For a file at hand, `sha256sum` gives the digest. If Nucleus never had the
 package, look up another one of the same format to see what its paths look like.
 
 Nucleus does not start with an entry that cannot be a path, such as
-`group:artifact:version`, `name@version` or one with a wildcard. If it refuses a
+`group:artifact:version`, `name@version` or one with a wildcard, nor with one
+that it knows to cover nothing in the format of its repository. If it refuses a
 path that the query shows, deny the path above it. It does not start with an
-empty list either: remove the key together with its last entry. It cannot tell a
-path that is only mistyped, so check each rule. If the repository needs a token,
-add `-u any` and enter one that its `access` names. Without it, every request
-gets a 401 or 403, whatever the rules say:
+empty list either: remove the key together with its last entry.
+
+**Read the log after each change and each upgrade.** With the compose file:
+
+```sh
+docker compose restart nucleus
+docker compose up -d --wait
+docker compose logs --since 5m nucleus | grep deniedPaths
+```
+
+The second command reports a failed start, which the first does not. Until the
+entry is corrected, no repository is served. The log names the first entry that
+is refused, and the next one only once that is corrected.
+
+An entry that most likely covers nothing, but that a directory or an image with
+an unusual name could match, is accepted with a WARN line, which names the line
+of the file and says what the right form is. Maven's `org.example/lib/1.4.2`,
+OCI's `library/debian/12`, p2's `org.example.core/1.2.0.v1` and apt's
+`pool/main/f/foo` are such. If the entry is right, leave it: the line comes back
+with each start, and no setting turns it off. An image's name can begin with a
+host, such as `ghcr.io/example-org/example-image`, if the upstream is another
+Nucleus or a project in Harbor.
+
+No line does not mean that a rule works: Nucleus notices common mistakes, but no
+mistyped name. So check each rule. If the repository needs a token, add `-u any`
+and enter one that its `access` names. Without it, every request gets a 401 or
+403, whatever the rules say:
 
 - **A path:** ask with `curl -I` for a file that it covers, such as a `.pom` or
   `.jar`, the document of an npm package

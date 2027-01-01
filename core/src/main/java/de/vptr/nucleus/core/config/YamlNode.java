@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -24,10 +25,13 @@ import org.snakeyaml.engine.v2.nodes.SequenceNode;
 import org.snakeyaml.engine.v2.nodes.Tag;
 
 /**
- * A value in the configuration file with the key path and the line it stands at, which every error raised by
- * {@link #error} names. No error quotes a value or an unknown key, because a misplaced secret can be either.
+ * A value in the configuration file with the key path and the line it stands at, which {@link #error} and {@link #warn}
+ * name. Neither quotes a value or an unknown key, because a misplaced secret can be either.
+ *
+ * @param warnings
+ *            takes what {@link #warn} reports, for this value and for those below it
  */
-record YamlNode(Path file, String path, int line, Node node) {
+record YamlNode(Path file, String path, int line, Node node, Consumer<String> warnings) {
 
     private static final String ROOT = "configuration";
     private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]*");
@@ -40,9 +44,9 @@ record YamlNode(Path file, String path, int line, Node node) {
     /** Lets a key that is not a scalar through, so that it is reported with its line like any other bad key. */
     private static final LoadSettings SETTINGS = LoadSettings.builder().setAllowNonScalarKeys(true).build();
 
-    static YamlNode read(final Path file) {
+    static YamlNode read(final Path file, final Consumer<String> warnings) {
         try {
-            return parse(file, Files.readString(file));
+            return parse(file, Files.readString(file), warnings);
         } catch (final IOException e) {
             throw new ConfigException(file + ": cannot be read", e);
         }
@@ -50,9 +54,10 @@ record YamlNode(Path file, String path, int line, Node node) {
 
     // The cause quotes the text around the problem.
     @SuppressWarnings("PMD.PreserveStackTrace")
-    private static YamlNode parse(final Path file, final String text) {
+    private static YamlNode parse(final Path file, final String text, final Consumer<String> warnings) {
         try {
-            return new Compose(SETTINGS).composeString(text).map(node -> new YamlNode(file, ROOT, lineOf(node), node))
+            return new Compose(SETTINGS).composeString(text)
+                    .map(node -> new YamlNode(file, ROOT, lineOf(node), node, warnings))
                     .orElseThrow(() -> new ConfigException(file + ": is empty"));
         } catch (final YamlEngineException | NumberFormatException e) { // the latter for an invalid \U escape
             throw new ConfigException(file + lineOf(e, text) + ": cannot be parsed as YAML");
@@ -76,7 +81,7 @@ record YamlNode(Path file, String path, int line, Node node) {
             }
             final var name = scalar.getValue();
             final var child = new YamlNode(this.file, ROOT.equals(this.path) ? name : this.path + "." + name,
-                    lineOf(key), tuple.getValueNode());
+                    lineOf(key), tuple.getValueNode(), this.warnings);
             if (children.putIfAbsent(name, child) != null) {
                 throw this.errorAt(child.line, "duplicate key");
             }
@@ -106,7 +111,7 @@ record YamlNode(Path file, String path, int line, Node node) {
     List<YamlNode> list() {
         final var items = this.require(SequenceNode.class, "must be a list").getValue();
         return IntStream.range(0, items.size()).mapToObj(index -> new YamlNode(this.file, this.path + "[" + index + "]",
-                lineOf(items.get(index)), items.get(index))).toList();
+                lineOf(items.get(index)), items.get(index), this.warnings)).toList();
     }
 
     /** The scalar as it is written, also a number or a boolean. */
@@ -126,9 +131,18 @@ record YamlNode(Path file, String path, int line, Node node) {
         return this.errorAt(this.line, problem);
     }
 
+    /** Reports a problem that does not stop the start. */
+    void warn(final String problem) {
+        this.warnings.accept(this.message(this.line, problem));
+    }
+
     /** An error at this path but another line, such as that of a key which the path must not name. */
     private ConfigException errorAt(final int at, final String problem) {
-        return new ConfigException(this.file + ":" + at + ": " + this.path + ": " + problem);
+        return new ConfigException(this.message(at, problem));
+    }
+
+    private String message(final int at, final String problem) {
+        return this.file + ":" + at + ": " + this.path + ": " + problem;
     }
 
     /** Refuses anchors, and with them every alias, since the parser hands out the anchored node for an alias. */

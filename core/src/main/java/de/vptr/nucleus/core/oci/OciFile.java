@@ -65,7 +65,7 @@ public sealed interface OciFile permits OciFile.Blob, OciFile.Manifest {
 
         private static final String KIND = "blobs";
         // A name is checked by what stands between its groups of letters and digits: as one expression it would repeat
-        // a group that holds a quantifier, which SpotBugs takes for a ReDoS.
+        // a group that holds a quantifier, which SpotBugs takes for a ReDoS. DeniedPathForms has copies.
         private static final Pattern GROUP = Pattern.compile("[a-z0-9]++");
         private static final Pattern SEPARATOR = Pattern.compile("[./]|__?+|-++");
         private static final Pattern DIGEST = Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
@@ -107,6 +107,7 @@ public sealed interface OciFile permits OciFile.Blob, OciFile.Manifest {
     record Manifest(String name, String reference) implements OciFile {
 
         private static final String KIND = "manifests";
+        // DeniedPathForms has a copy.
         private static final Pattern TAG = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._-]{0,127}+");
 
         /** Refuses a name and a reference outside the grammar. */
