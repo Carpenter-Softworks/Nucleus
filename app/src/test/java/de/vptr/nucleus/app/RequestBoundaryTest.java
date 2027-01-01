@@ -30,8 +30,8 @@ import io.vertx.ext.web.RoutingContext;
 /**
  * No later code may build a link from what the request says about its own address, take the request path from anywhere
  * but {@link PathFilter}, serve anything but reads, or define a route, which would skip the filters of Quarkus REST. Of
- * vertx-web it may use only {@link RoutingContext}. This catches the usual ways to do so, not every one: a header read
- * by hand or a relative redirect, for example, passes.
+ * vertx-web it may use only {@link RoutingContext}. This catches the usual ways to break this, not every one: a header
+ * read by hand or a relative redirect, for example, passes.
  */
 class RequestBoundaryTest {
 

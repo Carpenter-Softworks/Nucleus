@@ -62,16 +62,16 @@ class AccessBoundaryTest {
                             .and(not(equivalentTo(SQLException.class))))
                     .because("only app.store reaches the database");
 
-    private static final ArchRule CATALOG_IS_FOR_THE_UI = noClasses().that().resideInAPackage("de.vptr.nucleus.app..")
-            .and().resideOutsideOfPackages("de.vptr.nucleus.app.ui", "de.vptr.nucleus.app.store").should()
+    private static final ArchRule CATALOG_IS_FOR_THE_UI = noClasses().that()
+            .resideOutsideOfPackages("de.vptr.nucleus.app.ui", "de.vptr.nucleus.(app|core).store").should()
             .dependOnClassesThat(belongToAnyOf(Catalog.class, CatalogIndex.class).or(assignableTo(CatalogIndex.class)))
             .because("what the index holds of every repository is shown by the web UI only, behind its login (ADR-37)");
 
     /** The nested records of the port are not assignable to it, so the UI may still use them. */
-    private static final ArchRule CATALOG_PORT_STAYS_IN_THE_STORE = noClasses().that()
-            .resideInAPackage("de.vptr.nucleus.app..").and().resideOutsideOfPackage("de.vptr.nucleus.app.store")
-            .should().dependOnClassesThat(assignableTo(CatalogIndex.class))
-            .because("only Catalog marks what a deny rule covers (ADR-24)");
+    private static final ArchRule CATALOG_PORT_STAYS_IN_THE_STORE =
+            noClasses().that().resideOutsideOfPackage("de.vptr.nucleus.(app|core).store").should()
+                    .dependOnClassesThat(assignableTo(CatalogIndex.class))
+                    .because("only Catalog marks what a deny rule covers (ADR-24)");
 
     @Test
     void productionCodeKeepsToTheBoundary() {

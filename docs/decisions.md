@@ -327,12 +327,12 @@ download continues if the client that started it disconnects.
 Decision: blocking code on `@RunOnVirtualThread`. No Mutiny and no reactive
 types in the project's own code, except the Vert.x API named below; Quarkus
 still runs on Vert.x underneath. The fence is `ThreadingModelTest`, ArchUnit
-rules on bytecode, which catch the usual ways around it, not every one. They
+rules on bytecode, which catch the usual ways to break this, not every one. They
 fail when project code depends on Mutiny, when a resource method does not run on
 a virtual thread or returns a reactive type, when `@NonBlocking` or `@Blocking`
-picks another thread, and when anything but `FillResponder`, which sends a
-buffer without a copy, uses Netty, or that class more of it than `Unpooled` and
-`ByteBuf`. Each rule is proven by a fixture. The one for Mutiny reaches it
+picks another thread, and when anything but `FillResponder` uses Netty, or
+`FillResponder` uses more of it than `Unpooled` and `ByteBuf`, to send a buffer
+without a copy. Each rule is proven by a fixture. The one for Mutiny reaches it
 without an import (a fully qualified name and inferred types), which an import
 ban would miss. Vert.x's core API is not banned: where Quarkus REST needs it, it
 is called from a virtual thread and awaited, which no test checks. Of vertx-web,
@@ -341,7 +341,8 @@ other users of the response that it is over, which is how a client that left is
 noticed. A filter may also pass the request path it checked to the endpoint in
 it, and the endpoint may read the client's address from it, and for the web UI's
 listing the query parameter `after`. Code defines no routes, and
-`RequestBoundaryTest` fails when it uses anything else of vertx-web.
+`RequestBoundaryTest` fails when it uses another class of vertx-web; no test
+checks that a `RoutingContext` is used only for these.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)
@@ -1404,7 +1405,7 @@ hit, HEAD, range and download, before a stale copy
 and before a deny rule
 ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)). A
 test fails for an endpoint class that never calls the check, and for cache
-classes used outside `app.fill` and `app.store`.
+classes used outside the packages `fill` and `store` of both modules.
 
 A token counts as one client for the limits of
 [ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503), from

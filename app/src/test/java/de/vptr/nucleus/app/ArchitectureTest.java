@@ -33,12 +33,14 @@ import de.vptr.nucleus.core.store.ListedDigests;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.store.ResourceKey;
 import de.vptr.nucleus.core.store.StagedBlob;
+import de.vptr.nucleus.elsewhere.ElsewhereFixture;
 import io.quarkus.qute.RawString;
 
 /**
- * Every class is in a package of a module, those of the formats stay apart and none form a cycle. Formats reach the
- * store only through its front, few classes delete files, and no code uses Qute's {@code RawString}. This catches the
- * usual ways, not every one: a file that is replaced by a move, or a template parsed from a string, for example,
+ * Every class is below {@code de.vptr.nucleus.app} or {@code de.vptr.nucleus.core}. The packages of the formats stay
+ * apart, and no packages form a cycle. Formats reach the store only through its front, few classes delete files, and no
+ * code uses Qute's {@code RawString}. This catches the usual ways to break this, not every one: a class of {@code app}
+ * in a package of {@code core}, whose exemptions it then has, or a file that is replaced by a move, for example,
  * passes.
  */
 class ArchitectureTest {
@@ -94,7 +96,9 @@ class ArchitectureTest {
     /** A format whose package had another name would escape the rules on formats without a word. */
     @Test
     void everyFormatHasItsPackages() {
-        final var packages = Fence.PRODUCTION.stream().map(JavaClass::getPackageName).collect(Collectors.toSet());
+        // A package-info that was left behind is no sign of the format's classes.
+        final var packages = Fence.PRODUCTION.stream().filter(type -> !"package-info".equals(type.getSimpleName()))
+                .map(JavaClass::getPackageName).collect(Collectors.toSet());
         for (final var format : Format.values()) {
             assertTrue(packages.contains("de.vptr.nucleus.core." + format), "core." + format);
             assertTrue(packages.contains("de.vptr.nucleus.app." + format), "app." + format);
@@ -103,7 +107,7 @@ class ArchitectureTest {
 
     @Test
     void ruleCatchesClassesElsewhere() {
-        Fence.assertCatches(IN_OUR_PACKAGES, RawString.class);
+        Fence.assertCatches(IN_OUR_PACKAGES, ElsewhereFixture.class);
     }
 
     @Test
