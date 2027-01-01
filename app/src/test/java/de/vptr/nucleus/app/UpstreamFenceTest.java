@@ -23,11 +23,11 @@ import io.vertx.core.http.HttpClient;
 import io.vertx.core.net.NetClient;
 
 /**
- * Outside {@code core}'s {@code upstream} package, upstreams are asked only through {@link UpstreamClient}, which
- * checks the address that it connects to, limits where a redirect leads and keeps a login to its host. Nothing outside
- * that package uses the client itself either: adapters ask through {@code Mirrors}. This catches the usual ways around
- * it, not every one: a datagram socket, a program that nucleus starts or a {@link URL} that {@code URI.toURL()} makes
- * and that is only handed on, for example, passes. So does every client that the rule does not name.
+ * Outside {@code core}'s {@code upstream} package, upstreams are asked only through {@code Mirrors} and its
+ * {@link UpstreamClient}, which checks the address that it connects to, limits where a redirect leads and keeps a login
+ * to its host. This catches the usual ways around it, not every one: a datagram socket, a program that nucleus starts
+ * or a {@link URL} that {@code URI.toURL()} makes and that is only handed on, for example, passes. So does every client
+ * that the rule does not name.
  */
 class UpstreamFenceTest {
 

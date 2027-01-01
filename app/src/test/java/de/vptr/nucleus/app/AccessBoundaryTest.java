@@ -49,8 +49,7 @@ class AccessBoundaryTest {
             .because("an endpoint asks who may read the repository (ADR-26)");
 
     private static final ArchRule CACHE_STAYS_BEHIND_THE_GRANT = noClasses().that()
-            .resideInAPackage("de.vptr.nucleus.app..").and()
-            .resideOutsideOfPackages("de.vptr.nucleus.app.fill", "de.vptr.nucleus.app.store").should()
+            .resideOutsideOfPackage("de.vptr.nucleus.(app|core).(fill|store)").should()
             .dependOnClassesThat(belongToAnyOf(CacheFills.class, BlobRequest.class, BlobReader.class, BlobStore.class)
                     .or(assignableTo(CacheIndex.class)))
             .because("cached content goes out through FillResponder only, which needs a grant (ADR-26)");

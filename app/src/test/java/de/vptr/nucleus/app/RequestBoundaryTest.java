@@ -29,9 +29,9 @@ import io.vertx.ext.web.RoutingContext;
 
 /**
  * No later code may build a link from what the request says about its own address, take the request path from anywhere
- * but {@link PathFilter}, serve anything but reads, or define a route, which would skip the filters of Quarkus REST.
- * This catches the usual ways to do so, not every one: a header read by hand or a relative redirect, for example,
- * passes.
+ * but {@link PathFilter}, serve anything but reads, or define a route, which would skip the filters of Quarkus REST. Of
+ * vertx-web it may use only {@link RoutingContext}. This catches the usual ways to do so, not every one: a header read
+ * by hand or a relative redirect, for example, passes.
  */
 class RequestBoundaryTest {
 
@@ -60,7 +60,6 @@ class RequestBoundaryTest {
                     .orShould().dependOnClassesThat().belongToAnyOf(PathParam.class, RestPath.class)
                     .because("a request path is taken from PathFilter, which checks it");
 
-    /** No route or filter of its own, and of vertx-web only {@code RoutingContext}, for what ADR-10 names. */
     private static final ArchRule NO_ROUTES = noClasses().should()
             .dependOnClassesThat(resideInAPackage("io.vertx.ext.web..").and(not(equivalentTo(RoutingContext.class)))
                     .or(resideInAnyPackage("io.quarkus.vertx.web..", "io.quarkus.vertx.http.runtime.filters..")))

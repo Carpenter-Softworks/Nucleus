@@ -18,9 +18,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * No template may switch off Qute's escaping, carry a script or a style, which the page's policy would block, or leave
  * an attribute value unquoted, where escaping does not keep a value inside it. Qute escapes by the name's ending, so
- * every template is a {@code .html}. This catches the usual ways, not every one. Java code that hands a template Qute's
- * {@code RawString} is left to {@code ArchitectureTest}, which catches its use; a template parsed from a string is
- * caught by neither.
+ * every template is a {@code .html}. This catches the usual ways, not every one: a template parsed from a string, for
+ * example, passes. {@code ArchitectureTest} bans {@code RawString}.
  */
 class TemplatesTest {
 

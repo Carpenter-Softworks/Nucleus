@@ -27,20 +27,19 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  */
 final class Fence {
 
+    /**
+     * The production classes of both modules: all class files in the places that one class of each comes from, a
+     * directory or a JAR. By location, so that a class in a package of its own is read too. A further module is added
+     * here.
+     */
+    static final JavaClasses PRODUCTION =
+            new ClassFileImporter().importUrls(List.of(location(PathFilter.class), location(UpstreamClient.class)));
+
     private Fence() {
     }
 
     static void assertProductionKeeps(final ArchRule rule) {
-        final var production = production();
-        assertDoesNotThrow(() -> rule.check(production));
-    }
-
-    /**
-     * The production classes of both modules: all that was loaded from where one class of each comes from, a directory
-     * or a JAR. By location, so that a class in a package of its own is scanned too.
-     */
-    static JavaClasses production() {
-        return new ClassFileImporter().importUrls(List.of(location(PathFilter.class), location(UpstreamClient.class)));
+        assertDoesNotThrow(() -> rule.check(PRODUCTION));
     }
 
     private static URL location(final Class<?> type) {
@@ -50,7 +49,7 @@ final class Fence {
     /** Checks that the scan of production code reaches each of these classes, which use what the fence bans. */
     static void assertScanReaches(final DescribedPredicate<JavaClass> used, final Class<?>... classes) {
         final var everywhere = noClasses().should().dependOnClassesThat(used);
-        assertNames(violation(everywhere, production()), classes);
+        assertNames(violation(everywhere, PRODUCTION), classes);
     }
 
     /** Checks a rule that takes several classes at once, as one on slices: its report names each of the fixtures. */
@@ -71,6 +70,7 @@ final class Fence {
     /** Checks that the rule reports the fixture and, of its methods, exactly these. */
     static void assertCatches(final ArchRule rule, final Class<?> fixture, final String... methods) {
         final var message = violation(rule, new ClassFileImporter().importClasses(fixture));
+        assertNames(message, fixture);
         assertEquals(Set.of(methods), Arrays.stream(fixture.getDeclaredMethods()).map(Method::getName)
                 .filter(name -> message.contains(fixture.getName() + "." + name + "(")).collect(Collectors.toSet()),
                 message);

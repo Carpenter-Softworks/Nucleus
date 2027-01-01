@@ -327,20 +327,21 @@ download continues if the client that started it disconnects.
 Decision: blocking code on `@RunOnVirtualThread`. No Mutiny and no reactive
 types in the project's own code, except the Vert.x API named below; Quarkus
 still runs on Vert.x underneath. The fence is `ThreadingModelTest`, ArchUnit
-rules on bytecode. They fail when project code depends on Mutiny, when a
-resource method does not run on a virtual thread or returns a reactive type,
-when `@NonBlocking` or `@Blocking` picks another thread, and when anything but
-`FillResponder`, which sends a buffer without a copy, uses Netty. Each rule is
-proven by a fixture. The one for Mutiny reaches it without an import (a fully
-qualified name and inferred types), which an import ban would miss. Vert.x's
-core API is not banned: where Quarkus REST needs it, it is called from a virtual
-thread and awaited, which no test checks. Of vertx-web, code may take a
-`RoutingContext`, because only its `addEndHandler` tells beside other users of
-the response that it is over, which is how a client that left is noticed. A
-filter may also pass the request path it checked to the endpoint in it, and the
-endpoint may read the client's address from it, and for the web UI's listing the
-query parameter `after`. Code defines no routes, and `RequestBoundaryTest` fails
-when it uses anything else of vertx-web.
+rules on bytecode, which catch the usual ways around it, not every one. They
+fail when project code depends on Mutiny, when a resource method does not run on
+a virtual thread or returns a reactive type, when `@NonBlocking` or `@Blocking`
+picks another thread, and when anything but `FillResponder`, which sends a
+buffer without a copy, uses Netty, or that class more of it than `Unpooled` and
+`ByteBuf`. Each rule is proven by a fixture. The one for Mutiny reaches it
+without an import (a fully qualified name and inferred types), which an import
+ban would miss. Vert.x's core API is not banned: where Quarkus REST needs it, it
+is called from a virtual thread and awaited, which no test checks. Of vertx-web,
+code may take a `RoutingContext`, because only its `addEndHandler` tells beside
+other users of the response that it is over, which is how a client that left is
+noticed. A filter may also pass the request path it checked to the endpoint in
+it, and the endpoint may read the client's address from it, and for the web UI's
+listing the query parameter `after`. Code defines no routes, and
+`RequestBoundaryTest` fails when it uses anything else of vertx-web.
 
 Reason, from the measurements of
 [the spike](https://github.com/Carpenter-Softworks/Nucleus/issues/1#issuecomment-6390447321)

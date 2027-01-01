@@ -1,9 +1,7 @@
 package de.vptr.nucleus.app.fixture.apt;
 
 import de.vptr.nucleus.app.fixture.npm.NpmFixture;
-import de.vptr.nucleus.core.fill.BlobReader;
-import de.vptr.nucleus.core.fill.BlobRequest;
-import de.vptr.nucleus.core.fill.CacheFills;
+import de.vptr.nucleus.app.store.StoreThreads;
 import de.vptr.nucleus.core.store.BlobStore;
 import de.vptr.nucleus.core.store.CacheIndex;
 import de.vptr.nucleus.core.store.Catalog;
@@ -32,20 +30,12 @@ public final class AptFixture {
         return index;
     }
 
-    public static Object cacheFills(final CacheFills fills) {
-        return fills;
-    }
-
-    public static Object blobRequest(final BlobRequest request) {
-        return request;
-    }
-
-    public static Object blobReader(final BlobReader reader) {
-        return reader;
-    }
-
     public static Object catalog(final Catalog catalog) {
         return catalog;
+    }
+
+    public static Object storeThreads(final StoreThreads threads) {
+        return threads;
     }
 
     /** No violation: a format names its resources. */
@@ -58,7 +48,7 @@ public final class AptFixture {
         return key;
     }
 
-    /** No violation either: apt's adapter asks it for digests. */
+    /** No violation either: apt's adapter records there what its indexes list. */
     public static Object listedDigests(final ListedDigests digests) {
         return digests;
     }
