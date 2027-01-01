@@ -15,7 +15,7 @@ import java.util.Random;
 final class OciImage {
 
     /** The media types that an image is made of. */
-    private enum Types {
+    enum Types {
 
         OCI("application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
                 "application/vnd.oci.image.config.v1+json", "application/vnd.oci.image.layer.v1.tar+gzip"),
@@ -24,10 +24,10 @@ final class OciImage {
                 "application/vnd.docker.distribution.manifest.v2+json",
                 "application/vnd.docker.container.image.v1+json", "application/vnd.docker.image.rootfs.diff.tar.gzip");
 
-        private final String index;
-        private final String manifest;
-        private final String config;
-        private final String layer;
+        final String index;
+        final String manifest;
+        final String config;
+        final String layer;
 
         Types(final String index, final String manifest, final String config, final String layer) {
             this.index = index;
@@ -161,12 +161,13 @@ final class OciImage {
         return "v2/" + this.name + "/" + kind + "/" + reference;
     }
 
-    private static String descriptor(final String type, final byte[] content) {
+    /** Returns the members of a descriptor, without its braces. */
+    static String descriptor(final String type, final byte[] content) {
         return """
                 "mediaType":"%s","digest":"%s","size":%d""".formatted(type, digest(content), content.length);
     }
 
-    private static String digest(final byte[] content) {
+    static String digest(final byte[] content) {
         return "sha256:" + Library.checksum("SHA-256", content);
     }
 }
