@@ -268,7 +268,8 @@ class OciIT {
 
     /**
      * nucleus refuses a manifest with {@code urls}, but sees what it passes on as a configuration only once. The same
-     * pulls past nucleus show that containerd then takes that for the manifest and fetches its layer from elsewhere.
+     * pulls past nucleus show that containerd then takes that for the manifest and fetches its layer from elsewhere. As
+     * a blob it is cut off after a 200; a manifest that embeds it is a 502, as every manifest that is refused.
      */
     @ParameterizedTest
     @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
@@ -278,16 +279,21 @@ class OciIT {
         final var through = new HiddenManifest(embedded, twoPulls);
 
         final var fetched = pullAll(past, ImageStack.ELSEWHERE);
-        final var refused = pullAll(through, Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.PLAIN));
+        final var refused = pullAll(through, Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.PLAIN)).getLast();
 
-        final var requests = stack.upstream().requestsTo(HiddenManifest.HOST);
-        assertEquals(0, fetched.exitCode(), fetched.output());
-        assertTrue(requests.contains("/" + past.layerPath()), fetched.output());
+        final var requests = stack.upstream().requestsTo(Upstream.OUTSIDE);
+        fetched.forEach(pull -> assertEquals(0, pull.exitCode(), pull.output()));
+        assertTrue(requests.contains("/" + past.layerPath()), fetched.getLast().output());
         assertTrue(refused.failed(), refused.output());
         assertFalse(requests.contains("/" + through.layerPath()), refused.output());
         final var reason = "A member \"urls\" as in a manifest";
-        final var log = stack.nucleus().logWith(reason, through.name());
-        assertTrue(log.lines().anyMatch(line -> line.contains(reason) && line.contains(through.name())), log);
+        if (embedded) {
+            final var log = stack.nucleus().logWith(reason, through.name());
+            assertTrue(log.lines().anyMatch(line -> line.contains(reason) && line.contains(through.name())), log);
+        } else {
+            final var path = through.hiddenPath().substring("v2/".length());
+            stack.nucleus().assertCutOff(reason, Kind.CONTAINERD.name(), Format.OCI, Behaviour.PLAIN, path, path);
+        }
     }
 
     @Test
@@ -301,8 +307,8 @@ class OciIT {
         });
     }
 
-    /** Publishes the images, fetches them one after the other with containerd and returns how the last one ended. */
-    private static Execution pullAll(final HiddenManifest images, final String repository)
+    /** Publishes the images, fetches them one after the other with containerd and returns how each ended. */
+    private static List<Execution> pullAll(final HiddenManifest images, final String repository)
             throws IOException, InterruptedException {
         images.files().forEach(stack.upstream()::publish);
         final var pulls = new ArrayList<Execution>();
@@ -310,7 +316,7 @@ class OciIT {
             pulls.add(stack.client(Kind.CONTAINERD).pull(repository + "/" + images.name() + "@" + digest,
                     Optional.empty()));
         }
-        return pulls.getLast();
+        return pulls;
     }
 
     private static Login login(final String password) {

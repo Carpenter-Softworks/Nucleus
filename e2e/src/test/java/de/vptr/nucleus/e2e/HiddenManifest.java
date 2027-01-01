@@ -8,12 +8,9 @@ import java.util.Map;
 
 /**
  * Images that no other test has and that hide a manifest: the first brings it in as its configuration, and then an
- * index names that as a manifest. Its layer has a URL at another host than the registry.
+ * index names that as a manifest. Its layer has a URL at {@link Upstream#OUTSIDE}.
  */
 final class HiddenManifest {
-
-    /** The upstream under a name that no repository of nucleus has. */
-    static final String HOST = "outside";
 
     private static final OciImage.Types TYPES = OciImage.Types.OCI;
 
@@ -21,6 +18,7 @@ final class HiddenManifest {
     private final Map<String, byte[]> files = new LinkedHashMap<>();
     private final List<String> references;
     private final String layerPath;
+    private final String hiddenPath;
 
     /**
      * Makes the images.
@@ -33,8 +31,14 @@ final class HiddenManifest {
     HiddenManifest(final boolean embedded, final boolean twoPulls) {
         final var layer = Library.random();
         this.layerPath = this.path("blobs", layer);
-        final var hidden = this.manifest("{}".getBytes(StandardCharsets.US_ASCII), "", layer,
-                ",\"urls\":[\"https://" + HOST + ":" + UpstreamServer.PORT + "/" + this.layerPath + "\"]");
+        // As a blob it is so large, in small members, that nucleus has begun to send it when it reaches the URL.
+        final var hidden = this.manifest("{}".getBytes(StandardCharsets.US_ASCII),
+                embedded ? ""
+                        : ",\"annotations\":{" + "\"a\":\"%s\",".formatted("x".repeat(1024)).repeat(3 * 1024)
+                                + "\"z\":\"\"}",
+                layer,
+                ",\"urls\":[\"https://" + Upstream.OUTSIDE + ":" + UpstreamServer.PORT + "/" + this.layerPath + "\"]");
+        this.hiddenPath = this.path("blobs", hidden);
         final var first = this.manifest(hidden,
                 embedded ? ",\"data\":\"" + Base64.getEncoder().encodeToString(hidden) + "\"" : "", Library.random(),
                 "");
@@ -60,9 +64,14 @@ final class HiddenManifest {
         return this.references;
     }
 
-    /** Returns the path of the layer of the hidden manifest, at {@link #HOST} too. */
+    /** Returns the path of the layer of the hidden manifest, at {@link Upstream#OUTSIDE} too. */
     String layerPath() {
         return this.layerPath;
+    }
+
+    /** Returns the path of the hidden manifest as a blob. */
+    String hiddenPath() {
+        return this.hiddenPath;
     }
 
     /** Returns the files of the upstream by their paths. The hidden manifest is there as a blob alone. */
