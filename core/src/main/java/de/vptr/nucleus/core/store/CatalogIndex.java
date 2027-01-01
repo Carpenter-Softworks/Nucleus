@@ -122,8 +122,11 @@ public interface CatalogIndex {
      *            the media type that the upstream gave, if it is usable
      * @param accessedAt
      *            when the entry was last used; a use within an hour of that is not recorded
+     * @param embedded
+     *            the digest of other content that this content carries inside itself, see {@link CacheEntry#embedded}
      */
-    record Entry(Digest sha256, Verification verification, Optional<String> contentType, Instant accessedAt) {
+    record Entry(Digest sha256, Verification verification, Optional<String> contentType, Instant accessedAt,
+            Optional<Digest> embedded) {
     }
 
     /**

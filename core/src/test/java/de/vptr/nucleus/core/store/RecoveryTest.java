@@ -79,7 +79,7 @@ class RecoveryTest {
     private static StoredBlob store(final BlobStore store, final Resource resource, final String text)
             throws IOException {
         // Not closed: after a step that throws, this leaves what a crash does.
-        final var staged = store.stage(resource, Set.of());
+        final var staged = store.stage(resource, Set.of(), Optional.empty());
         final var content = text.getBytes(StandardCharsets.US_ASCII);
         staged.write(content, 0, content.length);
         final var stored = staged.publish(Optional.empty());

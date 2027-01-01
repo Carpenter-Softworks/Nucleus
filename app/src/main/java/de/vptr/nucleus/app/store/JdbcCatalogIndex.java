@@ -61,14 +61,14 @@ public final class JdbcCatalogIndex implements CatalogIndex {
     private static final String CHILDREN = """
             SELECT name, sum(entries) AS entries, sum(size) AS bytes, max(latest) AS latest, min(sha256) AS sha256,
                 min(verification) AS verification, min(content_type) AS content_type,
-                min(accessed_at) AS accessed_at
+                min(accessed_at) AS accessed_at, min(embedded_sha256) AS embedded_sha256
             FROM (
                 SELECT name, sha256, size, count(*) AS entries, max(fetched_at) AS latest,
                     min(verification) AS verification, min(content_type) AS content_type,
-                    min(accessed_at) AS accessed_at
+                    min(accessed_at) AS accessed_at, min(embedded_sha256) AS embedded_sha256
                 FROM (
                     SELECT substring(substr(path, length(?) + 1) FROM '^[^/]*/?') COLLATE "C" AS name, sha256,
-                        verification, content_type, fetched_at, accessed_at
+                        verification, content_type, fetched_at, accessed_at, embedded_sha256
                     FROM cache_entry
                     WHERE repository = ? AND upstream = ? AND starts_with(path, ?)
                 ) AS below JOIN blob USING (sha256)
@@ -152,7 +152,8 @@ public final class JdbcCatalogIndex implements CatalogIndex {
         final var name = row.getString("name");
         final var entry = name.endsWith("/") ? Optional.<Entry>empty()
                 : Optional.of(new Entry(Statements.sha256(row), Verification.valueOf(row.getString("verification")),
-                        Optional.ofNullable(row.getString("content_type")), Statements.instant(row, "accessed_at")));
+                        Optional.ofNullable(row.getString("content_type")), Statements.instant(row, "accessed_at"),
+                        Statements.optionalSha256(row, "embedded_sha256")));
         return new Child(name, row.getLong("entries"), row.getLong("bytes"), Statements.instant(row, "latest"), entry);
     }
 

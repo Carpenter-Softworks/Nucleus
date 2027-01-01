@@ -140,8 +140,8 @@ class StoreProducerTest {
         assertEquals("denied",
                 assertThrows(DeniedException.class, () -> store.find(resource("limited", "denied/a"))).rule());
         assertDoesNotThrow(() -> store.find(resource("other", "denied/a")));
-        assertEquals(DENIED.toString(),
-                assertThrows(DeniedException.class, () -> store.stage(resource("other", "a"), Set.of(DENIED))).rule());
+        assertEquals(DENIED.toString(), assertThrows(DeniedException.class,
+                () -> store.stage(resource("other", "a"), Set.of(DENIED), Optional.empty())).rule());
     }
 
     @Test
@@ -326,13 +326,13 @@ class StoreProducerTest {
 
     /** Takes room for content of this length, and gives it back. */
     private static void expect(final BlobStore store, final String repository, final long length) throws IOException {
-        try (var staged = store.stage(resource(repository, "a"), Set.of())) {
+        try (var staged = store.stage(resource(repository, "a"), Set.of(), Optional.empty())) {
             staged.expect(length);
         }
     }
 
     private static StoredBlob publish(final BlobStore store, final String text) throws IOException {
-        try (var staged = store.stage(resource("other", text), Set.of())) {
+        try (var staged = store.stage(resource("other", text), Set.of(), Optional.empty())) {
             final var content = text.getBytes(StandardCharsets.US_ASCII);
             staged.write(content, 0, content.length);
             return staged.publish(Optional.empty());

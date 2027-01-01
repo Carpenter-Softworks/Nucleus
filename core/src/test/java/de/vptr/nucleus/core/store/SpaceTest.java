@@ -79,7 +79,7 @@ class SpaceTest {
 
     private static StoredBlob store(final BlobStore store, final Resource resource, final String text)
             throws IOException {
-        try (var staged = store.stage(resource, Set.of())) {
+        try (var staged = staging(store, resource)) {
             write(staged, text);
             return staged.publish(Optional.empty());
         }
@@ -91,10 +91,15 @@ class SpaceTest {
 
     private static void assertTooLarge(final BlobStore store, final Resource resource, final long length)
             throws IOException {
-        try (var staged = store.stage(resource, Set.of())) {
+        try (var staged = staging(store, resource)) {
             final var failure = assertThrows(IOException.class, () -> staged.expect(length));
             assertEquals(RefusedContentException.class, failure.getClass());
         }
+    }
+
+    /** Stages content that embeds nothing and advertises no digest. */
+    private static StagedBlob staging(final BlobStore store, final Resource resource) throws IOException {
+        return store.stage(resource, Set.of(), Optional.empty());
     }
 
     /** Which of the resources are found, by path. */
@@ -271,19 +276,19 @@ class SpaceTest {
     void failedContentGivesItsRoomBack() throws IOException {
         final var store = this.open(10);
         final var jar = resource("jar");
-        try (var staged = store.stage(jar, Set.of())) {
+        try (var staged = staging(store, jar)) {
             staged.expect(10);
         }
-        final var closed = store.stage(jar, Set.of());
+        final var closed = staging(store, jar);
         write(closed, "12345678");
         closed.close();
         closed.close();
         final var other = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
-        try (var refused = store.stage(jar, Set.of(other))) {
+        try (var refused = store.stage(jar, Set.of(other), Optional.empty())) {
             write(refused, "12345678");
             assertThrows(UntrustedContentException.class, () -> refused.publish(Optional.empty()));
         }
-        try (var interrupted = store.stage(jar, Set.of())) {
+        try (var interrupted = staging(store, jar)) {
             write(interrupted, "1234567");
             Thread.currentThread().interrupt();
             assertThrows(ClosedByInterruptException.class, () -> write(interrupted, "8"));
@@ -380,8 +385,8 @@ class SpaceTest {
                 BlobStoreTest.NO_RULES);
         final var kept = resource(repository, "kept");
         store(store, kept, "k");
-        try (var running = store.stage(resource(repository, "running"), Set.of());
-                var next = store.stage(resource(repository, "next"), Set.of())) {
+        try (var running = staging(store, resource(repository, "running"));
+                var next = staging(store, resource(repository, "next"))) {
             final long limit = "small".equals(repository) ? 10 : 20;
             running.expect(limit - 4);
             assertFull(next, 5);
@@ -395,7 +400,7 @@ class SpaceTest {
         final var store = this.open(10);
         final var kept = resource("kept");
         store(store, kept, "kkkk");
-        try (var staged = store.stage(resource("growing"), Set.of())) {
+        try (var staged = staging(store, resource("growing"))) {
             staged.expect(0);
             write(staged, "123");
             write(staged, "456");
@@ -416,7 +421,7 @@ class SpaceTest {
         final var store = BlobStore.open(this.root, this.index, new StoreLimits(10, Map.of(), Long.MAX_VALUE),
                 BlobStoreTest.NO_RULES);
         assertEquals(Optional.of(stored), store.find(resource("kept")));
-        try (var staged = store.stage(resource("new"), Set.of())) {
+        try (var staged = staging(store, resource("new"))) {
             assertInstanceOf(StoreFullException.class, assertThrows(IOException.class, () -> write(staged, "n")));
             assertThrows(IllegalStateException.class, () -> staged.expect(1));
         }
@@ -434,8 +439,7 @@ class SpaceTest {
         };
         final var store = BlobStore.open(this.root, this.index, new StoreLimits(1000, Map.of(), 90),
                 BlobStoreTest.NO_RULES, disk);
-        try (var running = store.stage(resource("running"), Set.of());
-                var next = store.stage(resource("next"), Set.of())) {
+        try (var running = staging(store, resource("running")); var next = staging(store, resource("next"))) {
             running.expect(10);
             running.expect(10);
             assertFull(next, 1);
@@ -464,7 +468,7 @@ class SpaceTest {
         final var holding = new AtomicBoolean();
         final var opened = new CompletableFuture<BlobStore>();
         final var eviction = new FutureTask<Void>(() -> {
-            try (var staged = opened.join().stage(resource("other"), Set.of())) {
+            try (var staged = staging(opened.join(), resource("other"))) {
                 write(staged, "eeee");
             }
             return null;
@@ -511,14 +515,14 @@ class SpaceTest {
         };
         final var opened = new CompletableFuture<BlobStore>();
         final var eviction = new FutureTask<Void>(() -> {
-            try (var staged = opened.join().stage(resource("other"), Set.of())) {
+            try (var staged = staging(opened.join(), resource("other"))) {
                 write(staged, "eeee");
             }
             return null;
         });
         final var evictor = Thread.ofVirtual().unstarted(eviction);
         final var third = new FutureTask<Void>(() -> {
-            try (var staged = opened.join().stage(resource("third"), Set.of())) {
+            try (var staged = staging(opened.join(), resource("third"))) {
                 staged.expect(1);
             }
             return null;
@@ -573,7 +577,7 @@ class SpaceTest {
         final var b = resource("b");
         store(store, a, "aaaaa");
         store(store, b, "bbbbb");
-        try (var staged = store.stage(resource("new"), Set.of())) {
+        try (var staged = staging(store, resource("new"))) {
             staged.expect(6);
             assertEquals(List.of("a", "b"), found(store, a, b), "a declared length alone removes nothing");
             write(staged, "123");
@@ -591,7 +595,7 @@ class SpaceTest {
         final var store = this.open(100);
         store(store, resource("a"), "aaaa");
         store(store, resource("other", "b"), "bbbb");
-        try (var staged = store.stage(resource("large"), Set.of())) {
+        try (var staged = staging(store, resource("large"))) {
             staged.expect(100);
         }
         assertEquals(List.of("a", "b"), found(store, resource("a"), resource("other", "b")));
@@ -609,7 +613,7 @@ class SpaceTest {
         store(store, resource("a"), "aaaa");
         store(store, resource("b"), "bbbb");
         store(store, resource("c"), "cccc");
-        try (var staged = store.stage(resource("large"), Set.of())) {
+        try (var staged = staging(store, resource("large"))) {
             assertFull(staged, 100);
         }
         assertEquals(List.of("a", "b", "c"), found(store, resource("a"), resource("b"), resource("c")));
@@ -622,7 +626,7 @@ class SpaceTest {
         for (var i = 0; i < 10; i++) {
             store(store, resource("r" + i), String.valueOf(i).repeat(10));
         }
-        try (var staged = store.stage(resource("large"), Set.of())) {
+        try (var staged = staging(store, resource("large"))) {
             staged.expect(50);
             for (var i = 0; i < 5; i++) {
                 write(staged, "llllllllll");
@@ -636,9 +640,9 @@ class SpaceTest {
     @Test
     void writtenBytesCountOnceAgainstTheDisk() throws IOException {
         final var store = BlobStore.open(this.root, this.index, total(1000), BlobStoreTest.NO_RULES, this.disk(100));
-        try (var running = store.stage(resource("running"), Set.of());
-                var next = store.stage(resource("next"), Set.of());
-                var last = store.stage(resource("last"), Set.of())) {
+        try (var running = staging(store, resource("running"));
+                var next = staging(store, resource("next"));
+                var last = staging(store, resource("last"))) {
             running.expect(60);
             write(running, "r".repeat(60));
             next.expect(40);
@@ -658,7 +662,7 @@ class SpaceTest {
         for (var i = 0; i < 9; i++) {
             store(store, resource("r" + i), "xxxxxxxxxx");
         }
-        try (var staged = store.stage(resource("large"), Set.of())) {
+        try (var staged = staging(store, resource("large"))) {
             staged.expect(45);
             for (var i = 0; i < 4; i++) {
                 write(staged, "llllllllll");
@@ -695,7 +699,7 @@ class SpaceTest {
         for (var i = 0; i < 100; i++) {
             store(store, resource("r" + i), String.valueOf((char) i));
         }
-        try (var staged = store.stage(resource("growing"), Set.of())) {
+        try (var staged = staging(store, resource("growing"))) {
             for (var i = 0; i < 50; i++) {
                 write(staged, "g");
             }
@@ -706,7 +710,7 @@ class SpaceTest {
     @Test
     void temporaryFileThatCannotBeDeletedKeepsItsRoom() throws IOException {
         final var store = this.open(10);
-        final var staged = store.stage(resource("stuck"), Set.of());
+        final var staged = staging(store, resource("stuck"));
         write(staged, "123456");
         try (var files = Files.list(this.root.resolve("staging"))) {
             // A directory with something in it, which cannot be deleted as a file.
@@ -715,7 +719,7 @@ class SpaceTest {
             Files.createFile(Files.createDirectory(file).resolve("inside"));
         }
         assertThrows(DirectoryNotEmptyException.class, staged::close);
-        try (var next = store.stage(resource("next"), Set.of())) {
+        try (var next = staging(store, resource("next"))) {
             assertFull(next, 5);
         }
         store(store, resource("small"), "abcd");

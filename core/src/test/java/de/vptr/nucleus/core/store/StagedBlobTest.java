@@ -68,7 +68,7 @@ class StagedBlobTest {
 
     private static StoredBlob store(final BlobStore store, final Resource resource, final String text,
             final Digest... advertised) throws IOException {
-        try (var staged = store.stage(resource, Set.of(advertised))) {
+        try (var staged = store.stage(resource, Set.of(advertised), Optional.empty())) {
             write(staged, text);
             return staged.publish(Optional.empty());
         }
@@ -121,7 +121,7 @@ class StagedBlobTest {
         final var store =
                 BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, new DenyRules(Set.of(ABC), Map.of()), steps);
         final var opening = steps.steps().size();
-        try (var staged = store.stage(JAR, Set.of())) {
+        try (var staged = store.stage(JAR, Set.of(), Optional.empty())) {
             write(staged, "abc");
             assertEquals(ABC.toString(),
                     assertThrows(DeniedException.class, () -> staged.publish(Optional.empty())).rule());
@@ -146,7 +146,7 @@ class StagedBlobTest {
             }
         });
         try (var content = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps)
-                .stage(JAR, Set.of())) {
+                .stage(JAR, Set.of(), Optional.empty())) {
             write(content, "abc");
             assertSame(cause, assertThrows(IOException.class, () -> content.publish(Optional.empty())));
             assertEquals(staged ? 1 : 0, this.filesIn("staging").size());
@@ -216,7 +216,7 @@ class StagedBlobTest {
 
     @Test
     void readersFollowTheContentAcrossPublicationAndClose() throws IOException {
-        final var staged = this.open().stage(JAR, Set.of());
+        final var staged = this.open().stage(JAR, Set.of(), Optional.empty());
         try (var early = staged.openReader()) {
             assertEquals(0, staged.size());
             write(staged, "ab");
@@ -242,7 +242,7 @@ class StagedBlobTest {
             }
         });
         try (var staged = BlobStore.open(this.root, steps, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, steps)
-                .stage(JAR, Set.of())) {
+                .stage(JAR, Set.of(), Optional.empty())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());
@@ -262,7 +262,7 @@ class StagedBlobTest {
             }
         };
         try (var staged = BlobStore.open(this.root, this.index, BlobStoreTest.ROOMY, BlobStoreTest.NO_RULES, files)
-                .stage(JAR, Set.of())) {
+                .stage(JAR, Set.of(), Optional.empty())) {
             write(staged, "abc");
             this.publishing.complete(staged);
             staged.publish(Optional.empty());
@@ -272,7 +272,7 @@ class StagedBlobTest {
 
     @Test
     void publishedContentIsFinal() throws IOException {
-        try (var staged = this.open().stage(JAR, Set.of())) {
+        try (var staged = this.open().stage(JAR, Set.of(), Optional.empty())) {
             write(staged, "abc");
             final var stored = staged.publish(Optional.empty());
             assertThrows(IllegalStateException.class, () -> staged.publish(Optional.empty()));
@@ -283,7 +283,7 @@ class StagedBlobTest {
 
     @Test
     void closedContentIsGone() throws IOException {
-        final var staged = this.open().stage(JAR, Set.of());
+        final var staged = this.open().stage(JAR, Set.of(), Optional.empty());
         write(staged, "abc");
         staged.close();
         staged.close();
@@ -295,7 +295,7 @@ class StagedBlobTest {
 
     @Test
     void failedWriteLeavesNothingToPublish() throws IOException {
-        try (var staged = this.open().stage(JAR, Set.of())) {
+        try (var staged = this.open().stage(JAR, Set.of(), Optional.empty())) {
             write(staged, "ab");
             Thread.currentThread().interrupt();
             assertThrows(ClosedByInterruptException.class, () -> write(staged, "c"));

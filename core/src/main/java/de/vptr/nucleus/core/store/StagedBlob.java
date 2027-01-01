@@ -39,6 +39,7 @@ public final class StagedBlob implements Closeable {
     private final Path blobs;
     private final Path staged;
     private final Resource resource;
+    private final Optional<Digest> embedded;
     private final Verification verification;
     private final Digester digester;
     private final Space space;
@@ -52,8 +53,8 @@ public final class StagedBlob implements Closeable {
     private Path file;
 
     StagedBlob(final CacheIndex index, final FileOps files, final Path blobs, final Path staged,
-            final Resource resource, final Set<Digest> advertised, final Space space, final DenyRules rules)
-            throws IOException {
+            final Resource resource, final Set<Digest> advertised, final Optional<Digest> embedded, final Space space,
+            final DenyRules rules) throws IOException {
         this.verification = Verification.of(advertised);
         if (this.verification.compareTo(resource.minimum()) < 0) {
             throw new UntrustedContentException("The content must be " + resource.minimum() + " but would be "
@@ -64,6 +65,7 @@ public final class StagedBlob implements Closeable {
         this.blobs = blobs;
         this.staged = staged;
         this.resource = resource;
+        this.embedded = embedded;
         this.digester = new Digester(advertised);
         this.space = space;
         this.rules = rules;
@@ -168,7 +170,8 @@ public final class StagedBlob implements Closeable {
         this.files.syncFile(this.channel);
         final var shard = BlobStore.shard(this.blobs, sha256);
         final var blob = shard.resolve(sha256.hex());
-        final var entry = new CacheEntry(sha256, this.size.get(), this.verification, contentType, Instant.now());
+        final var entry =
+                new CacheEntry(sha256, this.size.get(), this.verification, contentType, Instant.now(), this.embedded);
         // Until the entry is committed, or removal could take the blob for one that nothing refers to.
         final var publication = this.space.publication();
         publication.lock();

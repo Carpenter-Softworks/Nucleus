@@ -80,11 +80,10 @@ final class Fetcher {
     }
 
     /** Refuses a stored copy that a deny rule names. The cause is why no new content takes its place, for the log. */
-    private static void refuseDenied(final Optional<StoredBlob> stored, final IOException cause)
-            throws DeniedException {
+    private void refuseDenied(final Optional<StoredBlob> stored, final IOException cause) throws DeniedException {
         final var denied = ofCurrency(stored, Currency.DENIED);
         if (denied.isPresent()) {
-            final var refusal = new DeniedException(denied.get().entry().sha256().toString());
+            final var refusal = this.store.denial(denied.get());
             refusal.initCause(cause);
             throw refusal;
         }
@@ -101,7 +100,7 @@ final class Fetcher {
             // Without asking, and so without remembering it anew.
             final var answer = FillException.notFound("The upstream said that there is no such content");
             final var kept = stored.filter(_ -> keepsRemoved(resource));
-            refuseDenied(kept, answer);
+            this.refuseDenied(kept, answer);
             return new Published(kept.orElseThrow(() -> answer));
         }
         final var unasked = ofCurrency(stored, Currency.STALE).filter(
@@ -167,7 +166,7 @@ final class Fetcher {
         // First: without a stale copy, readers may already have some of the new content. Such a fill must never end in
         // a copy, or they would be given bytes that are not verified.
         if (ofCurrency(stored, Currency.STALE).isEmpty()) {
-            refuseDenied(stored, cause);
+            this.refuseDenied(stored, cause);
             throw cause;
         }
         // Looked up again: making room for the new content can have evicted it, and it can have expired.
@@ -197,7 +196,7 @@ final class Fetcher {
         if (stored.isPresent()) {
             this.listener.gone(key, kept.isPresent(), answer);
         }
-        refuseDenied(kept, answer);
+        this.refuseDenied(kept, answer);
         return new Published(kept.orElseThrow(() -> answer));
     }
 
@@ -227,7 +226,7 @@ final class Fetcher {
             final Optional<StoredBlob> stale) throws IOException {
         final var start = this.nanoClock.getAsLong();
         try (var response = this.ask(resource.key().repository(), source, stale.isPresent());
-                var staged = this.store.stage(resource, response.advertised())) {
+                var staged = this.store.stage(resource, response.advertised(), response.embedded())) {
             if (response.length().orElse(0) < 0) {
                 throw new RefusedContentException("The upstream declared a length of " + response.length().getAsLong()
                         + " bytes, which is below zero");

@@ -407,6 +407,18 @@ class JdbcCacheIndexTest {
     }
 
     @Test
+    void embeddedDigestIsKeptUntilAnEntryWithoutOneReplacesIt() throws Exception {
+        final var sha256 = IndexTables.randomSha256();
+        final var embedding = new CacheEntry(sha256, 1, Verification.VERIFIED, Optional.empty(), FETCHED,
+                Optional.of(IndexTables.randomSha256()));
+        this.index.publish(this.key, embedding);
+        assertEquals(Optional.of(embedding), this.index.find(this.key));
+        final var plain = new CacheEntry(sha256, 1, Verification.VERIFIED, Optional.empty(), FETCHED);
+        this.index.publish(this.key, plain);
+        assertEquals(Optional.of(plain), this.index.find(this.key));
+    }
+
+    @Test
     void historySurvivesDropAndCollect() throws Exception {
         final var first = IndexTables.randomSha256();
         this.index.claimFirstUse(this.key, first);
