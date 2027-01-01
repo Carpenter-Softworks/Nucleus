@@ -50,19 +50,27 @@ final class Fence {
     /** Checks that the scan of production code reaches each of these classes, which use what the fence bans. */
     static void assertScanReaches(final DescribedPredicate<JavaClass> used, final Class<?>... classes) {
         final var everywhere = noClasses().should().dependOnClassesThat(used);
-        final var production = production();
-        final var violation = assertThrows(AssertionError.class, () -> everywhere.check(production));
-        final var message = String.valueOf(violation.getMessage());
-        for (final var reached : classes) {
-            assertTrue(message.contains(reached.getName()), message);
+        assertNames(violation(everywhere, production()), classes);
+    }
+
+    /** Checks a rule that takes several classes at once, as one on slices: its report names each of the fixtures. */
+    static void assertCatchesAcross(final ArchRule rule, final Class<?>... fixtures) {
+        assertNames(violation(rule, new ClassFileImporter().importClasses(fixtures)), fixtures);
+    }
+
+    private static String violation(final ArchRule rule, final JavaClasses classes) {
+        return String.valueOf(assertThrows(AssertionError.class, () -> rule.check(classes)).getMessage());
+    }
+
+    private static void assertNames(final String message, final Class<?>... classes) {
+        for (final var named : classes) {
+            assertTrue(message.contains(named.getName()), message);
         }
     }
 
     /** Checks that the rule reports the fixture and, of its methods, exactly these. */
     static void assertCatches(final ArchRule rule, final Class<?> fixture, final String... methods) {
-        final var classes = new ClassFileImporter().importClasses(fixture);
-        final var violation = assertThrows(AssertionError.class, () -> rule.check(classes));
-        final var message = String.valueOf(violation.getMessage());
+        final var message = violation(rule, new ClassFileImporter().importClasses(fixture));
         assertEquals(Set.of(methods), Arrays.stream(fixture.getDeclaredMethods()).map(Method::getName)
                 .filter(name -> message.contains(fixture.getName() + "." + name + "(")).collect(Collectors.toSet()),
                 message);
