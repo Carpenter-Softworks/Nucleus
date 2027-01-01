@@ -938,7 +938,9 @@ from such a release. `registry.k8s.io` has no defaults, because its project
 declares its hosts unstable. Where IPv4 is reached through NAT64, an IPv4-only
 registry needs the translator's range, usually `64:ff9b::/96`, in
 `privateAddresses`, which also admits private IPv4 addresses behind the
-translator. Outbound proxies are not supported yet (#67), and a JVM started with
+translator. A translator with a prefix of the network's own inside `2000::/3` is
+not recognised: its addresses count as public, private IPv4 addresses behind it
+included. Outbound proxies are not supported yet (#67), and a JVM started with
 `-DsocksProxyHost` sends every connection to that proxy. Of a name's addresses
 the first 16 are tried, and the minute cannot end the library's way from one to
 the next: each that accepts no connection takes its 10 seconds. An answer other
