@@ -1234,11 +1234,12 @@ Rejected:
 - **Package coordinates and wildcards.** Coordinates need a translation for each
   format, and a wrong pattern matches nothing without a sign. A mistyped path
   does too, so entries that cannot be a path stop the start.
-- **Asking the formats' own path classes about a rule.** They need the
-  configuration, which so cannot call them without an interface and a class
-  above all formats. For Maven, p2 and apt the check is about likely mistakes,
-  which their grammars do not know. So the patterns are copies, and a test holds
-  them to the formats' canonical paths.
+- **Asking the formats' own path classes about a rule.** Their packages import
+  the configuration's, so a call from there would make a cycle between packages,
+  or need an interface and a class above all formats. So where a grammar
+  decides, the patterns are copies of it, and a test has samples of each kind of
+  path. For Maven, and mostly for p2 and apt, they describe likely mistakes,
+  which no grammar knows.
 - **SHA-1 and SHA-512 rules.** The index holds SHA-256 only, so such a rule
   would not reach stored content.
 - **Holding back all content without an announced SHA-256 while a digest rule
@@ -1255,23 +1256,25 @@ other, and content under a denied path sooner, since nothing records its use.
 Nothing remembers a denied digest either, so each request for a denied index or
 tag asks the upstream and counts against its rate limit. Path rules are only as
 good as the one canonical path an adapter gives each resource. A rule that names
-another path for it covers nothing, so each is checked against its format at the
-start ([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One
-that can match nothing, such as npm's `lib/1.4`, stops the start. So does one
-that names a package's file as its URL does, such as apt's
-`pool/main/f/foo/foo_1.2-1_amd64.deb`: only a directory that is named like a
-file could match it. One that a real directory or image can match, such as
-Maven's `org.example/lib/1.4.2`, is kept with a WARN line, since a right rule of
-that shape has no other spelling. Until someone reads that line, Nucleus goes on
-serving what the rule was meant for. A mistyped name is accepted without a line
-and covers nothing, and a configuration with a rule that covers nothing no
-longer starts after an upgrade from a version that took it. One version on PyPI
-can take a rule for each of its files. A denied tag leaves the image reachable
-by its digest and its other tags; the digest of its manifest covers them all,
-since content of up to 64 KiB is never sent before it is checked. Metadata can
-list a version that is then refused. A rule does not reach a client that has
-another source, such as docker, containerd and podman with Nucleus as a mirror,
-which go on to the registry itself after a 403
+another path for it covers nothing, so each is checked for common mistakes in
+its format at the start
+([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One that
+cannot match, such as npm's `lib/1.4`, stops the start. So does one that ends as
+the file of an npm, p2 or apt package does in its URL, such as
+`pool/main/f/foo/foo_1.2-1_amd64.deb`: only a package or a directory that is
+named like a file could match it. One that a real directory or image can match,
+such as Maven's `org.example/lib/1.4.2`, is kept with a WARN line, since a right
+rule of that shape has no other spelling. Until someone reads that line, Nucleus
+goes on serving what the rule was meant for. A mistyped name is accepted without
+a line and covers nothing. So is `nginx`, meant for Docker Hub's
+`library/nginx`: an organisation can have that name. A configuration with a rule
+that is refused no longer starts after an upgrade from a version that took it.
+One version on PyPI can take a rule for each of its files. A denied tag leaves
+the image reachable by its digest and its other tags; the digest of its manifest
+covers them all, since content of up to 64 KiB is never sent before it is
+checked. Metadata can list a version that is then refused. A rule does not reach
+a client that has another source, such as docker, containerd and podman with
+Nucleus as a mirror, which go on to the registry itself after a 403
 ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 ## ADR-25: Maven releases, checked by the checksum files of their mirror

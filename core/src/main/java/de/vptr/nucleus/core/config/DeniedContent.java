@@ -17,10 +17,10 @@ final class DeniedContent {
 
     private static final Pattern SHA256 = Pattern.compile("sha256:([0-9a-fA-F]{64})");
     /**
-     * What a canonical path may hold and no rule does: a wildcard, a version after an at sign or equals signs, or a
+     * What a canonical path may hold and a rule may not: a wildcard, a version after an at sign or equals signs, or a
      * colon as in a URL, coordinates or a tag, but not in the path of a digest.
      */
-    private static final Pattern NOT_A_PATH = Pattern.compile("\\*|[^/]@|==|(?<!/sha(256|512)):");
+    private static final Pattern NOT_IN_A_RULE = Pattern.compile("\\*|[^/]@|==|(?<!/sha(256|512)):");
 
     private DeniedContent() {
     }
@@ -40,11 +40,11 @@ final class DeniedContent {
         return read(list, node -> {
             final var path = node.text().replaceFirst("/\\z", "");
             final var rooted = "/" + path + "/";
-            if (RequestPath.canonical(rooted).filter(rooted::equals).isEmpty() || NOT_A_PATH.matcher(path).find()) {
-                throw node.error("must be a path within the repository, such as org/example/lib/1.4.2, without a "
-                        + "leading slash, an empty or a dot segment, == or an @ within a segment, or a colon other "
-                        + "than after /sha256 or /sha512, and of ASCII letters, digits and !$&'()+,-./:=@_~ only; a "
-                        + "digest alone belongs in deniedDigests");
+            if (RequestPath.canonical(rooted).filter(rooted::equals).isEmpty() || NOT_IN_A_RULE.matcher(path).find()) {
+                throw node.error("must be a path within the repository, such as " + DeniedPathForms.example(format)
+                        + ", without a leading slash, an empty or a dot segment, == or an @ within a segment, or a "
+                        + "colon other than after /sha256 or /sha512, and of ASCII letters, digits and "
+                        + "!$&'()+,-./:=@_~ only; a digest alone belongs in deniedDigests");
             }
             DeniedPathForms.check(node, path, format);
             return path;

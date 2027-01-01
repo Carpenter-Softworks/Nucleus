@@ -133,7 +133,7 @@ public sealed interface P2File permits P2File.Index, P2File.Metadata, P2File.Art
     record Artifact(Kind kind, String id, String version, String directory) implements P2File {
 
         // What is optional is an empty alternative: SpotBugs takes a quantifier after a group that holds one for a
-        // ReDoS.
+        // ReDoS. DeniedPathForms has a copy of this, of the kinds and of the documents' names.
         private static final String VERSION_REGEX = "[0-9]++\\.[0-9]++\\.[0-9]++(?:\\.[A-Za-z0-9_-]++|)";
         private static final Pattern VERSION = Pattern.compile(VERSION_REGEX);
         private static final Pattern ID = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._-]*+");

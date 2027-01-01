@@ -35,7 +35,7 @@ class ConfigProducerTest {
 
             assertEquals(List.of("WARN " + file + ":7: repositories.maven.deniedPaths[0]: covers nothing unless the "
                     + "first directory has a dot in its name: write each part of the group as a directory, such as "
-                    + "org/example/lib/1.4.2"), log.entries());
+                    + "org/example/lib/1.4.2, and nothing of a URL before it"), log.entries());
         }
     }
 }

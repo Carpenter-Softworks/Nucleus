@@ -57,7 +57,7 @@ public sealed interface NpmFile permits NpmFile.Metadata, NpmFile.Tarball {
     record Metadata(String name, boolean abbreviated) implements NpmFile {
 
         // What is optional is an empty alternative: SpotBugs takes a quantifier after a group that holds one for a
-        // ReDoS.
+        // ReDoS. DeniedPathForms has a copy of this and of a version.
         private static final Pattern NAME =
                 Pattern.compile("(?:@[A-Za-z0-9-][A-Za-z0-9._-]*+/|)[A-Za-z0-9-][A-Za-z0-9._-]*+");
         private static final String ABBREVIATED_TYPE = "application/vnd.npm.install-v1+json";

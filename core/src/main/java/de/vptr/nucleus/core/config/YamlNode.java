@@ -25,9 +25,8 @@ import org.snakeyaml.engine.v2.nodes.SequenceNode;
 import org.snakeyaml.engine.v2.nodes.Tag;
 
 /**
- * A value in the configuration file with the key path and the line it stands at, which every error raised by
- * {@link #error} and {@link #warn} name. Neither quotes a value or an unknown key, because a misplaced secret can be
- * either.
+ * A value in the configuration file with the key path and the line it stands at, which {@link #error} and {@link #warn}
+ * name. Neither quotes a value or an unknown key, because a misplaced secret can be either.
  *
  * @param warnings
  *            takes what {@link #warn} reports, for this value and for those below it

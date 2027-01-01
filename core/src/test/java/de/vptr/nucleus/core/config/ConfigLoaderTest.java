@@ -602,12 +602,11 @@ class ConfigLoaderTest {
             "left-pad, left-pad", "@example/lib, @example/lib",
             "library/app/manifests/sha256:ab, library/app/manifests/sha256:ab",
             "library/app/blobs/sha512:ab, library/app/blobs/sha512:ab",
-            "simple/lib-1.0+cu118~1_x.whl, simple/lib-1.0+cu118~1_x.whl", ".hidden/..a/b.., .hidden/..a/b.." })
+            "simple/lib-1.0+cu118~1_x.whl, simple/lib-1.0+cu118~1_x.whl" })
     void readsDeniedPathWithoutTrailingSlash(final String written, final String path) throws IOException {
-        // As maven, which refuses nothing that is a path. It warns about the last one.
+        // As maven, which refuses nothing that is a path.
         final var yaml = withRepositoryKey("deniedPaths: ['" + written + "']").replace(FORMAT, "format: maven");
-        assertEquals(Set.of(path), this.load(yaml, _ -> {
-        }).repositories().getFirst().deniedPaths());
+        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
     }
 
     @ParameterizedTest
@@ -618,10 +617,11 @@ class ConfigLoaderTest {
             "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX, "left-pad@1.4.2",
             "@example/lib@1.4.2", "example==1.4.2", "lib;1.4", "lib/ü", "lib/>=1.4" })
     void refusesDeniedPath(final String path) throws IOException {
-        assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
-                + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, == or an @ within a "
-                + "segment, or a colon other than after /sha256 or /sha512, and of ASCII letters, digits and "
-                + "!$&'()+,-./:=@_~ only; a digest alone belongs in deniedDigests",
+        assertEquals(
+                this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
+                        + "lib/1.4.2, without a leading slash, an empty or a dot segment, == or an @ within a "
+                        + "segment, or a colon other than after /sha256 or /sha512, and of ASCII letters, digits and "
+                        + "!$&'()+,-./:=@_~ only; a digest alone belongs in deniedDigests",
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 

@@ -49,9 +49,8 @@ public final class ConfigLoader {
      * Loads the file, with the secrets it refers to.
      *
      * @param warnings
-     *            gets, as the file is read and so also before a later problem stops the load, one line for each entry
-     *            that is taken but is probably a mistake: the file, the line, the key path and the problem. No line
-     *            quotes a value
+     *            takes one line for each entry that is accepted but is probably a mistake, with the file, the line, the
+     *            key path and the problem, and never a value; also if a later problem stops the load
      * @throws ConfigException
      *             at the first problem found; a file nested thousands of levels deep ends in a
      *             {@link StackOverflowError} instead, which stops the start all the same

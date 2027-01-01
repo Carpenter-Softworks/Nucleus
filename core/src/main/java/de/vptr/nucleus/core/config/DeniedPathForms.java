@@ -4,12 +4,13 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Refuses a deny rule that cannot cover anything in its format, and warns about one that probably does not.
+ * Refuses a deny rule that cannot cover anything in its format, and warns about one that probably does not. It knows
+ * common mistakes only: a rule that passes can still cover nothing.
  *
  * <p>
- * A rule is compared by whole segments with canonical paths, which only the format packages make, and this one does not
- * import them. So some patterns here are copies of a format's grammar, which a test holds to the formats; the others
- * are guesses about mistakes.
+ * A rule is compared by whole segments with canonical paths, which only the format packages make, and this one cannot
+ * import them, since they import it. So some patterns here are copies of a format's grammar; the others are guesses
+ * about mistakes.
  */
 final class DeniedPathForms {
 
@@ -31,28 +32,36 @@ final class DeniedPathForms {
     private static final Pattern NOT_AN_IMAGE_NAME =
             Pattern.compile("[^a-z0-9._/-]|\\A[._/-]|[._/-]\\z|[./][._/-]|-[._/]|_[./-]|___");
     /**
-     * A name that begins as a client's does, with {@code v2} or a registry's host, ends in a version, or goes on behind
-     * a kind of file without naming one.
+     * A name that begins as a client's does, with {@code v2} or a registry's host, or has more after a kind of file
+     * than a reference.
      */
-    private static final Pattern DOUBTFUL_IMAGE =
-            Pattern.compile("\\A(?:v2|[^/.]*+\\.[^/]*+)/|/v?+[0-9]++\\.[0-9][^/]*+\\z|/(?:blobs|manifests)/");
+    private static final Pattern DOUBTFUL_IMAGE = Pattern.compile("\\A(?:v2|[^/.]*+\\.[^/]*+)/|/(?:blobs|manifests)/");
+    /** A tag as the last part of a name, as far as it can be told from one: {@code 7zip} is a name. */
+    private static final Pattern TAG_IN_NAME = Pattern.compile("/(?:latest|v?+[0-9]++(?:[.-][^/]*+|))\\z");
 
     // The kinds and the version are P2File's.
     private static final String P2_KIND = "(?:plugins|features|binary)";
     private static final String P2_VERSION = "[0-9]++\\.[0-9]++\\.[0-9]++(?:\\.[A-Za-z0-9_-]++|)";
-    /** The name of the file of a plugin or a feature, which the path has as two segments. */
-    private static final Pattern P2_JAR = Pattern.compile("_" + P2_VERSION + "\\.jar\\z");
+    /** The end of the file of a plugin or a feature, whose id and version the path has as two segments. */
+    private static final Pattern P2_JAR = Pattern.compile("[_/]" + P2_VERSION + "\\.jar\\z");
     /**
-     * A kind behind a directory, although an artifact's path begins with it; an id followed by part of a version; or an
-     * id and a version joined as in a file name.
+     * A kind after a directory, although an artifact's path begins with it; an id followed by part of a version; an id
+     * and a version joined as in a file name; or an id as p2 writes that of a feature.
      */
-    private static final Pattern DOUBTFUL_P2 = Pattern.compile(
-            "/" + P2_KIND + "(?![^/])|\\A" + P2_KIND + "/[^/]++/(?!" + P2_VERSION + "(?![^/]))|_" + P2_VERSION + "\\z");
+    private static final Pattern DOUBTFUL_P2 = Pattern.compile("/" + P2_KIND + "(?![^/])|\\A" + P2_KIND + "/[^/]++/(?!"
+            + P2_VERSION + "(?![^/]))|_" + P2_VERSION + "\\z|\\.feature\\.(?:group|jar)(?![^/])");
+    /** What looks like an id, where a kind or a directory belongs: a dot before a letter, but no document's name. */
+    private static final Pattern P2_ID_FIRST =
+            Pattern.compile("\\A(?!(?:p2\\.index|(?:content|artifacts|compositeContent|compositeArtifacts)\\.jar)\\z)"
+                    + "[A-Za-z][^/]*\\.[A-Za-z]");
 
     /** The path of a cached package: its name, its version if it has one, and {@code -}. */
     private static final Pattern APT_PACKAGE = Pattern.compile("\\A[^/]++/(?:[^/]++/|)-(?![^/])");
-    /** Where a Debian archive has its packages' files. */
-    private static final Pattern APT_POOL = Pattern.compile("(?<![^/])pool(?![^/])");
+    /**
+     * The directory where a Debian archive has its packages' files; or a name and a version joined as in a file name,
+     * since neither holds an underscore.
+     */
+    private static final Pattern DOUBTFUL_APT = Pattern.compile("(?<![^/])pool(?![^/])|\\A(?:[^/]++/|)[^/_]*+_");
 
     /** What the name of a PyPI project does not hold once {@code PypiFile} has normalised it. */
     private static final Pattern NOT_NORMALISED = Pattern.compile("[^a-z0-9-]|--|^-|-\\z");
@@ -67,8 +76,21 @@ final class DeniedPathForms {
     private DeniedPathForms() {
     }
 
+    /** A right rule in this format, for messages. */
+    static String example(final Format format) {
+        return switch (format) {
+            case APT -> "libfoo/1.2-1";
+            case MAVEN -> "org/example/lib/1.4.2";
+            case NPM -> "lib/1.4.2";
+            case NVD -> "nvdcve-2.0-2024.json.gz";
+            case OCI -> "library/debian/manifests/12.1";
+            case P2 -> "plugins/org.example.core/1.2.0.v1";
+            case PYPI -> "zope-interface/zope_interface-8.7.tar.gz";
+        };
+    }
+
     /**
-     * Refuses the rule, or warns about it once.
+     * Refuses the rule, or warns about it once, if it looks wrong.
      *
      * @param path
      *            the rule's canonical path, without a trailing slash
@@ -95,15 +117,17 @@ final class DeniedPathForms {
             throw rule.error("names a file as its URL does, or a version after =, which covers nothing; must be a "
                     + "package or one version of it as the file name has them, such as libfoo or libfoo/1.2-1");
         }
-        return warningIf(APT_POOL.matcher(path).find(), "covers no package, only indexes in a directory of that name: "
-                + "a package is libfoo or libfoo/1.2-1, wherever its file lies");
+        return warningIf(DOUBTFUL_APT.matcher(path).find(), "covers nothing unless a package or a directory with "
+                + "indexes has such a name: a package is libfoo, and one version of it libfoo/1.2-1, wherever its file "
+                + "lies");
     }
 
     /** An upstream may have a directory with a dot in its name, which has no other spelling. */
     private static Optional<String> maven(final String path) {
         return warningIf(path.split("/", -1)[0].contains("."),
                 "covers nothing unless the first directory has a dot in its "
-                        + "name: write each part of the group as a directory, such as org/example/lib/1.4.2");
+                        + "name: write each part of the group as a directory, such as org/example/lib/1.4.2, and "
+                        + "nothing of a URL before it");
     }
 
     private static Optional<String> npm(final YamlNode rule, final String path) {
@@ -130,20 +154,21 @@ final class DeniedPathForms {
                     + "followed by /manifests/ and a tag, or by /manifests/ or /blobs/ and a full digest in lower "
                     + "case");
         }
-        return warningIf(DOUBTFUL_IMAGE.matcher(name).find(),
-                "covers nothing unless the registry has an image of "
-                        + "exactly that name: leave out v2 and the registry's host, and write a tag as in "
-                        + "example-org/example-image/manifests/1.4.2");
+        return warningIf(DOUBTFUL_IMAGE.matcher(name).find() || (name.equals(path) && TAG_IN_NAME.matcher(path).find()),
+                "covers nothing unless names of images at the upstream are or begin so: otherwise leave out v2 and the "
+                        + "registry's host, write library/ before an official image of Docker Hub, and a tag as in "
+                        + "library/debian/manifests/12.1");
     }
 
     private static Optional<String> p2(final YamlNode rule, final String path) {
         if (P2_JAR.matcher(path).find()) {
-            throw rule.error("names a file as its URL does, which covers nothing; must be plugins/<id>/<version>, or "
+            throw rule.error("ends in .jar as a file does, which covers nothing; must be plugins/<id>/<version>, or "
                     + "plugins/<id> for every version, and likewise with features or binary");
         }
-        return warningIf(DOUBTFUL_P2.matcher(path).find(), "covers nothing unless an id or a directory is written so: "
-                + "an artifact is plugins/<id>/<version> in every directory, or plugins/<id> for every version, and "
-                + "likewise with features or binary");
+        return warningIf(DOUBTFUL_P2.matcher(path).find() || P2_ID_FIRST.matcher(path).find(),
+                "covers nothing unless an id or a directory really has such a name: an artifact is "
+                        + "plugins/<id>/<version>, or plugins/<id> for every version, whichever directory it lies in, "
+                        + "and likewise with features or binary; the id of a feature has no .feature.group");
     }
 
     private static Optional<String> pypi(final YamlNode rule, final String... segments) {

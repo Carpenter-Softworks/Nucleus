@@ -65,7 +65,8 @@ public sealed interface OciFile permits OciFile.Blob, OciFile.Manifest {
 
         private static final String KIND = "blobs";
         // A name is checked by what stands between its groups of letters and digits: as one expression it would repeat
-        // a group that holds a quantifier, which SpotBugs takes for a ReDoS.
+        // a group that holds a quantifier, which SpotBugs takes for a ReDoS. DeniedPathForms has
+        // copies of these and of TAG.
         private static final Pattern GROUP = Pattern.compile("[a-z0-9]++");
         private static final Pattern SEPARATOR = Pattern.compile("[./]|__?+|-++");
         private static final Pattern DIGEST = Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");

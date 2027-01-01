@@ -712,9 +712,11 @@ Compose stops the old Nucleus, which breaks off running downloads, before it
 starts the new one. A repository whose format the old version accepted but did
 not serve yet starts to serve. The new version can refuse a deny rule that the
 old one took, in any repository: it then does not start, and the log names the
-file, the line and the key. Such a rule [covered
-nothing](operations.md#denying-a-package-or-a-file), so correct it rather than
-take it out. Migrations of the database only go forward. So to return to an
+file, the line and the key of the first such rule. Or it starts and warns about
+one. Either most likely [covered
+nothing](operations.md#denying-a-package-or-a-file), so look for both with
+`docker compose logs nucleus | grep deniedPaths`, and correct such a rule rather
+than take it out. Migrations of the database only go forward. So to return to an
 older version, get its files and its image as for an upgrade, or build it as its
 own copy of this page says. Then run `chmod 644 deploy/Caddyfile`, and the same
 for `deploy/ui.caddy` if it has one. If it has none, take the UI out of
