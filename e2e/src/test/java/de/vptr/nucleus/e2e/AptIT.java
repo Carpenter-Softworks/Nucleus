@@ -94,6 +94,23 @@ class AptIT {
                 after.subList(before, after.size()));
     }
 
+    /** As the archive of NVIDIA's container toolkit has it, which gives a SHA-256 only for its packages. */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void installsWhereInReleaseGivesSha512Alone(final boolean byHash)
+            throws IOException, InterruptedException, GeneralSecurityException {
+        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var made = built("p");
+        final var suite = new AptSuite(architecture, byHash, AptSuite.Index.XZ).withSha512Alone();
+        final var index = suite.publish(upstream, key, made).getFirst();
+        assertEquals(byHash, index.contains("/by-hash/SHA512/"), index);
+
+        assertInstalled(client(repository, suite), made);
+
+        assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
+        assertOnlyChecked(repository, made);
+    }
+
     /** nucleus cuts off the package with the wrong byte after a 200, and apt still gets the others. */
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException, GeneralSecurityException {

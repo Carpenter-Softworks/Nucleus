@@ -1394,9 +1394,7 @@ These are not served, and get a 404 unless something else is said:
 - **An archive without an `InRelease`,** such as Jenkins's
   ([#166](https://github.com/Carpenter-Softworks/Nucleus/issues/166)), and a
   suite with a slash in its name.
-- **An archive whose `InRelease` names no SHA-256,** such as the one of NVIDIA's
-  container toolkit, which names SHA-512 alone
-  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)): its
+- **An archive whose `InRelease` names neither SHA-256 nor SHA-512:** its
   `InRelease` is a 502.
 
 Configure these:
