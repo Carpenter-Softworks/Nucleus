@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -47,15 +48,20 @@ public final class ConfigLoader {
     /**
      * Loads the file, with the secrets it refers to.
      *
+     * @param warnings
+     *            gets, as the file is read and so also before a later problem stops the load, one line for each entry
+     *            that is taken but is probably a mistake: the file, the line, the key path and the problem. No line
+     *            quotes a value
      * @throws ConfigException
      *             at the first problem found; a file nested thousands of levels deep ends in a
      *             {@link StackOverflowError} instead, which stops the start all the same
      */
-    public static NucleusConfig load(final Path file, final Map<String, String> environment) {
+    public static NucleusConfig load(final Path file, final Map<String, String> environment,
+            final Consumer<String> warnings) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root =
-                YamlNode.read(file).only("repositories", "store", "downloads", "tokens", "deniedDigests", "ui");
+        final var root = YamlNode.read(file, warnings).only("repositories", "store", "downloads", "tokens",
+                "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
         final var nodes = root.get("repositories").mapping();

@@ -22,12 +22,14 @@ import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -35,6 +37,7 @@ import java.util.stream.Stream;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -601,8 +604,10 @@ class ConfigLoaderTest {
             "library/app/blobs/sha512:ab, library/app/blobs/sha512:ab",
             "simple/lib-1.0+cu118~1_x.whl, simple/lib-1.0+cu118~1_x.whl", ".hidden/..a/b.., .hidden/..a/b.." })
     void readsDeniedPathWithoutTrailingSlash(final String written, final String path) throws IOException {
-        assertEquals(Set.of(path), this.load(withRepositoryKey("deniedPaths: ['" + written + "']")).repositories()
-                .getFirst().deniedPaths());
+        // As maven, which refuses nothing that is a path. It warns about the last one.
+        final var yaml = withRepositoryKey("deniedPaths: ['" + written + "']").replace(FORMAT, "format: maven");
+        assertEquals(Set.of(path), this.load(yaml, _ -> {
+        }).repositories().getFirst().deniedPaths());
     }
 
     @ParameterizedTest
@@ -611,12 +616,12 @@ class ConfigLoaderTest {
             "org/exa\\u0007mple", "org/exa\\u0085mple", "org/exa\\u200Bmple", "org/exa\\u00A0mple", "org/lib ",
             "org/a org/b", "org/example/a\n      org/example/b", "org/example/lib#1", "org/example/1.?",
             "@example%2flib", "org\\\\example", "library/app:1.4.2", "library/app@sha256:" + HEX, "left-pad@1.4.2",
-            "@example/lib@1.4.2", "example==1.4.2" })
+            "@example/lib@1.4.2", "example==1.4.2", "lib;1.4", "lib/ü", "lib/>=1.4" })
     void refusesDeniedPath(final String path) throws IOException {
         assertEquals(this.file + ":4: repositories.npm.deniedPaths[0]: must be a path within the repository, such as "
-                + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, a space or an "
-                + "invisible character, any of *?#%\\, == or an @ within a segment, or a colon other than after "
-                + "/sha256 or /sha512; a digest alone belongs in deniedDigests",
+                + "org/example/lib/1.4.2, without a leading slash, an empty or a dot segment, == or an @ within a "
+                + "segment, or a colon other than after /sha256 or /sha512, and of ASCII letters, digits and "
+                + "!$&'()+,-./:=@_~ only; a digest alone belongs in deniedDigests",
                 this.loadInvalid(withRepositoryKey("deniedPaths: [\"" + path + "\"]")).getMessage());
     }
 
@@ -635,33 +640,34 @@ class ConfigLoaderTest {
     @ValueSource(strings = { "Zope-interface", "zope_interface", "zope.interface", "zope--interface", "-zope", "zope-",
             "@zope/interface", "Zope_Interface/zope_interface-8.7.tar.gz" })
     void refusesDeniedPathOfPypiThatIsNotNormalised(final String path) throws IOException {
-        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
-        assertEquals(Set.of(path), this.load(yaml).repositories().getFirst().deniedPaths());
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: maven");
+        assertEquals(Set.of(path), this.load(yaml, _ -> {
+        }).repositories().getFirst().deniedPaths());
         assertEquals(
                 this.file + ":4: repositories.npm.deniedPaths[0]: must start with the project's name in lower "
                         + "case, with a single - in place of each run of -, _ and ., such as zope-interface",
-                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+                this.loadInvalid(yaml.replace("format: maven", "format: pypi")).getMessage());
     }
 
     /**
      * Such a rule would mostly cover nothing either: what follows the project is neither the pages nor ends as an
-     * archive or an installer does. npm's paths may.
+     * archive or an installer does. Maven's paths may.
      */
     @ParameterizedTest
     @ValueSource(strings = { "zope-interface/8.7", "zope-interface/v8.7", "zope-interface/8", "zope-interface/8.7/",
             "zope-interface/8.7rc1", "zope-interface/8.7.post1", "zope-interface/8.7-beta", "zope-interface/1!8.7",
             "zope-interface/8.7+cu118.d2", "zope-interface/8.7/zope_interface-8.7.tar.gz",
-            "zope-interface/zope_interface-8.7", "simple/zope-interface", "zope-interface/>=8.7",
+            "zope-interface/zope_interface-8.7", "simple/zope-interface",
             "zope-interface/zope_interface-8.7-py3-none-any.whl.metadata",
             "zope-interface/zope_interface-8.7.tar.gz.asc" })
     void refusesDeniedPathOfPypiWithoutFullFileName(final String path) throws IOException {
-        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']");
+        final var yaml = withRepositoryKey("deniedPaths: ['" + path + "']").replace(FORMAT, "format: maven");
         assertEquals(Set.of(path.replaceFirst("/$", "")), this.load(yaml).repositories().getFirst().deniedPaths());
         assertEquals(
                 this.file + ":4: repositories.npm.deniedPaths[0]: must have the name of an archive or an "
                         + "installer after the project's, such as zope-interface/zope_interface-8.7.tar.gz; a version "
                         + "or a part of a name covers no file, so deny each file of a version, or the project",
-                this.loadInvalid(yaml.replace(FORMAT, "format: pypi")).getMessage());
+                this.loadInvalid(yaml.replace("format: maven", "format: pypi")).getMessage());
     }
 
     /** A row without a problem stands for {@link #BAD_URL}. */
@@ -730,12 +736,14 @@ class ConfigLoaderTest {
 
     @Test
     void reportsUnreadableFile() throws IOException {
-        final var missing = assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT));
+        final var missing =
+                assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT, Assertions::fail));
         assertEquals(this.file + ": cannot be read", missing.getMessage());
         assertInstanceOf(NoSuchFileException.class, missing.getCause());
 
         Files.write(this.file, "repositories: ü".getBytes(StandardCharsets.ISO_8859_1));
-        final var latin = assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT));
+        final var latin =
+                assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT, Assertions::fail));
         assertEquals(this.file + ": cannot be read", latin.getMessage());
         assertInstanceOf(MalformedInputException.class, latin.getCause());
     }
@@ -780,9 +788,11 @@ class ConfigLoaderTest {
     @MethodSource
     void neverQuotesValue(final String yaml) throws IOException {
         final var trace = new StringWriter();
-        this.loadInvalid(yaml).printStackTrace(new PrintWriter(trace, true));
-        assertFalse(trace.toString().contains("hunter2"), trace::toString);
-        assertFalse(trace.toString().contains("FFFFFFFF"), trace::toString);
+        final var warnings = new ArrayList<String>();
+        this.loadInvalid(yaml, warnings::add).printStackTrace(new PrintWriter(trace, true));
+        final var said = trace + String.join("\n", warnings);
+        assertFalse(said.contains("hunter2"), said);
+        assertFalse(said.contains("FFFFFFFF"), said);
     }
 
     static Stream<String> neverQuotesValue() {
@@ -816,11 +826,15 @@ class ConfigLoaderTest {
         final var freshness =
                 Stream.of("ttl: hunter2", "ttl: 1 hunter2", "maxStale: hunter2 days", "maxStale: [hunter2]",
                         "whenRemoved: hunter2", "whenRemoved: {hunter2: x}").map(ConfigLoaderTest::withRepositoryKey);
-        final var denied = Stream.concat(
+        // The last warns about its rule and then stops at a later key.
+        final var denied = Stream.of(
                 Stream.of("hunter2", "[sha256:hunter2]", "[[hunter2]]")
                         .map(value -> VALID + "deniedDigests: " + value + "\n"),
-                Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]")
-                        .map(value -> withRepositoryKey("deniedPaths: " + value)));
+                Stream.of("hunter2", "[/hunter2]", "['hunter2*']", "['bob:hunter2']", "[{hunter2: x}]", "[lib/hunter2]")
+                        .map(value -> withRepositoryKey("deniedPaths: " + value)),
+                Stream.of(withRepositoryKey("deniedPaths: [hunter2.x]").replace(FORMAT, "format: maven")
+                        + "deniedDigests: hunter2\n"))
+                .flatMap(rows -> rows);
         final var ui = Stream.of(VALID + "ui: hunter2\n", VALID + "ui: {hunter2: x}\n",
                 withUi(UI_HOST, "https://hunter2"), withUi(UI_HOST, "bob@hunter2"), withUi(UI_HOST, "[hunter2]"),
                 withUi(HASH, "hunter2"), withUi(HASH, "nucleus_ui_hunter2"),
@@ -994,7 +1008,7 @@ class ConfigLoaderTest {
 
     @Test
     void loadsExample() {
-        final var config = ConfigLoader.load(EXAMPLE, Map.of("NPM_INTERNAL_TOKEN", "hunter2"));
+        final var config = ConfigLoader.load(EXAMPLE, Map.of("NPM_INTERNAL_TOKEN", "hunter2"), Assertions::fail);
         assertEquals(List.of("maven", "npm", "npm-internal", "pypi", "dockerhub", "ghcr", "quay", "k8s", "nvd", "p2",
                 "apt", "internal"), config.repositories().stream().map(Repository::name).toList());
         final var maven = config.repositories().getFirst();
@@ -1050,7 +1064,7 @@ class ConfigLoaderTest {
         final var yaml = Files.readString(EXAMPLE)
                 .replaceAll("(?m)^( {8})# (credentials:$| {2}(?:username|password|readsOnlyPublic): .*$)", "$1$2");
         final var config = ConfigLoader.load(Files.writeString(this.file, yaml),
-                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter3"));
+                Map.of("DOCKERHUB_TOKEN", "hunter2", "NPM_INTERNAL_TOKEN", "hunter3"), Assertions::fail);
 
         final var dockerHub = config.repositories().get(4);
         final var login = dockerHub.upstreams().getFirst().credentials().orElseThrow();
@@ -1131,12 +1145,22 @@ class ConfigLoaderTest {
         return with(PASSWORD, "{file: '" + secret + "'}");
     }
 
+    /** Fails on a warning. */
     private NucleusConfig load(final String yaml) throws IOException {
-        return ConfigLoader.load(Files.writeString(this.file, yaml), ENVIRONMENT);
+        return this.load(yaml, Assertions::fail);
     }
 
+    private NucleusConfig load(final String yaml, final Consumer<String> warnings) throws IOException {
+        return ConfigLoader.load(Files.writeString(this.file, yaml), ENVIRONMENT, warnings);
+    }
+
+    /** Fails on a warning. */
     private ConfigException loadInvalid(final String yaml) throws IOException {
+        return this.loadInvalid(yaml, Assertions::fail);
+    }
+
+    private ConfigException loadInvalid(final String yaml, final Consumer<String> warnings) throws IOException {
         Files.writeString(this.file, yaml);
-        return assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT));
+        return assertThrows(ConfigException.class, () -> ConfigLoader.load(this.file, ENVIRONMENT, warnings));
     }
 }

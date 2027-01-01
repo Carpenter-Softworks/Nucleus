@@ -84,14 +84,16 @@ canonical path, percent-decoded and without a leading slash: deny rules and the
 first-use history go by it. Its tests request a denied path in each spelling it
 accepts. The package, and where the format allows it the version, are leading
 segments of the path, so that one entry in `deniedPaths` covers them, and
-`docs/operations.md` shows what the paths of its format look like. It passes on
-the SHA-256 that the format names for exactly these bytes, so that denied
-content is refused before it is downloaded, and from one source only, apt's
-indexes excepted: `Digester` takes several values of one algorithm as
-alternatives. Metadata may still list a denied version. Checksum files of
-content that can change are never cached: `FillResponder.sendChecksum` computes
-them from the stored content (ADR-29). Maven's metadata passes on no SHA-256,
-and none of it is sent before it is stored.
+`docs/operations.md` shows what the paths of its format look like.
+`DeniedPathForms` refuses a rule that cannot cover such a path and warns of a
+doubtful one: a new format or kind of path gets its row there and a sample in
+its test. An adapter passes on the SHA-256 that the format names for exactly
+these bytes, so that denied content is refused before it is downloaded, and from
+one source only, apt's indexes excepted: `Digester` takes several values of one
+algorithm as alternatives. Metadata may still list a denied version. Checksum
+files of content that can change are never cached: `FillResponder.sendChecksum`
+computes them from the stored content (ADR-29). Maven's metadata passes on no
+SHA-256, and none of it is sent before it is stored.
 
 PyPI's page names no `.metadata` without a digest that nucleus knows, and no
 file whose name is outside the grammar. A file without such a digest stays on
