@@ -2851,6 +2851,15 @@ no other registry was asked. The name follows the upstream's URL and `v2/`
 directly, so where a registry's images lie below a path after its own `/v2/`,
 clients write that path into the image name.
 
+Nucleus checks a manifest only where a client asks for it as one. containerd
+keeps content by its digest alone. So an image can bring in a manifest with
+`urls` as a blob or as its embedded configuration, and a second manifest can
+name it by its digest. containerd 2.4.3 then did not ask for it again and
+fetched its layer from the host in `urls`
+([#178](https://github.com/Carpenter-Softworks/Nucleus/issues/178)). docker
+29.10.2 stopped the same pulls before that. A rule in `deniedDigests` for the
+hidden manifest refuses both.
+
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can
 change
