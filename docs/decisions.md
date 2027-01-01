@@ -935,21 +935,23 @@ Consequences: when a registry moves its downloads to another host, fetches fail
 until the operator lists it, which the log names, or a release updates the
 defaults. A list replaces the defaults, so an upstream that has one gets nothing
 from such a release. `registry.k8s.io` has no defaults, because its project
-declares its hosts unstable. Where IPv4 is reached through NAT64, an IPv4-only
-registry needs the translator's range, usually `64:ff9b::/96`, in
-`privateAddresses`, which also admits private IPv4 addresses behind the
+declares its hosts unstable. Where IPv4 is reached through NAT64 under a prefix
+that is not public, usually `64:ff9b::/96`, an IPv4-only registry needs that
+range in `privateAddresses`, which also admits private IPv4 addresses behind the
 translator. A translator with a prefix of the network's own inside `2000::/3` is
 not recognised: its addresses count as public, private IPv4 addresses behind it
-included. Outbound proxies are not supported yet (#67), and a JVM started with
-`-DsocksProxyHost` sends every connection to that proxy. Of a name's addresses
-the first 16 are tried, and the minute cannot end the library's way from one to
-the next: each that accepts no connection takes its 10 seconds. An answer other
-than a 200 costs its connection if its body is longer than 8 KiB, and waits for
-a shorter one that stalls. The limits of ADR-19 count by the name in the cache,
-so there is none for a single mirror. After an `Error` in a fetch, such as
-memory running out, the library closes all connections to that upstream:
-downloads that use them break off, and the next request opens new ones. Three
-jars join the closure of ADR-14.
+included. Such a range is neither needed nor accepted in `privateAddresses`, and
+only a firewall keeps Nucleus from the private addresses behind it. Outbound
+proxies are not supported yet (#67), and a JVM started with `-DsocksProxyHost`
+sends every connection to that proxy. Of a name's addresses the first 16 are
+tried, and the minute cannot end the library's way from one to the next: each
+that accepts no connection takes its 10 seconds. An answer other than a 200
+costs its connection if its body is longer than 8 KiB, and waits for a shorter
+one that stalls. The limits of ADR-19 count by the name in the cache, so there
+is none for a single mirror. After an `Error` in a fetch, such as memory running
+out, the library closes all connections to that upstream: downloads that use
+them break off, and the next request opens new ones. Three jars join the closure
+of ADR-14.
 
 **Premise:** HttpClient asks its resolver for every new connection, also for one
 to an address in the URL, and connects to nothing but the addresses returned.

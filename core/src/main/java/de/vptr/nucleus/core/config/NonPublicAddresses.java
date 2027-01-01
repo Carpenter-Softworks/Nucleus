@@ -16,7 +16,8 @@ public final class NonPublicAddresses {
             "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
             // Azure's metadata address, in public space.
             "168.63.129.16/32",
-            // Everything outside 2000::/3: loopback, unspecified, mapped, NAT64, unique local, link-local, multicast.
+            // Everything outside 2000::/3: loopback, unspecified, mapped, NAT64's reserved prefixes, unique local,
+            // link-local, multicast.
             "::/3", "4000::/2", "8000::/1",
             // Special-purpose blocks inside 2000::/3.
             "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20").map(AddressRange::parse).toList();
