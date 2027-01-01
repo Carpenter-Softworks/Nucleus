@@ -147,9 +147,7 @@ class MavenIT {
         return library;
     }
 
-    /**
-     * A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200.
-     */
+    /** A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200. */
     private static void assertCutOff(final String version, final Behaviour behaviour)
             throws IOException, InterruptedException {
         final var library = published(new Library());

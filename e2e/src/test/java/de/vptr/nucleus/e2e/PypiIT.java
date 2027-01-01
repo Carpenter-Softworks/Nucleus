@@ -140,18 +140,17 @@ class PypiIT {
     @ParameterizedTest
     @MethodSource("clients")
     void downloadsAgainAfterInterruption(final String client) throws IOException, InterruptedException {
+        final var repository = Format.PYPI.repository(Behaviour.INTERRUPTED);
         final var made = published(PypiPackage.of(Behaviour.INTERRUPTED));
 
-        final var install =
-                client(client).install(Format.PYPI.repository(Behaviour.INTERRUPTED), made, Optional.empty());
+        final var install = client(client).install(repository, made, Optional.empty());
 
         assertInstalled(install, List.of(made));
         if (PypiClient.PIP.equals(client)) {
             assertTrue(install.output().contains(PIP_CUT_OFF), install.output());
         }
         // Both answers began with a 200, so the client met a cut-off and no refusal, and got the whole file after it.
-        assertEquals(2, downloads(Format.PYPI.repository(Behaviour.INTERRUPTED), made.wheelPath(), 2),
-                install.output());
+        assertEquals(2, downloads(repository, made.wheelPath(), 2), install.output());
         // Once cut off and once whole: nucleus kept nothing of the first.
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.wheelPath()), install.output());
     }
@@ -255,6 +254,6 @@ class PypiIT {
 
     private static long downloads(final String repository, final String file, final int expected)
             throws InterruptedException {
-        return nucleus.logLines("\"GET /" + repository + "/" + file + " HTTP/1.1\" 200 ", expected);
+        return nucleus.logLines(Nucleus.request(repository, file, 200), expected);
     }
 }

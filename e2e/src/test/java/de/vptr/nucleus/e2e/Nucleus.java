@@ -28,7 +28,7 @@ import org.testcontainers.utility.MountableFile;
 /**
  * nucleus, as {@code nucleus} on port 8080, and its PostgreSQL. For each {@link Format} it has one repository for each
  * {@link Behaviour}, {@link Format#repository}, and one that is read with {@link #token} only,
- * {@link Format#restricted}. The apt one of {@link Behaviour#PLAIN} denies {@link #APT_DENIED_PACKAGE}.
+ * {@link Format#restricted}. The apt ones of {@link Behaviour#PLAIN} deny {@link #APT_DENIED_PACKAGE}.
  *
  * <p>
  * {@link #P2_DENIED} is a p2 repository that denies the bundle {@link #DENIED_BUNDLE}, and {@link #MAVEN_DENIED} a
@@ -61,7 +61,7 @@ final class Nucleus {
     /** At the root of its host, and read with the token only. */
     static final String MIRROR_RESTRICTED = "mirror-restricted";
 
-    /** A package that the apt repository of {@link Behaviour#PLAIN} does not serve. */
+    /** A package that the apt repositories of {@link Behaviour#PLAIN} do not serve. */
     static final String APT_DENIED_PACKAGE = "denied-package";
 
     /** The user name sent with a token: nucleus ignores it, and it occurs nowhere else, so a test can look for it. */
@@ -169,9 +169,9 @@ final class Nucleus {
 
     /**
      * Asserts that nucleus cut off a file in the repository of a behaviour after it had begun to answer with 200: a
-     * line that starts with the event of that behaviour and names the repository and the cached path, and no other
-     * status in the access log. The file is what the client asked for, which need not be part of the cached path. The
-     * label names the client in a failure.
+     * line with the text for that behaviour, the repository and the cached path, and no other status in the access log.
+     * The file is what the client asked for, which need not be part of the cached path. The label names the client in a
+     * failure.
      */
     void assertCutOff(final String label, final Format format, final Behaviour behaviour, final String file,
             final String cachedPath) throws InterruptedException {
@@ -240,20 +240,12 @@ final class Nucleus {
             }
             final var restricted = format.restricted();
             yaml.append(repository(restricted, format, publicUrl(format.restrictedHost(), restricted), Behaviour.PLAIN,
-                    plain + format.restrictedFiles(), "ci", upstreamAddress)).append(format.keys());
+                    plain + format.restrictedFiles(), "ci", upstreamAddress)).append(format.keys(Behaviour.PLAIN));
         }
         yaml.append(repository(P2_DENIED, Format.P2, Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
                 .append("    deniedPaths: [plugins/%s]%n".formatted(DENIED_BUNDLE));
         yaml.append(repository(MAVEN_DENIED, Format.MAVEN, Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
                 .append("    deniedPaths: [%s]%n".formatted(P2Site.mavenDirectory(DENIED_BUNDLE)));
-        yaml.append(imageRepositories(upstreamAddress));
-        return yaml.toString();
-    }
-
-    /** Returns the repositories for container images that are not one of {@link Format}'s own. */
-    private static String imageRepositories(final String upstreamAddress) {
-        final var yaml = new StringBuilder();
-        final var plain = Behaviour.PLAIN.segment() + "/";
         yaml.append(repository(OCI_DENIED, Format.OCI, Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
                 .append("    deniedPaths: [denied]\n");
         yaml.append(repository(OCI_OPEN, Format.OCI, publicUrl(Registry.MIXED, OCI_OPEN), Behaviour.PLAIN, plain,

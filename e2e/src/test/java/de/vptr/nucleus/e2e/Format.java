@@ -2,13 +2,10 @@ package de.vptr.nucleus.e2e;
 
 import java.util.Locale;
 
-/**
- * A format of nucleus's repositories, and what differs between the formats in the configuration that {@link Nucleus}
- * gets. Each has one repository for each {@link Behaviour} and one that needs a token.
- */
+/** A format of nucleus's repositories, and what differs between the formats in {@link Nucleus}. */
 enum Format {
 
-    MAVEN("nucleus:8080"), NVD("nucleus:8080") {
+    MAVEN, NVD {
         // A directory of its own: the names of the feeds are fixed, and tests count the requests for them.
         @Override
         String restrictedFiles() {
@@ -25,7 +22,7 @@ enum Format {
                       username: %s
                       password: {env: UPSTREAM_PASSWORD}
                       readsOnlyPublic: true
-                    """.formatted(UpstreamServer.PORT, UpstreamServer.USER).indent(8) : this.keys();
+                    """.formatted(UpstreamServer.PORT, UpstreamServer.USER).indent(8) : "";
         }
 
         @Override
@@ -33,23 +30,22 @@ enum Format {
             return "/v2" + super.requestPath(repository, file);
         }
     },
-    APT("nucleus:8080") {
+    APT {
         // The ttl is so short that a test can wait it out and see nucleus ask for an InRelease again, and long enough
         // that it does not pass within one update: nucleus cuts times to whole seconds.
         @Override
-        String keys() {
-            return "    ttl: 5 seconds\n";
-        }
-
-        @Override
         String keys(final Behaviour behaviour) {
-            return behaviour == Behaviour.PLAIN
-                    ? this.keys() + "    deniedPaths: [" + Nucleus.APT_DENIED_PACKAGE + "]\n" : this.keys();
+            return "    ttl: 5 seconds\n"
+                    + (behaviour == Behaviour.PLAIN ? "    deniedPaths: [" + Nucleus.APT_DENIED_PACKAGE + "]\n" : "");
         }
     };
 
     private final String host;
     private final String restrictedHost;
+
+    Format() {
+        this("nucleus:8080");
+    }
 
     Format(final String host) {
         this(host, host);
@@ -75,7 +71,7 @@ enum Format {
         return this.label() + "-restricted";
     }
 
-    /** Returns the host of the {@code publicUrl} of the repositories that the behaviours name. */
+    /** Returns the usual host of the {@code publicUrl} of the format's repositories. */
     String host() {
         return this.host;
     }
@@ -93,14 +89,9 @@ enum Format {
         return "";
     }
 
-    /** Returns the further lines of every repository of the format. */
-    String keys() {
-        return "";
-    }
-
-    /** Returns the further lines of the repository whose upstream behaves this way. */
+    /** Returns the further lines of a repository whose upstream behaves this way, the restricted one included. */
     String keys(final Behaviour behaviour) {
-        return this.keys();
+        return "";
     }
 
     /** Returns the path of a request for a file of a repository. */

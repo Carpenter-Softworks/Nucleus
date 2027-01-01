@@ -309,9 +309,8 @@ class OciIT {
     private static void assertCutOff(final Kind kind, final OciImage made, final Behaviour behaviour)
             throws IOException, InterruptedException {
         final var image = stack.published(made);
-        final var repository = Format.OCI.repository(behaviour);
 
-        final var pull = stack.client(kind).pull(reference(repository, image), Optional.empty());
+        final var pull = stack.client(kind).pull(reference(Format.OCI.repository(behaviour), image), Optional.empty());
 
         assertRefused(kind, pull, image);
         // What docker's older store prints when it asks for the rest of a layer and gets all of it.
