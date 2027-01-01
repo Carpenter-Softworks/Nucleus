@@ -1203,7 +1203,10 @@ its download if the upstream announces that digest and no other SHA-256 as an
 alternative, otherwise at its end, and never claims the first-use history
 ([ADR-17](#adr-17-trust-on-first-use-history-keyed-without-the-upstream-and-claimed-before-the-rename)).
 If the upstream announces several and a rule names one of them, nobody gets any
-of the content before its end was checked.
+of the content before its end was checked. A digest rule also covers content
+that carries the named content inside itself for clients to use, such as an
+image manifest that embeds its configuration
+([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 A rule removes nothing, as a raised minimum does not
 ([ADR-18](#adr-18-a-minimum-verification-level-per-kind-of-content)), so what is
@@ -2605,7 +2608,8 @@ with a client that takes the HTML page, one from a source distribution, and
 ## ADR-35: OCI images, pulled by tag and digest
 
 **Status:** Accepted
-**Date:** 2026-12-27 (embedded configurations decided: 2026-12-31)
+**Date:** 2026-12-27 (embedded configurations decided: 2026-12-31, recorded in
+the index: 2027-01-01)
 
 Context: a container client can ask a registry for `/v2/` first. It asks for a
 manifest by tag or by digest, and then for what that manifest names, each by its
@@ -2670,7 +2674,7 @@ Decision:
   sources, containerd and crane take what a descriptor embeds there without a
   request. An index could so carry a manifest with `urls`, or one that
   `deniedDigests` names, and Nucleus would see a string.
-- **An embedded configuration is to pass**, which is not built yet
+- **An embedded configuration passes**
   ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)): a member
   `data` of the root's `config` in an image manifest, if that `config` has the
   media type of an image configuration, OCI's or Docker's, if the bytes in
@@ -2679,8 +2683,13 @@ Decision:
   at has to be there once, whatever the case of its name. Such a configuration
   names no content to fetch, so nothing leads past Nucleus. One with the media
   type of a manifest would: by its source, containerd reads it as a manifest and
-  fetches what that names. Docker's official `debian` images embed theirs, and
-  until this is built none of the 15 tags that were tried can be pulled.
+  fetches what that names. Docker's official `debian` images embed theirs.
+- **The index records the SHA-256 of an embedded configuration** with the entry
+  of its manifest, and the store compares it with `deniedDigests` wherever it
+  compares the manifest's own. So a rule also refuses a manifest that was stored
+  before the rule was written, with a 403 as for all denied content. The digest
+  of its configuration is what docker's older image store calls the ID of an
+  image, so it is a likely thing to deny.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
@@ -2760,6 +2769,11 @@ Rejected:
   or only documenting it. The first refuses fewer images, for documents within
   documents that need limits and digest rules of their own; the second leaves a
   way past the deny rules open that no log shows.
+- **Comparing an embedded configuration with the rules at the download alone.**
+  It needs no column in the index, but a rule written later would not reach a
+  stored manifest. Nor reading the stored manifest again with each request: the
+  adapter would apply a rule, which is the store's to do
+  ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
 - **The referrers API as content that can change.** Its answer can come in
   pages, of which only the first would be cached. Nor an empty list: it would
   call a signed image unsigned.
@@ -2817,12 +2831,14 @@ read before it is refused, and is a 502 instead of a 403 if it would not be
 served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
-some Windows base images are understood to have, and for now every image with a
-member `data` other than `e30=`. Counted on 2026-12-31 in Docker's official
-images and in more than 50 of other registries, seven tags of Windows base
-images among them: none had `urls`, and only `debian` had such a `data`, in each
-of 15 tags. Either member refuses a manifest wherever it is, also inside an
-annotation. The `mediaType` in a document is not compared with its content type;
+some Windows base images are understood to have, and every image with a member
+`data` other than `e30=` and an embedded configuration. Counted on 2026-12-31 in
+Docker's official images and in more than 50 of other registries, seven tags of
+Windows base images among them: none had `urls`, and only `debian` had such a
+`data`, in each of 15 tags, always as its configuration. Either member refuses a
+manifest wherever else it is, also inside an annotation. A rule in `deniedPaths`
+for the blob of a configuration does not reach an embedded one, which no client
+asks for. The `mediaType` in a document is not compared with its content type;
 by digest, a wrong type stays until the entry is evicted or deleted. A manifest
 above 1 MiB is not served, though the specification expects registries to take
 pushes of at least 4 MB. A rule in `deniedPaths` for an image also covers the

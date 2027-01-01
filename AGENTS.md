@@ -46,17 +46,18 @@ is checked, by `RequestBoundaryTest`.
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
 publications, and only `Recovery` does at start. `BlobStore.forget` removes an
 index entry alone and leaves its file to `Space`. Entries go before their files.
-`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
-Any other way to look content up runs the same checks. `find` returns a denied
-copy of content that can change, marked `DENIED`: never serve it. Denied content
-never claims a first use. Whether content can change follows from its path
-alone (ADR-29).
-No production statement may delete from `first_use`. A migration must be able to
-run twice, since a crash can lose Flyway's record of it. A test that records
-content in the shared test database, or opens a `BlobStore` on it, empties
-`cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
-run can be refused. If it stores into the configured directory, it deletes those
-files too, or every start with a new database is refused.
+`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24). An
+adapter that lets content through which embeds other content gives the SHA-256
+of that in `UpstreamResponse.embedded`, so that a digest rule reaches it. Any
+other way to look content up runs the same checks. `find` returns a denied copy
+of content that can change, marked `DENIED`: never serve it. Denied content
+never claims a first use. Whether content can change follows from its path alone
+(ADR-29). No production statement may delete from `first_use`. A migration must
+be able to run twice, since a crash can lose Flyway's record of it. A test that
+records content in the shared test database, or opens a `BlobStore` on it,
+empties `cache_entry` and `blob` around itself (`IndexTables`), or a later start
+in that run can be refused. If it stores into the configured directory, it
+deletes those files too, or every start with a new database is refused.
 
 Fills run on `StoreThreads`, and once the store is open nothing else may write
 into it: its lock is freed only once none of these threads is left (ADR-33). A
@@ -248,18 +249,19 @@ is never passed on, since a client can find entries in it that the reader did
 not see: read the one entry with `UnpackedEntry` and pack it anew with
 `PackedEntry`. Maven's metadata is read only to see that it is whole, and an
 image's manifest also to see that it has no member `urls` and no member `data`
-other than the empty object: a client would use both past the cache. Use nothing
-from a document or an archive until its end was reached without an exception.
-`Parsers.xml` returns only after the end of the document and refuses one only
-with a `RefusedDocumentException`, which names the reason and is logged as a
-security event. The parser of `Parsers.json` refuses with the same exception, at
-the call that runs into it. Both pass an exception of the stream on as it is.
-Look at the token before asking it for a value: `getIntValue` and its siblings
-refuse a token of another type, and a number too large for theirs, as JSON that
-is not well-formed, and `getValueAs…` gives a fallback without a word. The
-libraries' own exceptions can quote the document, those of Jackson's writer,
-Jackson's unchecked ones and those of the JDK's ZIP reader included: never log
-their messages or pass them on.
+other than the empty object or the image's own configuration: a client would use
+both past the cache (ADR-35). Use nothing from a document or an archive until
+its end was reached without an exception. `Parsers.xml` returns only after the
+end of the document and refuses one only with a `RefusedDocumentException`,
+which names the reason and is logged as a security event. The parser of
+`Parsers.json` refuses with the same exception, at the call that runs into it.
+Both pass an exception of the stream on as it is. Look at the token before
+asking it for a value: `getIntValue` and its siblings refuse a token of another
+type, and a number too large for theirs, as JSON that is not well-formed, and
+`getValueAs…` gives a fallback without a word. The libraries' own exceptions can
+quote the document, those of Jackson's writer, Jackson's unchecked ones and
+those of the JDK's ZIP reader included: never log their messages or pass them
+on.
 
 A rewritten document is written with `Parsers.jsonWriter`, or with
 `RewrittenXml` for XML, while the fill reads it, without a declared length and

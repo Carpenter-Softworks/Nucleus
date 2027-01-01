@@ -62,6 +62,12 @@ class OciIT {
 
     @ParameterizedTest
     @EnumSource(Kind.class)
+    void pullsImageThatEmbedsItsConfiguration(final Kind kind) throws IOException, InterruptedException {
+        assertPullsOnce(kind, OciImage::ofEmbedding);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
     void refusesDeniedImage(final Kind kind) throws IOException, InterruptedException {
         final var image = stack.published(OciImage.below("denied"));
 

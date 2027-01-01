@@ -167,6 +167,47 @@ class OciRepositoryTest {
         }
     }
 
+    /** An image manifest that embeds {@code {"a":1}} as its configuration. */
+    private static final String EMBEDDING = "{\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\","
+            + "\"digest\":\"" + blob("{\"a\":1}").digest() + "\",\"size\":7,\"data\":\"eyJhIjoxfQ==\"}}";
+
+    @ParameterizedTest
+    @ValueSource(strings = { "application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.v2+json" })
+    void passesTheDigestOfTheEmbeddedConfigurationOn(final String type) throws Exception {
+        final var byDigest = manifest(EMBEDDING);
+        try (var server =
+                serving(Map.of(TAG_PATH, typed(EMBEDDING, type), "/v2/" + byDigest.path(), typed(EMBEDDING, type)));
+                var repository = repository(server)) {
+            for (final var file : List.of(TAG, byDigest)) {
+                try (var response = repository.source(file).fetch()) {
+                    assertEquals(Optional.of(blob("{\"a\":1}").digest()), response.embedded());
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "application/vnd.oci.image.index.v1+json",
+            "application/vnd.docker.distribution.manifest.list.v2+json" })
+    void refusesIndexThatEmbedsConfiguration(final String type) throws Exception {
+        try (var server = serving(Map.of(TAG_PATH, typed(EMBEDDING, type))); var repository = repository(server)) {
+            final var failure = assertThrows(RefusedContentException.class, () -> repository.source(TAG).fetch());
+
+            assertEquals("A member \"data\" other than \"e30=\"",
+                    assertInstanceOf(IOException.class, failure.getCause()).getMessage());
+        }
+    }
+
+    @Test
+    void passesNoDigestOnForManifestThatEmbedsNothing() throws Exception {
+        try (var server = serving(Map.of(TAG_PATH, typed(DOCUMENT, MANIFEST_TYPE)));
+                var repository = repository(server);
+                var response = repository.source(TAG).fetch()) {
+            assertEquals(Optional.empty(), response.embedded());
+        }
+    }
+
     private static Stream<Arguments> manifestTypes() {
         return MANIFEST_TYPES.stream().flatMap(
                 type -> Stream.of(type, type.toUpperCase(Locale.ROOT), type + "; charset=utf-8", type + " ;a=b")

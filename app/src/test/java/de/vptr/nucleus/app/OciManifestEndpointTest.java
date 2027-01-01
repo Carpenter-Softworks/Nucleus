@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -38,6 +39,7 @@ class OciManifestEndpointTest extends RepositoryTests {
 
     private static final String MANIFEST_UNKNOWN = error("MANIFEST_UNKNOWN", "manifest unknown");
     private static final String INDEX = "application/vnd.oci.image.index.v1+json";
+    private static final String IMAGE = "application/vnd.oci.image.manifest.v1+json";
     /** Spaced and ordered as no writer of nucleus would, so that a document that was written anew would differ. */
     private static final byte[] MANIFEST =
             ("{ \"manifests\" :[ ],\n\t\"schemaVersion\":2,  \"mediaType\": \"" + INDEX + "\"}\n").getBytes(US_ASCII);
@@ -254,6 +256,40 @@ class OciManifestEndpointTest extends RepositoryTests {
             this.awaitLine("WARN Security event");
         }
         assertEquals(List.of(), this.cached());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void refusesManifestThatEmbedsDeniedConfiguration(final boolean byTag) throws IOException, SQLException {
+        final var manifest = embedding(RepositoryUpstream.DENIED_CONFIGURATION);
+        final var path = image() + "/manifests/" + (byTag ? "latest" : digest(manifest));
+        this.upstream.publish("/oci-root/v2/" + path, manifest, IMAGE);
+        final var client = this.connect(OCI);
+        client.request("GET", "/v2/" + path);
+        assertDocument("403 Forbidden", DENIED, client.response());
+        assertEquals(List.of(), this.cached());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void servesManifestThatEmbedsItsConfiguration(final boolean byTag) throws IOException {
+        final var manifest = embedding(OTHER);
+        final var path = image() + "/manifests/" + (byTag ? "latest" : digest(manifest));
+        this.upstream.publish("/oci-root/v2/" + path, manifest, IMAGE);
+        final var client = this.connect(OCI);
+        for (var request = 0; request < 2; request++) {
+            client.request("GET", "/v2/" + path);
+            assertManifest(manifest, IMAGE, client.response());
+        }
+        assertEquals(List.of("/oci-root/v2/" + path), this.upstream.paths());
+    }
+
+    /** An image manifest that embeds this as its configuration. */
+    private static byte[] embedding(final byte[] configuration) {
+        return "{\"config\":{\"mediaType\":\"%s\",\"digest\":\"%s\",\"size\":%d,\"data\":\"%s\"},\"layers\":[]}"
+                .formatted("application/vnd.oci.image.config.v1+json", digest(configuration), configuration.length,
+                        Base64.getEncoder().encodeToString(configuration))
+                .getBytes(US_ASCII);
     }
 
     /** Publishes {@link #MANIFEST} at this path of the {@code /v2/} mirror and has a client fetch it into the store. */
