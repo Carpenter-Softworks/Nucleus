@@ -22,7 +22,7 @@ class NpmIT {
 
     private static final String PNPM = "pnpm";
 
-    private static final String REPOSITORY = Nucleus.npm(Behaviour.PLAIN);
+    private static final String REPOSITORY = Format.NPM.repository(Behaviour.PLAIN);
 
     /** What npm prints when nucleus cuts off a response that it reads. */
     private static final String NPM_CUT_OFF = "network aborted";
@@ -85,13 +85,13 @@ class NpmIT {
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffWrongByte(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+        assertCutOff(client, Behaviour.CORRUPT);
     }
 
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffWhatTheUpstreamCutsShort(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(client, Behaviour.TRUNCATED);
     }
 
     /**
@@ -103,7 +103,7 @@ class NpmIT {
     void downloadsAgainAfterInterruption(final String client) throws IOException, InterruptedException {
         final var made = published(NpmPackage.unscoped(Behaviour.INTERRUPTED));
 
-        var last = client(client).install(Nucleus.npm(Behaviour.INTERRUPTED), List.of(made), Map.of());
+        var last = client(client).install(Format.NPM.repository(Behaviour.INTERRUPTED), List.of(made), Map.of());
         assertTrue(last.output().contains(cutOff(client)), last.output());
         if (NPM.equals(client)) {
             assertEquals(1, last.exitCode(), last.output());
@@ -120,7 +120,7 @@ class NpmIT {
         // Scoped, so that the redirected request for the document has the escaped slash in it.
         final var made = published(NpmPackage.scoped(Behaviour.MOVED));
 
-        final var install = client(NPM).install(Nucleus.npm(Behaviour.MOVED), List.of(made), Map.of());
+        final var install = client(NPM).install(Format.NPM.repository(Behaviour.MOVED), List.of(made), Map.of());
 
         assertInstalled(install, List.of(made));
         final var requests = upstream.requests();
@@ -136,16 +136,16 @@ class NpmIT {
     void readsRestrictedRepositoryWithTokenOnly(final String client) throws IOException, InterruptedException {
         final var made = published(NpmPackage.unscoped(Behaviour.PLAIN));
 
-        final var allowed = client(client).install(Nucleus.NPM_RESTRICTED, List.of(made),
+        final var allowed = client(client).install(Format.NPM.restricted(), List.of(made),
                 Map.of(NpmClient.PASSWORD_VARIABLE, Nucleus.base64(nucleus.token())));
-        final var refused = client(client).install(Nucleus.NPM_RESTRICTED, List.of(made), Map.of());
+        final var refused = client(client).install(Format.NPM.restricted(), List.of(made), Map.of());
 
         nucleus.assertWithoutToken(client, allowed.output());
         assertInstalled(allowed, List.of(made));
         assertEquals(1, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains(NPM.equals(client) ? "npm error code E401" : "ERR_PNPM_FETCH_401"),
                 refused.output());
-        nucleus.assertHidesToken(client, Nucleus.NPM_RESTRICTED, made.tarballPath());
+        nucleus.assertHidesToken(client, Format.NPM.restricted(), made.tarballPath());
     }
 
     private static NpmClient client(final String service) {
@@ -173,20 +173,19 @@ class NpmIT {
     /**
      * An install fails because nucleus cut off a response that it had begun with 200, and does not install the random
      * content. The exit code is the client's own, not that of the time limit: pnpm prints the cut-off for its first try
-     * already. npm asks for the tarball once, and pnpm once more for its one retry. The event is how nucleus's line
-     * about the tarball starts.
+     * already. npm asks for the tarball once, and pnpm once more for its one retry.
      */
-    private static void assertCutOff(final String client, final Behaviour behaviour, final String event)
+    private static void assertCutOff(final String client, final Behaviour behaviour)
             throws IOException, InterruptedException {
         final var made = published(NpmPackage.unscoped(behaviour));
-        final var repository = Nucleus.npm(behaviour);
+        final var repository = Format.NPM.repository(behaviour);
 
         final var install = client(client).install(repository, List.of(made), Map.of());
 
         assertEquals(1, install.exitCode(), install.output());
         assertTrue(install.output().contains(cutOff(client)), install.output());
         assertEquals(Optional.empty(), install.sha256(made.installedMember()), install.output());
-        nucleus.assertCutOff(client, repository, made.tarballPath(), made.cachedPath(), event);
+        nucleus.assertCutOff(client, Format.NPM, behaviour, made.tarballPath(), made.cachedPath());
         final var requests = NPM.equals(client) ? 1 : 2;
         assertEquals(requests, downloads(repository, made, requests), install.output());
     }

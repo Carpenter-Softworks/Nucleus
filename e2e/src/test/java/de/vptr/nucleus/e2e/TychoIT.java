@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class TychoIT {
 
     /** The Maven repository that denies nothing. */
-    private static final String MAVEN = Behaviour.PLAIN.segment();
+    private static final String MAVEN = Format.MAVEN.repository(Behaviour.PLAIN);
 
     /** Maven's exit code for a failed build. */
     private static final int FAILED = 1;
@@ -45,7 +45,7 @@ class TychoIT {
     @Test
     void buildsWithTheUpstreamsBundle() throws IOException, InterruptedException {
         final var site = P2Site.packed().published(upstream);
-        final var repository = Nucleus.p2(Behaviour.PLAIN);
+        final var repository = Format.P2.repository(Behaviour.PLAIN);
 
         final var build = tycho.build(MAVEN, repository, site);
 
@@ -57,15 +57,14 @@ class TychoIT {
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException {
         final var site = P2Site.packed().published(upstream);
-        final var repository = Nucleus.p2(Behaviour.CORRUPT);
+        final var repository = Format.P2.repository(Behaviour.CORRUPT);
 
         final var build = tycho.build(MAVEN, repository, site);
 
         assertEquals(FAILED, build.exitCode(), build.output());
         assertTrue(build.output().contains(CUT_OFF), build.output());
         assertEquals(NOTHING, build.sha256(TychoClient.stored(site)), build.output());
-        nucleus.assertCutOff("Tycho", repository, site.bundlePath(), site.cachedPath(),
-                "Security event, no content: UntrustedContentException");
+        nucleus.assertCutOff("Tycho", Format.P2, Behaviour.CORRUPT, site.bundlePath(), site.cachedPath());
         assertEquals(1, nucleus.logLines(Nucleus.request(repository, site.bundlePath(), 200), 1), build.output());
     }
 

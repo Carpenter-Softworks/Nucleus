@@ -31,9 +31,6 @@ class AptIT {
     /** What apt prints when nucleus cuts off a response that it reads. */
     private static final String APT_CUT_OFF = "Error reading from server. Remote end closed connection";
 
-    /** What nucleus logs when it cuts off a package with a wrong byte. */
-    private static final String WRONG_BYTE = "Security event, no content: UntrustedContentException";
-
     /** How often apt 3.0.4 tries one file on a mirror before it goes on: once, and three more times. */
     private static final int TRIES = 4;
 
@@ -69,7 +66,7 @@ class AptIT {
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     void installsAndKeeps(final boolean byHash) throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var made = built("p");
         final var suite = new AptSuite(architecture, byHash, AptSuite.Index.XZ);
         final var index = suite.publish(upstream, key, made).getFirst();
@@ -97,7 +94,7 @@ class AptIT {
     /** nucleus cuts off the package with the wrong byte after a 200, and apt still gets the others. */
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.SPOILED);
+        final var repository = Format.APT.repository(Behaviour.SPOILED);
         final var spoiled = built(UpstreamServer.SPOILED_PREFIX);
         final var first = built("t");
         final var second = built("u");
@@ -118,7 +115,7 @@ class AptIT {
                     install.output());
             assertEquals(1, upstream.asked(Behaviour.SPOILED, other.path()), install.output());
         }
-        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(), WRONG_BYTE);
+        nucleus.assertCutOff("apt", Format.APT, Behaviour.SPOILED, spoiled.path(), spoiled.cachedPath());
         // nucleus asks the upstream again each time.
         assertEquals(TRIES, upstream.asked(Behaviour.SPOILED, spoiled.path()), install.output());
     }
@@ -126,7 +123,7 @@ class AptIT {
     /** apt tries again within the one install, and nucleus kept nothing of the first download. */
     @Test
     void downloadsAgainAfterInterruption() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.INTERRUPTED);
+        final var repository = Format.APT.repository(Behaviour.INTERRUPTED);
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, made);
@@ -140,13 +137,13 @@ class AptIT {
         assertInstalled(install, made);
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.path()));
         assertEquals(2, nucleus.logLines(Nucleus.request(repository, made.path(), 200), 2));
-        nucleus.assertCutOff("apt", repository, made.path(), made.cachedPath(), "No content: BrokenBodyException");
+        nucleus.assertCutOff("apt", Format.APT, Behaviour.INTERRUPTED, made.path(), made.cachedPath());
     }
 
     /** nucleus has no index patches, so apt takes the whole {@code Packages} of the changed suite. */
     @Test
     void updatesWithoutIndexPatches() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var first = built("p");
         final var second = built("q");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ, AptSuite.Index.PATCHES);
@@ -174,7 +171,7 @@ class AptIT {
      */
     @Test
     void fallsBackFromBzip2() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.BZIP2, AptSuite.Index.GZIP);
         final var indexes = suite.publish(upstream, key, made);
@@ -191,7 +188,7 @@ class AptIT {
 
     @Test
     void servesStoredCopiesWithoutUpstream() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.UNAVAILABLE);
+        final var repository = Format.APT.repository(Behaviour.UNAVAILABLE);
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         final var index = suite.publish(upstream, key, made).getFirst();
@@ -217,7 +214,7 @@ class AptIT {
      */
     @Test
     void installsWithoutByHashCopies() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ).withoutByHashCopies();
         final var index = suite.publish(upstream, key, made).getFirst();
@@ -232,7 +229,7 @@ class AptIT {
     /** nucleus does not check the signature of an {@code InRelease}: apt does, and takes nothing from a wrong one. */
     @Test
     void aptRefusesAnotherKey() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         final var index = suite.publish(upstream, new ClearSigned(), built("p")).getFirst();
 
@@ -246,7 +243,7 @@ class AptIT {
 
     @Test
     void refusesDeniedPackage() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var denied = builder.build(Nucleus.APT_DENIED_PACKAGE, content());
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         final var index = suite.publish(upstream, key, denied).getFirst();
@@ -270,13 +267,13 @@ class AptIT {
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, made);
-        final var allowed = client(Nucleus.APT_RESTRICTED, suite);
-        allowed.logIn(Nucleus.APT_RESTRICTED, nucleus.token());
+        final var allowed = client(Format.APT.restricted(), suite);
+        allowed.logIn(Format.APT.restricted(), nucleus.token());
 
         final var update = allowed.update();
         final var install = allowed.install(made);
         final var before = upstream.requests();
-        final var refused = client(Nucleus.APT_RESTRICTED, suite).update();
+        final var refused = client(Format.APT.restricted(), suite).update();
 
         nucleus.assertWithoutToken("apt", update.output() + install.output());
         assertSucceeded(update);
@@ -284,7 +281,7 @@ class AptIT {
         assertEquals(100, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("401  Unauthorized"), refused.output());
         assertEquals(before, upstream.requests(), refused.output());
-        nucleus.assertHidesToken("apt", Nucleus.APT_RESTRICTED, made.path());
+        nucleus.assertHidesToken("apt", Format.APT.restricted(), made.path());
     }
 
     /**
@@ -294,7 +291,7 @@ class AptIT {
      */
     @Test
     void mirrorsAskNucleusAlone() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var first = built("p");
         final var second = built("q");
         final var suite =
@@ -323,7 +320,7 @@ class AptIT {
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         final var index = suite.publish(upstream, key, made).getFirst();
         // Nothing listens on this port, as when nucleus's process is stopped.
-        final var stopped = "http://nucleus:8081/" + Nucleus.apt(Behaviour.PLAIN);
+        final var stopped = "http://nucleus:8081/" + Format.APT.repository(Behaviour.PLAIN);
         final var client = mirrored(suite, stopped, ARCHIVE);
 
         final var update = client.update();
@@ -343,7 +340,7 @@ class AptIT {
      */
     @Test
     void mirrorsSkipSilentNucleus() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         final var made = built("p");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
         suite.publish(upstream, key, made);
@@ -368,7 +365,7 @@ class AptIT {
      */
     @Test
     void mirrorsGetDeniedPackage() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.PLAIN);
+        final var repository = Format.APT.repository(Behaviour.PLAIN);
         // refusesDeniedPackage publishes another content at this path: each builds and publishes its own before use.
         final var denied = builder.build(Nucleus.APT_DENIED_PACKAGE, content());
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
@@ -390,7 +387,7 @@ class AptIT {
     /** nucleus cuts off the package with the wrong byte each time, and apt then gets the archive's copy. */
     @Test
     void mirrorsReplaceCutOffPackage() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.SPOILED);
+        final var repository = Format.APT.repository(Behaviour.SPOILED);
         final var spoiled = built(UpstreamServer.SPOILED_PREFIX);
         final var good = built("t");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);
@@ -403,7 +400,7 @@ class AptIT {
         assertInstalled(install, spoiled);
         assertInstalled(install, good);
         assertEquals(TRIES, failedTries(install, AptClient.url(repository)), install.output());
-        nucleus.assertCutOff("apt", repository, spoiled.path(), spoiled.cachedPath(), WRONG_BYTE);
+        nucleus.assertCutOff("apt", Format.APT, Behaviour.SPOILED, spoiled.path(), spoiled.cachedPath());
         assertEquals(TRIES, upstream.asked(Behaviour.SPOILED, spoiled.path()), install.output());
         assertEquals(1, upstream.asked(Behaviour.SPOILED, good.path()), install.output());
         assertAskedArchive(spoiled.path());
@@ -417,7 +414,7 @@ class AptIT {
      */
     @Test
     void mirrorsTakeOlderInRelease() throws IOException, InterruptedException, GeneralSecurityException {
-        final var repository = Nucleus.apt(Behaviour.UNAVAILABLE);
+        final var repository = Format.APT.repository(Behaviour.UNAVAILABLE);
         final var first = built("p");
         final var second = built("q");
         final var suite = new AptSuite(architecture, true, AptSuite.Index.XZ);

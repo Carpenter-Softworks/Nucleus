@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -30,9 +29,6 @@ class OciIT {
     private static final int LARGE = 6 << 20;
 
     private static final String NO_LOGIN = "no basic auth credentials";
-
-    /** How nucleus's line about a layer with a wrong byte starts. */
-    private static final String WRONG_BYTE = "Security event, no content: UntrustedContentException";
 
     private static ImageStack<Kind> stack;
 
@@ -107,19 +103,19 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void cutsOffWrongByte(final Kind kind) throws IOException, InterruptedException {
-        assertCutOff(kind, OciImage.of(), Behaviour.CORRUPT, WRONG_BYTE);
+        assertCutOff(kind, OciImage.of(), Behaviour.CORRUPT);
     }
 
     @ParameterizedTest
     @EnumSource(Kind.class)
     void cutsOffWrongByteInImageOfDocker(final Kind kind) throws IOException, InterruptedException {
-        assertCutOff(kind, OciImage.ofDocker(), Behaviour.CORRUPT, WRONG_BYTE);
+        assertCutOff(kind, OciImage.ofDocker(), Behaviour.CORRUPT);
     }
 
     @ParameterizedTest
     @EnumSource(Kind.class)
     void cutsOffWhatTheUpstreamCutsShort(final Kind kind) throws IOException, InterruptedException {
-        assertCutOff(kind, OciImage.of(), Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(kind, OciImage.of(), Behaviour.TRUNCATED);
     }
 
     /**
@@ -132,7 +128,7 @@ class OciIT {
     void downloadsAgainAfterInterruption(final Kind kind) throws IOException, InterruptedException {
         final var image = stack.published(OciImage.of());
 
-        final var reference = reference(Nucleus.oci(Behaviour.INTERRUPTED), image);
+        final var reference = reference(Format.OCI.repository(Behaviour.INTERRUPTED), image);
         var last = stack.client(kind).pull(reference, Optional.empty());
         if (kind == Kind.CRANE || kind == Kind.PODMAN) {
             assertRefused(kind, last, image);
@@ -150,7 +146,7 @@ class OciIT {
     @EnumSource(Kind.class)
     void readsRestrictedRepositoryWithTokenOnly(final Kind kind) throws IOException, InterruptedException {
         final var image = stack.published(OciImage.of());
-        final var reference = Registry.MIXED + "/" + Nucleus.OCI_RESTRICTED + "/" + image.name() + ":" + OciImage.TAG;
+        final var reference = Registry.MIXED + "/" + Format.OCI.restricted() + "/" + image.name() + ":" + OciImage.TAG;
 
         // Refused first: the layer that some clients keep would hide a download.
         final var refused = stack.client(kind).pull(reference, Optional.empty());
@@ -161,7 +157,7 @@ class OciIT {
                 || refused.output().contains("unauthorized"), refused.output());
         stack.nucleus().assertWithoutToken(kind.name(), allowed.output());
         stack.assertPulled(kind, allowed, image);
-        stack.nucleus().assertHidesToken(kind.name(), "v2/" + Nucleus.OCI_RESTRICTED,
+        stack.nucleus().assertHidesToken(kind.name(), "v2/" + Format.OCI.restricted(),
                 image.layerPath().replaceFirst("^v2/", ""));
     }
 
@@ -205,7 +201,8 @@ class OciIT {
     void getsTheTokenThatTheUpstreamAsksFor(final Kind kind) throws IOException, InterruptedException {
         final var image = stack.published(OciImage.of());
 
-        final var pull = stack.client(kind).pull(reference(Nucleus.oci(Behaviour.CHALLENGED), image), Optional.empty());
+        final var pull = stack.client(kind).pull(reference(Format.OCI.repository(Behaviour.CHALLENGED), image),
+                Optional.empty());
 
         stack.assertPulled(kind, pull, image);
         assertEquals(
@@ -227,7 +224,7 @@ class OciIT {
     @Test
     void downloadsOnceForTwoClientsAtOnce() throws IOException, InterruptedException, ExecutionException {
         final var image = stack.published(OciImage.of(LARGE));
-        final var reference = reference(Nucleus.oci(Behaviour.HELD), image);
+        final var reference = reference(Format.OCI.repository(Behaviour.HELD), image);
         final var both = List.of(Kind.CONTAINERD, Kind.PODMAN);
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -288,7 +285,7 @@ class OciIT {
         for (final var byDigest : List.of(false, true)) {
             // An image of its own, so that what the first pull left cannot answer the second.
             final var image = stack.published(images.get());
-            final var reference = Registry.IMAGES + "/" + Nucleus.oci(Behaviour.PLAIN) + "/" + image.name()
+            final var reference = Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.PLAIN) + "/" + image.name()
                     + (byDigest ? "@" + image.taggedDigest() : ":" + OciImage.TAG);
 
             stack.assertPulled(kind, stack.client(kind).pull(reference, Optional.empty()), image);
@@ -308,12 +305,11 @@ class OciIT {
 
     /**
      * A pull fails because nucleus cut off the layer, which it had begun with 200, also where the client asked again.
-     * The event is how nucleus's line about the layer starts.
      */
-    private static void assertCutOff(final Kind kind, final OciImage made, final Behaviour behaviour,
-            final String event) throws IOException, InterruptedException {
+    private static void assertCutOff(final Kind kind, final OciImage made, final Behaviour behaviour)
+            throws IOException, InterruptedException {
         final var image = stack.published(made);
-        final var repository = Nucleus.oci(behaviour);
+        final var repository = Format.OCI.repository(behaviour);
 
         final var pull = stack.client(kind).pull(reference(repository, image), Optional.empty());
 
@@ -322,7 +318,6 @@ class OciIT {
         assertTrue(pull.output().contains("unexpected EOF")
                 || pull.output().contains("expected HTTP 206 from byte range request"), pull.output());
         final var path = image.layerPath().substring("v2/".length());
-        stack.nucleus().assertCutOff(kind.name(), repository, URI.create("/v2/" + repository + "/" + path), path,
-                event);
+        stack.nucleus().assertCutOff(kind.name(), Format.OCI, behaviour, path, path);
     }
 }
