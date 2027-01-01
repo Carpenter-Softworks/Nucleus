@@ -376,15 +376,13 @@ past nucleus.
   needs Docker Engine 28 with Compose. `make coverage` does not run these tests.
 - CodeQL runs by GitHub's default setup, not by a workflow here: on `main`,
   every week and on pull requests, except those from forks. It blocks no merge.
-  CodeQL does not know by itself where untrusted data enters. The methods are
-  named in `.github/codeql/extensions/nucleus-java/models/untrusted.yml`: a new
-  way in for a request or an upstream gets a row there, and a renamed method is
-  renamed there too, since nothing reports a row that matches nothing. Only the
-  operator dismisses an alert. An alert stands for the line where the data ends
-  up, not for each way there, so a dismissed one hides later ways too. What
-  guards such a line is then its tests alone: after a change to
-  `TargetRules.check` or to the settings of the XML reader in `Parsers`, look at
-  the dismissed alerts again.
+  What it takes for untrusted is named in
+  `.github/codeql/extensions/nucleus-java/models/untrusted.yml`: a new way in
+  for a request, an upstream's answer or stored content gets a row there, and
+  `CodeqlModelsTest` checks that the methods exist. Only the operator dismisses
+  an alert. An alert stands for the line where the data ends up, not for each
+  way there, so a dismissed one hides later ways too: after a change to what its
+  reason names, look at it again.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
 

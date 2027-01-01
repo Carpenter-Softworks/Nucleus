@@ -1,7 +1,8 @@
 # Tells CodeQL where untrusted data enters Nucleus. By itself it knows neither Vert.x nor what an upstream
 # sends, and saw 2 sources in production code.
-# A row whose class or method no longer exists matches nothing, and nothing reports it.
-# An own workflow that fetches devkit first was measured with CodeQL 2.27.7 on 2027-01-01 and not taken: the
+# Not named is where Vert.x sends data, so CodeQL reports no cross-site scripting or header splitting there.
+# Tried on 2027-01-01, that gave one false alert, and no page or file was followed to its end.
+# An own workflow that fetches devkit first was measured with CodeQL 2.27.7 on that day and not taken: the
 # default setup guesses the dependencies, but resolved 99.8% of the calls and gave the same alerts.
 # The columns: https://codeql.github.com/docs/codeql-language-guides/customizing-library-models-for-java-and-kotlin/
 extensions:
@@ -13,15 +14,22 @@ extensions:
       - ["io.vertx.core.http", "HttpServerRequest", true, "getParam", "", "", "ReturnValue", "remote", "manual"]
       - ["io.vertx.core.http", "HttpServerRequest", true, "headers", "", "", "ReturnValue", "remote", "manual"]
       - ["io.vertx.core.http", "HttpServerRequest", true, "path", "", "", "ReturnValue", "remote", "manual"]
+      - ["jakarta.ws.rs.core", "HttpHeaders", true, "getRequestHeader", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.app", "PathFilter", false, "path", "", "", "ReturnValue", "remote", "manual"]
-      # What an upstream sends. The URL can come from a redirect.
+      # What an upstream sends. The URL of an answer can come from a redirect.
+      - ["de.vptr.nucleus.core.upstream", "TargetRules", false, "redirect", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "body", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "contentType", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "headers", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "url", "", "", "ReturnValue", "remote", "manual"]
-      # Stored documents, which an upstream sent earlier.
+      # Stored content and what the index says of it, which came from an upstream or a client earlier.
       - ["de.vptr.nucleus.app.fill", "FillResponder", false, "read", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.app.fill", "FillResponder$ContentReading", true, "read", "", "", "Parameter[0]", "remote", "manual"]
+      - ["de.vptr.nucleus.core.fill", "Description", false, "contentType", "", "", "ReturnValue", "remote", "manual"]
+      - ["de.vptr.nucleus.core.store", "CatalogIndex$Child", false, "name", "", "", "ReturnValue", "remote", "manual"]
+      - ["de.vptr.nucleus.core.store", "CatalogIndex$Entry", false, "contentType", "", "", "ReturnValue", "remote", "manual"]
+      - ["de.vptr.nucleus.core.store", "CatalogIndex$Feed", false, "name", "", "", "ReturnValue", "remote", "manual"]
+      - ["de.vptr.nucleus.core.store", "CatalogIndex$Stored", false, "path", "", "", "ReturnValue", "remote", "manual"]
   - addsTo:
       pack: codeql/java-all
       extensible: summaryModel
