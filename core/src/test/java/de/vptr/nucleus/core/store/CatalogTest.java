@@ -27,8 +27,12 @@ class CatalogTest {
     private final Catalog catalog = new Catalog(this.index, RULES);
 
     private static CatalogIndex.Child file(final String name, final Digest sha256) {
-        return new CatalogIndex.Child(name, 1, 3, Instant.EPOCH, Optional
-                .of(new CatalogIndex.Entry(sha256, Verification.VERIFIED, Optional.of("text/plain"), Instant.EPOCH)));
+        return file(name, sha256, Optional.empty());
+    }
+
+    private static CatalogIndex.Child file(final String name, final Digest sha256, final Optional<Digest> embedded) {
+        return new CatalogIndex.Child(name, 1, 3, Instant.EPOCH, Optional.of(new CatalogIndex.Entry(sha256,
+                Verification.VERIFIED, Optional.of("text/plain"), Instant.EPOCH, embedded)));
     }
 
     private static CatalogIndex.Child directory(final String name) {
@@ -62,6 +66,12 @@ class CatalogTest {
     void digestRuleMarksFilesAndPathRulesComeFirst() throws IOException {
         assertEquals(List.of(Optional.of(DENIED.toString()), Optional.of("a/file")),
                 this.marks("a/", file("other", DENIED), file("file", DENIED)));
+    }
+
+    @Test
+    void digestRuleMarksFilesByWhatTheyEmbed() throws IOException {
+        assertEquals(List.of(Optional.of(DENIED.toString())),
+                this.marks("a/", file("other", OTHER, Optional.of(DENIED))));
     }
 
     private static CatalogIndex.Feed feed(final String name, final Optional<Digest> copy) {

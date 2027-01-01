@@ -83,7 +83,7 @@ public final class InMemoryCacheIndex implements CacheIndex {
     /** Moves the time the entry was fetched back, as if that much time had passed. */
     public synchronized void age(final ResourceKey key, final Duration age) {
         this.entries.computeIfPresent(key, (same, entry) -> new CacheEntry(entry.sha256(), entry.size(),
-                entry.verification(), entry.contentType(), entry.fetchedAt().minus(age)));
+                entry.verification(), entry.contentType(), entry.fetchedAt().minus(age), entry.embedded()));
     }
 
     private static Predicate<Map.Entry<ResourceKey, CacheEntry>> in(final Optional<String> repository) {

@@ -102,11 +102,12 @@ public final class BlobStore {
      * current is found all the same, and {@link StoredBlob#currency} says so.
      *
      * <p>
-     * Content whose digest a rule names is found too if it can change, as {@link Freshness.Currency#DENIED}.
+     * Content of which a rule names one of the {@link CacheEntry#digests() digests} is found too if it can change, as
+     * {@link Freshness.Currency#DENIED}.
      *
      * @throws DeniedException
-     *             if a rule covers the resource's path, before the index is read, or names the digest of content that
-     *             is stored for an immutable resource
+     *             if a rule covers the resource's path, before the index is read, or names one of the digests of
+     *             content that is stored for an immutable resource
      * @throws IOException
      *             if the index cannot be read, or the file cannot be looked at for another reason than that it is
      *             missing
@@ -116,12 +117,20 @@ public final class BlobStore {
         final var found = this.index.find(resource.key());
         // Before its level or file: fetching it again would bring the same bytes.
         if (resource.immutable() && found.isPresent()) {
-            this.rules.check(Set.of(found.get().sha256()));
+            this.rules.check(found.get().digests());
         }
         final var stored = found.filter(entry -> entry.verification().compareTo(resource.minimum()) >= 0)
                 .map(entry -> new StoredBlob(entry, shard(this.blobs, entry.sha256()).resolve(entry.sha256().hex()),
                         this.currency(resource, entry)));
         return stored.isPresent() && isWhole(stored.get()) ? stored : Optional.empty();
+    }
+
+    /**
+     * The refusal of a copy that {@link #find} gave as {@link Freshness.Currency#DENIED}, naming the digest rule that
+     * matched it.
+     */
+    public DeniedException denial(final StoredBlob denied) {
+        return new DeniedException(this.rules.ruleFor(denied.entry().digests()).orElseThrow());
     }
 
     /**
@@ -146,15 +155,19 @@ public final class BlobStore {
     /**
      * Starts a new piece of content for the resource, to be checked against the digests its upstream advertised.
      *
+     * @param embedded
+     *            the SHA-256 of other content that the content carries inside itself, see {@link CacheEntry#embedded}
      * @throws UntrustedContentException
      *             if those digests cannot reach the resource's minimum level; no file is created then
      * @throws DeniedException
-     *             if a rule covers the resource's path, or SHA-256 digests were advertised and rules name all of them,
-     *             which are alternatives; no file is created then. {@link StagedBlob#publish} checks the content's own
-     *             digest
+     *             if a rule covers the resource's path or names the embedded digest, or SHA-256 digests were advertised
+     *             and rules name all of them, which are alternatives; no file is created then.
+     *             {@link StagedBlob#publish} checks the content's own digest
      */
-    public StagedBlob stage(final Resource resource, final Set<Digest> advertised) throws IOException {
+    public StagedBlob stage(final Resource resource, final Set<Digest> advertised, final Optional<Digest> embedded)
+            throws IOException {
         this.rules.check(resource.key());
+        this.rules.check(embedded.stream().collect(Collectors.toSet()));
         final var alternatives = advertised.stream().filter(digest -> digest.algorithm() == DigestAlgorithm.SHA256)
                 .collect(Collectors.toSet());
         // Else the content can still be one that no rule names, which shows at its publication.
@@ -162,11 +175,12 @@ public final class BlobStore {
             this.rules.check(alternatives);
         }
         final var staged = this.staging.resolve(UUID.randomUUID().toString());
-        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, this.space, this.rules);
+        return new StagedBlob(this.index, this.files, this.blobs, staged, resource, advertised, embedded, this.space,
+                this.rules);
     }
 
     private Freshness.Currency currency(final Resource resource, final CacheEntry entry) {
-        return this.rules.digests().contains(entry.sha256()) ? Freshness.Currency.DENIED : byAge(resource, entry);
+        return this.rules.ruleFor(entry.digests()).isPresent() ? Freshness.Currency.DENIED : byAge(resource, entry);
     }
 
     private static Freshness.Currency byAge(final Resource resource, final CacheEntry entry) {

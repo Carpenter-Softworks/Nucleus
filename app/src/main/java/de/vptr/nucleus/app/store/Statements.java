@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
@@ -62,6 +63,11 @@ final class Statements {
     /** The column {@code sha256} of the current row. */
     static Digest sha256(final ResultSet row) throws SQLException {
         return new Digest(DigestAlgorithm.SHA256, row.getString("sha256"));
+    }
+
+    /** A SHA-256 of the current row that can be NULL. */
+    static Optional<Digest> optionalSha256(final ResultSet row, final String column) throws SQLException {
+        return Optional.ofNullable(row.getString(column)).map(hex -> new Digest(DigestAlgorithm.SHA256, hex));
     }
 
     /** A time of the current row. */

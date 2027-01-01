@@ -10,6 +10,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 import de.vptr.nucleus.core.config.Repository;
+import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
@@ -29,16 +30,19 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  *
  * <p>
  * A manifest is passed on as it is too. It is read whole and checked to be one of a media type that is asked for, a
- * JSON document to its end, which has no member {@code urls} and embeds no content but an empty object. By digest it
- * never changes and is checked against that digest; by tag it is content that can change, kept for the repository's
- * freshness, which nothing vouches for.
+ * JSON document to its end, which has no member {@code urls} and embeds no content but an empty object and, in an image
+ * manifest, the image's configuration, whose SHA-256 goes along for the deny rules. By digest it never changes and is
+ * checked against that digest; by tag it is content that can change, kept for the repository's freshness, which nothing
+ * vouches for.
  */
 public final class OciRepository extends Adapter {
 
+    /** The media types of an image manifest, which can embed its configuration. */
+    private static final List<String> IMAGE_TYPES = List.of("application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.v2+json");
     /** The media types of a manifest that is served. */
     private static final List<String> MANIFEST_TYPES = List.of("application/vnd.oci.image.index.v1+json",
-            "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
-            "application/vnd.docker.distribution.manifest.v2+json");
+            IMAGE_TYPES.getFirst(), "application/vnd.docker.distribution.manifest.list.v2+json", IMAGE_TYPES.getLast());
     private static final String ACCEPT = String.join(", ", MANIFEST_TYPES);
 
     /**
@@ -101,15 +105,16 @@ public final class OciRepository extends Adapter {
             type = manifestType(mirror, answer.contentType().orElse(""));
             document = answer.body().readAllBytes();
         }
+        final Optional<Digest> embedded;
         try {
-            ManifestDocument.check(document);
+            embedded = ManifestDocument.check(document, IMAGE_TYPES.contains(type));
         } catch (final IOException e) {
             throw new RefusedContentException(mirror.host() + ": not a manifest that is served", e);
         }
         final var digest = manifest.digest();
         return new UpstreamResponse(new ByteArrayInputStream(document), OptionalLong.empty(), Optional.of(type),
                 digest.map(Set::of).orElseGet(Set::of),
-                digest.isPresent() || mirror.first() ? Optional.empty() : Optional.of(mirror.host()));
+                digest.isPresent() || mirror.first() ? Optional.empty() : Optional.of(mirror.host()), embedded);
     }
 
     /** The served media type that a {@code Content-Type} names, whatever its parameters and case. */

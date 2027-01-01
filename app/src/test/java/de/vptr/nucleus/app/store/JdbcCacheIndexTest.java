@@ -407,6 +407,18 @@ class JdbcCacheIndexTest {
     }
 
     @Test
+    void embeddedDigestIsReplacedWithItsEntry() throws Exception {
+        final var sha256 = IndexTables.randomSha256();
+        // The first is inserted, and the others replace an entry.
+        for (final var embedded : List.of(Optional.of(IndexTables.randomSha256()),
+                Optional.of(IndexTables.randomSha256()), Optional.<Digest>empty())) {
+            final var entry = new CacheEntry(sha256, 1, Verification.VERIFIED, Optional.empty(), FETCHED, embedded);
+            this.index.publish(this.key, entry);
+            assertEquals(Optional.of(entry), this.index.find(this.key));
+        }
+    }
+
+    @Test
     void historySurvivesDropAndCollect() throws Exception {
         final var first = IndexTables.randomSha256();
         this.index.claimFirstUse(this.key, first);
@@ -466,7 +478,7 @@ class JdbcCacheIndexTest {
         final var flyway = this.migrate(schema);
         final var first = IndexTables.randomSha256();
         final var entry = new CacheEntry(IndexTables.randomSha256(), 1, Verification.VERIFIED,
-                Optional.of("text/plain"), FETCHED);
+                Optional.of("text/plain"), FETCHED, Optional.of(first));
         try (var pool = pool("SET search_path TO " + schema)) {
             final var own = new JdbcCacheIndex(pool);
             own.claimFirstUse(this.key, first);

@@ -128,6 +128,6 @@ class BrowsePageTest {
     private static Child file(final String name, final char digit, final Verification verification,
             final Optional<String> contentType) {
         return new Child(name, 1, 5, FETCHED,
-                Optional.of(new Entry(FixedIndex.sha256(digit), verification, contentType, USED)));
+                Optional.of(new Entry(FixedIndex.sha256(digit), verification, contentType, USED, Optional.empty())));
     }
 }

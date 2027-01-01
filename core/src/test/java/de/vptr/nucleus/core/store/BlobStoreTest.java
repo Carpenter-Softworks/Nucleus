@@ -54,7 +54,7 @@ class BlobStoreTest {
     private Path root;
 
     private static StoredBlob store(final BlobStore store) throws IOException {
-        try (var staged = store.stage(JAR, Set.of())) {
+        try (var staged = store.stage(JAR, Set.of(), Optional.empty())) {
             staged.write(CONTENT, 0, CONTENT.length);
             return staged.publish(Optional.empty());
         }
@@ -213,7 +213,7 @@ class BlobStoreTest {
         final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var metadata = new Resource(KEY, Optional.of(new Freshness(Duration.ZERO, Duration.ofHours(1), false)),
                 Verification.UNVERIFIED);
-        try (var staged = store.stage(metadata, Set.of())) {
+        try (var staged = store.stage(metadata, Set.of(), Optional.empty())) {
             assertEquals(Currency.CURRENT, staged.publish(Optional.empty()).currency());
         }
         assertEquals(Optional.of(Currency.STALE), store.find(metadata).map(StoredBlob::currency));
@@ -231,7 +231,8 @@ class BlobStoreTest {
     @Test
     void pathThatBecomesImmutableKeepsItsCopyAndHasNoFirstUseUntilTheNextFetch() throws IOException {
         final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
-        try (var staged = store.stage(new Resource(KEY, CHANGING, Verification.UNVERIFIED), Set.of())) {
+        try (var staged =
+                store.stage(new Resource(KEY, CHANGING, Verification.UNVERIFIED), Set.of(), Optional.empty())) {
             staged.write(CONTENT, 0, CONTENT.length);
             staged.publish(Optional.empty());
         }
@@ -239,7 +240,7 @@ class BlobStoreTest {
         assertEquals(Optional.of(Currency.CURRENT), store.find(JAR).map(StoredBlob::currency));
         // Other bytes are accepted, and only they are on record afterwards.
         final byte[] later = { 4, 5, 6 };
-        try (var staged = store.stage(JAR, Set.of())) {
+        try (var staged = store.stage(JAR, Set.of(), Optional.empty())) {
             staged.write(later, 0, later.length);
             final var fetched = staged.publish(Optional.empty()).entry().sha256();
             assertEquals(fetched, this.index.claimFirstUse(KEY, Digest.sha256Of(CONTENT)));
@@ -328,10 +329,12 @@ class BlobStoreTest {
         final var sha256 = new Digest(DigestAlgorithm.SHA256, "00".repeat(32));
         final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
         final var byPath = this.open(denyingPath(KEY.path()));
-        assertEquals(KEY.path(), assertThrows(DeniedException.class, () -> byPath.stage(strict, Set.of())).rule());
+        assertEquals(KEY.path(),
+                assertThrows(DeniedException.class, () -> byPath.stage(strict, Set.of(), Optional.empty())).rule());
         final var byDigest = this.open(denying(sha256));
         assertEquals(sha256.toString(),
-                assertThrows(DeniedException.class, () -> byDigest.stage(JAR, Set.of(sha256))).rule());
+                assertThrows(DeniedException.class, () -> byDigest.stage(JAR, Set.of(sha256), Optional.empty()))
+                        .rule());
         try (var staged = Files.list(this.root.resolve("staging"))) {
             assertEquals(0, staged.count());
         }
@@ -346,11 +349,55 @@ class BlobStoreTest {
         final var sha512 = new Digest(DigestAlgorithm.SHA512, "33".repeat(64));
         final var store = this.open(denying(denied, alsoDenied));
         for (final var advertised : List.of(Set.of(denied, alsoDenied), Set.of(denied, sha512))) {
-            assertThrows(DeniedException.class, () -> store.stage(JAR, advertised));
+            assertThrows(DeniedException.class, () -> store.stage(JAR, advertised, Optional.empty()));
         }
         for (final var advertised : List.of(Set.of(denied, other), Set.of(sha512))) {
-            store.stage(JAR, advertised).close();
+            store.stage(JAR, advertised, Optional.empty()).close();
         }
+    }
+
+    @Test
+    void deniedEmbeddedDigestIsNotStaged() throws IOException {
+        final var embedded = Digest.sha256Of(new byte[] { 4 });
+        final var store = this.open(denying(embedded));
+        final var failure =
+                assertThrows(DeniedException.class, () -> store.stage(JAR, Set.of(), Optional.of(embedded)));
+        assertEquals(embedded.toString(), failure.rule());
+        try (var staged = Files.list(this.root.resolve("staging"))) {
+            assertEquals(0, staged.count());
+        }
+    }
+
+    private StoredBlob storeEmbedding(final Digest embedded) throws IOException {
+        try (var staged = this.open(NO_RULES).stage(JAR, Set.of(), Optional.of(embedded))) {
+            staged.write(CONTENT, 0, CONTENT.length);
+            return staged.publish(Optional.empty());
+        }
+    }
+
+    @Test
+    void contentThatNeverChangesIsRefusedForItsDeniedEmbeddedDigest() throws IOException {
+        final var embedded = Digest.sha256Of(new byte[] { 4 });
+        this.storeEmbedding(embedded);
+        final var store = this.open(denying(embedded));
+        assertEquals(embedded.toString(), assertThrows(DeniedException.class, () -> store.find(JAR)).rule());
+    }
+
+    @Test
+    void contentThatCanChangeIsFoundAsDeniedForItsEmbeddedDigest() throws IOException {
+        final var embedded = Digest.sha256Of(new byte[] { 4 });
+        this.storeEmbedding(embedded);
+        final var store = this.open(denying(embedded));
+        final var found = store.find(new Resource(KEY, CHANGING, Verification.UNVERIFIED)).orElseThrow();
+        assertEquals(Currency.DENIED, found.currency());
+        assertEquals(embedded.toString(), store.denial(found).rule());
+    }
+
+    @Test
+    void denialNamesTheContentsOwnDigestWhereThatOneIsDenied() throws IOException {
+        final var stored = this.storeEmbedding(Digest.sha256Of(new byte[] { 4 }));
+        final var sha256 = stored.entry().sha256();
+        assertEquals(sha256.toString(), this.open(denying(sha256)).denial(stored).rule());
     }
 
     @Test
@@ -358,7 +405,8 @@ class BlobStoreTest {
         final var store = BlobStore.open(this.root, this.index, ROOMY, NO_RULES);
         final var sha1 = new Digest(DigestAlgorithm.SHA1, "00".repeat(20));
         final var strict = new Resource(KEY, Optional.empty(), Verification.VERIFIED);
-        final var failure = assertThrows(UntrustedContentException.class, () -> store.stage(strict, Set.of(sha1)));
+        final var failure = assertThrows(UntrustedContentException.class,
+                () -> store.stage(strict, Set.of(sha1), Optional.empty()));
         assertEquals("The content must be VERIFIED but would be CORRUPTION_CHECKED, going by the digests advertised, ["
                 + sha1 + "]", failure.getMessage());
         try (var staged = Files.list(this.root.resolve("staging"))) {

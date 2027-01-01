@@ -35,7 +35,8 @@ public final class Catalog {
     /**
      * As {@link CatalogIndex#children}, with each child marked that a rule covers. A name that ends in a slash is
      * marked if a path rule of the repository covers the directory, not for a rule that covers only something below it.
-     * Any other name is marked if a path rule covers it, and otherwise if a rule names its content's digest.
+     * Any other name is marked if a path rule covers it, and otherwise if a rule names its content's digest or the one
+     * that the content embeds.
      */
     public Listing children(final String repository, final String upstream, final String prefix,
             final Optional<String> after, final int limit) throws IOException {
@@ -57,8 +58,8 @@ public final class Catalog {
     private Optional<String> deniedBy(final String repository, final String prefix, final CatalogIndex.Child child) {
         final var name = child.name();
         final var path = prefix + (name.endsWith("/") ? name.substring(0, name.length() - 1) : name);
-        return this.rules.ruleFor(repository, path)
-                .or(() -> child.entry().flatMap(entry -> this.rules.ruleFor(Set.of(entry.sha256()))));
+        return this.rules.ruleFor(repository, path).or(() -> child.entry()
+                .flatMap(entry -> this.rules.ruleFor(CacheEntry.digests(entry.sha256(), entry.embedded()))));
     }
 
     private Optional<String> deniedBy(final String repository, final CatalogIndex.Feed feed) {

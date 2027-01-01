@@ -124,18 +124,19 @@ class JdbcCatalogIndexTest {
     @Test
     void fileHasItsEntry() throws Exception {
         final var sha256 = IndexTables.randomSha256();
-        this.index.publish(new ResourceKey(this.repository, UPSTREAM, "with"),
-                new CacheEntry(sha256, 5, Verification.CORRUPTION_CHECKED, Optional.of("text/plain"), FETCHED));
+        final var embedded = Optional.of(IndexTables.randomSha256());
+        this.index.publish(new ResourceKey(this.repository, UPSTREAM, "with"), new CacheEntry(sha256, 5,
+                Verification.CORRUPTION_CHECKED, Optional.of("text/plain"), FETCHED, embedded));
         this.index.publish(new ResourceKey(this.repository, UPSTREAM, "without"),
                 new CacheEntry(sha256, 5, Verification.VERIFIED, Optional.empty(), FETCHED));
         final var used = FETCHED.plusSeconds(3600);
         IndexTables.update(this.dataSource, "UPDATE cache_entry SET accessed_at = ?::timestamptz", used.toString());
         assertEquals(
                 List.of(new Child("with", 1, 5, FETCHED,
-                        Optional.of(
-                                new Entry(sha256, Verification.CORRUPTION_CHECKED, Optional.of("text/plain"), used))),
-                        new Child("without", 1, 5, FETCHED,
-                                Optional.of(new Entry(sha256, Verification.VERIFIED, Optional.empty(), used)))),
+                        Optional.of(new Entry(sha256, Verification.CORRUPTION_CHECKED, Optional.of("text/plain"), used,
+                                embedded))),
+                        new Child("without", 1, 5, FETCHED, Optional.of(
+                                new Entry(sha256, Verification.VERIFIED, Optional.empty(), used, Optional.empty())))),
                 this.children("", Optional.empty(), 10).children());
     }
 

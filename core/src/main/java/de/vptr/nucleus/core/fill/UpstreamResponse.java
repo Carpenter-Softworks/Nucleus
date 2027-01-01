@@ -43,9 +43,12 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
  * @param laterMirror
  *            the host of the mirror that sent the content, given by a source only for content that can change and only
  *            if that mirror is not the repository's first; the log then says that a later mirror answered
+ * @param embedded
+ *            the SHA-256 of other content that the content carries inside itself and that clients use without asking
+ *            for it, so that a deny rule for it refuses the content
  */
 public record UpstreamResponse(InputStream body, OptionalLong length, Optional<String> contentType,
-        Set<Digest> advertised, Optional<String> laterMirror) implements Closeable {
+        Set<Digest> advertised, Optional<String> laterMirror, Optional<Digest> embedded) implements Closeable {
 
     /** Printable ASCII only, so that no line break reaches a response header. */
     private static final Pattern USABLE_TYPE = Pattern.compile("[!-~][ -~]{0,254}");
@@ -56,7 +59,13 @@ public record UpstreamResponse(InputStream body, OptionalLong length, Optional<S
         advertised = Set.copyOf(advertised);
     }
 
-    /** A response that names no later mirror. */
+    /** A response for content that embeds nothing. */
+    public UpstreamResponse(final InputStream body, final OptionalLong length, final Optional<String> contentType,
+            final Set<Digest> advertised, final Optional<String> laterMirror) {
+        this(body, length, contentType, advertised, laterMirror, Optional.empty());
+    }
+
+    /** A response that names no later mirror, for content that embeds nothing. */
     public UpstreamResponse(final InputStream body, final OptionalLong length, final Optional<String> contentType,
             final Set<Digest> advertised) {
         this(body, length, contentType, advertised, Optional.empty());

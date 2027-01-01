@@ -1,18 +1,23 @@
 package de.vptr.nucleus.core.oci;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import de.vptr.nucleus.core.digest.Digest;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
@@ -21,12 +26,40 @@ class ManifestDocumentTest {
     private static final String URLS = "A member \"urls\"";
     private static final String DATA = "A member \"data\" other than \"e30=\"";
 
-    private static void check(final String document) throws IOException {
-        ManifestDocument.check(document.getBytes(UTF_8));
+    private static final String UNDESCRIBED =
+            "An embedded configuration that its type, digest and size do not describe";
+
+    private static final String OCI_TYPE = "application/vnd.oci.image.config.v1+json";
+    private static final String DOCKER_TYPE = "application/vnd.docker.container.image.v1+json";
+    private static final byte[] CONFIGURATION = "{\"os\":\"linux\"}".getBytes(UTF_8);
+    private static final String SHA256 = Digest.sha256Of(CONFIGURATION).toString();
+    private static final String MEDIA_TYPE = "\"mediaType\":\"" + OCI_TYPE + "\"";
+    private static final String DIGEST = "\"digest\":\"" + SHA256 + "\"";
+    private static final String SIZE = "\"size\":" + CONFIGURATION.length;
+    private static final String EMBEDDED = "\"data\":\"" + Base64.getEncoder().encodeToString(CONFIGURATION) + "\"";
+    /** A {@code config} that describes what it embeds. */
+    private static final String GOOD = object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED);
+
+    private static String object(final String... members) {
+        return "{" + String.join(",", members) + "}";
     }
 
+    private static String manifest(final String config) {
+        return "{\"schemaVersion\":2,\"config\":" + config + ",\"layers\":[{\"size\":1}]}";
+    }
+
+    private static Optional<Digest> check(final String document, final boolean image) throws IOException {
+        return ManifestDocument.check(document.getBytes(UTF_8), image);
+    }
+
+    private static void assertRefused(final String reason, final String document, final boolean image) {
+        assertEquals(reason, assertThrows(RefusedContentException.class, () -> check(document, image)).getMessage());
+    }
+
+    /** Refused the same way as an image manifest and as an index. */
     private static void assertRefused(final String reason, final String document) {
-        assertEquals(reason, assertThrows(RefusedContentException.class, () -> check(document)).getMessage());
+        assertRefused(reason, document, true);
+        assertRefused(reason, document, false);
     }
 
     private static String nested(final int depth) {
@@ -43,8 +76,9 @@ class ManifestDocumentTest {
 
     @ParameterizedTest
     @MethodSource("served")
-    void acceptsOneObject(final String document) {
-        assertDoesNotThrow(() -> check(document));
+    void acceptsOneObject(final String document) throws IOException {
+        assertEquals(Optional.empty(), check(document, true));
+        assertEquals(Optional.empty(), check(document, false));
     }
 
     @ParameterizedTest
@@ -63,13 +97,13 @@ class ManifestDocumentTest {
     @ValueSource(strings = { "{} x", "{}]", "{\"a\":1", "{\"data\"", "{\"data\":", "{\"data\":\"e30=\"", "{\"a\":{}",
             "{\"a\"", "<html></html>" })
     void passesRefusalOfTheParserOn(final String document) {
-        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(document));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(document, true));
         assertEquals("JSON that is not well-formed", refusal.getMessage());
     }
 
     @Test
     void refusesDeepNesting() {
-        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(nested(101)));
+        final var refusal = assertThrows(RefusedDocumentException.class, () -> check(nested(101), false));
         assertEquals("Objects and arrays nested deeper than the 100 allowed", refusal.getMessage());
     }
 
@@ -83,7 +117,10 @@ class ManifestDocumentTest {
         assertRefused(URLS, document);
     }
 
-    /** Only the empty object passes, in its one usual spelling; clients also decode an array of numbers. */
+    /**
+     * Outside a {@code config} only the empty object passes, in its one usual spelling; clients also decode an array of
+     * numbers.
+     */
     @ParameterizedTest
     @ValueSource(strings = { "{\"data\":\"eyJhIjoxfQ==\"}", "{\"manifests\":[{\"size\":2,\"data\":\"W10=\"}]}",
             "{\"a\":[[{\"b\":{\"data\":[123,125]}}]]}", "{\"data\":\"\"}", "{\"data\":null}", "{\"data\":1}",
@@ -99,5 +136,107 @@ class ManifestDocumentTest {
     @Test
     void refusesExternalUrlsAfterEmptyObject() {
         assertRefused(URLS, "{\"config\":{\"data\":\"e30=\",\"urls\":[]}}");
+    }
+
+    private static Stream<Arguments> describing() {
+        final var sha512 =
+                Digest.ofBytes(DigestAlgorithm.SHA512, DigestAlgorithm.SHA512.newMessageDigest().digest(CONFIGURATION));
+        final var docker = "\"mediaType\":\"" + DOCKER_TYPE + "\"";
+        final var further = "\"annotations\":{\"a\":\"b\",\"size\":0},\"platform\":[1],\"sizes\":1";
+        // It describes its data, which is no byte at all.
+        final var nothing = object(MEDIA_TYPE, "\"digest\":\"" + Digest.sha256Of(new byte[0]) + "\"", "\"size\":0",
+                "\"data\":\"\"");
+        return Stream.of(Arguments.of(manifest(GOOD), SHA256),
+                Arguments.of(manifest(object(docker, DIGEST, SIZE, EMBEDDED)), SHA256),
+                Arguments.of(manifest(object(MEDIA_TYPE, "\"digest\":\"" + sha512 + "\"", SIZE, EMBEDDED)), SHA256),
+                Arguments.of(manifest(object(further, MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"x\":null")), SHA256),
+                Arguments.of("{\"layers\":[],\"config\":" + object(EMBEDDED, SIZE, DIGEST, MEDIA_TYPE) + "}", SHA256),
+                Arguments.of(manifest(nothing), Digest.sha256Of(new byte[0]).toString()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("describing")
+    void returnsTheDigestOfTheEmbeddedConfiguration(final String document, final String digest) throws IOException {
+        assertEquals(digest, check(document, true).orElseThrow().toString());
+    }
+
+    private static Stream<String> undescribed() {
+        final var otherDigest = "\"digest\":\"" + Digest.sha256Of(new byte[0]) + "\"";
+        final var configs = Stream.of(
+                // The media type.
+                object("\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\"", DIGEST, SIZE, EMBEDDED),
+                object("\"mediaType\":\"" + OCI_TYPE.toUpperCase(Locale.ROOT) + "\"", DIGEST, SIZE, EMBEDDED),
+                object("\"mediaType\":\"" + OCI_TYPE + "; charset=utf-8\"", DIGEST, SIZE, EMBEDDED),
+                object(DIGEST, SIZE, EMBEDDED), object("\"mediaType\":[\"" + OCI_TYPE + "\"]", DIGEST, SIZE, EMBEDDED),
+                object(MEDIA_TYPE, MEDIA_TYPE, DIGEST, SIZE, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"mediatype\":\"x\""),
+                object("\"MediaType\":\"" + OCI_TYPE + "\"", DIGEST, SIZE, EMBEDDED),
+                // The digest.
+                object(MEDIA_TYPE, otherDigest, SIZE, EMBEDDED), object(MEDIA_TYPE, SIZE, EMBEDDED),
+                object(MEDIA_TYPE, "\"digest\":1", SIZE, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST.replace("sha256:", "SHA256:"), SIZE, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, otherDigest, SIZE, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"digeſt\":\"x\""),
+                object(MEDIA_TYPE, DIGEST.replace("digest", "digeſt"), SIZE, EMBEDDED),
+                // The size.
+                object(MEDIA_TYPE, DIGEST, "\"size\":1", EMBEDDED), object(MEDIA_TYPE, DIGEST, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE + ".0", EMBEDDED), object(MEDIA_TYPE, DIGEST, SIZE + "e0", EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, "\"size\":99999999999999999999", EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, "\"size\":\"" + CONFIGURATION.length + "\"", EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, SIZE, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"SIZE\":1"),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"ſize\":1"),
+                object(MEDIA_TYPE, DIGEST, SIZE.replace("size", "SIZE"), EMBEDDED),
+                // The data.
+                object(MEDIA_TYPE, DIGEST, SIZE, "\"data\":\"W10=\""),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"data\":\"e30=\""),
+                object(MEDIA_TYPE, DIGEST, SIZE, "\"data\":\"e30=\"", EMBEDDED),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED.replace("data", "Data")),
+                object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"DATA\":\"e30=\""), describedAs("!", "!"),
+                // Without the padding, with a line break, and with bits left over.
+                describedAs("e30", "{}"), describedAs("e30=\\n", "{}"), describedAs("e31=", "{}"),
+                object(MEDIA_TYPE, DIGEST, SIZE, "\"data\":[123,125]"),
+                object(MEDIA_TYPE, DIGEST, SIZE, "\"data\":null"), object(MEDIA_TYPE, DIGEST, SIZE, "\"data\":{}"));
+        final var roots = Stream.of("{\"config\":" + GOOD + ",\"config\":" + GOOD + "}",
+                "{\"config\":" + GOOD + ",\"config\":{}}", "{\"config\":1,\"config\":" + GOOD + "}",
+                "{\"config\":" + GOOD + ",\"CONFIG\":{}}", "{\"Config\":" + GOOD + "}");
+        return Stream.concat(configs.map(ManifestDocumentTest::manifest), roots);
+    }
+
+    /** A {@code config} that is true of the content, with this text in {@code data}. */
+    private static String describedAs(final String data, final String content) {
+        final var bytes = content.getBytes(UTF_8);
+        return object(MEDIA_TYPE, "\"digest\":\"" + Digest.sha256Of(bytes) + "\"", "\"size\":" + bytes.length,
+                "\"data\":\"" + data + "\"");
+    }
+
+    /** Each condition alone, and no name in another case or twice, of which a client would take the last. */
+    @ParameterizedTest
+    @MethodSource("undescribed")
+    void refusesConfigurationThatIsNotDescribed(final String document) {
+        assertRefused(UNDESCRIBED, document, true);
+    }
+
+    private static Stream<Arguments> elsewhere() {
+        return Stream.of(Arguments.of(manifest(GOOD), false), Arguments.of("{\"layers\":[" + GOOD + "]}", true),
+                Arguments.of("{\"layers\":{\"config\":" + GOOD + "}}", true),
+                Arguments.of("{\"annotations\":" + GOOD + "}", true), Arguments.of(GOOD, true),
+                Arguments.of(manifest("{\"a\":" + GOOD + "}"), true), Arguments.of(manifest("[" + GOOD + "]"), true),
+                Arguments.of("{\"config\":" + GOOD + ",\"subject\":" + GOOD + "}", true));
+    }
+
+    /** Only directly in the {@code config} of the root of an image manifest. */
+    @ParameterizedTest
+    @MethodSource("elsewhere")
+    void refusesEmbeddedConfigurationElsewhere(final String document, final boolean image) {
+        assertRefused(DATA, document, image);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"config\":{\"data\":\"W10=\",\"urls\":[]}}",
+            "{\"config\":{\"data\":\"W10=\"},\"layers\":[{\"urls\":[]}]}" })
+    void refusesExternalUrlsBesideEmbeddedConfiguration(final String document) {
+        assertRefused(URLS, document, true);
     }
 }

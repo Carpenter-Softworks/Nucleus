@@ -1,6 +1,7 @@
 package de.vptr.nucleus.e2e;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
@@ -47,14 +48,16 @@ final class OciImage {
     private static final String ARCHITECTURE = "aarch64".equals(System.getProperty("os.arch")) ? "arm64" : "amd64";
 
     private final Types types;
+    private final boolean embeds;
     private final String name;
     private final String memberSha256;
     private final String layerDigest;
     private final String taggedDigest;
     private final Map<String, byte[]> files = new LinkedHashMap<>();
 
-    private OciImage(final String name, final int size, final Types types, final boolean single) {
+    private OciImage(final String name, final int size, final Types types, final boolean single, final boolean embeds) {
         this.types = types;
+        this.embeds = embeds;
         this.name = name;
         final var content = new byte[size];
         new Random().nextBytes(content);
@@ -80,22 +83,27 @@ final class OciImage {
 
     /** As {@link #of()}, with a member of this many bytes. */
     static OciImage of(final int size) {
-        return new OciImage(Library.unique("i"), size, Types.OCI, false);
+        return new OciImage(Library.unique("i"), size, Types.OCI, false, false);
     }
 
     /** An image whose name is this segment, as {@code library}, and one of its own. */
     static OciImage below(final String segment) {
-        return new OciImage(segment + "/" + Library.unique("i"), CONTENT, Types.OCI, false);
+        return new OciImage(segment + "/" + Library.unique("i"), CONTENT, Types.OCI, false, false);
     }
 
     /** As {@link #of()}, with Docker's own media types: a manifest list and what it names. */
     static OciImage ofDocker() {
-        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, false);
+        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, false, false);
     }
 
     /** As {@link #ofDocker()}, with the manifest for the platform of this machine alone. */
     static OciImage ofDockerSingle() {
-        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, true);
+        return new OciImage(Library.unique("i"), CONTENT, Types.DOCKER, true, false);
+    }
+
+    /** As {@link #of()}, with each manifest also holding its configuration, as Docker's {@code debian} has it. */
+    static OciImage ofEmbedding() {
+        return new OciImage(Library.unique("i"), CONTENT, Types.OCI, false, true);
     }
 
     String name() {
@@ -142,9 +150,10 @@ final class OciImage {
                 {"architecture":"%s","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":["%s"]}}"""
                 .formatted(architecture, diffId).getBytes(StandardCharsets.US_ASCII);
         this.files.put(this.path("blobs", digest(config)), config);
+        final var data = this.embeds ? ",\"data\":\"" + Base64.getEncoder().encodeToString(config) + "\"" : "";
         return """
-                {"schemaVersion":2,"mediaType":"%s","config":{%s},"layers":[{%s}]}""".formatted(this.types.manifest,
-                descriptor(this.types.config, config), descriptor(this.types.layer, layer))
+                {"schemaVersion":2,"mediaType":"%s","config":{%s%s},"layers":[{%s}]}""".formatted(this.types.manifest,
+                descriptor(this.types.config, config), data, descriptor(this.types.layer, layer))
                 .getBytes(StandardCharsets.US_ASCII);
     }
 

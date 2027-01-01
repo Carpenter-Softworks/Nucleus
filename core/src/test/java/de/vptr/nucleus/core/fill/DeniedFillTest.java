@@ -352,6 +352,33 @@ class DeniedFillTest {
         cause(assertDenial(cache.failures().getFirst(), OLD), UntrustedContentException.class);
     }
 
+    /** An upstream that sends this content, which embeds other content. */
+    private static ContentSource embedding(final byte[] content, final byte[] embedded) {
+        return () -> new UpstreamResponse(new ByteArrayInputStream(content), OptionalLong.of(content.length),
+                Optional.empty(), Set.of(), Optional.empty(), Optional.of(Contents.sha256(embedded)));
+    }
+
+    @Test
+    void responseThatEmbedsDeniedContentIsRefused() throws Exception {
+        final var cache = new TestCache(this.root).restartedWith(denying(SMALL));
+        assertDenial(assertRefused(cache, INDEX, embedding(NEW, SMALL), false, Reason.DENIED), SMALL);
+        cache.assertNothingLeft();
+        assertEquals(List.of(), cache.filesIn(""));
+        assertTold(cache, SMALL);
+    }
+
+    @Test
+    void copyThatEmbedsDeniedContentDoesNotStandIn() throws Exception {
+        final var open = new TestCache(this.root);
+        assertServed(open, INDEX, embedding(OLD, SMALL), false, OLD);
+        open.awaitFillsOver();
+        open.index().age(INDEX.key(), STALE);
+        final var cache = open.restartedWith(denying(SMALL));
+        assertDenial(assertRefused(cache, INDEX, UNREACHABLE, false, Reason.DENIED), SMALL);
+        cache.assertNothingLeft();
+        assertTold(cache, SMALL);
+    }
+
     /** The old content is fine here, and could stand in if the new one were not refused. */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })

@@ -35,7 +35,7 @@ public final class JdbcCacheIndex implements CacheIndex {
     private static final int ALL_CONTENT_TIMEOUT_SECONDS = 120;
 
     private static final String FIND = """
-            SELECT sha256, size, verification, content_type, fetched_at,
+            SELECT sha256, size, verification, content_type, fetched_at, embedded_sha256,
                 accessed_at < now() - interval '1 hour' AS outdated
             FROM cache_entry JOIN blob USING (sha256)
             WHERE repository = ? AND upstream = ? AND path = ?
@@ -50,16 +50,17 @@ public final class JdbcCacheIndex implements CacheIndex {
 
     /**
      * PostgreSQL checks the foreign key at the end of the statement, when both rows are there. A missing content type
-     * is passed as an empty text, because the parameters of a query hold no null.
+     * or embedded digest is passed as an empty text, because the parameters of a query hold no null.
      */
     private static final String PUBLISH = """
             WITH stored AS (INSERT INTO blob (sha256, size) VALUES (?, ?) ON CONFLICT DO NOTHING)
-            INSERT INTO cache_entry (sha256, repository, upstream, path, verification, content_type, fetched_at)
-            VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?)
+            INSERT INTO cache_entry
+                (sha256, repository, upstream, path, verification, content_type, fetched_at, embedded_sha256)
+            VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''))
             ON CONFLICT (repository, upstream, path)
             DO UPDATE SET sha256 = EXCLUDED.sha256, verification = EXCLUDED.verification,
                 content_type = EXCLUDED.content_type, fetched_at = EXCLUDED.fetched_at,
-                accessed_at = EXCLUDED.accessed_at
+                accessed_at = EXCLUDED.accessed_at, embedded_sha256 = EXCLUDED.embedded_sha256
             RETURNING sha256
             """;
 
@@ -120,8 +121,8 @@ public final class JdbcCacheIndex implements CacheIndex {
         final var found = this.statements.query(this.limit, connection -> connection.prepareStatement(FIND),
                 row -> new Found(new CacheEntry(Statements.sha256(row), row.getLong("size"),
                         Verification.valueOf(row.getString("verification")),
-                        Optional.ofNullable(row.getString("content_type")), Statements.instant(row, "fetched_at")),
-                        row.getBoolean("outdated")),
+                        Optional.ofNullable(row.getString("content_type")), Statements.instant(row, "fetched_at"),
+                        Statements.optionalSha256(row, "embedded_sha256")), row.getBoolean("outdated")),
                 key.repository(), key.upstream(), key.path()).stream().findFirst();
         if (found.filter(Found::outdated).isPresent()) {
             this.recordAccess(key);
@@ -140,7 +141,8 @@ public final class JdbcCacheIndex implements CacheIndex {
         final var sha256 = entry.sha256().hex();
         this.statements.query(this.limit, connection -> connection.prepareStatement(PUBLISH), Statements::sha256,
                 sha256, entry.size(), sha256, key.repository(), key.upstream(), key.path(), entry.verification().name(),
-                entry.contentType().orElse(""), entry.fetchedAt().atOffset(ZoneOffset.UTC));
+                entry.contentType().orElse(""), entry.fetchedAt().atOffset(ZoneOffset.UTC),
+                entry.embedded().map(Digest::hex).orElse(""));
     }
 
     @Override

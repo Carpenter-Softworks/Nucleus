@@ -65,9 +65,9 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * another port, which answers as the first does. {@code mixed.example.org} has {@code oci-mixed} at the root with the
  * mirror {@code /oci-mixed/}, which everyone reads, {@code oci-mixed-private} under {@code private/} with the mirror
  * {@code /oci-mixed-private/}, which needs a token as {@code oci-restricted} does, and the Maven repository
- * {@code mixed-releases} under {@code maven/}, which lists only {@link #unlisted}. One manifest is denied by its
- * digest. The web UI is at {@code ui.example.org}. A path without an answer gets a 404. All files are in a temporary
- * directory.
+ * {@code mixed-releases} under {@code maven/}, which lists only {@link #unlisted}. One manifest and one image
+ * configuration are denied by their digests. The web UI is at {@code ui.example.org}. A path without an answer gets a
+ * 404. All files are in a temporary directory.
  */
 @SuppressWarnings("NullAway.Init") // start() sets the fields, before anything else is called.
 public final class RepositoryUpstream implements QuarkusTestResourceLifecycleManager {
@@ -84,6 +84,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     static final String DENIED_BLOB = Digest.sha256Of("a denied blob".getBytes(StandardCharsets.US_ASCII)).toString();
     /** A manifest whose content {@code deniedDigests} names. */
     static final byte[] DENIED_MANIFEST = "{\"denied\":true}".getBytes(StandardCharsets.US_ASCII);
+    /** An image configuration that {@code deniedDigests} names. */
+    static final byte[] DENIED_CONFIGURATION = "{\"denied\":\"config\"}".getBytes(StandardCharsets.US_ASCII);
     static final String FULL = "application/json";
     static final String ABBREVIATED = "application/vnd.npm.install-v1+json";
     /** The {@code publicUrl} of {@code pypi}. */
@@ -568,7 +570,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           total: 31
                           perUpstream: 15
                           perClientWhenIdle: 11
-                        deniedDigests: ['%s']
+                        deniedDigests: ['%s', '%s']
                         ui:
                           host: ui.example.org
                           proofSha256: '%s'
@@ -577,7 +579,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
                         upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
                         upstream.formatted("apt"), upstream.formatted("apt-restricted"), oci, mixed, this.store(),
-                        Digest.sha256Of(DENIED_MANIFEST), hash(this.proof),
+                        Digest.sha256Of(DENIED_MANIFEST), Digest.sha256Of(DENIED_CONFIGURATION), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
                         token.formatted("expired", hash(this.expired), "2000-01-01"),

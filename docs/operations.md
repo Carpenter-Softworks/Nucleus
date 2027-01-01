@@ -300,18 +300,21 @@ Clients then get a 403.
   `deniedDigests`.** That covers all of its tags. If only a tag is denied, the
   image can still be had by its digest and its other tags. Denying an index does
   not deny the images it lists: deny their digests too, or the image's whole
-  name by its path. The layers of a denied image can still be had, also as part
-  of another image: deny the digest of the layer that holds the malicious
-  content as well.
+  name by its path. The digest of an image's configuration, which docker may
+  show as the image's ID, works as well: it refuses the configuration's blob and
+  every manifest that embeds it. A manifest that only names it can still be had,
+  and the pull then fails. The layers of a denied image can still be had, also
+  as part of another image: deny the digest of the layer that holds the
+  malicious content as well.
 
 The paths are those in the log, which are not always those of the URLs. This
 finds the path and the digest of what Nucleus has stored, and of content that
 never changes and that it once had, such as a release file, an npm tarball, a p2
 artifact or an image by digest, but not a digest that was replaced as under
 [Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
-that one is in the column `note` of `first_use`. Save it as `find.sql` and run
-it with
-`psql -X -f find.sql`:
+that one is in the column `note` of `first_use`. A stored image manifest is also
+found by the digest of the configuration inside it. Save it as `find.sql` and
+run it with `psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -320,7 +323,8 @@ SELECT repository, path, sha256 FROM first_use
 WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
 UNION
 SELECT repository, path, sha256 FROM cache_entry
-WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
+WHERE strpos(lower(concat_ws(' sha256:', path, sha256, embedded_sha256)),
+  lower(:'wanted')) > 0
 ORDER BY repository, path;
 ```
 
@@ -852,16 +856,18 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   tag.
 - **Some manifests are refused**, and the log line names the reason: one that
   names external URLs for its content (`A member "urls"`), one that carries
-  other content inside itself (`A member "data" other than "e30="`), one of the
-  old schema 1 (`not the media type of a manifest`), one that is not one JSON
-  object that Nucleus can read ([a security
+  other content inside itself (`A member "data" other than "e30="`, or `An
+  embedded configuration that its type, digest and size do not describe`), one
+  of the old schema 1 (`not the media type of a manifest`), one that is not one
+  JSON object that Nucleus can read ([a security
   event](#security-events-from-fetching) in most cases), and one [above 1
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past Nucleus, its deny rules and its log. Embedded content
-  is refused also where it is harmless, unless it is `e30=`, the empty object
-  `{}`, and no setting lets it through. Every tag of Docker's official `debian`
-  that was tried has some, so none of them can be pulled yet
-  ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)).
+  is refused also where it is harmless, and no setting lets it through. Two
+  things pass: `e30=`, the empty object `{}`, and the image's own configuration
+  in `config`, as Docker's official `debian` images have it, if it has the media
+  type of one, is exactly what the digest and the size beside it say, and
+  `deniedDigests` does not name it.
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
@@ -1180,11 +1186,12 @@ for each format.
 - A name with a slash at its end stands for everything below it, and `Entries`,
   `Size` and `Latest fetch` are those of all of it. Without a link, its path is
   too long or has characters that a link cannot carry.
-- `Denied` names the rule that covers the name. A denied entry stays in the
-  store until its room is needed and is not served, but a digest alone does not
-  always keep the file from clients:
-  [Denying a package or a file](#denying-a-package-or-a-file) says when. A name
-  with a slash is marked only if a path in `deniedPaths` covers all of it: what
+- `Denied` names the rule that covers the name. For an image's manifest, that
+  can be the digest of the configuration inside it, which no column shows. A
+  denied entry stays in the store until its room is needed and is not served,
+  but a digest alone does not always keep the file from clients: [Denying a
+  package or a file](#denying-a-package-or-a-file) says when. A name with a
+  slash is marked only if a path in `deniedPaths` covers all of it: what
   `deniedDigests` covers is marked at the file alone.
 - `Verification` is how far a digest that the upstream gave vouches for the
   file: `verified` with a SHA-256, SHA-384 or SHA-512, `checked for corruption`

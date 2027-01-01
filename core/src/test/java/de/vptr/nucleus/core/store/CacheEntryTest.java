@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,23 @@ class CacheEntryTest {
         final var sha512 = new Digest(DigestAlgorithm.SHA512, "00".repeat(64));
         assertThrows(IllegalArgumentException.class,
                 () -> new CacheEntry(sha512, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH));
+    }
+
+    @Test
+    void embeddedDigestOfAnotherAlgorithmIsRejected() {
+        final var sha512 = Optional.of(new Digest(DigestAlgorithm.SHA512, "00".repeat(64)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH, sha512));
+    }
+
+    @Test
+    void digestsAreTheContentsOwnAndTheEmbeddedOne() {
+        final var embedded = new Digest(DigestAlgorithm.SHA256, "11".repeat(32));
+        assertEquals(Set.of(SHA256),
+                new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH).digests());
+        assertEquals(Set.of(SHA256, embedded),
+                new CacheEntry(SHA256, 0, Verification.VERIFIED, Optional.empty(), Instant.EPOCH, Optional.of(embedded))
+                        .digests());
     }
 
     @Test

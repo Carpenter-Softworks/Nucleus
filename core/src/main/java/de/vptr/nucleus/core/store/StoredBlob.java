@@ -14,7 +14,7 @@ import de.vptr.nucleus.core.config.Freshness;
  * @param currency
  *            what the content's age allowed when it was looked up; always current for content that never changes and
  *            for content just published. {@link Freshness.Currency#DENIED} whatever its age if a deny rule names the
- *            digest of content that can change
+ *            digest of content that can change, or of what it embeds
  */
 public record StoredBlob(CacheEntry entry, Path file, Freshness.Currency currency) {
 }
