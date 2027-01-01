@@ -11,13 +11,17 @@
 #
 # To check one, with the new file as jdk.tar.gz and the file at its URL plus ".sig" as jdk.sig:
 #   export GNUPGHOME="$(mktemp -d)"
-#   gpg --keyserver keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
+#   gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
 #   gpg --verify jdk.sig jdk.tar.gz
-# It has to say "Good signature" and name that primary key. That the key is not certified is
-# expected: the fingerprint is trusted because Adoptium's blog already named it in 2022, archived at
+#   sha256sum jdk.tar.gz
+# gpg has to say "Good signature", made about when the build was released, name that primary key, and
+# say nothing against the key but that it is not certified: a revoked key gives a "Good signature" too.
+# The checksum to put here is the one that sha256sum printed.
+# The fingerprint is trusted because Adoptium's blog already named it in 2022, archived at
 # https://web.archive.org/web/20220808105107/https://blog.adoptium.net/2022/07/gpg-signed-releases/
-# A good signature does not show that Adoptium alone holds the key. Before taking a file signed
-# since the incident, read what Adoptium says about its release key.
+# No signature shows whether somebody else holds the key too. Before trusting it, whatever the date of
+# the signature, read what Adoptium has said of it since the incident:
+# https://github.com/adoptium/infrastructure/issues/4634
 set -euo pipefail
 
 case $(uname -m) in
