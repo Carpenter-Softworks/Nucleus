@@ -2630,7 +2630,7 @@ with a client that takes the HTML page, one from a source distribution, and
 
 **Status:** Accepted
 **Date:** 2026-12-27 (embedded configurations decided: 2026-12-31, recorded in
-the index: 2027-01-01)
+the index: 2027-01-01; manifests hidden in blobs: 2027-01-01)
 
 Context: a container client can ask a registry for `/v2/` first. It asks for a
 manifest by tag or by digest, and then for what that manifest names, each by its
@@ -2711,6 +2711,22 @@ Decision:
   before the rule was written, with a 403 as for all denied content. The digest
   of its configuration is what docker's older image store calls the ID of an
   image, so it is a likely thing to deny.
+- **A blob that holds the `urls` or the `data` of a manifest** is refused
+  ([#178](https://github.com/Carpenter-Softworks/Nucleus/issues/178)).
+  containerd keeps content by its digest alone and reads it as whatever the next
+  descriptor says. So an image can bring a manifest in as its configuration or
+  as a layer, and an index can then name it as a manifest, for which containerd
+  does not ask Nucleus again. A blob that is a JSON object may therefore have no
+  member `urls`, and no `data` other than `e30=`, directly in the root's
+  `config` or in an entry of its `layers` or `manifests`, whatever the case of
+  these names: containerd takes either from nowhere else. An embedded
+  configuration is read for the same. A blob is passed on byte for byte while it
+  is read, at any size, since containerd has no limit there. One that does not
+  begin like a JSON object is not read.
+- **A blob that begins like a JSON object and that Nucleus cannot read** is
+  refused too. containerd reads some that the `parse` package does not
+  ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)),
+  those with invalid UTF-8 or deeper nesting for example.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
@@ -2795,6 +2811,16 @@ Rejected:
   stored manifest. Nor reading the stored manifest again with each request: the
   adapter would apply a rule, which is the store's to do
   ([ADR-24](#adr-24-deny-rules-are-applied-by-the-store-and-remove-nothing)).
+- **Refusing the media type of a manifest in `layers`**, instead of reading
+  blobs. An index can name the hidden manifest too, in a second pull or, below
+  another index, in the same one.
+- **Refusing `urls` and `data` anywhere in a blob.** The provenance that
+  BuildKit attaches to an image has a `data`, and a label can have either name.
+- **Reading only blobs small enough to be a manifest.** containerd used a hidden
+  one of 3 MiB.
+- **Deleting the blobs that were stored before they were read**, with a
+  migration. Nucleus had no release then, and a client that pulled such a blob
+  has it anyway.
 - **The referrers API as content that can change.** Its answer can come in
   pages, of which only the first would be cached. Nor an empty list: it would
   call a signed image unsigned.
@@ -2872,14 +2898,18 @@ no other registry was asked. The name follows the upstream's URL and `v2/`
 directly, so where a registry's images lie below a path after its own `/v2/`,
 clients write that path into the image name.
 
-Nucleus checks a manifest only where a client asks for it as one. containerd
-keeps content by its digest alone. So an image can bring in a manifest with
-`urls` as a blob or as its embedded configuration, and a second manifest can
-name it by its digest. containerd 2.4.3 then did not ask for it again and
-fetched its layer from the host in `urls`
-([#178](https://github.com/Carpenter-Softworks/Nucleus/issues/178)). docker
-29.10.2 stopped the same pulls before that. A rule in `deniedDigests` for the
-hidden manifest refuses both.
+What is looked for in a blob follows how containerd reads a manifest. On
+2027-01-01 the one in Docker 29.10.2, asked with `ctr`, fetched a layer from
+another host for each of eleven ways to hide a manifest, past Nucleus: as a
+configuration, a layer or embedded, over one pull and over two, and with white
+space, invalid UTF-8 or unusual spellings among them. docker itself stopped the
+two pulls that were tried with it; podman and crane were not tried. Of 121 JSON
+blobs in 19 public images, read on the same day, none would be refused, and 28
+have a `data` in another place. A refused blob of up to 64 KiB is a 502, and a
+larger one breaks off before its end. A blob that begins like a JSON object is
+not served if it is not well-formed, has more than 256 MiB, is nested deeper
+than 100 levels or is not UTF-8, however harmless it is. Blobs that were stored
+before Nucleus read them are not looked at again.
 
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can

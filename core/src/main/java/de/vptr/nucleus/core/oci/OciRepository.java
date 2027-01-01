@@ -26,7 +26,8 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * One OCI repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
  *
  * <p>
- * A blob is passed on as it is and checked against the digest of its path.
+ * A blob is passed on byte for byte and checked against the digest of its path. It is refused if a client could read it
+ * as a manifest that takes content from elsewhere than its digest says, see {@link ManifestDocument}.
  *
  * <p>
  * A manifest is passed on as it is too. It is read whole and checked to be one of a media type that is asked for, a
@@ -86,7 +87,8 @@ public final class OciRepository extends Adapter {
         final var answer = get(mirror, blob, "*/*", this.largestFile());
         try {
             UpstreamResponse.requireContent(mirror, answer);
-            return new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), Set.of(blob.digest()));
+            return new UpstreamResponse(ManifestDocument.blob(answer.body()), answer.length(), answer.contentType(),
+                    Set.of(blob.digest()));
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();
             throw e;

@@ -171,7 +171,8 @@ you change the configuration.
   cannot be unpacked or exceeds a limit, and it stays refused until the archive
   publishes another one. apt then tries another compression, if the archive has
   one. For a container image it is a manifest, refused for the same reasons as
-  npm's documents, and the line names the mirror's host. It can also be the
+  npm's documents, and the line names the mirror's host, or it is a blob that
+  begins like a JSON object and cannot be read as one. It can also be the
   answer of the registry's token service, whose host the line then names. Not
   every refusal is such an event. For npm, PyPI and a container image the line
   starts with "No content" if the answer is empty, starts with another JSON
@@ -868,6 +869,16 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   in `config`, as Docker's official `debian` images have it, if it has the media
   type of one, is exactly what the digest and the size beside it say, and
   `deniedDigests` does not name it.
+- **Some blobs are refused** as well: JSON that has such URLs or such content
+  where a manifest has them (`A member "urls" as in a manifest`, or `A member
+  "data" as in a manifest, other than "e30="`). containerd can use a manifest
+  that it got as a blob, and Nucleus would not see it as one. The same goes for
+  a configuration inside a manifest. Not served either is a blob that begins
+  like a JSON object and that Nucleus cannot read, for example because it has
+  more than 256 MiB, which is [a security
+  event](#security-events-from-fetching). None of 121 JSON blobs in 19 public
+  images, read on 2027-01-01, would be refused. Blobs that an older build of
+  Nucleus stored are not looked at again.
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,

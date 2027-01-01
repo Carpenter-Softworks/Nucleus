@@ -2,6 +2,8 @@ package de.vptr.nucleus.core.oci;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -17,6 +19,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.RefusedContentException;
+import de.vptr.nucleus.core.parse.InspectedJson;
 import de.vptr.nucleus.core.parse.JsonObjects;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 
@@ -32,6 +35,12 @@ import de.vptr.nucleus.core.parse.RefusedDocumentException;
  * its digest says, and a deny rule can go by its SHA-256. The clients' JSON library matches the names of members
  * without regard to case and takes the last of several, so each member that is looked at is there once, in its usual
  * spelling. Nothing else of the document is looked at.
+ *
+ * <p>
+ * containerd keeps content by its digest alone and reads it as whatever the next descriptor says, so a blob or an
+ * embedded configuration can be read as a manifest. Both are therefore refused if they are a JSON object with such a
+ * {@code urls} or {@code data} where a client takes a descriptor from: directly in the root's {@code config}, or
+ * directly in an entry of its {@code layers} or {@code manifests}. Elsewhere these names are ordinary ones there.
  */
 final class ManifestDocument {
 
@@ -39,6 +48,10 @@ final class ManifestDocument {
     private static final Pattern URLS = Pattern.compile("urls", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern DATA = Pattern.compile("data", Pattern.CASE_INSENSITIVE);
     private static final Pattern CONFIG = Pattern.compile("config", Pattern.CASE_INSENSITIVE);
+
+    /** The members of the root whose descriptors a client follows. */
+    private static final Pattern DESCRIPTORS =
+            Pattern.compile("config|layers|manifests", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** The Base64 of {@code {}}, which artifacts without a configuration embed as theirs. */
     private static final String EMPTY_OBJECT = "e30=";
@@ -74,6 +87,42 @@ final class ManifestDocument {
             return configuration;
         });
         return embeds ? Optional.of(configuration(document)) : Optional.empty();
+    }
+
+    /**
+     * The blob, byte for byte, which fails while it is read if it could be read as a manifest that is not served. Use
+     * nothing from it before its end.
+     */
+    static InputStream blob(final InputStream content) {
+        return new InspectedJson(content, ManifestDocument::checkPlace);
+    }
+
+    /** Refuses the {@code urls} or {@code data} of a descriptor that a client would follow. */
+    private static void checkPlace(final JsonParser parser) throws IOException {
+        if (parser.currentToken() != JsonToken.FIELD_NAME) {
+            return;
+        }
+        final var name = parser.currentName();
+        final var urls = URLS.matcher(name).matches();
+        if ((!urls && !DATA.matcher(name).matches()) || !inDescriptor(parser.getParsingContext())) {
+            return;
+        }
+        if (urls) {
+            throw new RefusedContentException("A member \"urls\" as in a manifest");
+        }
+        if (!EMPTY_OBJECT.equals(parser.nextTextValue())) {
+            throw new RefusedContentException("A member \"data\" as in a manifest, other than \"e30=\"");
+        }
+    }
+
+    /**
+     * Whether the object with this context is the value of a member of the root that holds descriptors, or an entry of
+     * an array that is.
+     */
+    private static boolean inDescriptor(final JsonStreamContext object) {
+        final var value = object.getParent().inArray() ? object.getParent() : object;
+        final var root = value.getParent();
+        return root.inObject() && root.getParent().inRoot() && DESCRIPTORS.matcher(root.getCurrentName()).matches();
     }
 
     /** Whether the member is the {@code data} of a configuration, which is still to be checked. */
@@ -141,6 +190,9 @@ final class ManifestDocument {
         require(Base64.getEncoder().encodeToString(bytes).equals(data)
                 && Integer.toString(bytes.length).equals(values.get("size"))
                 && List.of(sha256.toString(), sha512.toString()).contains(values.get("digest")));
+        try (var configuration = blob(new ByteArrayInputStream(bytes))) {
+            configuration.transferTo(OutputStream.nullOutputStream());
+        }
         return sha256;
     }
 
