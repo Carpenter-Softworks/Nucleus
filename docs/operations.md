@@ -1414,13 +1414,13 @@ Which packages Nucleus checks:
 
 - **When a `Packages` passes, Nucleus records the SHA-256 of each file in it.**
   It checks a package against that before it stores it for good.
-- **A package for which no such list gave a SHA-256 is served unchecked,** and
-  fetched again once the `ttl` is over. apt still checks it. That happens after
-  the records were emptied or an older dump was restored, for a client that got
-  its lists elsewhere, in a flat repository whose source names a directory
-  (`deb URL dir/`), and where the list itself gives no SHA-256 for it. A package
-  that Nucleus has checked before stays bound to the bytes it had then. The log
-  does not tell of an unchecked one, but its path ends in `/unverified`:
+- **A package without such a record is served unchecked,** and fetched again
+  once the `ttl` is over. apt still checks it. That happens after the records
+  were emptied or an older dump was restored, for a client that got its lists
+  elsewhere, in a flat repository whose source names a directory
+  (`deb URL dir/`), and where the list gives no SHA-256 for it. A package that
+  Nucleus has checked before stays bound to the bytes it had then. The log does
+  not tell of an unchecked one, but its path ends in `/unverified`:
 
   ```sql
   SELECT repository, path, fetched_at FROM cache_entry

@@ -23,7 +23,7 @@ public final class SuiteRelease {
     private static final String END = "-----END PGP SIGNATURE-----";
     /**
      * The algorithms whose fields are read. Of those whose field a document has, only the first in this list counts.
-     * Deny rules name a SHA-256, so only with it is a denied index refused before its download.
+     * {@code deniedDigests} holds SHA-256 alone, so only with it does such a rule refuse an index before its download.
      */
     private static final List<DigestAlgorithm> ALGORITHMS = List.of(DigestAlgorithm.SHA256, DigestAlgorithm.SHA512);
 

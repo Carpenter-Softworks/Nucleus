@@ -492,11 +492,10 @@ class AptIT {
         return "/" + Behaviour.PLAIN.segment() + "/" + path;
     }
 
-    /** The upstream was asked for the index once, and not in the other way, by its hash or by its name. */
+    /** The upstream was asked for the index once, and for nothing else beside it, so not in the other way either. */
     private static void assertOnlyAskedFor(final AptSuite suite, final String index) {
-        assertEquals(List.of(plainPath(index)),
-                upstream.requests().stream().filter(line -> line.contains(suite.directory()))
-                        .map(line -> line.substring(line.indexOf(' ') + 1)).toList());
+        assertEquals(List.of("upstream:" + UpstreamServer.PORT + " " + plainPath(index)),
+                upstream.requests().stream().filter(line -> line.contains(suite.directory())).toList());
     }
 
     private static void assertAskedArchive(final String... paths) {
