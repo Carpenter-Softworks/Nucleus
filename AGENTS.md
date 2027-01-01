@@ -316,8 +316,8 @@ pushes its image for `linux/amd64` and `linux/arm64` and drafts the release
 signature by a key that is registered with GitHub as a signing key, and only a
 commit on `main` whose `gates` have passed. No Maven run but `make closure`
 belongs in its job `build`, whose checksum `publish` goes by. Making the tag
-(`make tag`, after `make audit`) and publishing the draft are the operator's
-acts, never an agent's.
+(`make tag`) and publishing the draft are the operator's acts, never an agent's.
+`make audit` comes before the tag (see "Gates").
 No pull request runs that workflow: after a change to it, a newer BuildKit
 included, try its shell steps by hand and say which were not tried. The image is
 built without an emulator, so `deploy/Dockerfile` has a `RUN` only in its first
@@ -371,15 +371,15 @@ past nucleus.
   is an alarm, not an update. What it prints says what to do. No gate lints
   `scripts/closure.sh`: run `shellcheck` on it by hand, and
   `REVISION=0.1.0 make closure`, which only a release does otherwise.
-- `make audit`: checks the dependencies, except those of the tests, against OSV
-  and the NVD. The operator runs it before each release, on the commit to be
-  tagged, and fixes or accepts every finding first. No workflow runs it: it
-  needs `NVD_API_KEY` (environment or `.env.build`), which pull requests from
-  forks do not get, and between releases Dependabot reports known
-  vulnerabilities on `main`, from the graph that
-  `.github/workflows/dependency-graph.yml` submits. A finding of OSV is accepted
-  in `devkit.toml`, one that only dependency-check reports in
-  `dependency-check-suppression.xml`, each with its reason.
+- `make audit`: checks the Maven dependencies, except those of the tests,
+  against OSV and the NVD. Before each release it has to pass on the commit that
+  gets the tag, so run it again after a fix or an accepted finding has landed.
+  No workflow or hook runs it: it needs `NVD_API_KEY` (environment or
+  `.env.build`), and between releases Dependabot reports what GitHub's advisory
+  database has about `main`, from the graph that
+  `.github/workflows/dependency-graph.yml` submits. What only the NVD has waits
+  for the next audit. A finding of OSV is accepted in `devkit.toml`, any other
+  in `dependency-check-suppression.xml`.
 - `make e2e`: the end-to-end tests, which `make gate` and the push hook leave
   out and CI runs. Run it after a change to how content is fetched or sent. It
   builds the application, pulls missing images and builds its own first, and
