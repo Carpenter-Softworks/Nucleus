@@ -27,25 +27,23 @@ the section layout.
 
 ## Threading model
 
-Blocking code on virtual threads (`@RunOnVirtualThread`).
-`app/src/test/java/de/vptr/nucleus/app/ThreadingModelTest.java` enforces one
-thing: production classes in `de.vptr.nucleus..` must not depend on
-`io.smallrye.mutiny..` or `io.vertx.mutiny..`. It is itself proven against a
-deliberate violation (`MutinyViaVarFixture`). Do not weaken the rule to make a
-test pass; change the code.
+Blocking code on virtual threads (`@RunOnVirtualThread`, ADR-10).
+`ThreadingModelTest` and `RequestBoundaryTest` check the usual ways around it.
+No test checks that Vert.x core is used only where Quarkus REST needs it, and is
+called from a virtual thread and awaited, nor that a `RoutingContext` is used
+only for what ADR-10 names.
 
-The test does not check these rules yet (#42 tracks widening the fence): no
-reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
-REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, for what ADR-10 names; of Netty only `Unpooled` in
-`FillResponder`, to send a buffer without a copy. That no code defines a route
-is checked, by `RequestBoundaryTest`.
+These tests, `ArchitectureTest` and the others that use `Fence` read the
+production classes of both modules. Each rule is proven against a fixture that
+breaks it, and a new rule needs one too. Do not weaken a rule to make a test
+pass; change the code.
 
 ## Store
 
-Only `Space` deletes blobs while nucleus runs, under the lock that excludes
-publications, and only `Recovery` does at start. `BlobStore.forget` removes an
-index entry alone and leaves its file to `Space`. Entries go before their files.
+`Space` deletes blobs while nucleus runs, under the lock that excludes
+publications, and `Recovery` at start; nothing else does (`ArchitectureTest`).
+`BlobStore.forget` removes an index entry alone and leaves its file to `Space`.
+Entries go before their files.
 `BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
 Any other way to look content up runs the same checks. `find` returns a denied
 copy of content that can change, marked `DENIED`: never serve it. Denied content
@@ -184,12 +182,12 @@ content. SQL stays in `app.store`. The UI reads the index through `Catalog`,
 which marks what a deny rule covers and which nothing else outside `app.store`
 uses; `AccessBoundaryTest` checks these. What the index holds came from an
 upstream or a client: show it as text, and link a name only if `RequestPath`
-gives the link back unchanged. Pages have no script and no inline style. Never
-use `.raw` or `.safe` in a template, nor `RawString` in code; `TemplatesTest`
-reads only the templates. No file goes under `META-INF/resources` and no code
-defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
-the packaged application. An extension can bring a route of its own, which
-nothing checks: look for one before you add an extension.
+gives the link back unchanged. Pages have no script and no inline style, and
+nothing switches off Qute's escaping. No test catches a template that is parsed
+from a string. No file goes under `META-INF/resources` and no code defines a
+route: both would skip `HostFilter`. `UiIT` looks for such files in the packaged
+application. An extension can bring a route of its own, which nothing checks:
+look for one before you add an extension.
 
 A mirror's line says only what a request showed: that an answer began (a refused
 login or a missing file included, a refusal by a registry's token service not),
