@@ -78,8 +78,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # A job of its own, since the tests' dependencies are in no list: `publish` takes only what `build`
-  # packed. On both platforms, the tests and an image from the same Dockerfile behind its proxy.
+  # A job of its own, since Maven checks here against devkit's list alone, which lacks some of the
+  # tests' dependencies: `publish` takes only what `build` packed. On both platforms, the tests and an
+  # image from the same Dockerfile behind its proxy.
   test:
     needs: build
     strategy:

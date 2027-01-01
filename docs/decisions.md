@@ -3359,9 +3359,10 @@ release that names the digest. The operator reads the draft and publishes it.
 Only the job that pushes may write, and it runs neither Maven nor code of the
 project.
 
-The tests' own dependencies are in no list, and every job of a run can replace
-the files that jobs hand on. So the tests run in jobs of their own, and the job
-that pushes goes by the checksum that the building job gave before.
+For the tests, Maven checks against devkit's list alone, which lacks some of
+their dependencies, and every job of a run can replace the files that jobs hand
+on. So the tests run in jobs of their own, and the job that pushes goes by the
+checksum that the building job gave before.
 
 Neither the push to GitHub's registry nor the attestation needs a secret: the
 run's own token pushes, and its identity signs. The attestation ties a digest to
