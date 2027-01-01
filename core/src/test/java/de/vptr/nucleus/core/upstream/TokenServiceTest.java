@@ -617,7 +617,7 @@ class TokenServiceTest {
         })).limit(2).toList();
         final var threads = reads.stream().map(Thread.ofVirtual()::start).toList();
         while (threads.stream().flatMap(thread -> Stream.of(thread.getStackTrace()))
-                .noneMatch(TokenCacheTest::waitsForFetch)) {
+                .noneMatch(UpstreamChecks::waitsForFetch)) {
             LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
         }
         release.countDown();

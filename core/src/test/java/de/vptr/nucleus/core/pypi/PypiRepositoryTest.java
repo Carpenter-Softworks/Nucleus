@@ -244,7 +244,8 @@ class PypiRepositoryTest {
                 assertEquals(Optional.of("text/plain"), response.contentType());
                 assertEquals(CORE, text(response));
             }
-            assertEquals(List.of(PAGE, FILE, PAGE, FILE_METADATA), paths(server));
+            // The page that was read for the file serves its metadata.
+            assertEquals(List.of(PAGE, FILE, FILE_METADATA), paths(server));
             assertTrue(server.requests().getFirst().contains("Accept: " + PypiFile.JSON_TYPE + "\r\n"));
             assertTrue(server.requests().get(1).contains("Accept: */*\r\n"));
             assertTrue(server.requests().getLast().contains("Accept: */*\r\n"));
@@ -261,7 +262,8 @@ class PypiRepositoryTest {
 
                 assertEquals(FillException.Reason.NOT_FOUND, failure.reason());
             }
-            assertEquals(List.of(PAGE, PAGE), paths(server));
+            // The page that was read for the first serves the second.
+            assertEquals(List.of(PAGE), paths(server));
         }
     }
 
@@ -334,7 +336,75 @@ class PypiRepositoryTest {
             try (var response = repository.source(METADATA).fetch()) {
                 assertEquals(CORE, text(response));
             }
-            assertEquals(List.of(PAGE, path, PAGE, metadata), paths(server));
+            assertEquals(List.of(PAGE, path, metadata), paths(server));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void findsFileInThePageThatWasServed(final boolean json) throws Exception {
+        try (var server = serving(Map.of(PAGE, right(FILE), FILE, file(CONTENT)));
+                var repository = repository(server)) {
+            try (var response = repository.source(json ? JSON : HTML).fetch()) {
+                response.body().readAllBytes();
+            }
+
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+            assertEquals(List.of(PAGE, FILE), paths(server));
+        }
+    }
+
+    @Test
+    void fetchesThePageThatItServesAndTakesFilesFromIt() throws Exception {
+        final var files = new ConcurrentHashMap<String, String>();
+        try (var server = serving(files); var repository = repository(server)) {
+            files.put(PAGE, right(FILE));
+            files.put(FILE, file(CONTENT));
+            files.put("/newer", file(CONTENT));
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+            files.put(PAGE, right("/newer"));
+
+            try (var response = repository.source(JSON).fetch()) {
+                response.body().readAllBytes();
+            }
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+            assertEquals(List.of(PAGE, FILE, PAGE, "/newer"), paths(server));
+        }
+    }
+
+    /** Its declared length says so before it is read. */
+    @Test
+    void asksForPageTooLargeToKeepWithEveryFile() throws Exception {
+        final var page = right(FILE);
+        final var document = page.substring(page.indexOf('{'));
+        final var large = file(document + " ".repeat(RecentPages.MAX_PAGE + 1 - document.length()), TYPE);
+        try (var server = serving(Map.of(PAGE, large, FILE, file(CONTENT)));
+                var repository = repository(server, RecentPages.MAX_PAGE + 1L)) {
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+            // The first of them also learns that it is too large.
+            assertEquals(List.of(PAGE, PAGE, FILE, PAGE, FILE), paths(server));
+        }
+    }
+
+    @Test
+    void neverLooksFileUpInThePageOfAnotherMirror() throws Exception {
+        final var files = new ConcurrentHashMap<String, String>();
+        try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
+            files.put("/one" + PAGE, status(503));
+            files.put("/two" + PAGE, right("/two" + FILE));
+            files.put("/two" + FILE, file(CONTENT));
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+            files.put("/one" + PAGE, right("/one" + FILE));
+            files.put("/one" + FILE_METADATA, file(CORE));
+            TestFills.assertFetches(CORE, repository.source(METADATA));
+
+            assertEquals(List.of("/one" + PAGE, "/two" + PAGE, "/two" + FILE, "/one" + PAGE, "/one" + FILE_METADATA),
+                    paths(server));
         }
     }
 
@@ -350,6 +420,13 @@ class PypiRepositoryTest {
                 assertEquals(CONTENT, text(response));
             }
             assertEquals(List.of(PAGE, "/moved/demo/", "/moved/demo/" + FILENAME), paths(server));
+
+            // The page that is kept has the same URL.
+            files.put("/moved/demo/" + FILENAME + ".metadata", file(CORE));
+            TestFills.assertFetches(CORE, repository.source(METADATA));
+
+            assertEquals("/moved/demo/" + FILENAME + ".metadata", paths(server).getLast());
+            assertEquals(4, paths(server).size());
         }
     }
 
@@ -377,7 +454,7 @@ class PypiRepositoryTest {
                 assertFalse(refusal.toString().contains("secret"), refusal::toString);
             }
 
-            assertEquals(List.of(PAGE, PAGE), paths(server));
+            assertEquals(List.of(PAGE), paths(server));
         }
     }
 
@@ -459,6 +536,13 @@ class PypiRepositoryTest {
 
                 UpstreamChecks.assertLogin(origin, elsewhereLinked ? PAGE : FILE, !redirected);
                 assertEquals(redirected || elsewhereLinked ? 1 : 0, other.requests().size());
+                UpstreamChecks.assertNoLogin(other);
+
+                // The page that is kept says the same of where it came from.
+                TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+                UpstreamChecks.assertLogin(origin, elsewhereLinked ? PAGE : FILE, !redirected);
+                assertEquals(redirected ? 1 : elsewhereLinked ? 2 : 0, other.requests().size());
                 UpstreamChecks.assertNoLogin(other);
             }
         }
@@ -546,8 +630,8 @@ class PypiRepositoryTest {
     }
 
     /**
-     * A page is read through a parser: for a file inside the fetch, for a page while its body is read. An interrupt has
-     * to end either as itself, since a broken body would let a stale copy stand in.
+     * A page is read for a file inside the fetch, and for a page through a parser while its body is read. An interrupt
+     * has to end either as itself, since a broken body would let a stale copy stand in.
      */
     @ParameterizedTest
     @ValueSource(strings = { "json", "html", "file" })
@@ -571,8 +655,8 @@ class PypiRepositoryTest {
 
             assertTrue((file ? sent : fetched).await(10, TimeUnit.SECONDS));
             if (file) {
-                // The page, which the adapter reads inside the fetch.
-                read.awaitFrame(frame -> ProjectPage.class.getName().equals(frame.getClassName()));
+                // The page, which the adapter reads whole inside the fetch.
+                read.awaitFrame(frame -> RecentPages.class.getName().equals(frame.getClassName()));
             }
             read.interrupt();
 
@@ -585,24 +669,26 @@ class PypiRepositoryTest {
 
     /**
      * The body of the answer never ends, so that the server only gets past it once the connection is gone. It is
-     * refused: compressed, of another type, or no JSON.
+     * refused: compressed, of another type, or no JSON. A page is parsed while it arrives only if it is too large to
+     * keep, and then it is asked for twice.
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|',
-            value = { "page | /demo/ | gzip | application/vnd.pypi.simple.v1+json | Content-Encoding",
-                    "page | /demo/ | identity | text/html | no JSON page",
-                    "file | /demo/ | gzip | application/vnd.pypi.simple.v1+json | Content-Encoding",
-                    "file | /demo/ | identity | text/html | no JSON page",
-                    "file | /demo/ | identity | application/vnd.pypi.simple.v1+json | "
+            value = { "page | /demo/ | gzip | application/vnd.pypi.simple.v1+json | 1000 | 1 | Content-Encoding",
+                    "page | /demo/ | identity | text/html | 1000 | 1 | no JSON page",
+                    "file | /demo/ | gzip | application/vnd.pypi.simple.v1+json | 1000 | 1 | Content-Encoding",
+                    "file | /demo/ | identity | text/html | 1000 | 1 | no JSON page",
+                    "file | /demo/ | identity | application/vnd.pypi.simple.v1+json | 16777217 | 2 | "
                             + "RefusedDocumentException: JSON that is not well-formed",
-                    "file | /files/demo-1.0.tar.gz | gzip | application/x-tar | Content-Encoding" })
+                    "file | /files/demo-1.0.tar.gz | gzip | application/x-tar | 1000 | 1 | Content-Encoding" })
     void closesTheAnswerThatItRefuses(final String kind, final String trickled, final String encoding,
-            final String type, final String reason) throws Exception {
-        final var gone = new CountDownLatch(1);
+            final String type, final int length, final int answers, final String reason) throws Exception {
+        final var gone = new CountDownLatch(answers);
         final var files = new ConcurrentHashMap<String, String>();
-        final var head = TestUpstream.response(200, "", "Content-Length: 1000", "Content-Encoding: " + encoding,
+        final var head = TestUpstream.response(200, "", "Content-Length: " + length, "Content-Encoding: " + encoding,
                 "Content-Type: " + type);
-        try (var server = UpstreamChecks.trickling(trickled, head, files, gone); var repository = repository(server)) {
+        try (var server = UpstreamChecks.trickling(trickled, head, files, gone);
+                var repository = repository(server, RecentPages.MAX_PAGE + 1L)) {
             files.put(PAGE, right(FILE));
 
             final var refusal = assertThrows(IOException.class,

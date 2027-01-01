@@ -71,6 +71,8 @@ class PypiIT {
         for (final var installed : projects) {
             assertTrue(report.contains("\"url\": \"" + link(installed) + "\""), report);
             assertTrue(report.contains("\"sha256\": \"" + installed.wheelSha256() + "\""), report);
+            // The metadata and the wheel are looked up in the page that was read for pip.
+            assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.pagePath()), first.output());
             // pip's downloads have their lines in the access log, so uv's have to add others.
             assertDownloads(REPOSITORY, installed, 1, first);
         }
@@ -163,7 +165,6 @@ class PypiIT {
                 client(PypiClient.PIP).install(Format.PYPI.repository(Behaviour.MOVED), made, Optional.empty());
 
         assertInstalled(install, List.of(made));
-        // nucleus asks for the page again for every file that it fetches, so only the files are counted.
         assertEquals(1, upstream.asked(Behaviour.MOVED, made.wheelPath()), install.output());
         assertEquals(1, upstream.asked(Behaviour.MOVED, made.metadataPath()), install.output());
         final var requests = upstream.requests();

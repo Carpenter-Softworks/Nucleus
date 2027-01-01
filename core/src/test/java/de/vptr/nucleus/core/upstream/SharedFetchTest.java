@@ -1,5 +1,7 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.await;
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.awaitJoined;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -15,10 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
-import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -40,18 +39,6 @@ class SharedFetchTest {
     private static Call call(final SharedFetch<Object> fetch) {
         final var result = new FutureTask<>(() -> fetch.get("Interrupted while testing"));
         return new Call(Thread.ofVirtual().start(result), result);
-    }
-
-    private static void await(final BooleanSupplier state) {
-        while (!state.getAsBoolean()) {
-            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
-        }
-    }
-
-    /** Waits until the call waits for the fetch of another. */
-    private static void awaitJoined(final Thread thread) {
-        await(() -> thread.getState() == Thread.State.WAITING
-                && Stream.of(thread.getStackTrace()).anyMatch(TokenCacheTest::waitsForFetch));
     }
 
     /** A call whose source runs and is held until {@link #release}. */

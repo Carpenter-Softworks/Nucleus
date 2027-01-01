@@ -1,5 +1,7 @@
 package de.vptr.nucleus.core.upstream;
 
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.await;
+import static de.vptr.nucleus.core.upstream.UpstreamChecks.awaitJoined;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,11 +13,8 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.LockSupport;
-import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -69,22 +68,6 @@ class TokenCacheTest {
 
     private Call call() {
         return this.call(CHALLENGE, Optional.empty());
-    }
-
-    private static void await(final BooleanSupplier state) {
-        while (!state.getAsBoolean()) {
-            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
-        }
-    }
-
-    static boolean waitsForFetch(final StackTraceElement frame) {
-        return FutureTask.class.getName().equals(frame.getClassName()) && "awaitDone".equals(frame.getMethodName());
-    }
-
-    /** Waits until the call waits for the fetch of another. */
-    private static void awaitJoined(final Call call) {
-        await(() -> call.thread().getState() == Thread.State.WAITING
-                && Stream.of(call.thread().getStackTrace()).anyMatch(TokenCacheTest::waitsForFetch));
     }
 
     /** A call whose fetch is held until {@link #release}. */
@@ -183,7 +166,7 @@ class TokenCacheTest {
         assertEquals("", this.cached("a"));
         assertEquals("token-2", this.get("b").reveal());
         final var second = this.call();
-        awaitJoined(second);
+        awaitJoined(second.thread());
 
         this.release.countDown();
 
@@ -217,7 +200,7 @@ class TokenCacheTest {
         };
         final var first = this.fetching();
         final var second = this.call();
-        awaitJoined(second);
+        awaitJoined(second.thread());
 
         this.release.countDown();
 
@@ -238,7 +221,7 @@ class TokenCacheTest {
         };
         final var first = this.fetching();
         final var second = this.call();
-        awaitJoined(second);
+        awaitJoined(second.thread());
 
         synchronized (this.cache) {
             this.release.countDown();
@@ -272,9 +255,9 @@ class TokenCacheTest {
         this.holdFirst();
         final var first = this.fetching();
         final var other = this.call();
-        awaitJoined(other);
+        awaitJoined(other.thread());
         final var interrupted = new InterruptedRead(() -> this.get("a"));
-        interrupted.awaitFrame(TokenCacheTest::waitsForFetch);
+        interrupted.awaitFrame(UpstreamChecks::waitsForFetch);
 
         interrupted.interrupt();
         this.release.countDown();
@@ -305,7 +288,7 @@ class TokenCacheTest {
         this.holdFirst();
         final var first = this.fetching();
         final var second = this.call();
-        awaitJoined(second);
+        awaitJoined(second.thread());
         for (var number = 0; number < 256; number++) {
             this.get("scope-" + number);
         }

@@ -90,7 +90,8 @@ class PypiEndpointTest extends RepositoryTests {
         this.upstream.forgetRequests();
 
         this.assertRepresentation(path + ".metadata", JSON, METADATA, headers(METADATA, "text/x-metadata"));
-        assertEquals(List.of(pagePath(name), "/files/" + file + ".metadata"), this.upstream.paths());
+        // The page that was read for the file serves its metadata.
+        assertEquals(List.of("/files/" + file + ".metadata"), this.upstream.paths());
         assertEquals(List.of(name + "/" + file, name + "/" + file + "/metadata"), this.cached());
     }
 
@@ -129,8 +130,9 @@ class PypiEndpointTest extends RepositoryTests {
                 assertBody(METADATA, client.response());
             }
         }
-        assertEquals(List.of(pagePath(name), pagePath(name), pagePath(name), "/files/" + file, pagePath(name),
-                "/files/" + file + ".metadata"), this.upstream.paths());
+        // Once for each representation; the file and its metadata are looked up in what was read last.
+        assertEquals(List.of(pagePath(name), pagePath(name), "/files/" + file, "/files/" + file + ".metadata"),
+                this.upstream.paths());
     }
 
     @ParameterizedTest
