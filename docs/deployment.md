@@ -186,6 +186,8 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: nucleus_front
+      # Keeps the route while Nucleus restarts.
+      traefik.docker.allownonrunning: "true"
       traefik.http.services.nucleus.loadbalancer.server.port: "8080"
       # The host of every publicUrl.
       traefik.http.routers.nucleus.rule: Host(`maven.example.org`) || Host(`npm.example.org`)
@@ -214,6 +216,11 @@ networks:
     name: nucleus_front
     external: true
 ```
+
+With the label `traefik.docker.allownonrunning`, clients get a 502 or a 500 from
+Traefik while Nucleus restarts. Without it they also get a 404 for some seconds,
+and Maven remembers that: later builds fail without asking again until its
+update interval is over or they run with `-U`.
 
 Leave two options of Traefik off: with the middleware `compress`, a client that
 speaks HTTP/1.0 can take a cut-off file for a whole one, and with
@@ -359,7 +366,8 @@ as above.
 
 ### With a proxy of your own
 
-[ui.caddy](../deploy/ui.caddy) is for the example's Caddy, and no other proxy's
+[ui.caddy](../deploy/ui.caddy) is for the example's Caddy, and
+[below](#the-ui-with-traefik) is what Traefik needs. No other proxy's
 configuration for the UI was tried. Make the proof, its hash and the section
 `ui` as above, and restart Nucleus. The four `UI_` variables, the mount and the
 hash of the password are for Caddy alone. Whatever the proxy, it has to:
@@ -379,6 +387,72 @@ Everything else is as for the repositories, at the top of
 [checks](#check-the-installation) from the ninth on, with `askui` without
 `--cacert` and `--resolve`, and `image` as
 [above](#a-proxy-of-your-own).
+
+### The UI with Traefik
+
+This adds the UI to the [example for Traefik](#a-proxy-of-your-own), and was
+tried with Traefik 3.8.3. Make the proof, its hash and the section `ui` as
+[above](#turn-it-on). Make the password and its hash like this, which again
+prints the hash with every `$` doubled. This hash is quick to compute, so do not
+choose the password yourself:
+
+```sh
+password="$(openssl rand -hex 16)"
+printf 'password: %s\n' "$password"
+printf '%s\n' "$password" | openssl passwd -apr1 -stdin | sed 's/\$/$$/g'
+unset password
+```
+
+`compose.override.yaml` is about to hold the proof, so let nobody else read it:
+`chmod 600 compose.override.yaml`. Add to the labels of Nucleus there:
+
+```yaml
+      traefik.http.routers.nucleus-ui.rule: Host(`nucleus.example.org`)
+      traefik.http.routers.nucleus-ui.entrypoints: websecure
+      # For certificates from ACME: traefik.http.routers.nucleus-ui.tls.certresolver, with its name.
+      traefik.http.routers.nucleus-ui.tls: "true"
+      # The login comes before the proof.
+      traefik.http.routers.nucleus-ui.middlewares: nucleus-clients,nucleus-ui-login,nucleus-ui-proof
+      # In single quotes, with every $ doubled.
+      traefik.http.middlewares.nucleus-ui-login.basicauth.users: 'admin:the hash from above'
+      traefik.http.middlewares.nucleus-ui-login.basicauth.removeheader: "true"
+      # The proof itself, not its hash.
+      traefik.http.middlewares.nucleus-ui-proof.headers.customrequestheaders.Nucleus-UI-Proof: the proof from above
+      # The empty value removes the header.
+      traefik.http.middlewares.nucleus-no-proof.headers.customrequestheaders.Nucleus-UI-Proof: ""
+```
+
+Replace the label with the middlewares of the repositories, so that no client
+can send a proof through them. Every other router that leads to Nucleus needs
+`nucleus-no-proof` too:
+
+```yaml
+      traefik.http.routers.nucleus.middlewares: nucleus-clients,nucleus-no-proof
+```
+
+The proof and the hash of the password show in Traefik's dashboard, in its API
+and in its log at the level `DEBUG`, and in every tool that shows or exports the
+labels of containers. Leave these off, or let only yourself in. Do not put the
+two values into `.env` either, for the reason [above](#turn-it-on).
+
+Apply the changes with `docker compose up -d --wait`. The new labels recreate
+Nucleus, which then reads `nucleus.yaml` again. The
+[checks](#check-the-installation) from the ninth on stay the same, with
+`image=$(docker compose images -q postgres)` and, in place of the one in the
+ninth, this `askui`:
+
+```sh
+askui() { curl -s -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
+```
+
+For the malformed host, the ninth prints `2 404` here, which is Traefik's own.
+
+Apply a new proof or password with `docker compose up -d --wait` too. To turn
+the UI off, take out the labels of the router `nucleus-ui` and of its
+middlewares `nucleus-ui-login` and `nucleus-ui-proof`, and the section `ui` of
+`nucleus.yaml`, and run that command again. The other labels can stay. Without
+the one that defines `nucleus-no-proof`, Traefik answers every request for a
+router that names it with a 404.
 
 ## Who can reach what
 

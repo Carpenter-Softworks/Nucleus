@@ -823,7 +823,9 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past Nucleus, its deny rules and its log. Embedded content
   is refused also where it is harmless, unless it is `e30=`, the empty object
-  `{}`, and no setting lets it through.
+  `{}`, and no setting lets it through. Every tag of Docker's official `debian`
+  that was tried has some, so none of them can be pulled yet
+  ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)).
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
@@ -1026,7 +1028,9 @@ database's clock and that of Nucleus have to agree.
 Content that can change and that a later mirror sends replaces the copy, even if
 it is older. Nucleus then logs a WARN line that starts with "Later mirror
 answered" and names the mirror's host: the first time for a repository and host,
-and after that at most once an hour, so not for every document.
+and after that at most once an hour, so not for every document. For npm's
+documents and NVD's `.meta` files that line is still missing
+([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)).
 
 Once `maxStale` is over, clients get an error, in most cases a 502. A longer
 `maxStale` makes copies usable again that are still stored.
@@ -1255,7 +1259,9 @@ upstream. That includes the documents as `.xml` and `.xml.xz`: a client then
 asks for the JAR, which Nucleus also has where the upstream offers only the
 `.xml`. A repository that offers its documents only as `.xml.xz` is not served,
 nor is an artifact whose version is not three numbers, with or without a
-qualifier.
+qualifier. Nor are the artifacts of a site that keeps them outside these three
+folders, as PyDev's does and every site that is hosted as a GitHub release
+([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Nucleus writes each document anew, so that clients stay at Nucleus:
 
@@ -1339,11 +1345,12 @@ Artifacts stay.
 
 Nucleus serves every apt repository that lies below the upstream's `url`, each
 at the same path below `publicUrl`. An archive on another host needs a
-repository of its own. Tried with apt 3.0.4 of Debian 13. Nucleus serves
-`InRelease`, every file that it lists, also under `by-hash`, and the packages
-(`.deb`). apt goes on checking the signature of `InRelease`, and every file
-against it. Nucleus does not check the signature. So a source with
-`[trusted=yes]` or `Trusted: yes` has nobody who checks.
+repository of its own. Tried with apt 3.0.4 of Debian 13, and by hand with
+2.6.2, 2.8.4, 3.2.1 and 3.3.9. Nucleus serves `InRelease`, every file that it
+lists, also under `by-hash`, and the packages (`.deb`). apt goes on checking the
+signature of `InRelease`, and every file against it. Nucleus does not check the
+signature. So a source with `[trusted=yes]` or `Trusted: yes` has nobody who
+checks.
 
 What a client needs:
 
@@ -1382,7 +1389,13 @@ These are not served, and get a 404 unless something else is said:
   Asked for by its hash, such a list is downloaded and stored before the 404. In
   a flat repository, the path of a list under `by-hash` does not say which list
   it is, so there each one in another compression is a 404.
-- **An archive without an `InRelease`,** and a suite with a slash in its name.
+- **An archive without an `InRelease`,** such as Jenkins's
+  ([#166](https://github.com/Carpenter-Softworks/Nucleus/issues/166)), and a
+  suite with a slash in its name.
+- **An archive whose `InRelease` names no SHA-256,** such as the one of NVIDIA's
+  container toolkit, which names SHA-512 alone
+  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)): its
+  `InRelease` is a 502.
 
 Configure these:
 
@@ -1810,7 +1823,9 @@ files are still served.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
   Nucleus breaks downloads off as well, with or without a line: ask again.
-  Otherwise, without a line, the proxy or the client ended it.
+  `Worker thread pool exhaustion` at a stop is such a line, and does not mean a
+  shortage of threads. Otherwise, without a line, the proxy or the client ended
+  it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
   all clients without a token share its places. If it counts eight or more of a
