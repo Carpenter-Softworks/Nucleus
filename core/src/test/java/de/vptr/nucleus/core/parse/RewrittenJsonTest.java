@@ -129,7 +129,7 @@ class RewrittenJsonTest {
         try (var rewritten = new RewrittenJson(stream("{\"files\":[1]}"), Long.MAX_VALUE, once)) {
             assertThrows(IOException.class, rewritten::readAllBytes);
             final var again = assertThrows(IOException.class, rewritten::readAllBytes);
-            assertEquals("The document could not be rewritten", again.getMessage());
+            assertEquals("The stream failed or was closed before", again.getMessage());
         }
     }
 
@@ -141,9 +141,28 @@ class RewrittenJsonTest {
         final var read = document.read;
         rewritten.close();
         rewritten.close();
+        // Not even what was written already.
+        assertThrows(IOException.class, rewritten::read);
         assertEquals(1, document.closed);
         assertEquals(read, document.read);
         assertTrue(read < 100_000, () -> "read " + read);
+    }
+
+    @Test
+    void answersReadOfNoBytesWithoutCopyingOn() throws IOException {
+        final var copied = new AtomicInteger();
+        final RewrittenJson.Edit counting = (_, _) -> {
+            copied.incrementAndGet();
+            return false;
+        };
+        final var document = "{\"a\":[" + "0,".repeat(10_000) + "0]}";
+        try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, counting)) {
+            // All of the first part, so that the next byte takes another token.
+            assertTrue(rewritten.read(new byte[document.length()]) < document.length());
+            final var before = copied.get();
+            assertEquals(0, rewritten.read(new byte[0]));
+            assertEquals(before, copied.get());
+        }
     }
 
     @Test
