@@ -35,6 +35,10 @@ jobs:
           distribution: "jdkfile"
           jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25" # a label for a jdkfile: the step above picks the build
+          # Google's mirror of Maven Central, which answers some runs with 429. Maven asks the mirror alone,
+          # so a file that it lacks fails the build. With another id than central, Maven would fetch again
+          # what the cache below holds from Central.
+          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:central
       - name: Cache Maven packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

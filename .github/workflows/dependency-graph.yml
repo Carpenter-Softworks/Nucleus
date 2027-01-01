@@ -35,6 +35,8 @@ jobs:
           distribution: "jdkfile"
           jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25" # a label for a jdkfile: the step above picks the build
+          # As in ci.yml. A 429 from Maven Central failed this workflow on 2026-12-20.
+          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:central
       # The action runs mvn from PATH; make that devkit's pinned, checksum-verified Maven.
       # get_maven.sh is devkit's interface for a consumer script, and it fails before Maven
       # starts if the pom would look the parent up remotely.
