@@ -13,11 +13,11 @@
 #   export GNUPGHOME="$(mktemp -d)"
 #   gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
 #   gpg --verify jdk.sig jdk.tar.gz &&
-#     tar -xzOf jdk.tar.gz --wildcards '*/release' && sha256sum jdk.tar.gz
+#     tar -xzOf jdk.tar.gz --wildcards '*/release' | cat -v && sha256sum jdk.tar.gz
 # gpg has to say "Good signature", name that primary key, and say nothing against the key but that it is
 # not certified: a revoked key gives a "Good signature" too. A signature does not cover the file's name,
 # so what tar prints has to describe the build that the URL names, or another genuine one would pass: its
-# version and OS_ARCH, with the IMAGE_TYPE "JDK" and the LIBC "gnu".
+# IMPLEMENTOR_VERSION and OS_ARCH, with the IMAGE_TYPE "JDK" and the LIBC "gnu".
 # The checksum to put here is the one that sha256sum printed.
 # That the key is Adoptium's is known from its blog, which named it in 2022, archived at
 # https://web.archive.org/web/20220808105107/https://blog.adoptium.net/2022/07/gpg-signed-releases/

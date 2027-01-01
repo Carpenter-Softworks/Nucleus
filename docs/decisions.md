@@ -597,10 +597,10 @@ tests resolve, and local builds other than `make closure`, which
 alone. For local builds that go through Nucleus (#36), what Nucleus fetches
 takes the place of TLS to Central.
 
-In the workflows, what devkit's list lacks is taken on the mirror's word, except
-in `make closure` and the dependency graph, and CI's cache keeps it for later
-runs. A run that needs a file from the mirror fails while the mirror is down or
-lacks the file.
+For Maven on the workflows' runners, what devkit's list lacks is taken on the
+mirror's word, except in `make closure` and the dependency graph, and CI's cache
+keeps it for later runs. A run that needs a file from the mirror fails while the
+mirror is down or lacks the file.
 
 ## ADR-15: Future versions can be relicensed
 
