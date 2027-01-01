@@ -2447,7 +2447,8 @@ the lock into `BlobStore`.
 ## ADR-34: PyPI indexes, asked for JSON alone, with pages that Nucleus writes
 
 **Status:** Accepted
-**Date:** 2026-12-27 (pages and clients checked again: 2026-12-31)
+**Date:** 2026-12-27 (pages and clients checked again: 2026-12-31; pages kept in
+memory: 2027-01-01)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2495,6 +2496,14 @@ Decision:
   `maxStale`, and answered with `Vary: Accept`. A request gets the JSON page if
   its `Accept` names the JSON type, whatever else it holds and whatever the
   weights, otherwise the HTML page.
+- **A page also stays in memory for a minute after it was read,** as the bytes
+  that the mirror sent, with the mirror, the URL that answered and whether the
+  mirror's own host sent it. Files and metadata asked for in that time are
+  looked up in it. Those that need the same page at once wait for one reading
+  and share its failure. Link and digests still come from one page of one
+  mirror. A page that Nucleus serves is always fetched, and takes the place of
+  the kept one. A repository keeps at most 64 MiB, the oldest goes first, and a
+  page above 16 MiB is read anew for each file.
 - **The JSON page is the upstream's, rewritten while the fill reads it.** In
   each entry of `files`, by its place in the document and at every occurrence,
   `url` becomes Nucleus's own link, and `core-metadata` the digests that Nucleus
@@ -2510,12 +2519,13 @@ Decision:
   member of its entry.
 - **A file** is cached under `<project>/<filename>`. It is immutable and its
   first use is recorded. A fill asks the mirror for the project's JSON page,
-  takes the entry with that file name, its digests and its link, which it
-  resolves against the URL that answered the page, and fetches the link from the
-  same mirror, with the upstream's login only under the rules of ADR-30. The
-  file must reach `CORRUPTION_CHECKED`: with `md5` alone it is served, without a
-  digest that Nucleus knows, or with a malformed one, it is refused before the
-  download, with a 502 and a security event. The page still lists such a file.
+  unless that is in memory, takes the entry with that file name, its digests and
+  its link, which it resolves against the URL that answered the page, and
+  fetches the link from the same mirror, with the upstream's login only under
+  the rules of ADR-30. The file must reach `CORRUPTION_CHECKED`: with `md5`
+  alone it is served, without a digest that Nucleus knows, or with a malformed
+  one, it is refused before the download, with a 502 and a security event. The
+  page still lists such a file.
 - **A metadata file** is cached under `<project>/<filename>/metadata`, so that a
   deny rule for the file covers it, with its own first use and the digests that
   the page names for it in `core-metadata`, or in `dist-info-metadata` where the
@@ -2545,9 +2555,21 @@ Rejected:
   `project-status` comes after `files` and belongs in the head, and the last of
   two `files` counts. One project of 2,904 is above the limit, and only for
   clients that take no JSON.
-- **Remembering the entries of a page** for the next file. It needs a bound in
-  bytes, a lifetime, and the mirror and login rule that they came with, and
-  nobody measured what it saves.
+- **Keeping the entries of a page instead of its bytes.** What objects take is
+  only an estimate, so the bound would be one too, and the page would need a
+  second reader. Looking a file up in the 9.9 MB of `pydantic-core` takes about
+  20 ms.
+- **Keeping a page for its `ttl`.** A file that is missing from it and a link
+  that has moved would each need a second reading.
+- **A copy of the upstream's page in the store, or a row in the database for
+  each file.** The first ties a file to a mirror that may be down by then. The
+  second takes 15,057 rows for `pydantic-core` and has to be cleaned up. p2
+  keeps no checksums in memory
+  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)),
+  since it reads them from a stored document in 55 ms; here each look-up would
+  be a download.
+- **Keeping pages of up to 32 MiB.** Of 2,904 pages that adds the one of
+  `ddtrace`, and doubles what 16 readings at once can hold.
 - **The upstream's path inside Nucleus's link.** The client would choose what is
   fetched and under which project, so a denied file could be reached under
   another name, and its digest would have to come from the request.
@@ -2584,9 +2606,11 @@ no project to deny by and no digest to check
 that sends JSON as `application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
-with npm. Each new file costs the mirror's page once more, 31 MB for `ddtrace`,
-and so do its metadata file and a request for a file name that the page does not
-list ([#118](https://github.com/Carpenter-Softworks/Nucleus/issues/118)).
+with npm. A new file costs the mirror's page once more if none was read in the
+last minute or if the page is above 16 MiB: 31 MB for each file of `ddtrace`,
+and once a minute a request more, which finds out that the page is too large. A
+file that the index adds can be missing for up to two minutes. A page that
+cannot be read is refused for its files for up to one, without asking again.
 Nothing checks the fill's time limit while that page is read
 ([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). A page is
 fetched whole again after each `ttl`

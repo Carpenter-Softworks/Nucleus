@@ -224,7 +224,11 @@ reads whole inside `fetch`, as Maven's metadata, it allows at most
 `UpstreamClient.SMALL_BODY` bytes: the fill cannot give such a read up, and a
 body of that size gets a minute. Only the document that names a file, npm's and
 PyPI's, may be as large as the repository's largest file; it is read as a
-stream, and nothing checks the fill's time limit meanwhile (#101). A fill takes
+stream, and nothing checks the fill's time limit meanwhile (#101). PyPI's page
+also stays in memory for a minute, in `RecentPages`, with its mirror, its URL
+and `fromOrigin`: take a file's link and all its digests from one such page, and
+never log one. Requests that need the same answer of an upstream share it
+through `SharedFetch`. A fill takes
 everything of one resource from one mirror; a link in that mirror's document is
 fetched with `Mirror.get`, under the client's rules for the address, and with
 the login only if the mirror's own host sent that document
