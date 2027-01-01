@@ -556,7 +556,7 @@ were `core` 77% mutations killed (85% test strength) and one `app` test class
 
 **Status:** Accepted
 **Date:** 2026-11-26 (the Quarkus parent's artifacts: 2026-11-28; the whole
-closure: 2026-12-29)
+closure: 2026-12-29; the workflows' mirror: 2027-01-01)
 
 Context: devkit's checksums cover the artifacts that devkit lists at its pinned
 versions, not the rest of the project's dependency graph. In the build of the
@@ -572,6 +572,10 @@ another hash than listed. First it proves that the check refuses something at
 all. CI runs it for every pull request, and the dependency-graph workflow, which
 holds a `contents: write` token, runs under the same two lists. A release may
 publish only what `make closure` built.
+
+In the workflows, Maven on the runner asks only Google's mirror of Maven
+Central: Central answers some runs with 429, and the POMs of dependencies name
+further repositories.
 
 Rejected:
 
@@ -592,6 +596,11 @@ tests resolve, and local builds other than `make closure`, which
 `docs/deployment.md` names for an installation, are covered by devkit's list
 alone. For local builds that go through Nucleus (#36), what Nucleus fetches
 takes the place of TLS to Central.
+
+In the workflows, what devkit's list lacks is taken on the mirror's word, except
+in `make closure` and the dependency graph, and CI's cache keeps it for later
+runs. A run that needs a file from the mirror fails while the mirror is down or
+lacks the file.
 
 ## ADR-15: Future versions can be relicensed
 

@@ -59,8 +59,8 @@ jobs:
           jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25" # a label for a jdkfile: the step above picks the build
           # As in ci.yml.
-          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:central
-      # No cache: what ships comes from Google's mirror of Maven Central, checked against the lists.
+          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:*
+      # No cache: what ships comes from that mirror, checked against the lists.
       - name: Build from listed artifacts only
         run: REVISION=$TAG make closure
       - name: Pack the application
@@ -99,7 +99,7 @@ jobs:
           distribution: "jdkfile"
           jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25" # a label, as above
-          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:central
+          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:*
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: quarkus-app
