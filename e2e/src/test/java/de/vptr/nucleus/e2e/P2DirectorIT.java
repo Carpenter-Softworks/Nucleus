@@ -84,8 +84,9 @@ class P2DirectorIT {
         final var covered = P2Site.packed().published(upstream);
         final var uncovered = P2Site.packed().published(upstream);
         final var composite = P2Site.newDirectory();
-        P2Site.composite(composite, List.of(direct(Behaviour.PLAIN, covered.directory()), "https://outside:"
-                + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/" + uncovered.directory() + "/"))
+        P2Site.composite(composite,
+                List.of(direct(Behaviour.PLAIN, covered.directory()), "https://" + Upstream.OUTSIDE + ":"
+                        + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/" + uncovered.directory() + "/"))
                 .forEach(upstream::publish);
         final var outside = askedOutside();
         final var before = requests().size();
@@ -156,7 +157,7 @@ class P2DirectorIT {
     }
 
     private static long askedOutside() {
-        return upstream.requests().stream().filter(line -> line.startsWith("outside:")).count();
+        return upstream.requests().stream().filter(line -> line.startsWith(Upstream.OUTSIDE + ":")).count();
     }
 
     private static void assertInstalled(final Execution install, final P2Site site)

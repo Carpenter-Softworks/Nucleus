@@ -171,16 +171,18 @@ you change the configuration.
   cannot be unpacked or exceeds a limit, and it stays refused until the archive
   publishes another one. apt then tries another compression, if the archive has
   one. For a container image it is a manifest, refused for the same reasons as
-  npm's documents, and the line names the mirror's host. It can also be the
+  npm's documents or because the configuration inside it cannot be read, and the
+  line names the mirror's host. It can also be a blob that begins like a JSON
+  object and cannot be read as one, whose line names the first mirror, or the
   answer of the registry's token service, whose host the line then names. Not
-  every refusal is such an event. For npm, PyPI and a container image the line
-  starts with "No content" if the answer is empty, starts with another JSON
-  value than an object, such as an array, or has a second value after the
-  object. For PyPI it also does if the answer is not sent as that type, as a web
-  page is not, or if its `files` is no list of objects. For p2 it does if a JAR
-  is only damaged, and it then names the mirror that sent it. For an `InRelease`
-  of apt it does for any reason. For content that can change, clients get the
-  stored copy instead of the 502 where [one may stand
+  every refusal is such an event. For npm, PyPI and the manifest of a container
+  image the line starts with "No content" if the answer is empty, starts with
+  another JSON value than an object, such as an array, or has a second value
+  after the object. For PyPI it also does if the answer is not sent as that
+  type, as a web page is not, or if its `files` is no list of objects. For p2 it
+  does if a JAR is only damaged, and it then names the mirror that sent it. For
+  an `InRelease` of apt it does for any reason. For content that can change,
+  clients get the stored copy instead of the 502 where [one may stand
   in](#when-an-upstream-fails), and the line then says so, but not after such an
   answer of a token service. No setting raises a limit.
 - **Removed upstream:** the upstream says that content Nucleus has stored is
@@ -866,8 +868,21 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   is refused also where it is harmless, and no setting lets it through. Two
   things pass: `e30=`, the empty object `{}`, and the image's own configuration
   in `config`, as Docker's official `debian` images have it, if it has the media
-  type of one, is exactly what the digest and the size beside it say, and
-  `deniedDigests` does not name it.
+  type of one, is exactly what the digest and the size beside it say, is none
+  that would be refused as a blob, and `deniedDigests` does not name it.
+- **Some blobs are refused** as well: JSON that has such URLs or such content
+  where a manifest has them (`A member "urls" as in a manifest`, or `A member
+  "data" as in a manifest, other than "e30="`). containerd can use a manifest
+  that it got as a blob, and Nucleus would not see it as one. The same goes for
+  a configuration inside a manifest. The line starts with "No content", not with
+  "Security event", but look at such an image: somebody may have hidden a
+  manifest in it. Not served either is a blob that begins like a JSON object and
+  that Nucleus cannot read, for example because it has more than 256 MiB or one
+  value of more than 16 MiB, as a signed SBOM of more than 12 MiB has, which is
+  [a security event](#security-events-from-fetching). Of 161 JSON blobs of 21
+  public images, signatures and attestations included, Nucleus refused none on
+  2027-01-01. Blobs and manifests that an older build of Nucleus stored are not
+  looked at again.
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
@@ -982,8 +997,8 @@ restart Nucleus after you changed what the login may read.
 After a refusal, a client that is set up with Nucleus as a mirror goes on to the
 registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
 in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
-also do so after a 502 for a manifest that Nucleus refuses, and while Nucleus is
-down. The [end-to-end
+also do so after a 502, as for a manifest or a blob that Nucleus refuses for
+what is in it, and while Nucleus is down. The [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run each set-up below, containerd with `ctr` alone.
 
@@ -1911,10 +1926,13 @@ A refusal with "larger than allowed" has one of these causes:
   largest found on pypi.org, that of `ddtrace`, had 31 MB, which needs 512 MiB.
   The largest file seen there had 645 MB, which needs 11 GiB. The document of a
   p2 repository is such a file too, both as the upstream sends it and as Nucleus
-  packs it. Where the quota admits more, a document or a page above 256 MiB is
-  refused all the same, as a [security event](#security-events-from-fetching)
-  with a text of its own: "A document larger than the 268435456 bytes allowed".
-  The XML of a p2 repository is refused above 128 MiB, in the same way.
+  packs it. Where the quota admits more, a document, a page or a JSON blob of a
+  container image above 256 MiB is refused all the same, as a [security
+  event](#security-events-from-fetching) with a text of its own: "A document
+  larger than the 268435456 bytes allowed". Such a blob is also refused for a
+  single value above 16 MiB: "JSON with a value or white space longer than the
+  16777216 bytes allowed". The XML of a p2 repository is refused above 128 MiB,
+  in the same way.
 - **The HTML page of a PyPI project** has more than 16 MiB, as that of `ddtrace`
   has ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)), or
   one of its texts more than 65,536 characters, or **one file's entry in its

@@ -423,6 +423,21 @@ class OciRepositoryTest {
     }
 
     @Test
+    void refusesBlobThatHidesManifestWhenItsBodyIsRead() throws Exception {
+        final var hidden = "{\"layers\":[{\"urls\":[\"https://example.org/layer\"]}]}";
+        final var blob = blob(hidden);
+        try (var server = serving(Map.of("/v2/" + blob.path(), file(hidden)));
+                var repository = repository(server);
+                var response = repository.source(blob).fetch()) {
+            // So nothing is sent before all of it was read.
+            assertEquals(OptionalLong.empty(), response.length());
+            final var refusal = assertThrows(RefusedContentException.class, () -> response.body().readAllBytes());
+
+            assertEquals("A member \"urls\" as in a manifest", refusal.getMessage());
+        }
+    }
+
+    @Test
     void followsRedirectToAllowedHostsOnly() throws Exception {
         try (var cdn = serving(Map.of("/file", file(CONTENT)));
                 var server = serving(Map.of(PATH,

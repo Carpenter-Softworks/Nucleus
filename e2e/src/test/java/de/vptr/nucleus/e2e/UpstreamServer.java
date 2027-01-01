@@ -225,15 +225,24 @@ final class UpstreamServer {
         } else if (path.endsWith("/")) {
             status += "\r\nContent-Type: application/vnd.pypi.simple.v1+json";
         }
-        head(out, status, content.length);
+        final var sent = of(behaviour, file, content);
+        head(out, status, content.length + (sent == Behaviour.SWITCHED ? VERIFIED_FIRST : 0));
         if (!headOnly) {
-            this.body(content.length > VERIFIED_FIRST ? of(behaviour, file) : Behaviour.PLAIN, path, file, content,
-                    out);
+            this.body(sent, path, file, content, out);
         }
     }
 
-    /** Returns how this file is sent: {@link Behaviour#SPOILED} is about its name. */
-    private static Behaviour of(final Behaviour behaviour, final Path file) {
+    /**
+     * Returns how this file is sent: a small one as it is, and {@link Behaviour#SPOILED} and {@link Behaviour#SWITCHED}
+     * are about its name and its first byte.
+     */
+    private static Behaviour of(final Behaviour behaviour, final Path file, final byte[] content) {
+        if (content.length <= VERIFIED_FIRST) {
+            return Behaviour.PLAIN;
+        }
+        if (behaviour == Behaviour.SWITCHED) {
+            return content[0] == '{' ? behaviour : Behaviour.PLAIN;
+        }
         if (behaviour != Behaviour.SPOILED) {
             return behaviour;
         }
@@ -257,8 +266,16 @@ final class UpstreamServer {
             out.write(content, content.length / 2, content.length - content.length / 2);
             return;
         }
-        if (behaviour == Behaviour.TRUNCATED || (behaviour == Behaviour.INTERRUPTED && this.answered.add(path))) {
+        if (behaviour == Behaviour.TRUNCATED || ((behaviour == Behaviour.INTERRUPTED || behaviour == Behaviour.SWITCHED)
+                && this.answered.add(path))) {
             half(content, out);
+            return;
+        }
+        if (behaviour == Behaviour.SWITCHED) {
+            content[0] = 'x';
+            out.write(content);
+            out.flush();
+            sleep(Duration.ofSeconds(1));
             return;
         }
         if (behaviour == Behaviour.CORRUPT) {

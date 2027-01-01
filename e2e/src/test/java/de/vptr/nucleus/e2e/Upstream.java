@@ -18,6 +18,8 @@ final class Upstream {
 
     /** The name under which it stands in for a registry or an archive that a client asks directly, past nucleus. */
     static final String ELSEWHERE = "elsewhere";
+    /** A name of the upstream that no repository of nucleus has: whoever asks it was led there by content. */
+    static final String OUTSIDE = "outside";
 
     private static final String FILES = "/srv/files/";
 
@@ -28,7 +30,7 @@ final class Upstream {
     private final String password = UUID.randomUUID().toString();
 
     Upstream(final Network network) throws IOException, InterruptedException {
-        final var names = new String[] { "upstream", "files", "outside", "tokens", ELSEWHERE, "registry-1.docker.io" };
+        final var names = new String[] { "upstream", "files", OUTSIDE, "tokens", ELSEWHERE, "registry-1.docker.io" };
         final var key = TlsKey.of(names);
         this.certificate = key.certificate();
         this.container = key.server(network, UpstreamServer.class, FILES, RECORD, this.password)

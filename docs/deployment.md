@@ -651,12 +651,13 @@ shows that. Docker does not restart an unhealthy container.
 ## Memory
 
 Java takes at most a quarter of the machine's memory for its heap. Most content
-passes in small pieces, but Nucleus holds the HTML page of a PyPI project in
-memory while it writes it: one of 14 MB needed a heap of 56 MB, and up to 16 of
-them are written at once for one upstream, unless `downloads.perUpstream` says
-otherwise. Only clients that ask for no JSON get that page, such as pip 22.1.2.
-If many of them share a small machine, allow a larger heap in
-`compose.override.yaml`:
+passes in small pieces. Of a JSON blob of a container image Nucleus holds one
+value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB. It
+holds the HTML page of a PyPI project in memory while it writes it: one of 14 MB
+needed a heap of 56 MB, and up to 16 of them are written at once for one
+upstream, unless `downloads.perUpstream` says otherwise. Only clients that ask
+for no JSON get that page, such as pip 22.1.2. If many of them share a small
+machine, allow a larger heap in `compose.override.yaml`:
 
 ```yaml
 services:

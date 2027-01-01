@@ -1,18 +1,24 @@
 package de.vptr.nucleus.core.oci;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -25,6 +31,9 @@ class ManifestDocumentTest {
 
     private static final String URLS = "A member \"urls\"";
     private static final String DATA = "A member \"data\" other than \"e30=\"";
+
+    private static final String BLOB_URLS = "A member \"urls\" as in a manifest";
+    private static final String BLOB_DATA = "A member \"data\" as in a manifest, other than \"e30=\"";
 
     private static final String UNDESCRIBED =
             "An embedded configuration that its type, digest and size do not describe";
@@ -72,6 +81,13 @@ class ManifestDocumentTest {
                 "{\"a\":[\"urls\",{\"urlsx\":1,\"my-urls\":2,\"url\":3}]}",
                 "{\"a\":[\"data\",{\"datas\":1,\"my-data\":2,\"dat\":3}]}",
                 "{\"config\":{\"size\":2,\"data\":\"e30=\"},\"layers\":[{\"DATA\":\"e30=\"}]}", nested(100));
+    }
+
+    /** The white space of JSON and the brace of an object. */
+    @Test
+    void knowsTheBytesThatCanBeginManifest() {
+        assertEquals(List.of(9, 10, 13, 32, 123),
+                IntStream.rangeClosed(-1, 255).filter(ManifestDocument::canBeginWith).boxed().toList());
     }
 
     @ParameterizedTest
@@ -238,5 +254,93 @@ class ManifestDocumentTest {
             "{\"config\":{\"data\":\"W10=\"},\"layers\":[{\"urls\":[]}]}" })
     void refusesExternalUrlsBesideEmbeddedConfiguration(final String document) {
         assertRefused(URLS, document, true);
+    }
+
+    /** What comes out of the blob with this content. */
+    private static byte[] read(final byte[] content) throws IOException {
+        try (var blob = ManifestDocument.blob(new ByteArrayInputStream(content))) {
+            return blob.readAllBytes();
+        }
+    }
+
+    private static void assertBlobRefused(final String reason, final String content) {
+        final var bytes = content.getBytes(UTF_8);
+        assertEquals(reason, assertThrows(RefusedContentException.class, () -> read(bytes)).getMessage());
+    }
+
+    private static void assertBlobPassed(final String content) throws IOException {
+        // Each character is one byte, so that content which is no UTF-8 can be given too.
+        final var bytes = content.getBytes(ISO_8859_1);
+        assertArrayEquals(bytes, read(bytes));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"config\":{\"urls\":[\"https://example.org/c\"]}}", "{\"layers\":[{\"urls\":[]}]}",
+            "{\"manifests\":[{\"urls\":null}]}", "{\"layers\":[{\"size\":1},{\"size\":1,\"urls\":[]}]}",
+            "{\"a\":[1],\"layers\":[1,[],{\"urls\":[]}]}", "{\"CONFIG\":{\"URLS\":[]}}", "{\"Layers\":[{\"Urls\":[]}]}",
+            "{\"layerſ\":[{\"urlſ\":[]}]}", "{\"manifeſtſ\":[{\"urls\":[]}]}",
+            "{\"\\u006cayers\":[{\"\\u0075rls\":[]}]}", "{\"config\":{},\"config\":{\"urls\":[]}}",
+            "{\"config\":{\"urls\":[]},\"config\":{}}", "{\"layers\":[],\"layers\":[{\"urls\":[]}]}",
+            "{\"config\":[{\"urls\":[]}]}", "{\"layers\":{\"urls\":[]}}", "{\"manifests\":{\"urls\":[]}}",
+            "{\"config\":{\"data\":\"e30=\",\"urls\":[]}}", "{\"config\":{\"a\":{\"b\":1},\"urls\":[]}}",
+            " \t\r\n{ \"config\" : { \"urls\" : [] } }", "{\"config\":{\"urls\":[]}} " })
+    void refusesBlobWithExternalUrls(final String content) {
+        assertBlobRefused(BLOB_URLS, content);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"config\":{\"data\":\"eyJhIjoxfQ==\"}}", "{\"layers\":[{\"data\":\"\"}]}",
+            "{\"manifests\":[{\"data\":\"eyJsYXllcnMiOltdfQ==\"}]}", "{\"config\":{\"data\":null}}",
+            "{\"config\":{\"data\":[123,125]}}", "{\"config\":{\"data\":{}}}", "{\"Config\":{\"DATA\":\"W10=\"}}",
+            "{\"config\":{\"data\":\"e30=\",\"data\":\"W10=\"}}", "{\"layers\":[{\"data\":\"e30=\"},{\"data\":1}]}" })
+    void refusesBlobWithEmbeddedContent(final String content) {
+        assertBlobRefused(BLOB_DATA, content);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"config\":{\"Labels\":{\"urls\":\"x\",\"data\":\"y\"}}}",
+            "{\"predicate\":{\"metadata\":{\"data\":\"eA==\"}}}", "{\"urls\":[1],\"data\":\"x\"}",
+            "{\"subject\":{\"urls\":[]}}", "{\"a\":{\"layers\":[{\"urls\":[]}]}}", "{\"layers\":[[{\"urls\":[]}]]}",
+            "{\"config\":{\"a\":[{\"urls\":[]}]}}", "{\"configs\":{\"urls\":[]}}", "{\"layers\":[\"urls\",\"data\"]}",
+            "{\"config\":{\"data\":\"e30=\"},\"layers\":[{\"data\":\"e30=\"}],\"manifests\":[]}",
+            "{\"config\":{}}{\"config\":{\"urls\":[]}}", " [{\"config\":{\"urls\":[]}}]", "{{ .Values.urls }}", "",
+            "\37\213\b\0\377\"config\":{\"urls\":" })
+    void passesBlobOn(final String content) throws IOException {
+        assertBlobPassed(content);
+    }
+
+    /** Any root that only begins after the head, which is read as JSON then. */
+    @ParameterizedTest
+    @ValueSource(strings = { "[{\"urls\":[]}]", "[[{\"urls\":[]}]]", "{\"a\":[{\"urls\":[]}]}", "1", "\"urls\"" })
+    void passesOtherRootOnAfterMuchWhiteSpace(final String content) throws IOException {
+        assertBlobPassed(" ".repeat(10_000) + content);
+    }
+
+    /** What containerd reads as a manifest however large, deep or late it is. */
+    @Test
+    void refusesHiddenManifestOfAnyShape() {
+        final var hidden = "\"layers\":[{\"urls\":[\"https://example.org/l\"]}]";
+        final var large = "\"annotations\":{\"a\":\"" + "x".repeat(3 << 20) + "\"}";
+        assertBlobRefused(BLOB_URLS, "{" + large + "," + hidden + "}");
+        assertBlobRefused(BLOB_URLS, "{" + hidden + "," + large + "}");
+        assertBlobRefused(BLOB_URLS, " ".repeat(2 << 20) + "{" + hidden + "}");
+        assertBlobRefused(BLOB_DATA, "{\"manifests\":[{\"size\":2,\"data\":\"e30K\"}]}");
+
+        final var deep = ("{\"a\":" + "[".repeat(100) + "]".repeat(100) + "," + hidden + "}").getBytes(UTF_8);
+        assertThrows(RefusedDocumentException.class, () -> read(deep));
+        final var invalid = ("{\"a\":\"\377\"," + hidden + "}").getBytes(ISO_8859_1);
+        assertThrows(RefusedDocumentException.class, () -> read(invalid));
+    }
+
+    /** A configuration that its type, digest and size describe can still be read as a manifest. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|',
+            value = { "{\"layers\":[{\"urls\":[]}]} | A member \"urls\" as in a manifest",
+                    "{\"config\":{\"data\":\"W10=\"}} | A member \"data\" as in a manifest, other than \"e30=\"",
+                    "{\"a\": | JSON that is not well-formed" })
+    void refusesEmbeddedConfigurationThatIsRefusedAsBlob(final String content, final String reason) {
+        final var data = Base64.getEncoder().encodeToString(content.getBytes(UTF_8));
+
+        assertRefused(reason, manifest(describedAs(data, content)), true);
     }
 }

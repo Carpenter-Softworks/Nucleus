@@ -15,9 +15,9 @@ import de.vptr.nucleus.core.config.Downloads;
  *            the upstream, a Maven fill up to three of each of these two while it asks for checksum files, the fill of
  *            an NVD feed a second such buffer and an inflater to unpack it, that of a p2 document an XML reader, an
  *            inflater and a deflater. A fill of Maven's metadata, of an image's manifest or of apt's {@code InRelease}
- *            holds the document as well, up to 1 MiB. A fill of the HTML page of a PyPI project holds that page, up to
- *            16 MiB, and up to three times that while it is built, more if the index sends very long texts. The
- *            upstream link is the bottleneck
+ *            holds the document as well, up to 1 MiB, that of an image's JSON blob one value of it, up to 16 MiB. A
+ *            fill of the HTML page of a PyPI project holds that page, up to 16 MiB, and up to three times that while it
+ *            is built, more if the index sends very long texts. The upstream link is the bottleneck
  * @param fillsPerClient
  *            fills running at once that one client triggered, its share: half of an upstream's share, so that one
  *            client does not take every place there

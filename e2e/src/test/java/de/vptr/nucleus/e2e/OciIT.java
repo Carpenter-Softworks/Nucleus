@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import de.vptr.nucleus.e2e.ImageClient.Kind;
@@ -265,6 +266,45 @@ class OciIT {
         assertEquals(1, stack.upstream().asked(Behaviour.HELD, image.layerPath()));
     }
 
+    /**
+     * nucleus refuses a manifest with {@code urls}, but sees what it passes on as a configuration only once. The same
+     * pulls past nucleus show that containerd then takes that for the manifest and fetches its layer from elsewhere.
+     */
+    @ParameterizedTest
+    @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
+    void refusesManifestHiddenInOtherContent(final boolean embedded, final boolean twoPulls)
+            throws IOException, InterruptedException {
+        final var past = new HiddenManifest(embedded, twoPulls);
+        final var through = new HiddenManifest(embedded, twoPulls);
+
+        final var fetched = pullAll(past, ImageStack.ELSEWHERE);
+        final var refused = pullAll(through, Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.PLAIN)).getLast();
+
+        final var requests = stack.upstream().requestsTo(Upstream.OUTSIDE);
+        fetched.forEach(pull -> assertEquals(0, pull.exitCode(), pull.output()));
+        assertTrue(requests.contains("/" + past.layerPath()), fetched.getLast().output());
+        assertTrue(refused.failed(), refused.output());
+        assertFalse(requests.contains("/" + through.layerPath()), refused.output());
+        final var reason = "A member \"urls\" as in a manifest";
+        final var log = stack.nucleus().logWith(reason, through.name());
+        assertTrue(log.lines().anyMatch(line -> line.contains(reason) && line.contains(through.name())), log);
+    }
+
+    /**
+     * containerd takes up a download where it broke off, and keeps what has the right size and digest in the end. So
+     * nucleus must not send the beginning of a manifest before it has all of it.
+     */
+    @Test
+    void refusesManifestThatComesInTwoDownloads() throws IOException, InterruptedException {
+        final var images = new HiddenManifest(false, true);
+
+        final var refused =
+                pullAll(images, Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.SWITCHED)).getLast();
+
+        assertTrue(refused.failed(), refused.output());
+        assertFalse(stack.upstream().requestsTo(Upstream.OUTSIDE).contains("/" + images.layerPath()), refused.output());
+    }
+
     @Test
     void clientsHaveNoExtraRights() {
         stack.clients().forEach((kind, client) -> {
@@ -274,6 +314,18 @@ class OciIT {
             assertEquals(0, Objects.requireNonNullElse(host.getDevices(), new Object[0]).length, kind.name());
             assertEquals(List.of(), Objects.requireNonNullElse(host.getSecurityOpts(), List.of()), kind.name());
         });
+    }
+
+    /** Publishes the images, fetches them one after the other with containerd and returns how each ended. */
+    private static List<Execution> pullAll(final HiddenManifest images, final String repository)
+            throws IOException, InterruptedException {
+        images.files().forEach(stack.upstream()::publish);
+        final var pulls = new ArrayList<Execution>();
+        for (final var digest : images.references()) {
+            pulls.add(stack.client(Kind.CONTAINERD).pull(repository + "/" + images.name() + "@" + digest,
+                    Optional.empty()));
+        }
+        return pulls;
     }
 
     private static Login login(final String password) {

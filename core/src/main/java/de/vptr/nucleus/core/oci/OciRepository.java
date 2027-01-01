@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.oci;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -26,7 +27,8 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * One OCI repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
  *
  * <p>
- * A blob is passed on as it is and checked against the digest of its path.
+ * A blob is passed on byte for byte and checked against the digest of its path. It is refused if a client that takes it
+ * for a manifest would use {@code urls} or {@code data} in it, or if that cannot be told, see {@link ManifestDocument}.
  *
  * <p>
  * A manifest is passed on as it is too. It is read whole and checked to be one of a media type that is asked for, a
@@ -82,11 +84,22 @@ public final class OciRepository extends Adapter {
         });
     }
 
+    /**
+     * A blob that can begin a manifest declares no length, so that none of it is sent before it is verified. containerd
+     * takes up a download where it broke off: it could get the beginning of a manifest from one answer and the rest
+     * from another that does not begin like one.
+     */
     private UpstreamResponse blob(final Mirrors.Mirror mirror, final OciFile.Blob blob) throws IOException {
         final var answer = get(mirror, blob, "*/*", this.largestFile());
         try {
             UpstreamResponse.requireContent(mirror, answer);
-            return new UpstreamResponse(answer.body(), answer.length(), answer.contentType(), Set.of(blob.digest()));
+            final var body = new BufferedInputStream(answer.body());
+            body.mark(1);
+            final var first = body.read();
+            body.reset();
+            return new UpstreamResponse(ManifestDocument.blob(body),
+                    ManifestDocument.canBeginWith(first) ? OptionalLong.empty() : answer.length(), answer.contentType(),
+                    Set.of(blob.digest()));
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();
             throw e;

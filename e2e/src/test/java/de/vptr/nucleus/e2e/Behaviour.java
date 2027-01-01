@@ -33,7 +33,13 @@ enum Behaviour {
     /** Like {@link #PLAIN} with a Bearer token for the image that is asked for, and else a 401 that asks for one. */
     CHALLENGED,
     /** Half of the file, then the rest once the test has released the path, or after a minute. */
-    HELD;
+    HELD,
+    /**
+     * For a file that begins like a JSON object: half of it for the first request of a path, and after that the file
+     * with its first byte wrong. Each claims to be 64 KiB longer than the file, and ends early. What nucleus sends of
+     * both can add up to the file for a client that takes up the first where it broke off.
+     */
+    SWITCHED;
 
     /** The first segment of the paths that are answered this way. */
     String segment() {
