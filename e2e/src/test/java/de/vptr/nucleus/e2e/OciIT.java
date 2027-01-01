@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -63,7 +64,20 @@ class OciIT {
     @ParameterizedTest
     @EnumSource(Kind.class)
     void pullsImageThatEmbedsItsConfiguration(final Kind kind) throws IOException, InterruptedException {
-        assertPullsOnce(kind, OciImage::ofEmbedding);
+        final var images = new ArrayList<OciImage>();
+
+        assertPullsOnce(kind, () -> {
+            images.add(OciImage.ofEmbedding());
+            return images.getLast();
+        });
+
+        if (kind == Kind.CONTAINERD || kind == Kind.CRANE) {
+            // They ask for no blob but the layer, which shows that the manifest really embeds the configuration.
+            final var requests = stack.upstream().requests();
+            images.forEach(image -> assertEquals(List.of(image.layerDigest()),
+                    requests.stream().filter(line -> line.contains(image.name() + "/blobs/"))
+                            .map(line -> line.substring(line.lastIndexOf('/') + 1)).toList()));
+        }
     }
 
     @ParameterizedTest

@@ -302,9 +302,9 @@ finds the path and the digest of what Nucleus has stored, and of content that
 never changes and that it once had, such as a release file, an npm tarball, a p2
 artifact or an image by digest, but not a digest that was replaced as under
 [Accepting changed bytes](#accepting-changed-bytes-for-an-immutable-coordinate):
-that one is in the column `note` of `first_use`. Save it as `find.sql` and run
-it with
-`psql -X -f find.sql`:
+that one is in the column `note` of `first_use`. A stored image manifest is also
+found by the digest of the configuration inside it. Save it as `find.sql` and
+run it with `psql -X -f find.sql`:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -313,7 +313,8 @@ SELECT repository, path, sha256 FROM first_use
 WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
 UNION
 SELECT repository, path, sha256 FROM cache_entry
-WHERE strpos(lower(path || ' sha256:' || sha256), lower(:'wanted')) > 0
+WHERE strpos(lower(concat_ws(' sha256:', path, sha256, embedded_sha256)),
+  lower(:'wanted')) > 0
 ORDER BY repository, path;
 ```
 
@@ -830,9 +831,9 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   two name or carry past Nucleus, its deny rules and its log. Embedded content
   is refused also where it is harmless, and no setting lets it through. Two
   things pass: `e30=`, the empty object `{}`, and the image's own configuration
-  in `config`, as Docker's official `debian` images have it, if it is exactly
-  what the digest and the size beside it say and `deniedDigests` does not name
-  it.
+  in `config`, as Docker's official `debian` images have it, if it has the media
+  type of one, is exactly what the digest and the size beside it say, and
+  `deniedDigests` does not name it.
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
@@ -1151,11 +1152,12 @@ for each format.
 - A name with a slash at its end stands for everything below it, and `Entries`,
   `Size` and `Latest fetch` are those of all of it. Without a link, its path is
   too long or has characters that a link cannot carry.
-- `Denied` names the rule that covers the name. A denied entry stays in the
-  store until its room is needed and is not served, but a digest alone does not
-  always keep the file from clients:
-  [Denying a package or a file](#denying-a-package-or-a-file) says when. A name
-  with a slash is marked only if a path in `deniedPaths` covers all of it: what
+- `Denied` names the rule that covers the name. For an image's manifest, that
+  can be the digest of the configuration inside it, which no column shows. A
+  denied entry stays in the store until its room is needed and is not served,
+  but a digest alone does not always keep the file from clients: [Denying a
+  package or a file](#denying-a-package-or-a-file) says when. A name with a
+  slash is marked only if a path in `deniedPaths` covers all of it: what
   `deniedDigests` covers is marked at the file alone.
 - `Verification` is how far a digest that the upstream gave vouches for the
   file: `verified` with a SHA-256, SHA-384 or SHA-512, `checked for corruption`

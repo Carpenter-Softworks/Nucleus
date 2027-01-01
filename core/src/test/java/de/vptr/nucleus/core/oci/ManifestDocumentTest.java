@@ -117,7 +117,10 @@ class ManifestDocumentTest {
         assertRefused(URLS, document);
     }
 
-    /** Only the empty object passes, in its one usual spelling; clients also decode an array of numbers. */
+    /**
+     * Outside a {@code config} only the empty object passes, in its one usual spelling; clients also decode an array of
+     * numbers.
+     */
     @ParameterizedTest
     @ValueSource(strings = { "{\"data\":\"eyJhIjoxfQ==\"}", "{\"manifests\":[{\"size\":2,\"data\":\"W10=\"}]}",
             "{\"a\":[[{\"b\":{\"data\":[123,125]}}]]}", "{\"data\":\"\"}", "{\"data\":null}", "{\"data\":1}",
@@ -140,7 +143,7 @@ class ManifestDocumentTest {
                 Digest.ofBytes(DigestAlgorithm.SHA512, DigestAlgorithm.SHA512.newMessageDigest().digest(CONFIGURATION));
         final var docker = "\"mediaType\":\"" + DOCKER_TYPE + "\"";
         final var further = "\"annotations\":{\"a\":\"b\",\"size\":0},\"platform\":[1],\"sizes\":1";
-        // Canonical, and true of no bytes at all.
+        // It describes its data, which is no byte at all.
         final var nothing = object(MEDIA_TYPE, "\"digest\":\"" + Digest.sha256Of(new byte[0]) + "\"", "\"size\":0",
                 "\"data\":\"\"");
         return Stream.of(Arguments.of(manifest(GOOD), SHA256),
@@ -163,6 +166,7 @@ class ManifestDocumentTest {
                 // The media type.
                 object("\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\"", DIGEST, SIZE, EMBEDDED),
                 object("\"mediaType\":\"" + OCI_TYPE.toUpperCase(Locale.ROOT) + "\"", DIGEST, SIZE, EMBEDDED),
+                object("\"mediaType\":\"" + OCI_TYPE + "; charset=utf-8\"", DIGEST, SIZE, EMBEDDED),
                 object(DIGEST, SIZE, EMBEDDED), object("\"mediaType\":[\"" + OCI_TYPE + "\"]", DIGEST, SIZE, EMBEDDED),
                 object(MEDIA_TYPE, MEDIA_TYPE, DIGEST, SIZE, EMBEDDED),
                 object(MEDIA_TYPE, DIGEST, SIZE, EMBEDDED, "\"mediatype\":\"x\""),

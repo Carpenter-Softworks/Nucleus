@@ -46,18 +46,20 @@ is checked, by `RequestBoundaryTest`.
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
 publications, and only `Recovery` does at start. `BlobStore.forget` removes an
 index entry alone and leaves its file to `Space`. Entries go before their files.
-`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24). An
-adapter that lets content through which embeds other content gives the SHA-256
-of that in `UpstreamResponse.embedded`, so that a digest rule reaches it. Any
-other way to look content up runs the same checks. `find` returns a denied copy
-of content that can change, marked `DENIED`: never serve it. Denied content
-never claims a first use. Whether content can change follows from its path alone
-(ADR-29). No production statement may delete from `first_use`. A migration must
-be able to run twice, since a crash can lose Flyway's record of it. A test that
-records content in the shared test database, or opens a `BlobStore` on it,
-empties `cache_entry` and `blob` around itself (`IndexTables`), or a later start
-in that run can be refused. If it stores into the configured directory, it
-deletes those files too, or every start with a new database is refused.
+`BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
+Any other way to look content up runs the same checks. `find` returns a denied
+copy of content that can change, marked `DENIED`: never serve it. Denied content
+never claims a first use. Whether content can change follows from its path
+alone (ADR-29).
+An adapter that lets content through which embeds other content gives the
+SHA-256 of that in `UpstreamResponse.embedded`, so that a digest rule reaches
+it. A denial can then name that digest.
+No production statement may delete from `first_use`. A migration must be able to
+run twice, since a crash can lose Flyway's record of it. A test that records
+content in the shared test database, or opens a `BlobStore` on it, empties
+`cache_entry` and `blob` around itself (`IndexTables`), or a later start in that
+run can be refused. If it stores into the configured directory, it deletes those
+files too, or every start with a new database is refused.
 
 Fills run on `StoreThreads`, and once the store is open nothing else may write
 into it: its lock is freed only once none of these threads is left (ADR-33). A

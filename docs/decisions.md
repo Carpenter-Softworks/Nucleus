@@ -2680,10 +2680,10 @@ Decision:
   media type of an image configuration, OCI's or Docker's, if the bytes in
   `data` have the digest and the size that stand beside it, and if no rule in
   `deniedDigests` names their SHA-256. `config` and each member that this looks
-  at has to be there once, whatever the case of its name. Such a configuration
-  names no content to fetch, so nothing leads past Nucleus. One with the media
-  type of a manifest would: by its source, containerd reads it as a manifest and
-  fetches what that names. Docker's official `debian` images embed theirs.
+  at has to be there once, whatever the case of its name. An embedded one with
+  the media type of a manifest is refused: by its source, containerd reads it as
+  a manifest and fetches what that names. Docker's official `debian` images
+  embed their configuration.
 - **The index records the SHA-256 of an embedded configuration** with the entry
   of its manifest, and the store compares it with `deniedDigests` wherever it
   compares the manifest's own. So a rule also refuses a manifest that was stored
@@ -2832,22 +2832,24 @@ served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
 some Windows base images are understood to have, and every image with a member
-`data` other than `e30=` and an embedded configuration. Counted on 2026-12-31 in
-Docker's official images and in more than 50 of other registries, seven tags of
-Windows base images among them: none had `urls`, and only `debian` had such a
-`data`, in each of 15 tags, always as its configuration. Either member refuses a
-manifest wherever else it is, also inside an annotation. A rule in `deniedPaths`
-for the blob of a configuration does not reach an embedded one, which no client
-asks for. The `mediaType` in a document is not compared with its content type;
-by digest, a wrong type stays until the entry is evicted or deleted. A manifest
-above 1 MiB is not served, though the specification expects registries to take
-pushes of at least 4 MB. A rule in `deniedPaths` for an image also covers the
-images whose names begin with it and a slash. The first-use history grows by a
-row for each name and digest, and clients choose the names: on 2026-12-27
-`quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did not answer a made-up
-name with a blob that they have, and no other registry was asked. The name
-follows the upstream's URL and `v2/` directly, so where a registry's images lie
-below a path after its own `/v2/`, clients write that path into the image name.
+`data` that is neither `e30=` nor its own configuration. Counted on 2026-12-31
+in Docker's official images and in more than 50 of other registries, seven tags
+of Windows base images among them: none had `urls`, and only `debian` had a
+`data` other than `e30=`, in each of 15 tags. Where it was looked at, in three
+of them, it was the image's configuration. `urls` refuses a manifest wherever it
+is, and such a `data` wherever else it is, also inside an annotation. A rule in
+`deniedPaths` for the blob of a configuration does not reach an embedded one,
+which containerd and crane do not ask for. The `mediaType` in a document is not
+compared with its content type; by digest, a wrong type stays until the entry is
+evicted or deleted. A manifest above 1 MiB is not served, though the
+specification expects registries to take pushes of at least 4 MB. A rule in
+`deniedPaths` for an image also covers the images whose names begin with it and
+a slash. The first-use history grows by a row for each name and digest, and
+clients choose the names: on 2026-12-27 `quay.io`, `mcr.microsoft.com` and
+`registry.k8s.io` did not answer a made-up name with a blob that they have, and
+no other registry was asked. The name follows the upstream's URL and `v2/`
+directly, so where a registry's images lie below a path after its own `/v2/`,
+clients write that path into the image name.
 
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can

@@ -157,7 +157,6 @@ public final class BlobStore {
      *
      * @param embedded
      *            the SHA-256 of other content that the content carries inside itself, see {@link CacheEntry#embedded}
-     *
      * @throws UntrustedContentException
      *             if those digests cannot reach the resource's minimum level; no file is created then
      * @throws DeniedException

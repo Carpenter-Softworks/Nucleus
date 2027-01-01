@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonStreamContext;
@@ -29,17 +28,17 @@ import de.vptr.nucleus.core.parse.RefusedDocumentException;
  *
  * <p>
  * The {@code data} of the {@code config} of an image manifest passes if that {@code config} has the media type of an
- * image configuration and the digest and size of exactly these bytes. Such a configuration names no content to fetch,
- * and what the clients take without asking is what its digest says, so that a deny rule can go by its SHA-256. The
- * clients' JSON library matches the names of members without regard to case and takes the last of several, so each
- * member that is looked at is there once, in its usual spelling. Nothing else of the document is looked at.
+ * image configuration and the digest and size of exactly these bytes. So what the clients take without asking is what
+ * its digest says, and a deny rule can go by its SHA-256. The clients' JSON library matches the names of members
+ * without regard to case and takes the last of several, so each member that is looked at is there once, in its usual
+ * spelling. Nothing else of the document is looked at.
  */
 final class ManifestDocument {
 
     /** As {@code equalsIgnoreCase} compares, so that a long s (U+017F) counts as an s. */
     private static final Pattern URLS = Pattern.compile("urls", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern DATA = Pattern.compile("data", Pattern.CASE_INSENSITIVE);
-    private static final Pattern CONFIG = Pattern.compile("config", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern CONFIG = Pattern.compile("config", Pattern.CASE_INSENSITIVE);
 
     /** The Base64 of {@code {}}, which artifacts without a configuration embed as theirs. */
     private static final String EMPTY_OBJECT = "e30=";
@@ -58,7 +57,8 @@ final class ManifestDocument {
      *
      * @param image
      *            whether the document is served as an image manifest, not as an index
-     * @return the SHA-256 of the configuration that the document embeds, empty if it embeds none
+     * @return the SHA-256 of the configuration that the document embeds, empty if it embeds none or only the empty
+     *         object
      * @throws RefusedDocumentException
      *             if the parser refuses it
      */
@@ -73,7 +73,7 @@ final class ManifestDocument {
             }
             return configuration;
         });
-        return embeds ? configuration(document) : Optional.empty();
+        return embeds ? Optional.of(configuration(document)) : Optional.empty();
     }
 
     /** Whether the member is the {@code data} of a configuration, which is still to be checked. */
@@ -103,7 +103,7 @@ final class ManifestDocument {
     }
 
     /** The second pass: the SHA-256 of what the one {@code config} of the root embeds, if it describes it. */
-    private static Optional<Digest> configuration(final byte[] document) throws IOException {
+    private static Digest configuration(final byte[] document) throws IOException {
         return JsonObjects.read(new ByteArrayInputStream(document), parser -> {
             Optional<Digest> embedded = Optional.empty();
             for (var name = JsonObjects.nextName(parser); name != null; name = JsonObjects.nextName(parser)) {
@@ -115,7 +115,7 @@ final class ManifestDocument {
                     parser.skipChildren();
                 }
             }
-            return embedded;
+            return embedded.orElseThrow(ManifestDocument::undescribed);
         });
     }
 
@@ -133,14 +133,15 @@ final class ManifestDocument {
         require(values.size() == DESCRIPTION.size() && CONFIGURATION_TYPES.contains(values.get("mediaType")));
         final var data = Objects.requireNonNull(values.get("data"));
         final var bytes = decoded(data);
+        final var sha256 = Digest.sha256Of(bytes);
+        final var sha512 =
+                Digest.ofBytes(DigestAlgorithm.SHA512, DigestAlgorithm.SHA512.newMessageDigest().digest(bytes));
         // Only the canonical Base64, which every client reads as the same bytes. The size is compared as text: the
         // parser refuses to give a large number.
         require(Base64.getEncoder().encodeToString(bytes).equals(data)
                 && Integer.toString(bytes.length).equals(values.get("size"))
-                && Stream.of(DigestAlgorithm.SHA256, DigestAlgorithm.SHA512)
-                        .anyMatch(algorithm -> Digest.ofBytes(algorithm, algorithm.newMessageDigest().digest(bytes))
-                                .toString().equals(values.get("digest"))));
-        return Digest.sha256Of(bytes);
+                && List.of(sha256.toString(), sha512.toString()).contains(values.get("digest")));
+        return sha256;
     }
 
     private static byte[] decoded(final String data) throws RefusedContentException {
