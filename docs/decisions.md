@@ -1629,17 +1629,16 @@ The package also writes. `Parsers.jsonWriter` makes the writer for JSON, and
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version))
 and `RewrittenXml` are each a document with changes, and `PackedEntry` is an
 archive with one entry. These three are streams that write while they are read.
-`InspectedJson` ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest))
-passes a document on unchanged and shows it to its caller on the way, in blocks
-that leave only once the parser is past them. So it holds a value, and the white
-space before one, as a whole, and the parser skips a string of any length. More
-than 16 MiB there is refused, about three times the largest JSON blob found in
-an image. `RewrittenXml` has fixed limits for the document and for each item in
-it, so that this package can read again what was stored. `PackedEntry`,
-`RewrittenJson` and, up to its 16 MiB, `HtmlWriter` take the limit of their
-caller, which is the repository's largest file. The time of a packed entry is
-fixed: otherwise each refresh would give the same content other bytes and
-another `ETag`.
+`InspectedJson` ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)) passes a
+document on unchanged and shows it to its caller on the way. It holds a value or
+a run of white space until the parser is past it, and the parser skips a string
+of any length. So it refuses more than 16 MiB there, about three times the
+largest JSON blob found in an image. `RewrittenXml` has fixed limits for the
+document and for each item in it, so that this package can read again what was
+stored. `PackedEntry`, `RewrittenJson` and, up to its 16 MiB, `HtmlWriter` take
+the limit of their caller, which is the repository's largest file. The time of a
+packed entry is fixed: otherwise each refresh would give the same content other
+bytes and another `ETag`.
 
 An exception of the stream that is read is passed on as it is, by readers and
 writers alike, since its type decides whether a stale copy may stand in
@@ -1693,14 +1692,14 @@ a security event
 Its text names the reason, a limit where one was passed, and never quotes the
 document. More than the caller of `PackedEntry` or `RewrittenJson` allows, or
 than `HtmlWriter` takes, is a `RefusedContentException` and no security event.
-So is JSON that is not one object. For limits that the JDK's XML reader checks,
-only the code in its message is read, since the text around it quotes the
-document and is in the language of the machine. `FillLog` still withholds the
-messages of the libraries, a `ZipException` of the JDK's ZIP reader included.
-For bytes that are invalid in a document's encoding the JDK also writes a line
-to stderr, which an `XMLReporter` does not stop; it names the byte and quotes no
-text. An upstream can cause one with each `maven-metadata.xml` and each document
-of a p2 repository that is fetched.
+So is JSON that is not one object where one is asked for. For limits that the
+JDK's XML reader checks, only the code in its message is read, since the text
+around it quotes the document and is in the language of the machine. `FillLog`
+still withholds the messages of the libraries, a `ZipException` of the JDK's ZIP
+reader included. For bytes that are invalid in a document's encoding the JDK
+also writes a line to stderr, which an `XMLReporter` does not stop; it names the
+byte and quotes no text. An upstream can cause one with each
+`maven-metadata.xml` and each document of a p2 repository that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -2727,13 +2726,17 @@ Decision:
   member `urls`, and no `data` other than `e30=`, directly in the root's
   `config`, `layers` or `manifests` or in an entry of a list there, whatever the
   case of these names: containerd takes either from nowhere else. An embedded
-  configuration is read for the same. A blob is passed on byte for byte while it
-  is read, but never the part that it is refused for: by its source, containerd
-  keeps what breaks off if it has as many bytes as the descriptor says, and the
-  64 KiB that a fill holds back
-  ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)) count from
-  the length that the registry claims. A blob that shows within its first 8 KiB
-  that it is no JSON object is not read as JSON.
+  configuration is read for the same. A blob is passed on byte for byte. One
+  that shows within its first 8 KiB that it is no JSON object is not read as
+  JSON.
+- **Nothing of a blob that can begin a manifest is sent before it is verified**,
+  the way of
+  [ADR-11](#adr-11-the-fill-mechanism-hold-back-and-abort-with-a-length-on-every-response)
+  for clients that keep what they got of a download that broke off. Its first
+  byte decides that: a brace or white space. containerd takes up a download
+  where it broke off and keeps what has the right size and digest in the end. So
+  a registry could send the beginning of a manifest in one answer and the rest
+  in another that does not begin like one, which Nucleus would not read.
 - **A blob or an embedded configuration that begins like a JSON object and that
   Nucleus cannot read** is refused too. containerd reads some that the `parse`
   package does not
@@ -2830,6 +2833,9 @@ Rejected:
   BuildKit attaches to an image has a `data`, and a label can have either name.
 - **Reading only blobs small enough to be a manifest.** containerd used a hidden
   one of 3 MiB.
+- **Sending a JSON blob while it arrives**, all but the part that it is refused
+  for. containerd put a hidden manifest together from two answers of a made-up
+  registry (tried on 2027-01-01).
 - **Deleting what was stored before it was read for this**, with a migration.
   Nucleus had no release then, and a client that pulled such a blob has it
   anyway.
@@ -2918,10 +2924,9 @@ and with white space, invalid UTF-8 or unusual spellings among them. docker
 itself stopped the two pulls that were tried with it; podman, crane, `ctr images
 pull` and Kubernetes were not tried. Of 161 JSON blobs of 21 public images,
 their signatures and attestations included, Nucleus refused none on the same
-day, and 28 have a `data` in another place. A refused blob of up to 64 KiB is a
-502, and so is a larger one without a declared length. Any other breaks off
-before its end, or is a 502 if Nucleus finds the reason before it has sent
-anything.
+day, and 28 have a `data` in another place. A refused blob is a 502 at any size.
+The first client waits until Nucleus has all of a JSON blob, and a HEAD of one
+that is not stored downloads it. The largest found had 4.9 MB.
 
 A harmless blob is refused too if it begins like a JSON object and is not
 well-formed or passes a limit of the `parse` package, or if it is no image's and
@@ -2964,14 +2969,14 @@ and crane does not ask again: they need a second pull. skopeo reads registries
 with podman's library, and this was not tried with it.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
-against the digest they asked for, treat a response that is cut off as failed
-unless they have all of the content, and accept all four media types whatever
-they asked for. containerd takes descriptors from content that it holds only out
-of the root's `config`, `layers` and `manifests`, uses `urls` and `data` of no
-others, and reads them as Go's `encoding/json` does (read in the source of
-2.4.3). Docker Hub, `ghcr.io` and `quay.io` answer a request that needs a token
-with a 401 and a Bearer challenge at the default `tokenHost`, also one with a
-Basic login (measured with a made-up one). `public.ecr.aws` and
+against the digest they asked for, treat a response that is cut off as failed,
+and accept all four media types whatever they asked for. containerd also takes
+up a download where it broke off. It takes descriptors from content that it
+holds only out of the root's `config`, `layers` and `manifests`, uses `urls` and
+`data` of no others, and reads them as Go's `encoding/json` does (read in the
+source of 2.4.3). Docker Hub, `ghcr.io` and `quay.io` answer a request that
+needs a token with a 401 and a Bearer challenge at the default `tokenHost`, also
+one with a Basic login (measured with a made-up one). `public.ecr.aws` and
 `registry.gitlab.com` do so for one without a login.
 **Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
 crane, with images of the OCI types, and `OciIT` with Docker's own types too.

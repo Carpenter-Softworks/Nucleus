@@ -429,6 +429,8 @@ class OciRepositoryTest {
         try (var server = serving(Map.of("/v2/" + blob.path(), file(hidden)));
                 var repository = repository(server);
                 var response = repository.source(blob).fetch()) {
+            // So nothing is sent before all of it was read.
+            assertEquals(OptionalLong.empty(), response.length());
             final var refusal = assertThrows(RefusedContentException.class, () -> response.body().readAllBytes());
 
             assertEquals("A member \"urls\" as in a manifest", refusal.getMessage());

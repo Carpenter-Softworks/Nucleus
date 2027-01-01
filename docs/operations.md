@@ -997,8 +997,8 @@ restart Nucleus after you changed what the login may read.
 After a refusal, a client that is set up with Nucleus as a mirror goes on to the
 registry itself and gets the image there. docker 29.10.2, the containerd 2.4.3
 in it and podman 6.2.1 did so after a 403 and after a 401. By their source they
-also do so after a 502, as for content that Nucleus refuses, and while Nucleus
-is down. The [end-to-end
+also do so after a 502, as for a manifest or a blob that Nucleus refuses for
+what is in it, and while Nucleus is down. The [end-to-end
 tests](decisions.md#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)
 run each set-up below, containerd with `ctr` alone.
 

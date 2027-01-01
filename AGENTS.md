@@ -250,20 +250,20 @@ image's manifest also to see that it has no member `urls` and no member `data`
 other than the empty object or the image's own configuration: a client would use
 both past the cache (ADR-35). An image's blobs, while they are passed on, and an
 embedded configuration are read with `InspectedJson`, since a client can take
-either for a manifest: by place, only where a client takes a descriptor from.
-What begins like a JSON object there and cannot be read is refused. Never give
-out the part that content is refused for, since a client can keep what it got
-before the end. Use nothing from a document or an archive until its end was
-reached without an exception. `Parsers.xml` returns only after the end of the
-document and refuses one only with a `RefusedDocumentException`, which names the
-reason and is logged as a security event. The parser of `Parsers.json` refuses
-with the same exception, at the call that runs into it. Both pass an exception
-of the stream on as it is. Look at the token before asking it for a value:
-`getIntValue` and its siblings refuse a token of another type, and a number too
-large for theirs, as JSON that is not well-formed, and `getValueAs…` gives a
-fallback without a word. The libraries' own exceptions can quote the document,
-those of Jackson's writer, Jackson's unchecked ones and those of the JDK's ZIP
-reader included: never log their messages or pass them on.
+either for a manifest: by place (ADR-35). What begins like a JSON object there
+and cannot be read is refused. A blob that can begin one declares no length, so
+that none of it is sent before it is verified: a client can put a manifest
+together from two answers. Use nothing from a document or an archive until its
+end was reached without an exception. `Parsers.xml` returns only after the end
+of the document and refuses one only with a `RefusedDocumentException`, which
+names the reason and is logged as a security event. The parser of `Parsers.json`
+refuses with the same exception, at the call that runs into it. Both pass an
+exception of the stream on as it is. Look at the token before asking it for a
+value: `getIntValue` and its siblings refuse a token of another type, and a
+number too large for theirs, as JSON that is not well-formed, and `getValueAs…`
+gives a fallback without a word. The libraries' own exceptions can quote the
+document, those of Jackson's writer, Jackson's unchecked ones and those of the
+JDK's ZIP reader included: never log their messages or pass them on.
 
 A rewritten document is written with `Parsers.jsonWriter`, or with
 `RewrittenXml` for XML, while the fill reads it, without a declared length and

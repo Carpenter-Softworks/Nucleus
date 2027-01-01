@@ -180,12 +180,6 @@ final class Nucleus {
             case TRUNCATED, INTERRUPTED -> "No content: BrokenBodyException";
             default -> throw new IllegalArgumentException(behaviour + " cuts nothing off");
         };
-        this.assertCutOff(event, label, format, behaviour, file, cachedPath);
-    }
-
-    /** Asserts the same with this text in the line, for content that the upstream sends whole. */
-    void assertCutOff(final String event, final String label, final Format format, final Behaviour behaviour,
-            final String file, final String cachedPath) throws InterruptedException {
         final var repository = format.repository(behaviour);
         final var path = "path=" + cachedPath + "]";
         final var key = "ResourceKey[repository=" + repository + ",";

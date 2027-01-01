@@ -268,8 +268,7 @@ class OciIT {
 
     /**
      * nucleus refuses a manifest with {@code urls}, but sees what it passes on as a configuration only once. The same
-     * pulls past nucleus show that containerd then takes that for the manifest and fetches its layer from elsewhere. As
-     * a blob it is cut off after a 200; a manifest that embeds it is a 502, as every manifest that is refused.
+     * pulls past nucleus show that containerd then takes that for the manifest and fetches its layer from elsewhere.
      */
     @ParameterizedTest
     @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
@@ -287,13 +286,23 @@ class OciIT {
         assertTrue(refused.failed(), refused.output());
         assertFalse(requests.contains("/" + through.layerPath()), refused.output());
         final var reason = "A member \"urls\" as in a manifest";
-        if (embedded) {
-            final var log = stack.nucleus().logWith(reason, through.name());
-            assertTrue(log.lines().anyMatch(line -> line.contains(reason) && line.contains(through.name())), log);
-        } else {
-            final var path = through.hiddenPath().substring("v2/".length());
-            stack.nucleus().assertCutOff(reason, Kind.CONTAINERD.name(), Format.OCI, Behaviour.PLAIN, path, path);
-        }
+        final var log = stack.nucleus().logWith(reason, through.name());
+        assertTrue(log.lines().anyMatch(line -> line.contains(reason) && line.contains(through.name())), log);
+    }
+
+    /**
+     * containerd takes up a download where it broke off, and keeps what has the right size and digest in the end. So
+     * nucleus must not send the beginning of a manifest before it has all of it.
+     */
+    @Test
+    void refusesManifestThatComesInTwoDownloads() throws IOException, InterruptedException {
+        final var images = new HiddenManifest(false, true);
+
+        final var refused =
+                pullAll(images, Registry.IMAGES + "/" + Format.OCI.repository(Behaviour.SWITCHED)).getLast();
+
+        assertTrue(refused.failed(), refused.output());
+        assertFalse(stack.upstream().requestsTo(Upstream.OUTSIDE).contains("/" + images.layerPath()), refused.output());
     }
 
     @Test

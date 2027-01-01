@@ -1,5 +1,6 @@
 package de.vptr.nucleus.core.oci;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -83,11 +84,21 @@ public final class OciRepository extends Adapter {
         });
     }
 
+    /**
+     * A blob that can begin a manifest declares no length, so that none of it is sent before it is verified. containerd
+     * takes up a download where it broke off: it could get the beginning of a manifest from one answer and the rest
+     * from another that does not begin like one.
+     */
     private UpstreamResponse blob(final Mirrors.Mirror mirror, final OciFile.Blob blob) throws IOException {
         final var answer = get(mirror, blob, "*/*", this.largestFile());
         try {
             UpstreamResponse.requireContent(mirror, answer);
-            return new UpstreamResponse(ManifestDocument.blob(answer.body()), answer.length(), answer.contentType(),
+            final var body = new BufferedInputStream(answer.body());
+            body.mark(1);
+            final var first = body.read();
+            body.reset();
+            return new UpstreamResponse(ManifestDocument.blob(body),
+                    ManifestDocument.canBeginWith(first) ? OptionalLong.empty() : answer.length(), answer.contentType(),
                     Set.of(blob.digest()));
         } catch (final IOException | RuntimeException | Error e) {
             answer.close();

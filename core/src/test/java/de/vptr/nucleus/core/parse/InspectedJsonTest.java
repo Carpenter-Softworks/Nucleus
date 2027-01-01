@@ -184,23 +184,6 @@ class InspectedJsonTest {
         assertEquals(RefusedDocumentException.class, refusal.getClass());
     }
 
-    /** At every place around the start of the third block. A client can keep what it got before the refusal. */
-    @Test
-    void givesOutNoBlockWithWhatIsRefused() throws IOException {
-        final var member = "\"bad\" : 1}";
-        for (var at = 2 * BLOCK - member.length() - 1; at <= 2 * BLOCK + 1; at++) {
-            final var content =
-                    "{" + "\"a\":1,".repeat(2000) + " ".repeat(at - 1 - 6 * 2000) + member + " ".repeat(20 * BLOCK);
-            assertEquals(at, content.indexOf(member));
-            final var out = new ByteArrayOutputStream();
-            try (var inspected = this.inspected(stream(content))) {
-                assertThrows(RefusedContentException.class, () -> inspected.transferTo(out));
-            }
-
-            assertTrue(out.size() >= BLOCK && out.size() <= at / BLOCK * BLOCK, "at " + at + ": " + out.size());
-        }
-    }
-
     @Test
     void passesObjectOnWhileItIsRead() throws IOException {
         final var content = ("{" + "\"a\":1,".repeat(10 * BLOCK) + "\"z\":1}").getBytes(UTF_8);

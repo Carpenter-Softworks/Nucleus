@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,13 @@ class ManifestDocumentTest {
                 "{\"a\":[\"urls\",{\"urlsx\":1,\"my-urls\":2,\"url\":3}]}",
                 "{\"a\":[\"data\",{\"datas\":1,\"my-data\":2,\"dat\":3}]}",
                 "{\"config\":{\"size\":2,\"data\":\"e30=\"},\"layers\":[{\"DATA\":\"e30=\"}]}", nested(100));
+    }
+
+    /** The white space of JSON and the brace of an object. */
+    @Test
+    void knowsTheBytesThatCanBeginManifest() {
+        assertEquals(List.of(9, 10, 13, 32, 123),
+                IntStream.rangeClosed(-1, 255).filter(ManifestDocument::canBeginWith).boxed().toList());
     }
 
     @ParameterizedTest

@@ -16,14 +16,14 @@ import com.fasterxml.jackson.core.JsonParser;
 /**
  * Content that is passed on byte for byte and, if it begins like a JSON object, shown to an {@link Inspection} while it
  * is read. Such content is refused if the inspection refuses it, or if the parser does before the end of the root
- * value, or if a value, or the white space before one, has more than about {@link #MAX_WAITING} bytes, since it is held
- * until the parser is past it. No token after the root value is looked at: a client refuses a document with a second
- * value. Content whose first {@link #BLOCK} bytes rule out an object is not parsed at all.
+ * value, or if a value or a run of white space has more than about {@link #MAX_WAITING} bytes, since it is held until
+ * the parser is past it. No token after the root value is looked at: a client refuses a document with a second value.
+ * Content whose first {@link #BLOCK} bytes rule out an object is not parsed at all.
  *
  * <p>
- * A block is given out only once the parser is past it, so never one with what the content is refused for: a client can
- * keep what it got of content that breaks off. Exceptions of the content's stream and of the inspection leave as they
- * are, those of the parser are {@link RefusedDocumentException}s, and after any of them every read fails.
+ * Use nothing of the content before its end was reached without an exception: some is given out before it is looked at.
+ * Exceptions of the content's stream and of the inspection leave as they are, those of the parser are
+ * {@link RefusedDocumentException}s, and after any of them every read fails.
  */
 public final class InspectedJson extends SteppedStream {
 
@@ -74,8 +74,7 @@ public final class InspectedJson extends SteppedStream {
         if (!this.started) {
             this.start();
         }
-        // The parser asks for a block only once it has used up the one before.
-        while (this.parser.isPresent() && this.waiting.size() < 2) {
+        while (this.parser.isPresent() && this.waiting.isEmpty()) {
             this.look(this.parser.get());
         }
         if (!this.waiting.isEmpty()) {
@@ -122,8 +121,7 @@ public final class InspectedJson extends SteppedStream {
 
         @Override
         Optional<InputStream> step() throws IOException {
-            // One block more, since a value can begin inside one.
-            if (InspectedJson.this.waiting.size() > MAX_WAITING / BLOCK) {
+            if (InspectedJson.this.waiting.size() == MAX_WAITING / BLOCK) {
                 throw new RefusedDocumentException(
                         "JSON with a value or white space longer than the " + MAX_WAITING + " bytes allowed");
             }

@@ -39,9 +39,10 @@ import de.vptr.nucleus.core.parse.RefusedDocumentException;
  * <p>
  * containerd keeps content by its digest alone and reads it as whatever the next descriptor says, so a blob or an
  * embedded configuration can be read as a manifest. Both are therefore refused if they are a JSON object with such a
- * {@code urls} or {@code data} where a client takes a descriptor from: directly in the root's {@code config}, or
- * directly in an entry of its {@code layers} or {@code manifests}. Elsewhere these names are ordinary ones there. Both
- * are also refused if they begin like a JSON object and {@link InspectedJson} cannot read them, since a client may.
+ * {@code urls} or {@code data} where a client takes a descriptor from: directly in the root's {@code config},
+ * {@code layers} or {@code manifests}, or directly in an entry of a list there. Elsewhere these names are ordinary ones
+ * there. Both are also refused if they begin like a JSON object and {@link InspectedJson} cannot read them, since a
+ * client may.
  */
 final class ManifestDocument {
 
@@ -91,11 +92,16 @@ final class ManifestDocument {
     }
 
     /**
-     * The blob, byte for byte, which fails while it is read if it is refused, see the class, and before it has given
-     * out what it is refused for.
+     * The blob, byte for byte, which fails while it is read if it is refused, see the class. Use nothing from it before
+     * its end.
      */
     static InputStream blob(final InputStream content) {
         return new InspectedJson(content, ManifestDocument::checkPlace);
+    }
+
+    /** Whether a client can read content with this first byte, or -1 for none, as a manifest. */
+    static boolean canBeginWith(final int first) {
+        return first >= 0 && "{ \t\r\n".indexOf(first) >= 0;
     }
 
     /** Refuses the {@code urls} or {@code data} of a descriptor that a client would follow. */
