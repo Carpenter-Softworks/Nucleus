@@ -300,7 +300,7 @@ class ManifestDocumentTest {
         assertBlobPassed(content);
     }
 
-    /** An object or an array root that only begins after the head, by which it is read as JSON either way. */
+    /** Any root that only begins after the head, which is read as JSON then. */
     @ParameterizedTest
     @ValueSource(strings = { "[{\"urls\":[]}]", "[[{\"urls\":[]}]]", "{\"a\":[{\"urls\":[]}]}", "1", "\"urls\"" })
     void passesOtherRootOnAfterMuchWhiteSpace(final String content) throws IOException {

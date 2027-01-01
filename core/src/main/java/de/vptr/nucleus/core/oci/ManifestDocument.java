@@ -40,7 +40,8 @@ import de.vptr.nucleus.core.parse.RefusedDocumentException;
  * containerd keeps content by its digest alone and reads it as whatever the next descriptor says, so a blob or an
  * embedded configuration can be read as a manifest. Both are therefore refused if they are a JSON object with such a
  * {@code urls} or {@code data} where a client takes a descriptor from: directly in the root's {@code config}, or
- * directly in an entry of its {@code layers} or {@code manifests}. Elsewhere these names are ordinary ones there.
+ * directly in an entry of its {@code layers} or {@code manifests}. Elsewhere these names are ordinary ones there. Both
+ * are also refused if they begin like a JSON object and {@link InspectedJson} cannot read them, since a client may.
  */
 final class ManifestDocument {
 
@@ -90,8 +91,8 @@ final class ManifestDocument {
     }
 
     /**
-     * The blob, byte for byte, which fails while it is read if it could be read as a manifest that is not served. Use
-     * nothing from it before its end.
+     * The blob, byte for byte, which fails while it is read if it is refused, see the class, and before it has given
+     * out what it is refused for.
      */
     static InputStream blob(final InputStream content) {
         return new InspectedJson(content, ManifestDocument::checkPlace);
@@ -99,30 +100,26 @@ final class ManifestDocument {
 
     /** Refuses the {@code urls} or {@code data} of a descriptor that a client would follow. */
     private static void checkPlace(final JsonParser parser) throws IOException {
-        if (parser.currentToken() != JsonToken.FIELD_NAME) {
+        if (parser.currentToken() != JsonToken.FIELD_NAME || !inDescriptor(parser.getParsingContext())) {
             return;
         }
-        final var name = parser.currentName();
-        final var urls = URLS.matcher(name).matches();
-        if ((!urls && !DATA.matcher(name).matches()) || !inDescriptor(parser.getParsingContext())) {
-            return;
-        }
-        if (urls) {
+        if (URLS.matcher(parser.currentName()).matches()) {
             throw new RefusedContentException("A member \"urls\" as in a manifest");
         }
-        if (!EMPTY_OBJECT.equals(parser.nextTextValue())) {
+        if (DATA.matcher(parser.currentName()).matches() && !EMPTY_OBJECT.equals(parser.nextTextValue())) {
             throw new RefusedContentException("A member \"data\" as in a manifest, other than \"e30=\"");
         }
     }
 
-    /**
-     * Whether the object with this context is the value of a member of the root that holds descriptors, or an entry of
-     * an array that is.
-     */
+    /** Whether the object with this context is a value that holds a descriptor, or an entry of an array that does. */
     private static boolean inDescriptor(final JsonStreamContext object) {
-        final var value = object.getParent().inArray() ? object.getParent() : object;
+        return isMemberOfRoot(object.getParent().inArray() ? object.getParent() : object, DESCRIPTORS);
+    }
+
+    /** Whether the object or array with this context is the value of a member of the root with such a name. */
+    private static boolean isMemberOfRoot(final JsonStreamContext value, final Pattern names) {
         final var root = value.getParent();
-        return root.inObject() && root.getParent().inRoot() && DESCRIPTORS.matcher(root.getCurrentName()).matches();
+        return root.inObject() && root.getParent().inRoot() && names.matcher(root.getCurrentName()).matches();
     }
 
     /** Whether the member is the {@code data} of a configuration, which is still to be checked. */
@@ -135,7 +132,7 @@ final class ManifestDocument {
             return false;
         }
         // Asked before the value is read, which can open a context of its own.
-        final var configuration = image && inConfiguration(parser.getParsingContext());
+        final var configuration = image && isMemberOfRoot(parser.getParsingContext(), CONFIG);
         if (EMPTY_OBJECT.equals(parser.nextTextValue())) {
             return false;
         }
@@ -143,12 +140,6 @@ final class ManifestDocument {
             throw new RefusedContentException("A member \"data\" other than \"e30=\"");
         }
         return true;
-    }
-
-    /** Whether the object with this context is the value of a member {@code config} of the root. */
-    private static boolean inConfiguration(final JsonStreamContext object) {
-        final var parent = object.getParent();
-        return parent.inObject() && parent.getParent().inRoot() && CONFIG.matcher(parent.getCurrentName()).matches();
     }
 
     /** The second pass: the SHA-256 of what the one {@code config} of the root embeds, if it describes it. */

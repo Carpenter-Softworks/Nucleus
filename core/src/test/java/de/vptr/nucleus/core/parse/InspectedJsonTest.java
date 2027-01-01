@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -22,6 +23,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -33,7 +35,7 @@ class InspectedJsonTest {
 
     private static final String FAILED_BEFORE = "The stream failed or was closed before";
     private static final String BAD = "A member \"bad\"";
-    private static final int HEAD = InspectedJson.HEAD;
+    private static final int BLOCK = InspectedJson.BLOCK;
 
     /** The names that the inspection was shown. */
     private final List<String> names = new ArrayList<>();
@@ -66,7 +68,7 @@ class InspectedJsonTest {
     }
 
     private void assertPassed(final byte[] content) throws IOException {
-        for (final var piece : new int[] { 7, 1000, HEAD, 3 * HEAD }) {
+        for (final var piece : new int[] { 7, 1000, BLOCK, 3 * BLOCK }) {
             this.names.clear();
             assertArrayEquals(content, this.passed(content, piece), () -> "in pieces of " + piece);
         }
@@ -81,9 +83,9 @@ class InspectedJsonTest {
     }
 
     private static Stream<String> notJson() {
-        return Stream.of("\37\213\b\0\377\376" + "x".repeat(2 * HEAD), "{{ .Template }}", "{\\rtf1 text}", "[1]",
+        return Stream.of("\37\213\b\0\377\376" + "x".repeat(2 * BLOCK), "{{ .Template }}", "{\\rtf1 text}", "[1]",
                 "[{\"bad\":1}]", "x{\"bad\":1}", "{'bad':1}", "\357\273\277{\"bad\":1}", "\13{\"bad\":1}",
-                "{x" + "\377".repeat(HEAD), " ".repeat(HEAD - 2) + "{x\"bad\":1}");
+                "{x" + "\377".repeat(BLOCK), " ".repeat(BLOCK - 2) + "{x\"bad\":1}");
     }
 
     @ParameterizedTest
@@ -95,7 +97,7 @@ class InspectedJsonTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 0, 1, 100, HEAD - 1, HEAD, HEAD + 1, 5 * HEAD })
+    @ValueSource(ints = { 0, 1, 100, BLOCK - 1, BLOCK, BLOCK + 1, 5 * BLOCK })
     void passesOnWhiteSpaceAlone(final int length) throws IOException {
         this.assertPassed(" \t\r\n".repeat(length).substring(0, length).getBytes(UTF_8));
 
@@ -109,7 +111,7 @@ class InspectedJsonTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 20, HEAD - 1, HEAD, HEAD + 1, 300_000 })
+    @ValueSource(ints = { 20, BLOCK - 1, BLOCK, BLOCK + 1, 300_000 })
     void passesOnObjectThatWasInspectedToItsEnd(final int length) throws IOException {
         final var content = object(length, "z");
         assertEquals(length, content.length);
@@ -119,8 +121,18 @@ class InspectedJsonTest {
         assertEquals(List.of("a", "z"), this.names);
     }
 
+    /** A character of three bytes, which begins in the first block and can end in the second. */
     @ParameterizedTest
-    @ValueSource(ints = { 20, HEAD - 1, HEAD, HEAD + 1, 300_000 })
+    @ValueSource(ints = { 1, 2, 3 })
+    void readsCharacterAcrossTwoBlocks(final int inFirst) throws IOException {
+        final var start = "{\"a\":\"";
+        this.assertPassed((start + "x".repeat(BLOCK - start.length() - inFirst) + "€\",\"z\":1}").getBytes(UTF_8));
+
+        assertEquals(List.of("a", "z"), this.names);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 20, BLOCK - 1, BLOCK, BLOCK + 1, 300_000 })
     void refusesWhereverTheMemberStands(final int length) {
         assertEquals(BAD, this.refusal(object(length, "bad")).getMessage());
         final var first = "{\"bad\":\"" + "x".repeat(length) + "\"}";
@@ -129,7 +141,7 @@ class InspectedJsonTest {
 
     /** The head ends in the white space before the object, right before its brace or between it and the first name. */
     @ParameterizedTest
-    @ValueSource(ints = { HEAD - 2, HEAD - 1, HEAD, HEAD + 1, 2 << 20 })
+    @ValueSource(ints = { BLOCK - 2, BLOCK - 1, BLOCK, BLOCK + 1, 2 << 20 })
     void inspectsObjectAfterMuchWhiteSpace(final int space) throws IOException {
         this.assertPassed((" ".repeat(space) + "{\"a\":1}\n").getBytes(UTF_8));
         assertEquals(List.of("a"), this.names);
@@ -146,6 +158,60 @@ class InspectedJsonTest {
         final var refusal = this.refusal(content.getBytes(ISO_8859_1));
 
         assertEquals(RefusedDocumentException.class, refusal.getClass(), refusal::toString);
+    }
+
+    /** The first block cannot rule out an object then. */
+    @Test
+    void refusesTextAfterMuchWhiteSpace() throws IOException {
+        this.assertPassed((" ".repeat(BLOCK - 1) + "text").getBytes(UTF_8));
+
+        final var refusal = this.refusal((" ".repeat(BLOCK) + "text").getBytes(UTF_8));
+        assertEquals("JSON that is not well-formed", refusal.getMessage());
+    }
+
+    /** Each is held until the parser is past it. */
+    @ParameterizedTest
+    @CsvSource({ "'{\"a\":\"', x, '\"}'", "'{', ' ', '\"a\":1}'", "'{\"a\":1', ' ', '}'" })
+    void boundsWhatWaitsForTheParser(final String start, final String fill, final String end) throws IOException {
+        final var most = (start + fill.repeat(InspectedJson.MAX_WAITING) + end).getBytes(UTF_8);
+        try (var inspected = this.inspected(new ByteArrayInputStream(most))) {
+            assertArrayEquals(most, inspected.readAllBytes());
+        }
+
+        final var more = start + fill.repeat(InspectedJson.MAX_WAITING + 2 * BLOCK) + end;
+        final var refusal = this.refusal(more.getBytes(UTF_8));
+        assertEquals("JSON with a value or white space longer than the 16777216 bytes allowed", refusal.getMessage());
+        assertEquals(RefusedDocumentException.class, refusal.getClass());
+    }
+
+    /** At every place around the start of the third block. A client can keep what it got before the refusal. */
+    @Test
+    void givesOutNoBlockWithWhatIsRefused() throws IOException {
+        final var member = "\"bad\" : 1}";
+        for (var at = 2 * BLOCK - member.length() - 1; at <= 2 * BLOCK + 1; at++) {
+            final var content =
+                    "{" + "\"a\":1,".repeat(2000) + " ".repeat(at - 1 - 6 * 2000) + member + " ".repeat(20 * BLOCK);
+            assertEquals(at, content.indexOf(member));
+            final var out = new ByteArrayOutputStream();
+            try (var inspected = this.inspected(stream(content))) {
+                assertThrows(RefusedContentException.class, () -> inspected.transferTo(out));
+            }
+
+            assertTrue(out.size() >= BLOCK && out.size() <= at / BLOCK * BLOCK, "at " + at + ": " + out.size());
+        }
+    }
+
+    @Test
+    void passesObjectOnWhileItIsRead() throws IOException {
+        final var content = ("{" + "\"a\":1,".repeat(10 * BLOCK) + "\"z\":1}").getBytes(UTF_8);
+        final var source = new ByteArrayInputStream(content);
+        try (var inspected = this.inspected(source)) {
+            for (var given = BLOCK; given < content.length; given += BLOCK) {
+                assertEquals(BLOCK, inspected.readNBytes(BLOCK).length);
+                final var ahead = content.length - source.available() - given;
+                assertTrue(ahead <= 2 * BLOCK, () -> "read ahead: " + ahead);
+            }
+        }
     }
 
     @Test
@@ -167,7 +233,7 @@ class InspectedJsonTest {
     @Test
     void passesOnMuchThatFollowsTheObject() throws IOException {
         // Far enough behind it that the parser has not taken it with the block that holds the object's end.
-        final var rest = " ".repeat(2 * HEAD) + "{\"bad\":\"\377\"}".repeat(HEAD);
+        final var rest = " ".repeat(2 * BLOCK) + "{\"bad\":\"\377\"}".repeat(BLOCK);
         this.assertPassed(("{\"a\":1}" + rest).getBytes(ISO_8859_1));
 
         assertEquals(List.of("a"), this.names);
@@ -192,7 +258,7 @@ class InspectedJsonTest {
     void leavesExceptionOfTheContentAsItIs(final String start) {
         final var failure = new IOException("cut off");
         final var content = start.isEmpty() ? failing(failure)
-                : new SequenceInputStream(stream(start + " ".repeat(HEAD)), failing(failure));
+                : new SequenceInputStream(stream(start + " ".repeat(BLOCK)), failing(failure));
         final var inspected = this.inspected(content);
 
         assertSame(failure, assertThrows(IOException.class, inspected::readAllBytes));
@@ -202,7 +268,7 @@ class InspectedJsonTest {
     @ParameterizedTest
     @ValueSource(strings = { "{\"a\":1}", "text" })
     void closesTheContentWithoutReadingTheRest(final String start) throws IOException {
-        final var unread = new CloseRecorder((start + " ".repeat(3 * HEAD)).getBytes(UTF_8));
+        final var unread = new CloseRecorder((start + " ".repeat(3 * BLOCK)).getBytes(UTF_8));
         final var all = unread.available();
         final var inspected = this.inspected(unread);
         assertDoesNotThrow(inspected::close);
@@ -211,11 +277,11 @@ class InspectedJsonTest {
         assertEquals(2, unread.closed);
         assertEquals(FAILED_BEFORE, assertThrows(IOException.class, inspected::read).getMessage());
 
-        final var begun = new CloseRecorder((start + " ".repeat(3 * HEAD)).getBytes(UTF_8));
+        final var begun = new CloseRecorder((start + " ".repeat(3 * BLOCK)).getBytes(UTF_8));
         try (var reading = this.inspected(begun)) {
-            assertEquals('{' == start.charAt(0) ? '{' : 't', reading.read());
+            assertEquals(start.charAt(0), reading.read());
         }
-        assertEquals(all - HEAD, begun.available());
+        assertEquals(all - BLOCK, begun.available());
         assertEquals(1, begun.closed);
     }
 

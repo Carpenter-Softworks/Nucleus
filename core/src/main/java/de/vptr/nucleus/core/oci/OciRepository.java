@@ -26,8 +26,8 @@ import de.vptr.nucleus.core.upstream.UpstreamClient;
  * One OCI repository of the configuration: how each of its files is cached and fetched. Safe for concurrent use.
  *
  * <p>
- * A blob is passed on byte for byte and checked against the digest of its path. It is refused if a client could read it
- * as a manifest that takes content from elsewhere than its digest says, see {@link ManifestDocument}.
+ * A blob is passed on byte for byte and checked against the digest of its path. It is refused if a client that takes it
+ * for a manifest would use {@code urls} or {@code data} in it, or if that cannot be told, see {@link ManifestDocument}.
  *
  * <p>
  * A manifest is passed on as it is too. It is read whole and checked to be one of a media type that is asked for, a

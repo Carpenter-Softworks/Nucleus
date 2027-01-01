@@ -35,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import de.vptr.nucleus.core.config.Upstream;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
+import de.vptr.nucleus.core.digest.RefusedContentException;
 import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.FillException;
@@ -85,6 +86,24 @@ class OciFillTest {
 
             assertInstanceOf(UntrustedContentException.class,
                     failure instanceof FillException ? failure.getCause() : failure);
+            assertEquals(Map.of(), index.contents(Optional.empty()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { SMALL, LARGE })
+    void refusesBlobThatHidesManifest(final int length, @TempDir final Path root) throws Exception {
+        final var index = new InMemoryCacheIndex();
+        final var fills = TestFills.open(root, index);
+        final var hidden = "{\"annotations\":{\"a\":\"" + "x".repeat(length) + "\"},\"layers\":[{\"urls\":[]}]}";
+        final var blob = blob(hidden);
+        try (var server = serving(Map.of("/v2/" + blob.path(), file(hidden)));
+                var repository = repository(2 * LARGE, server.mirrors())) {
+            final var failure = assertThrows(IOException.class, () -> content(fills, repository, blob));
+
+            final var refusal = assertInstanceOf(RefusedContentException.class,
+                    failure instanceof FillException ? failure.getCause() : failure);
+            assertEquals("A member \"urls\" as in a manifest", refusal.getMessage());
             assertEquals(Map.of(), index.contents(Optional.empty()));
         }
     }
