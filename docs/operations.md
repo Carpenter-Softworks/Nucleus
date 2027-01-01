@@ -823,7 +823,9 @@ Nucleus serves manifests, by tag and by digest, and blobs:
   MiB](#when-a-file-is-larger-than-allowed). Clients would use what the first
   two name or carry past Nucleus, its deny rules and its log. Embedded content
   is refused also where it is harmless, unless it is `e30=`, the empty object
-  `{}`, and no setting lets it through.
+  `{}`, and no setting lets it through. Every tag of Docker's official `debian`
+  that was tried has some, so none of them can be pulled yet
+  ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)).
 
 **Nucleus fetches a token where a registry asks for one,** anonymously or with
 the login in `credentials`, which only needs to pull. On 2026-12-27 `quay.io`,
@@ -1343,11 +1345,12 @@ Artifacts stay.
 
 Nucleus serves every apt repository that lies below the upstream's `url`, each
 at the same path below `publicUrl`. An archive on another host needs a
-repository of its own. Tried with apt 3.0.4 of Debian 13. Nucleus serves
-`InRelease`, every file that it lists, also under `by-hash`, and the packages
-(`.deb`). apt goes on checking the signature of `InRelease`, and every file
-against it. Nucleus does not check the signature. So a source with
-`[trusted=yes]` or `Trusted: yes` has nobody who checks.
+repository of its own. Tried with apt 3.0.4 of Debian 13, and by hand with
+2.6.2, 2.8.4, 3.2.1 and 3.3.9. Nucleus serves `InRelease`, every file that it
+lists, also under `by-hash`, and the packages (`.deb`). apt goes on checking the
+signature of `InRelease`, and every file against it. Nucleus does not check the
+signature. So a source with `[trusted=yes]` or `Trusted: yes` has nobody who
+checks.
 
 What a client needs:
 
@@ -1820,8 +1823,9 @@ files are still served.
 - **A download that breaks off** was most likely refused too: larger files are
   sent while they are checked, and the log then says why. A stop or a restart of
   Nucleus breaks downloads off as well, with or without a line: ask again.
-  `Worker thread pool exhaustion` at a stop is such a line, and no threads are
-  short. Otherwise, without a line, the proxy or the client ended it.
+  `Worker thread pool exhaustion` at a stop is such a line, and does not mean a
+  shortage of threads. Otherwise, without a line, the proxy or the client ended
+  it.
 - **A 503 with "No place for a fill":** if the line counts the downloads of your
   proxy's address, name the proxy in `quarkus.http.proxy.trusted-proxies`, since
   all clients without a token share its places. If it counts eight or more of a

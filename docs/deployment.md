@@ -393,8 +393,8 @@ Everything else is as for the repositories, at the top of
 This adds the UI to the [example for Traefik](#a-proxy-of-your-own), and was
 tried with Traefik 3.8.3. Make the proof, its hash and the section `ui` as
 [above](#turn-it-on). Make the password and its hash like this, which again
-prints the hash with every `$` doubled. It is a kind that is quick to compute,
-so do not choose the password yourself:
+prints the hash with every `$` doubled. This hash is quick to compute, so do not
+choose the password yourself:
 
 ```sh
 password="$(openssl rand -hex 16)"
@@ -409,6 +409,7 @@ unset password
 ```yaml
       traefik.http.routers.nucleus-ui.rule: Host(`nucleus.example.org`)
       traefik.http.routers.nucleus-ui.entrypoints: websecure
+      # For certificates from ACME: traefik.http.routers.nucleus-ui.tls.certresolver, with its name.
       traefik.http.routers.nucleus-ui.tls: "true"
       # The login comes before the proof.
       traefik.http.routers.nucleus-ui.middlewares: nucleus-clients,nucleus-ui-login,nucleus-ui-proof
@@ -429,19 +430,28 @@ can send a proof through them. Every other router that leads to Nucleus needs
       traefik.http.routers.nucleus.middlewares: nucleus-clients,nucleus-no-proof
 ```
 
-Traefik's dashboard and its API show the proof and the hash of the password to
-everyone who can open them. Leave both off, or let only yourself in.
+The proof and the hash of the password show in Traefik's dashboard, in its API
+and in its log at the level `DEBUG`, and in every tool that shows or exports the
+labels of containers. Leave these off, or let only yourself in. Do not put the
+two values into `.env` either, for the reason [above](#turn-it-on).
 
 Apply the changes with `docker compose up -d --wait`. The new labels recreate
 Nucleus, which then reads `nucleus.yaml` again. The
 [checks](#check-the-installation) from the ninth on stay the same, with
-`image=$(docker compose images -q postgres)` and this `askui`:
+`image=$(docker compose images -q postgres)` and, in place of the one in the
+ninth, this `askui`:
 
 ```sh
 askui() { curl -s -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
 ```
 
 For the malformed host, the ninth prints `2 404` here, which is Traefik's own.
+
+Apply a new proof or password with `docker compose up -d --wait` too. To turn
+the UI off, take out these labels and the section `ui` of `nucleus.yaml`, set
+the label with the middlewares of the repositories back to `nucleus-clients`,
+and run that command again. If the label still names `nucleus-no-proof`, which
+is then not defined, Traefik answers every request for a repository with a 404.
 
 ## Who can reach what
 

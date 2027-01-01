@@ -630,13 +630,11 @@ Rejected:
 
 Consequences: the recorded digest belongs to the repository and the immutable
 coordinate, so different bytes from another mirror are a security event. Stale
-content is served once every upstream asked has failed, and also after a slow
-refresh, during the pause after a failed one, for want of a place or room, in
-place of refused content and with `keep`
-([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
-A fallback's 404 or 410 counts as such a failure, though it ends the search: the
-client gets the stale copy if there is one, otherwise that answer, which is not
-cached and is not an unpublish.
+content is served once every upstream asked has failed, and in the cases that
+[ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)
+adds. A fallback's 404 or 410 counts as such a failure, though it ends the
+search: the client gets the stale copy if there is one, otherwise that answer,
+which is not cached and is not an unpublish.
 
 ## ADR-17: Trust-on-first-use history, keyed without the upstream and claimed before the rename
 
@@ -682,9 +680,9 @@ Decision: the digests advertised put content on one of three levels: `VERIFIED`
 with at least one of SHA-256 or stronger, `CORRUPTION_CHECKED` with only SHA-1
 or MD5, `UNVERIFIED` with none of a known algorithm. Each format's adapter
 states the lowest level it accepts for each kind of content, such as a release
-file or a package's document. There is no setting. the cache index records the
-level of each entry. A minimum that a release raises applies to stored content
-too: what is below it counts as missing.
+file or a package's document. There is no setting. The cache index records the
+level of each entry. A minimum that a new version of Nucleus raises applies to
+stored content too: what is below it counts as missing.
 
 Rejected:
 
@@ -698,27 +696,16 @@ Rejected:
   would depend on when it was first requested.
 
 Consequences: nothing can demand SHA-512, or tell SHA-1 from MD5. Content whose
-digest covers another form, such as NVD's uncompressed JSON (#18), is verified
-by its adapter, and is `UNVERIFIED` here unless the adapter passes a digest of
-the stored form. After a release raised a minimum, content below it is
+digest covers another form, such as NVD's uncompressed JSON
+([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)), is verified by
+its adapter, and is `UNVERIFIED` here unless the adapter passes a digest of the
+stored form. After a new version raised a minimum, content below it is
 unavailable while the upstream is down, stale serving
 ([ADR-5](#adr-5-pull-through-only)) included, or for good if the upstream offers
 no strong enough digest.
 
-Exempt from a minimum are:
-
-- The checksum files and signatures of Maven's artifacts
-  ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror));
-- npm's package documents
-  ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version));
-- PyPI's pages
-  ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes));
-- p2's documents
-  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one));
-- The tags of OCI images
-  ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest));
-- apt's `InRelease`, and a package without a digest on record
-  ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)).
+For some content the minimum is `UNVERIFIED`, which asks for nothing. The entry
+of its format names it.
 
 ## ADR-19: Limits on fills, with a bounded wait and then a 503
 
@@ -736,14 +723,14 @@ stand in
 ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 It is given up earlier if nobody waits for it any more; one that is running goes
 on, within a limit on its time and one on the bytes that nobody waited for. One
-that only HEADs asked for does not
-([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)).
-Requests that wait for their first byte and open readers are bounded in total,
-and one too many gets the 503 at once. By default the total and an upstream's
-share exceed a client's share. A client goes beyond its share only while few
-fills run in all, by default fewer than 12. The four numbers of places for fills
-are keys of the configuration file.
-"Client" means the token that a request was let in with
+that only HEADs asked for can end sooner
+([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). Requests
+that wait for their first byte and open readers are bounded in total, and one
+too many gets the 503 at once. By default the total and an upstream's share
+exceed a client's share. A client goes beyond its share only while few fills run
+in all, by default fewer than 12. The four numbers of places for fills are keys
+of the configuration file. "Client" means the token that a request was let in
+with
 ([ADR-26](#adr-26-access-per-repository-with-tokens-from-the-configuration-file)),
 or without one the client's own network address. "Upstream" means the URL and
 login of a repository's first mirror: repositories that share both share its
@@ -896,7 +883,8 @@ it. Only https and the hosts named for the upstream are fetched from, with
 defaults for well-known registries; redirects are followed by hand, at most
 five, with each hop checked. Credentials go to the origin of `url` and to
 `tokenHost` only, and stay dropped once a redirect left it. A link that a
-document names gets them only below the mirror's URL or a `credentialPaths`
+document names gets them only below the mirror's URL or one of its
+`credentialPaths`
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
 There is no global switch. Permitted addresses and CA certificates hold for all
 hosts of their upstream, since a private registry can hand downloads to private
@@ -1034,9 +1022,10 @@ Rejected:
 - **Access times collected in memory.** A crash would lose them, for a write per
   entry and hour.
 
-Consequences: a fill can wait for an eviction, a running one included. Each
-eviction and each start reads the list of all stored content into memory. That
-took about half a second for 100,000 files, and more were not tried
+Consequences: a fill can wait for an eviction, a running one included. A start
+reads the list of all stored content into memory. An eviction reads that of the
+repository or of the whole store, whichever is short of room. With 100,000 files
+an eviction took about half a second; a start and more files were not measured
 ([#72](https://github.com/Carpenter-Softworks/Nucleus/issues/72)). If the
 database goes silent instead of failing, an eviction can hold up other downloads
 for two minutes, and several waits can follow each other: 200 seconds were
@@ -1073,7 +1062,7 @@ neither are the checksum files and signatures of Maven's artifacts
 nor an NVD feed under its date
 ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). Any other is
 current for its repository's `ttl` after its download was complete, by default
-ten minutes. for `maxStale` after that, by default seven days, it may stand in
+ten minutes. For `maxStale` after that, by default seven days, it may stand in
 for a refresh that failed.
 
 Requests for content that is not current share one fill. While a copy may stand
@@ -1170,9 +1159,8 @@ send what Nucleus refuses: the publisher of an npm package needs only one
 version for that, since its document lists them all, and a later version that
 repairs something does not arrive until the bad one is gone. If a later mirror
 answers instead, what it has replaces the copy, even if it is older, for as long
-as the first one is blocked. The log names that mirror's host, at first and then
-at most once an hour
-([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
+as the first one is blocked. What the log says of that mirror is in
+[ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata).
 A stale path on which the upstream keeps failing can win the one try after each
 pause and start the next one, which keeps the others stale. A clock that is set
 back makes copies seem younger, and those from after the new time count as
@@ -1255,16 +1243,17 @@ stored is safe from that until it is evicted. Denied content is evicted like any
 other, and content under a denied path sooner, since nothing records its use.
 Nothing remembers a denied digest either, so each request for a denied index or
 tag asks the upstream and counts against its rate limit. Path rules are only as
-good as the one canonical path an adapter gives each resource. One that is
-written as a URL, a lockfile or package coordinates have the file is accepted
-and covers nothing, except for PyPI, whose rules are checked against its own
-format ([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One
-version on PyPI can take a rule for each of its files. A denied tag leaves the
-image reachable by its digest and its other tags; the digest of its manifest
-covers them all, since content of up to 64 KiB is never sent before it is
-checked. Metadata can list a version that is then refused. A rule does not reach
-a client that has another source: docker, containerd and podman with Nucleus as
-a mirror go on to the registry itself after a 403
+good as the one canonical path an adapter gives each resource. A rule that names
+another path for it, such as npm's `lib/-/lib-1.4.2.tgz` or Maven's
+`org.example/lib/1.4.2`, is accepted and covers nothing. Only PyPI's rules are
+checked against their format
+([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One version
+on PyPI can take a rule for each of its files. A denied tag leaves the image
+reachable by its digest and its other tags; the digest of its manifest covers
+them all, since content of up to 64 KiB is never sent before it is checked.
+Metadata can list a version that is then refused. A rule does not reach a client
+that has another source, such as docker, containerd and podman with Nucleus as a
+mirror, which go on to the registry itself after a 403
 ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 ## ADR-25: Maven releases, checked by the checksum files of their mirror
@@ -1355,9 +1344,9 @@ were wrong, the genuine ones are then refused until the operator accepts each
 ([operations](operations.md)). Whoever reads the database can try out weak
 passwords against the hash, slowly; the log leaves the hash out. The log and the
 first-use record name the first mirror, also where another sent the file
-([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)). For content
-that can change, a line of its own names the host of a later mirror that sent
-it, at most once an hour (ADR-29).
+([#77](https://github.com/Carpenter-Softworks/Nucleus/issues/77)). For most
+content that can change, a line of its own names the host of a later mirror that
+sent it, at most once an hour (ADR-29).
 
 A proxy that appends to `X-Forwarded-For` instead of replacing it lets every
 client choose its address, and a client with a whole /64 of IPv6 addresses can
@@ -1366,8 +1355,8 @@ repeated `Host` to its first value before Nucleus sees it, and lets a trusted
 proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
 port, which can end in a 421, or in a client's choice among repositories that
 differ by port only, if the proxy passes on a client's own. The headers on
-content do not protect a UI on the same host, whose `script-src 'self'` would
-admit cached scripts: so the UI has a host that no `publicUrl` uses
+content do not protect a UI on the same host, whose policy admits what comes
+from that host: so the UI has a host that no `publicUrl` uses
 ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 ## ADR-26: Access per repository, with tokens from the configuration file
@@ -1388,8 +1377,8 @@ A token is an entry in the configuration file: a name, the SHA-256 of the token
 and the last day it works. Nucleus accepts only the form of the documented
 command, 32 random bytes; a password of another form never works, even if its
 hash is in the file. Clients send the token as the password of HTTP Basic; the
-user name is ignored. The token alone as `Bearer` is to count as well, in every
-repository, which is not built yet
+user name is ignored. The token alone as `Bearer` is to count as well, wherever
+a Basic login does, which is not built yet
 ([#99](https://github.com/Carpenter-Softworks/Nucleus/issues/99)). The challenge
 stays Basic. A missing, malformed, unknown or expired token gets a 401 with a
 challenge, since Maven sends nothing without one, and a token that the
@@ -1529,10 +1518,10 @@ Rejected:
   that nothing in a compose file acts on: Docker does not restart an unhealthy
   container, and a restart would not bring a database back. By default its route
   is on the main port, past the checks of host and path. A check of the database
-  in Docker's own would make things worse behind a Traefik that finds its
-  containers through Docker: by default it drops the route of an unhealthy one
-  and answers 404, which Maven remembers. Kubernetes or a monitor that needs
-  readiness reopens this, then on Quarkus's management port.
+  in Docker's own health check would make things worse behind a Traefik that
+  finds its containers through Docker: by default it drops the route of an
+  unhealthy one and answers 404, which Maven remembers. Kubernetes or a monitor
+  that needs readiness reopens this, then on Quarkus's management port.
 - **The password in a file.** PostgreSQL and Quarkus need different formats, and
   Quarkus ignores a wrongly named file without a warning.
 - **Another idle timeout than Quarkus's 30 minutes.** A longer one lets stalled
@@ -1608,8 +1597,8 @@ The package also writes. `Parsers.jsonWriter` makes the writer for JSON, and
 ([ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)).
 `RewrittenJson`
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version))
-and `RewrittenXml` are a document with changes, and `PackedEntry` is an archive
-with one entry. These three are streams that write while they are read.
+and `RewrittenXml` are each a document with changes, and `PackedEntry` is an
+archive with one entry. These three are streams that write while they are read.
 `RewrittenXml` has fixed limits for the document and for each item in it, so
 that this package can read again what was stored. `PackedEntry` and
 `RewrittenJson` take the limit of their caller, which is the repository's
@@ -1645,7 +1634,8 @@ Rejected:
   values as they are, and the next parser reads them as spaces.
 
 Consequences: a document that outgrows a limit cannot be served anew until a
-release raises it. A stored copy stands in for it, for seven days by default
+release raises it. Where a stored copy may stand in, clients get that, for seven
+days by default
 ([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
 A refusal can come after content was handed out, so an adapter uses nothing from
 a document or an archive until its end was reached. Two equal names in a JSON
@@ -1665,11 +1655,12 @@ A refusal of the package is a `RefusedDocumentException`, which the log marks as
 a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
-document. More than the caller of `PackedEntry` or `RewrittenJson` allows is a
-`RefusedContentException` and no security event, since that limit says nothing
-about the document. For limits that the JDK's XML reader checks, only the code
-in its message is read, since the text around it quotes the document and is in
-the language of the machine. `FillLog` still withholds the messages of the
+document. More than the caller of `PackedEntry` or `RewrittenJson` allows, or
+than `HtmlWriter` takes, is a `RefusedContentException` and no security event,
+since that limit says nothing about the document. So is JSON that is not one
+object. For limits that the JDK's XML reader checks, only the code in its
+message is read, since the text around it quotes the document and is in the
+language of the machine. `FillLog` still withholds the messages of the
 libraries, a `ZipException` of the JDK's ZIP reader included. For bytes that are
 invalid in a document's encoding the JDK also writes a line to stderr, which an
 `XMLReporter` does not stop; it names the byte and quotes no text. An upstream
@@ -1717,8 +1708,8 @@ Context: version ranges, plugins called by prefix and snapshots need
 its `.sha1`. If the two do not fit, it asks for both once more. Then Maven 3
 warns, or fails with `-C`, and Maven 4 fails. A web page or half a document sent
 with a 200 replaces the copy that Maven 3 has, and it does not ask again until
-its update interval is over. Maven 4 kept its copy when it got a web page. A 404
-deletes that copy. A 502 does neither.
+its update interval is over. A 404 deletes that copy. A 502 does neither. Maven
+4 kept its copy when it got a web page.
 
 Decision:
 
@@ -1790,18 +1781,16 @@ a release raises the limit, and neither is metadata with a DOCTYPE or an entity
 that XML does not define. Repositories that keep only `-SNAPSHOT` names are not
 supported ([#86](https://github.com/Carpenter-Softworks/Nucleus/issues/86)). A
 deny rule that names only a checksum file of metadata has no effect: the rule
-for the metadata covers both. Of Maven 4, only 4.0.0-rc-7 was measured, and only
-what it does with metadata. Gradle was not measured.
+for the metadata covers both. Of Maven 4, only 4.0.0-rc-7 was measured. Gradle
+was not measured.
 
 If the copy is replaced after a client got the document and before it gets the
 checksum, the two do not fit, and Maven asks for both once more. Metadata that
 is damaged on disk at the same size gets checksums that fit the damaged bytes,
 so the client's own check does not notice it either. Every request for a
 checksum file reads the stored metadata whole, a HEAD too, and a fill that such
-a HEAD started goes on after the client has left, unlike other fills that only
-a HEAD asked for
-([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)). Metadata is
-the first content of an adapter that can be stale, so what
+a HEAD started goes on after the client has left. Metadata is the first content
+of an adapter that can be stale, so what
 [ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)
 names for [#61](https://github.com/Carpenter-Softworks/Nucleus/issues/61) can
 happen now: a client without a free place that starts a refresh leaves everyone
@@ -1921,10 +1910,9 @@ Rejected:
   with the operator's login, and needs a client for POST.
 - **Answering `npm audit` with no findings.** It would call a compromised
   package clean.
-- **The login for every link at the upstream's host,** as
-  [ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)
-  allows. A document could then name a file of another repository on that host,
-  and Nucleus would fetch it with the login.
+- **The login for every link at the upstream's host.** A document could then
+  name a file of another repository on that host, and Nucleus would fetch it
+  with the login.
 
 Consequences: a mirror that lies supplies the digest and the tarball together,
 as with Maven. npm names no SHA-256, so an entry in `deniedDigests` stops a
@@ -2152,9 +2140,10 @@ Unpacking and hashing are CPU work on a virtual thread: a file at the limit, 2
 MB that unpack to 2 GiB, took 0.85 s of one core where it was measured.
 
 dependency-check 13.1.0 does not compare a feed with the hash in its `.meta`, so
-the check of Nucleus is the only one. Once its four hours are over, it asks for
-every `.meta` again. In a run soon after the first import it then downloaded
-only the modified feed, not that of a year whose date was new too.
+the check of Nucleus is the only one. By default, it looks at the feeds again
+four hours after an update at the earliest, and then asks for every `.meta`. In
+such a run, soon after the first import, it downloaded only the modified feed,
+not that of a year whose date was new too.
 
 Not measured: whether NVD replaces a feed and its `.meta` together. On
 2026-12-31 both files had the same `Last-Modified` for each of three feeds.
@@ -2382,17 +2371,17 @@ is fetched again. A fill that the interrupt ended is logged with it, or with the
 index as the reason if a statement was interrupted. Not every download that a
 stop breaks off leaves a line: one from a stored file does not, or only
 Quarkus's `Worker thread pool exhaustion` with a 503 that no client gets. The
-connections are closed then; no threads are short. The interrupts go out one
-after another, and one that meets an fsync returns only after it. A fill that
-gets its interrupt late for that reason, or that does not notice it, such as one
-waiting for DNS, delays the stop by up to five seconds. One whose interrupt has
-not come by then goes on, and if a request of it fails as the connections close,
-the log blames the upstream. A lock that was left to the process fails a second
-start in the same JVM, which only dev mode and tests make, and that failure
-frees it for other processes. An interrupted publication can leave a file
-without an entry, which the next start deletes. PostgreSQL can still carry out a
-statement that the interrupt ended for Nucleus, also after the lock is free: an
-entry without its file counts as a miss
+connections are closed then; there is no shortage of threads. The interrupts go
+out one after another, and one that meets an fsync returns only after it. A fill
+that gets its interrupt late for that reason, or that does not notice it, such
+as one waiting for DNS, delays the stop by up to five seconds. One whose
+interrupt has not come by then goes on, and if a request of it fails as the
+connections close, the log blames the upstream. A lock that was left to the
+process fails a second start in the same JVM, which only dev mode and tests
+make, and that failure frees it for other processes. An interrupted publication
+can leave a file without an entry, which the next start deletes. PostgreSQL can
+still carry out a statement that the interrupt ended for Nucleus, also after the
+lock is free: an entry without its file counts as a miss
 ([ADR-22](#adr-22-the-store-makes-room-for-fills-with-one-lock-against-publications)).
 A recorded first use stays. So do the checksums that apt's indexes name
 ([ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass)):
@@ -2586,12 +2575,6 @@ for `maxStale` after that while the upstream is down. A lockfile that holds
 links names Nucleus. A browser downloads the HTML page instead of showing it,
 for the headers against active content
 ([ADR-25](#adr-25-maven-releases-checked-by-the-checksum-files-of-their-mirror)).
-
-Two open issues can change this entry:
-[#118](https://github.com/Carpenter-Softworks/Nucleus/issues/118) would read a
-page once for several files, and
-[#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113) needs a
-decision of its own on paths that name no project.
 
 Checked again on 2026-12-31: in the pages of the 400 most downloaded projects of
 pypi.org, with 357,920 files, every file had a SHA-256 and an absolute link. 12
@@ -2828,22 +2811,21 @@ read before it is refused, and is a 502 instead of a 403 if it would not be
 served anyway.
 
 Images of schema 1 are refused, and so is every image with a layer by URL, which
-some Windows base images are understood to have, and every image with a member
-`data` other than `e30=`. Counted on 2026-12-31 in Docker's official images and
-in more than 50 of other registries, seven tags of Windows base images among
-them: none had `urls`, and only `debian` had such a `data`, in each of 15 tags.
-A member named `urls` or `data` refuses a manifest wherever it is, also inside
-an annotation. The `mediaType` in a document is not compared with its content
-type; by digest, a wrong type stays until the entry is evicted or deleted. A
-manifest above 1 MiB is not served, though the specification expects registries
-to take pushes of at least 4 MB. A rule in `deniedPaths` for an image also
-covers the images whose names begin with it and a slash. The first-use history
-grows by a row for each name and digest, and clients choose the names: on
-2026-12-27 `quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did not answer a
-made-up name with a blob that they have, and no other registry was asked. The
-name follows the upstream's URL and `v2/` directly, so where a registry's images
-lie below a path after its own `/v2/`, clients write that path into the image
-name.
+some Windows base images are understood to have, and for now every image with a
+member `data` other than `e30=`. Counted on 2026-12-31 in Docker's official
+images and in more than 50 of other registries, seven tags of Windows base
+images among them: none had `urls`, and only `debian` had such a `data`, in each
+of 15 tags. Either member refuses a manifest wherever it is, also inside an
+annotation. The `mediaType` in a document is not compared with its content type;
+by digest, a wrong type stays until the entry is evicted or deleted. A manifest
+above 1 MiB is not served, though the specification expects registries to take
+pushes of at least 4 MB. A rule in `deniedPaths` for an image also covers the
+images whose names begin with it and a slash. The first-use history grows by a
+row for each name and digest, and clients choose the names: on 2026-12-27
+`quay.io`, `mcr.microsoft.com` and `registry.k8s.io` did not answer a made-up
+name with a blob that they have, and no other registry was asked. The name
+follows the upstream's URL and `v2/` directly, so where a registry's images lie
+below a path after its own `/v2/`, clients write that path into the image name.
 
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can
@@ -2865,10 +2847,10 @@ registry, as `server` for containerd and as `location` for podman, a denied
 image stayed out. `docs/operations.md` names these set-ups, and a firewall as
 the second line. docker's new store can have Nucleus in that place too, which
 was tried once and has no test
-([#141](https://github.com/Carpenter-Softworks/Nucleus/issues/141)). docker has
-none for its `registry-mirrors`, and its new store sends a mirror no login, so a
-mirror of Docker Hub has to be `anonymous`. The older store sends it the login
-for Docker Hub, which Nucleus refuses without logging it.
+([#141](https://github.com/Carpenter-Softworks/Nucleus/issues/141)). docker's
+`registry-mirrors` offers no such place, and its new store sends a mirror no
+login, so a mirror of Docker Hub has to be `anonymous`. The older store sends it
+the login for Docker Hub, which Nucleus refuses without logging it.
 
 A layer that breaks off while Nucleus fetches it is sent whole to a client that
 asks for the rest
@@ -2957,7 +2939,7 @@ Decision:
 Rejected:
 
 - **A reader for XZ.** The JDK has none. A library would serve only an upstream
-  without a JAR, of which none was found. There is a library since
+  that offers XZ alone, of which none was found. There is a library since
   [ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass),
   and this reason still holds.
 - **Serving each form that the upstream's `p2.index` names.** Whether a document
@@ -3010,8 +2992,8 @@ Metadata has no digest, so a mirror that lies in a document is believed, as with
 Maven's. An update of the JDK can bring another zlib, which packs the same
 document into other bytes. Only artifacts at the three default paths with a
 version of three numbers, with or without a qualifier, are served. PyDev's site
-keeps all its files in one directory, since it is hosted as a GitHub release,
-which has no folders: none of them is served
+keeps all its artifacts in one directory, since it is hosted as a GitHub
+release, which has no folders: none of them is served
 ([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Read on 2026-12-31: 32 update sites with 10,823 artifacts. Each has its
@@ -3139,7 +3121,8 @@ proof got a 401, and a malformed `Host` never reached Nucleus. With the login
 the page came, and a made-up proof sent past the proxy got a 403. Behind
 Traefik, the real proof without the login got a 401 too, and the console of a
 browser stayed empty on the three main pages. Whoever can open Traefik's
-dashboard or its API reads the proof there, and the hash of the password.
+dashboard or its API, or see its log at the level `DEBUG` or the labels of the
+container, reads the proof there, and the hash of the password.
 
 **Premise:** only the proxy and the operator know the proof, and the proxy sends
 it only from a site that asks for a login.
@@ -3162,9 +3145,9 @@ unchanged `InRelease`, apt does not ask for `Packages` again. Measured on
 2026-12-28 in 16 public repositories: all have an `InRelease`, of at most 256
 KB, and each of 297,414 packages has a SHA-256. Debian offers the indexes of its
 updates and security suites as XZ alone. Of 51 archives read on 2026-12-31, one
-`Packages` each, every one of 51,547 packages has a SHA-256 too. Two more
-differ: the `InRelease` of NVIDIA's container toolkit names SHA-512 alone, and
-Jenkins has a `Release` with `Release.gpg` instead of an `InRelease`.
+`Packages` each, every one of 51,547 packages has a SHA-256 too. Two other
+archives differ: the `InRelease` of NVIDIA's container toolkit names SHA-512
+alone, and Jenkins has a `Release` with `Release.gpg` instead of an `InRelease`.
 
 Decision:
 
@@ -3180,10 +3163,10 @@ Decision:
   does not check the signature.
 - **An index never changes.** It is cached by its hash, also when it is asked
   for by name: Nucleus looks the name up in the stored `InRelease`. So a name
-  and its SHA-256 share one entry. They are two paths upstream, and apt asks for
-  the name after a 404 for the hash, so a 404 of an index is not remembered. If
-  the upstream declares another length than `InRelease` names, it has moved on,
-  and that is no security event. Another hash is one.
+  and the hash found there share one entry. They are two paths upstream, and apt
+  asks for the name after a 404 for the hash, so a 404 of an index is not
+  remembered. If the upstream declares another length than `InRelease` names, it
+  has moved on, and that is no security event. Another hash is one.
 - **The digest of a `.deb` comes from a `Packages` that passed.** Before Nucleus
   first sends one, it reads it from the cache and records the digest of each
   file in PostgreSQL. Below `dists/`, one that is asked for by its hash is read
@@ -3350,14 +3333,6 @@ Rejected:
 - **An emulator for arm64.** None is needed: the Dockerfile runs commands only
   on the platform that builds.
 
-Tried by hand on 2027-01-01, on x86-64 and with a registry on the same machine:
-the build of a version 0.1.0 from listed artifacts, the image for both platforms
-with the workflow's BuildKit and no emulator, and a start of the x86-64 image
-named by its digest. No tag exists yet, so the workflow has never run. What only
-the first one can show is listed in
-[#167](https://github.com/Carpenter-Softworks/Nucleus/issues/167): the run
-itself, arm64, GitHub's registry, the attestation and the draft.
-
 Consequences: a fault in the workflow shows only once a tag is pushed, since
 nothing else starts it. The image can be pulled by its version as soon as it is
 pushed, before the operator reads the draft: the release announces it and does
@@ -3371,3 +3346,11 @@ operator has to publish the package, once. The checks of the tag catch mistakes.
 They do not stop somebody with write access to the repository, who can push a
 tag with another workflow: whoever may push may publish. HTTP compression would
 need `brotli4j`'s library for arm64 in the build first.
+
+Tried by hand on 2027-01-01, on x86-64 and with a registry on the same machine:
+the build of a version 0.1.0 from listed artifacts, the image for both platforms
+with the workflow's BuildKit and no emulator, and a start of the x86-64 image
+named by its digest. No tag exists yet, so the workflow has never run. What only
+the first one can show is listed in
+[#167](https://github.com/Carpenter-Softworks/Nucleus/issues/167): the run
+itself, arm64, GitHub's registry, the attestation and the draft.
