@@ -71,8 +71,8 @@ public final class RewrittenJson extends SteppedStream {
 
     @Override
     Optional<InputStream> step() throws IOException {
-        // The generator passes its output on in blocks. An empty part for each token between them would take about as
-        // long as copying the token.
+        // The generator passes its output on in blocks, so most tokens add nothing here. An empty part for each would
+        // double the time that a document of short tokens takes.
         while (!this.ended && this.written.size() == 0) {
             this.copyNext();
         }

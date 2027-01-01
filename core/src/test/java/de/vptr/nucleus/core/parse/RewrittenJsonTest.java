@@ -29,6 +29,8 @@ import de.vptr.nucleus.core.digest.RefusedContentException;
 
 class RewrittenJsonTest {
 
+    private static final String FAILED_BEFORE = "The stream failed or was closed before";
+
     private static final RewrittenJson.Edit NOTHING = (_, _) -> false;
 
     /** Leaves out every member {@code out}, with its value. */
@@ -54,6 +56,11 @@ class RewrittenJsonTest {
     void leavesOutWhatTheEditDealsWith() throws IOException {
         assertEquals("{\"a\":[{\"b\":1},{}],\"c\":\"out\"}", rewritten(
                 "{\"out\":{\"x\":[1,{}]},\"a\":[{\"out\":[[]],\"b\":1},{\"out\":0}],\"c\":\"out\"}", LEAVE_OUT));
+    }
+
+    @Test
+    void givesOutNothingWhereTheEditDealsWithEverything() throws IOException {
+        assertEquals("", rewritten("{\"a\":1}", (_, _) -> true));
     }
 
     @Test
@@ -103,8 +110,7 @@ class RewrittenJsonTest {
             throw refusal;
         })) {
             assertSame(refusal, assertThrows(IOException.class, rewritten::readAllBytes));
-            assertEquals("The stream failed or was closed before",
-                    assertThrows(IOException.class, rewritten::readAllBytes).getMessage());
+            assertEquals(FAILED_BEFORE, assertThrows(IOException.class, rewritten::readAllBytes).getMessage());
         }
     }
 
@@ -221,7 +227,7 @@ class RewrittenJsonTest {
             }
         });
         assertEquals("The rewritten document is larger than allowed", failure.getMessage());
-        assertThrows(IOException.class, () -> rewritten.read(buffer));
+        assertEquals(FAILED_BEFORE, assertThrows(IOException.class, () -> rewritten.read(buffer)).getMessage());
         return given.get();
     }
 

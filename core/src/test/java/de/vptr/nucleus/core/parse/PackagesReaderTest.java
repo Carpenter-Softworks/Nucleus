@@ -1,6 +1,7 @@
 package de.vptr.nucleus.core.parse;
 
 import static de.vptr.nucleus.core.parse.Gzips.gzip;
+import static de.vptr.nucleus.core.parse.ParsersTest.failing;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +36,6 @@ import org.tukaani.xz.XZOutputStream;
 
 import com.sun.management.ThreadMXBean;
 
-@SuppressWarnings("PMD.TooManyMethods") // one test for each limit and each refusal, and their helpers
 class PackagesReaderTest {
 
     private static final String TWO = """
@@ -389,20 +389,6 @@ class PackagesReaderTest {
             @Override
             public int read(final byte[] buffer, final int offset, final int length) throws IOException {
                 return super.read(buffer, offset, Math.min(length, 1));
-            }
-        };
-    }
-
-    private static InputStream failing(final IOException thrown) {
-        return new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw thrown;
-            }
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                throw thrown;
             }
         };
     }
