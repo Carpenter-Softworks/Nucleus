@@ -2684,11 +2684,14 @@ Decision:
   `deniedDigests` names, and Nucleus would see a string.
 - **An embedded configuration is to pass**, which is not built yet
   ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)): a member
-  `data` of the root's `config` in an image manifest, if its bytes have the
-  digest and the size that stand beside it and no rule in `deniedDigests` names
-  that digest. A configuration names no content to fetch, so nothing leads past
-  Nucleus. Docker's official `debian` images embed theirs, and until this is
-  built none of them can be pulled.
+  `data` of the root's `config` in an image manifest, if that `config` has the
+  media type of an image configuration, OCI's or Docker's, if its bytes have the
+  digest and the size that stand beside it, and if no rule in `deniedDigests`
+  names their SHA-256. Such a configuration names no content to fetch, so
+  nothing leads past Nucleus. One with the media type of a manifest would: by
+  its source, containerd reads it as a manifest and fetches what that names.
+  Docker's official `debian` images embed theirs, and until this is built none
+  of the 15 tags that were tried can be pulled.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
