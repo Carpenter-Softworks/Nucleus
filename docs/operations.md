@@ -94,12 +94,13 @@ you change the configuration.
   `a host that is not allowed` with a host that sends no downloads.
 - **An address that is not public:** the upstream's name points into a private
   network. That is right for a registry of your own: add the address to
-  `privateAddresses`. If it starts with `64:ff9b:`, your network reaches IPv4
-  through NAT64, which makes every IPv4-only registry look like this. Permitting
-  the range of your translator for the upstream, usually `64:ff9b::/96`, helps,
-  but then also lets it lead to private IPv4 addresses. Otherwise your DNS is
-  wrong or tampered with. Nucleus went on to the next mirror if there is one, so
-  the download may have worked, or clients got the copy it has stored.
+  `privateAddresses`. If it starts with `64:ff9b:` or your NAT64 translator's
+  own prefix, your network reaches IPv4 through NAT64, which makes every
+  IPv4-only registry look like this. Permitting the range of your translator for
+  the upstream, usually `64:ff9b::/96`, helps, but then also lets it lead to
+  private IPv4 addresses. Otherwise your DNS is wrong or tampered with. Nucleus
+  went on to the next mirror if there is one, so the download may have worked,
+  or clients got the copy it has stored.
 - **A certificate that was refused:** it has expired, belongs to another name or
   comes from an unknown CA. Nucleus went on to the host's other addresses, then
   to the next mirror if there is one, so the download may have worked, or
@@ -195,8 +196,9 @@ you change the configuration.
   under its date either, and is served for as long as its `.meta` is.
 
 Nucleus knows private networks by their address ranges. It cannot tell that a
-public address is one of yours, such as your own router's: keep it from those
-with a firewall.
+public address is one of yours, such as your own router's, nor that one leads to
+a private IPv4 address, as behind a NAT64 translator with a prefix of your own
+inside `2000::/3`. Keep it from both with a firewall.
 
 ## Denying a package or a file
 
