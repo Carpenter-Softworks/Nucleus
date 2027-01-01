@@ -1394,9 +1394,7 @@ These are not served, and get a 404 unless something else is said:
 - **An archive without an `InRelease`,** such as Jenkins's
   ([#166](https://github.com/Carpenter-Softworks/Nucleus/issues/166)), and a
   suite with a slash in its name.
-- **An archive whose `InRelease` names no SHA-256,** such as the one of NVIDIA's
-  container toolkit, which names SHA-512 alone
-  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)): its
+- **An archive whose `InRelease` names neither SHA-256 nor SHA-512:** its
   `InRelease` is a 502.
 
 Configure these:
@@ -1416,13 +1414,13 @@ Which packages Nucleus checks:
 
 - **When a `Packages` passes, Nucleus records the SHA-256 of each file in it.**
   It checks a package against that before it stores it for good.
-- **A package that no such list named is served unchecked,** and fetched again
+- **A package without such a record is served unchecked,** and fetched again
   once the `ttl` is over. apt still checks it. That happens after the records
   were emptied or an older dump was restored, for a client that got its lists
-  elsewhere, and in a flat repository whose source names a directory
-  (`deb URL dir/`). A package that Nucleus has checked before stays bound to the
-  bytes it had then. The log does not tell of an unchecked one, but its path
-  ends in `/unverified`:
+  elsewhere, in a flat repository whose source names a directory
+  (`deb URL dir/`), and where the list gives no SHA-256 for it. A package that
+  Nucleus has checked before stays bound to the bytes it had then. The log does
+  not tell of an unchecked one, but its path ends in `/unverified`:
 
   ```sql
   SELECT repository, path, fetched_at FROM cache_entry

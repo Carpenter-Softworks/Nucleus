@@ -124,14 +124,14 @@ public final class AptRepository extends Adapter {
      * request shares the fill and would hold its place to parse while the content arrives.
      */
     public ContentSource source(final AptFile.NamedIndex index, final SuiteRelease.Listed listed) {
-        final var mayBeRead = index.listsPackages() || index.hashed(listed.sha256()).mayListPackages();
+        final var mayBeRead = index.listsPackages() || index.hashed(listed.digest()).mayListPackages();
         return () -> this.ask(mirror -> this.index(mirror, index.path(), answer -> {
             final var length = answer.length();
             if (length.isPresent() && length.getAsLong() != listed.size()) {
                 throw new IOException(mirror.host() + ": another length than InRelease names, the index has moved on");
             }
             return new UpstreamResponse(answer.body(), mayBeRead ? OptionalLong.empty() : length, answer.contentType(),
-                    Set.of(listed.sha256()));
+                    Set.of(listed.digest()));
         }));
     }
 

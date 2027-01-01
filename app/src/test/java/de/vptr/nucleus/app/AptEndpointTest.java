@@ -22,10 +22,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
 import de.vptr.nucleus.app.store.IndexTables;
+import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -48,6 +51,8 @@ class AptEndpointTest extends RepositoryTests {
     /** A package and the suite whose index lists it. Not a record, which would compare its arrays by identity. */
     private static final class Suite {
 
+        /** Of the hashes in the {@code InRelease}. */
+        final DigestAlgorithm algorithm;
         /** The directory of the suite below the repository, ending in a slash. */
         final String directory;
         /** The package's path below the repository. */
@@ -57,7 +62,9 @@ class AptEndpointTest extends RepositoryTests {
         /** Its {@code Packages.gz}. */
         final byte[] index;
 
-        Suite(final String directory, final String deb, final byte[] release, final byte[] index) {
+        Suite(final DigestAlgorithm algorithm, final String directory, final String deb, final byte[] release,
+                final byte[] index) {
+            this.algorithm = algorithm;
             this.directory = directory;
             this.deb = deb;
             this.release = release;
@@ -69,28 +76,39 @@ class AptEndpointTest extends RepositoryTests {
         }
 
         String hashed() {
-            return "/apt/" + this.directory + byHash(INDEX, this.index);
+            return "/apt/" + this.directory + byHash(this.algorithm, INDEX, this.index);
         }
     }
 
     /** A suite of its own that lists a package of its own with this content, which the mirror has. */
     private Suite publish(final byte[] content) {
+        return this.publish(DigestAlgorithm.SHA256, content);
+    }
+
+    /** The same, whose {@code InRelease} gives hashes of this algorithm alone. */
+    private Suite publish(final DigestAlgorithm algorithm, final byte[] content) {
         final var name = packageName();
         final var deb = "pool/" + name + "/" + name + "_1.0_all.deb";
         this.upstream.publish("/apt/" + deb, content);
-        return this.listing(deb, content);
+        return this.listing(algorithm, deb, content);
     }
 
     /** A suite of its own whose index lists this file with the digest of this content. */
     private Suite listing(final String deb, final byte[] content) {
-        final var suite = "dists/" + packageName() + "/";
-        final var index = gzip(stanza(deb, content).getBytes(US_ASCII));
-        return new Suite(suite, deb, publishSuite(this.upstream, "apt/" + suite, Map.of(INDEX, index)), index);
+        return this.listing(DigestAlgorithm.SHA256, deb, content);
     }
 
-    @Test
-    void servesTheChainByHashAndByNameWithOneDownloadForBoth() throws IOException {
-        final var suite = this.publish(CONTENT);
+    private Suite listing(final DigestAlgorithm algorithm, final String deb, final byte[] content) {
+        final var suite = "dists/" + packageName() + "/";
+        final var index = gzip(stanza(deb, content).getBytes(US_ASCII));
+        return new Suite(algorithm, suite, deb,
+                publishSuite(this.upstream, algorithm, "apt/" + suite, Map.of(INDEX, index)), index);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = { "SHA256", "SHA512" })
+    void servesTheChainByHashAndByNameWithOneDownloadForBoth(final DigestAlgorithm algorithm) throws IOException {
+        final var suite = this.publish(algorithm, CONTENT);
         final var client = this.connect();
         client.request("GET", "/apt/" + suite.directory + "InRelease");
         final var release = client.response();
@@ -106,9 +124,10 @@ class AptEndpointTest extends RepositoryTests {
                 this.upstream.paths());
     }
 
-    @Test
-    void recordsAnIndexThatIsAskedForByName() throws IOException, SQLException {
-        final var suite = this.publish(CONTENT);
+    @ParameterizedTest
+    @EnumSource(names = { "SHA256", "SHA512" })
+    void recordsAnIndexThatIsAskedForByName(final DigestAlgorithm algorithm) throws IOException, SQLException {
+        final var suite = this.publish(algorithm, CONTENT);
         final var client = this.connect();
         client.request("GET", suite.named());
         assertContent(suite.index, client.response());
@@ -138,13 +157,14 @@ class AptEndpointTest extends RepositoryTests {
     }
 
     /** In a flat repository a file name is relative to the directory of the suite. */
-    @Test
-    void checksThePackagesOfFlatRepository() throws IOException, SQLException {
+    @ParameterizedTest
+    @EnumSource(names = { "SHA256", "SHA512" })
+    void checksThePackagesOfFlatRepository(final DigestAlgorithm algorithm) throws IOException, SQLException {
         final var directory = "flat-" + packageName() + "/";
         final var name = packageName();
         final var deb = name + "_1.0_all.deb";
         final var index = stanza("./" + deb, CONTENT).getBytes(US_ASCII);
-        publishSuite(this.upstream, "apt/" + directory, Map.of("Packages", index));
+        publishSuite(this.upstream, algorithm, "apt/" + directory, Map.of("Packages", index));
         this.upstream.publish("/apt/" + directory + deb, CONTENT);
         final var client = this.connect();
         client.request("GET", "/apt/" + directory + "Packages");
@@ -253,9 +273,10 @@ class AptEndpointTest extends RepositoryTests {
 
     /** An upstream that has moved on is no security event, another hash of the same length is one. */
     @ParameterizedTest
-    @ValueSource(booleans = { true, false })
-    void refusesNamedIndexThatInReleaseDoesNotVouchFor(final boolean longer) throws IOException {
-        final var suite = this.publish(CONTENT);
+    @CsvSource({ "SHA256, true", "SHA256, false", "SHA512, true", "SHA512, false" })
+    void refusesNamedIndexThatInReleaseDoesNotVouchFor(final DigestAlgorithm algorithm, final boolean longer)
+            throws IOException {
+        final var suite = this.publish(algorithm, CONTENT);
         final var changed = Arrays.copyOf(suite.index, suite.index.length + (longer ? 1 : 0));
         changed[0]++;
         this.upstream.publish(suite.named(), changed);

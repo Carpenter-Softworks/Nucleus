@@ -38,7 +38,7 @@ public enum DigestAlgorithm {
     }
 
     /** The digest's size in bytes. */
-    int length() {
+    public int length() {
         return this.length;
     }
 

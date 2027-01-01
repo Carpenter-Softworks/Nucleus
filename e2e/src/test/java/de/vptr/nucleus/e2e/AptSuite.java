@@ -80,6 +80,8 @@ final class AptSuite {
     private final boolean byHash;
     private final List<Index> files;
     private final boolean copies;
+    /** Of the hashes in the {@code InRelease}, as the JDK names it. */
+    private final String algorithm;
 
     /**
      * A suite whose index has these files, for an architecture as {@code dpkg} names it.
@@ -88,19 +90,26 @@ final class AptSuite {
      *            whether the {@code InRelease} tells clients to ask for indexes by their hashes
      */
     AptSuite(final String architecture, final boolean byHash, final Index... files) {
-        this(architecture, byHash, List.of(files), true);
+        this(architecture, byHash, List.of(files), true, "SHA-256");
     }
 
-    private AptSuite(final String architecture, final boolean byHash, final List<Index> files, final boolean copies) {
+    private AptSuite(final String architecture, final boolean byHash, final List<Index> files, final boolean copies,
+            final String algorithm) {
         this.architecture = architecture;
         this.byHash = byHash;
         this.files = files;
         this.copies = copies;
+        this.algorithm = algorithm;
     }
 
     /** Returns a suite like this one, of its own name, whose archive lacks the copies of its indexes by hash. */
     AptSuite withoutByHashCopies() {
-        return new AptSuite(this.architecture, this.byHash, this.files, false);
+        return new AptSuite(this.architecture, this.byHash, this.files, false, this.algorithm);
+    }
+
+    /** Returns a suite like this one, of its own name, whose {@code InRelease} gives SHA-512 alone. */
+    AptSuite withSha512Alone() {
+        return new AptSuite(this.architecture, this.byHash, this.files, this.copies, "SHA-512");
     }
 
     String name() {
@@ -135,7 +144,8 @@ final class AptSuite {
             final var content = index.of(unpacked);
             listed.append(this.line(index.file, content));
             final var file = this.directory() + index.file;
-            final var hashed = file.substring(0, file.lastIndexOf('/') + 1) + "by-hash/SHA256/" + sha256(content);
+            final var hashed = file.substring(0, file.lastIndexOf('/') + 1) + "by-hash/" + this.field() + "/"
+                    + Library.checksum(this.algorithm, content);
             upstream.publish(file, content);
             if (this.copies) {
                 upstream.publish(hashed, content);
@@ -149,9 +159,9 @@ final class AptSuite {
                 Date: %2$s
                 %3$sArchitectures: %4$s
                 Components: main
-                SHA256:
-                %5$s""".formatted(this.name, DATE.format(ZonedDateTime.now(ZoneOffset.UTC)),
-                this.byHash ? "Acquire-By-Hash: yes\n" : "", this.architecture, listed);
+                %5$s:
+                %6$s""".formatted(this.name, DATE.format(ZonedDateTime.now(ZoneOffset.UTC)),
+                this.byHash ? "Acquire-By-Hash: yes\n" : "", this.architecture, this.field(), listed);
         upstream.publish(this.inRelease(), key.sign(release).getBytes(US_ASCII));
         return paths;
     }
@@ -160,9 +170,15 @@ final class AptSuite {
         return "main/binary-" + this.architecture + "/";
     }
 
-    /** A line of the {@code SHA256} section. */
+    /** The name of the field with the hashes, which is also that of their directory below {@code by-hash}. */
+    private String field() {
+        return this.algorithm.replace("-", "");
+    }
+
+    /** A line of the section with the hashes. */
     private String line(final String file, final byte[] content) {
-        return " " + sha256(content) + " " + content.length + " " + this.listedDirectory() + file + "\n";
+        return " " + Library.checksum(this.algorithm, content) + " " + content.length + " " + this.listedDirectory()
+                + file + "\n";
     }
 
     private static String sha256(final byte[] content) {

@@ -79,7 +79,7 @@ public final class AptRepositories extends Repositories<AptRepository> {
                 .read(context, grant, apt.resource(release), apt.source(release),
                         content -> SuiteRelease.find(content, index.name()))
                 .ifPresent(found -> found.ifPresentOrElse(
-                        listed -> this.index(context, grant, apt, index.hashed(listed.sha256()),
+                        listed -> this.index(context, grant, apt, index.hashed(listed.digest()),
                                 apt.source(index, listed), index.listsPackages()),
                         () -> FillResponder.refuse(context, Status.NOT_FOUND)));
     }

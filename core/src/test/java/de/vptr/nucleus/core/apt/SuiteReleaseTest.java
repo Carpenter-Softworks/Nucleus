@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -31,6 +32,8 @@ class SuiteReleaseTest {
     private static final String SECTION = "SHA256:\n" + ENTRY;
     private static final String SIGNED = MESSAGE + "Hash: SHA512\n\nOrigin: Test\n" + SECTION;
     private static final String DOCUMENT = SIGNED + SIGNATURE + "\nabcd\n" + END;
+    private static final String HEX512 = "0e".repeat(64);
+    private static final String SECTION512 = "SHA512:\n " + HEX512 + " 43 " + NAME + "\n";
     private static final String FORGED = "SHA256:\n " + "1".repeat(64) + " 1 " + NAME + "\n";
 
     private static Optional<SuiteRelease.Listed> find(final String document, final String name) throws IOException {
@@ -57,8 +60,8 @@ class SuiteReleaseTest {
         return Stream.of("", "<html>SHA256:</html>", SECTION, "\n" + DOCUMENT, "x\n" + DOCUMENT, SIGNED,
                 SIGNED + SIGNATURE, SIGNED + END, DOCUMENT + "x\n", DOCUMENT + SIGNATURE + END,
                 DOCUMENT.replace("\n\n", "\n"), MESSAGE + SIGNATURE + END, MESSAGE + "\n" + SIGNATURE + END,
-                DOCUMENT.replace("SHA256:", "SHA512:"), DOCUMENT.replace("SHA256:", " SHA256:"),
-                MESSAGE + "\nOrigin: Test\n" + SIGNATURE + SECTION + END,
+                DOCUMENT.replace("SHA256:", "SHA384:"), DOCUMENT.replace("SHA256:", " SHA256:"),
+                DOCUMENT.replace("SHA256:", " SHA512:"), MESSAGE + "\nOrigin: Test\n" + SIGNATURE + SECTION + END,
                 MESSAGE + SECTION + "\nOrigin: Test\n" + SIGNATURE + END);
     }
 
@@ -68,7 +71,7 @@ class SuiteReleaseTest {
         final var refused = assertThrows(RefusedContentException.class,
                 () -> SuiteRelease.check(document.getBytes(StandardCharsets.UTF_8)));
 
-        assertEquals("Not a clearsigned InRelease with SHA256 checksums", refused.getMessage());
+        assertEquals("Not a clearsigned InRelease with SHA256 or SHA512 checksums", refused.getMessage());
     }
 
     private static Stream<String> forgeries() {
@@ -103,6 +106,39 @@ class SuiteReleaseTest {
 
         assertEquals(listed(42), find(document, NAME));
         assertEquals(Optional.empty(), find(document, "other"));
+    }
+
+    /** A field outside the signed part does not count either. */
+    @ParameterizedTest
+    @ValueSource(strings = { "SHA512:", "sha512:" })
+    void readsSha512WhereThereIsNoSha256(final String field) throws IOException {
+        final var document =
+                DOCUMENT.replace("Hash: SHA512\n", FORGED).replace(SECTION, SECTION512.replace("SHA512:", field));
+
+        assertDoesNotThrow(() -> SuiteRelease.check(document.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(Optional.of(new SuiteRelease.Listed(new Digest(DigestAlgorithm.SHA512, HEX512), 43)),
+                find(document, NAME));
+    }
+
+    /** Whichever comes first, and also for a name that only SHA-512 is given for. */
+    @Test
+    void prefersSha256ToSha512() throws IOException {
+        final var more = SECTION512 + " " + HEX512 + " 44 other\n";
+        for (final var sections : List.of(SECTION + more, more + SECTION)) {
+            final var document = DOCUMENT.replace(SECTION, sections);
+
+            assertEquals(listed(42), find(document, NAME));
+            assertEquals(Optional.empty(), find(document, "other"));
+        }
+        assertEquals(Optional.empty(), find(DOCUMENT.replace(SECTION, "SHA256:\n" + SECTION512), NAME));
+    }
+
+    @Test
+    void readsNoDigestOfAnotherLengthThanItsSection() throws IOException {
+        final var longer = " " + HEX512 + " 1 " + NAME + "\n";
+
+        assertEquals(listed(42), find(DOCUMENT.replace(SECTION, "SHA256:\n" + longer + ENTRY), NAME));
+        assertEquals(Optional.empty(), find(DOCUMENT.replace(SECTION, "SHA512:\n" + ENTRY), NAME));
     }
 
     /** A carriage return alone ends no line for apt. */
