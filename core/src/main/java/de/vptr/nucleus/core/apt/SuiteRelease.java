@@ -21,8 +21,11 @@ public final class SuiteRelease {
     private static final String MESSAGE = "-----BEGIN PGP SIGNED MESSAGE-----";
     private static final String SIGNATURE = "-----BEGIN PGP SIGNATURE-----";
     private static final String END = "-----END PGP SIGNATURE-----";
-    /** The algorithms whose fields are read. Of those that a document has, only the first counts. */
-    private static final List<DigestAlgorithm> FIELDS = List.of(DigestAlgorithm.SHA256, DigestAlgorithm.SHA512);
+    /**
+     * The algorithms whose fields are read. Of those whose field a document has, only the first in this list counts.
+     * Deny rules name a SHA-256, so only with it is a denied index refused before its download.
+     */
+    private static final List<DigestAlgorithm> ALGORITHMS = List.of(DigestAlgorithm.SHA256, DigestAlgorithm.SHA512);
 
     private static final Pattern LINE_FEED = Pattern.compile("\n");
 
@@ -39,7 +42,7 @@ public final class SuiteRelease {
     public static void check(final byte[] document) throws IOException {
         final var lines = lines(document);
         final var last = lines.reversed().stream().filter(line -> !line.isEmpty()).findFirst();
-        if (field(signed(lines)).isEmpty() || lines.indexOf(SIGNATURE) != lines.lastIndexOf(SIGNATURE)
+        if (algorithm(signed(lines)).isEmpty() || lines.indexOf(SIGNATURE) != lines.lastIndexOf(SIGNATURE)
                 || !last.equals(Optional.of(END))) {
             throw new RefusedContentException("Not a clearsigned InRelease with SHA256 or SHA512 checksums");
         }
@@ -54,7 +57,7 @@ public final class SuiteRelease {
      */
     public static Optional<Listed> find(final InputStream document, final String name) throws IOException {
         final var signed = signed(lines(document.readAllBytes()));
-        return field(signed).flatMap(algorithm -> find(signed, algorithm, name));
+        return algorithm(signed).flatMap(algorithm -> find(signed, algorithm, name));
     }
 
     private static Optional<Listed> find(final List<String> signed, final DigestAlgorithm algorithm,
@@ -78,8 +81,8 @@ public final class SuiteRelease {
     }
 
     /** The algorithm whose field counts, empty if there is none. */
-    private static Optional<DigestAlgorithm> field(final List<String> signed) {
-        return FIELDS.stream().filter(algorithm -> signed.stream().anyMatch(line -> isField(line, algorithm)))
+    private static Optional<DigestAlgorithm> algorithm(final List<String> signed) {
+        return ALGORITHMS.stream().filter(algorithm -> signed.stream().anyMatch(line -> isField(line, algorithm)))
                 .findFirst();
     }
 

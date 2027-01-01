@@ -77,12 +77,8 @@ class AptIT {
         assertInstalled(client(repository, suite), made);
 
         assertEquals(1, upstream.asked(Behaviour.PLAIN, suite.inRelease()));
-        assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
         assertEquals(1, upstream.asked(Behaviour.PLAIN, made.path()));
-        // The other way to ask for the index was not taken.
-        assertEquals(List.of(plainPath(index)),
-                upstream.requests().stream().filter(line -> line.contains(suite.directory()))
-                        .map(line -> line.substring(line.indexOf(' ') + 1)).toList());
+        assertOnlyAskedFor(suite, index);
         assertOnlyChecked(repository, made);
 
         Thread.sleep(PAST_TTL);
@@ -107,7 +103,7 @@ class AptIT {
 
         assertInstalled(client(repository, suite), made);
 
-        assertEquals(1, upstream.asked(Behaviour.PLAIN, index));
+        assertOnlyAskedFor(suite, index);
         assertOnlyChecked(repository, made);
     }
 
@@ -494,6 +490,13 @@ class AptIT {
     /** Returns the path under which the upstream, or the archive that it stands in for, is asked for a good file. */
     private static String plainPath(final String path) {
         return "/" + Behaviour.PLAIN.segment() + "/" + path;
+    }
+
+    /** The upstream was asked for the index once, and not in the other way, by its hash or by its name. */
+    private static void assertOnlyAskedFor(final AptSuite suite, final String index) {
+        assertEquals(List.of(plainPath(index)),
+                upstream.requests().stream().filter(line -> line.contains(suite.directory()))
+                        .map(line -> line.substring(line.indexOf(' ') + 1)).toList());
     }
 
     private static void assertAskedArchive(final String... paths) {

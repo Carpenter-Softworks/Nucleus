@@ -157,13 +157,14 @@ class AptEndpointTest extends RepositoryTests {
     }
 
     /** In a flat repository a file name is relative to the directory of the suite. */
-    @Test
-    void checksThePackagesOfFlatRepository() throws IOException, SQLException {
+    @ParameterizedTest
+    @EnumSource(names = { "SHA256", "SHA512" })
+    void checksThePackagesOfFlatRepository(final DigestAlgorithm algorithm) throws IOException, SQLException {
         final var directory = "flat-" + packageName() + "/";
         final var name = packageName();
         final var deb = name + "_1.0_all.deb";
         final var index = stanza("./" + deb, CONTENT).getBytes(US_ASCII);
-        publishSuite(this.upstream, "apt/" + directory, Map.of("Packages", index));
+        publishSuite(this.upstream, algorithm, "apt/" + directory, Map.of("Packages", index));
         this.upstream.publish("/apt/" + directory + deb, CONTENT);
         final var client = this.connect();
         client.request("GET", "/apt/" + directory + "Packages");

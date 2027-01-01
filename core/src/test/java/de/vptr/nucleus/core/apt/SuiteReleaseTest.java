@@ -101,17 +101,19 @@ class SuiteReleaseTest {
     @Test
     void readsOnlyTheSha256Section() throws IOException {
         final var other = " " + "1".repeat(64) + " 1 " + NAME + "\n";
-        final var document = MESSAGE + "\n" + other + "MD5Sum:\n" + other + SECTION + "SHA384:\n"
+        final var document = MESSAGE + "\n" + other + "MD5Sum:\n" + other + SECTION + "SHA512:\n"
                 + other.replace(NAME, "other") + SIGNATURE + END;
 
         assertEquals(listed(42), find(document, NAME));
         assertEquals(Optional.empty(), find(document, "other"));
     }
 
+    /** A field outside the signed part does not count either. */
     @ParameterizedTest
     @ValueSource(strings = { "SHA512:", "sha512:" })
     void readsSha512WhereThereIsNoSha256(final String field) throws IOException {
-        final var document = DOCUMENT.replace(SECTION, "MD5Sum:\n" + ENTRY + SECTION512.replace("SHA512:", field));
+        final var document =
+                DOCUMENT.replace("Hash: SHA512\n", FORGED).replace(SECTION, SECTION512.replace("SHA512:", field));
 
         assertDoesNotThrow(() -> SuiteRelease.check(document.getBytes(StandardCharsets.UTF_8)));
         assertEquals(Optional.of(new SuiteRelease.Listed(new Digest(DigestAlgorithm.SHA512, HEX512), 43)),
