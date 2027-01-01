@@ -58,11 +58,9 @@ class MavenIT {
 
         final List<Future<Execution>> builds;
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            builds = threads
-                    .invokeAll(CLIENTS.values().stream()
-                            .<Callable<Execution>>map(
-                                    client -> () -> client.build(Behaviour.PLAIN.segment(), library, Map.of(), "-C"))
-                            .toList());
+            builds = threads.invokeAll(CLIENTS.values().stream().<Callable<Execution>>map(
+                    client -> () -> client.build(Format.MAVEN.repository(Behaviour.PLAIN), library, Map.of(), "-C"))
+                    .toList());
         }
 
         for (final var future : builds) {
@@ -82,13 +80,13 @@ class MavenIT {
     @ParameterizedTest
     @MethodSource("versions")
     void cutsOffWrongByte(final String version) throws IOException, InterruptedException {
-        assertCutOff(version, Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+        assertCutOff(version, Behaviour.CORRUPT);
     }
 
     @ParameterizedTest
     @MethodSource("versions")
     void cutsOffWhatTheUpstreamCutsShort(final String version) throws IOException, InterruptedException {
-        assertCutOff(version, Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(version, Behaviour.TRUNCATED);
     }
 
     @ParameterizedTest
@@ -96,7 +94,8 @@ class MavenIT {
     void downloadsAgainAfterInterruption(final String version) throws IOException, InterruptedException {
         final var library = published(new Library());
 
-        final var first = client(version).build(Behaviour.INTERRUPTED.segment(), library, Map.of(), "-C");
+        final var first =
+                client(version).build(Format.MAVEN.repository(Behaviour.INTERRUPTED), library, Map.of(), "-C");
         assertEquals(FAILED, first.exitCode(), first.output());
         assertTrue(first.output().contains(Nucleus.CUT_OFF), first.output());
         final var last = first.again();
@@ -111,7 +110,7 @@ class MavenIT {
     void followsRedirectToAnotherHost() throws IOException, InterruptedException {
         final var library = published(new Library());
 
-        final var build = client(MAVEN_3_9).build(Behaviour.MOVED.segment(), library, Map.of(), "-C");
+        final var build = client(MAVEN_3_9).build(Format.MAVEN.repository(Behaviour.MOVED), library, Map.of(), "-C");
 
         assertEquals(0, build.exitCode(), build.output());
         assertEquals(1, upstream.asked(Behaviour.MOVED, library.jarPath()), build.output());
@@ -126,16 +125,17 @@ class MavenIT {
         final var library = published(new Library());
         final var client = client(version);
 
-        final var allowed = client.build(Nucleus.RESTRICTED, library, Map.of("NUCLEUS_TOKEN", nucleus.token()), "-C");
+        final var allowed =
+                client.build(Format.MAVEN.restricted(), library, Map.of("NUCLEUS_TOKEN", nucleus.token()), "-C");
         // Maven 3 leaves the status out of its ordinary output.
-        final var refused = client.build(Nucleus.RESTRICTED, library, Map.of(), "-X");
+        final var refused = client.build(Format.MAVEN.restricted(), library, Map.of(), "-X");
 
         nucleus.assertWithoutToken(version, allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
         assertEquals(FAILED, refused.exitCode(), refused.output());
         assertTrue(Pattern.compile("(status code|HTTP Status): 401").matcher(refused.output()).find(),
                 refused.output());
-        nucleus.assertHidesToken(version, Nucleus.RESTRICTED, library.jarPath());
+        nucleus.assertHidesToken(version, Format.MAVEN.restricted(), library.jarPath());
     }
 
     private static MavenClient client(final String version) {
@@ -147,19 +147,16 @@ class MavenIT {
         return library;
     }
 
-    /**
-     * A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200. The
-     * event is how nucleus's line about the jar starts.
-     */
-    private static void assertCutOff(final String version, final Behaviour behaviour, final String event)
+    /** A build that only warns about checksums fails because nucleus cut off a response that it had begun with 200. */
+    private static void assertCutOff(final String version, final Behaviour behaviour)
             throws IOException, InterruptedException {
         final var library = published(new Library());
 
-        final var build = client(version).build(behaviour.segment(), library, Map.of(), "-c");
+        final var build = client(version).build(Format.MAVEN.repository(behaviour), library, Map.of(), "-c");
 
         assertEquals(FAILED, build.exitCode(), build.output());
         assertTrue(build.output().contains(Nucleus.CUT_OFF), build.output());
         assertEquals(Optional.empty(), build.sha256(library.jarPath()), build.output());
-        nucleus.assertCutOff(version, behaviour.segment(), library.jarPath(), library.jarPath(), event);
+        nucleus.assertCutOff(version, Format.MAVEN, behaviour, library.jarPath(), library.jarPath());
     }
 }

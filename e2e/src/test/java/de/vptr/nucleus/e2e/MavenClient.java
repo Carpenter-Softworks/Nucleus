@@ -32,7 +32,7 @@ final class MavenClient {
     Execution build(final String repository, final Library library, final Map<String, String> environment,
             final String option) throws IOException, InterruptedException {
         final var directory = "/work/" + UUID.randomUUID();
-        final var server = Nucleus.RESTRICTED.equals(repository) ? """
+        final var server = Format.MAVEN.restricted().equals(repository) ? """
                 <servers>
                   <server>
                     <id>nucleus</id>

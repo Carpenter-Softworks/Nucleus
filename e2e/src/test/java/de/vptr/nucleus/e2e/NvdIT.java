@@ -38,7 +38,7 @@ class NvdIT {
     void importsEveryFeed() throws IOException, InterruptedException {
         final var feeds = published("", new Feeds());
 
-        final var update = client.update(Nucleus.nvd(Behaviour.PLAIN), Map.of());
+        final var update = client.update(Format.NVD.repository(Behaviour.PLAIN), Map.of());
 
         assertEquals(0, update.exitCode(), update.output());
         assertEquals(feeds.cves(), client.cves(update), update.output());
@@ -48,19 +48,19 @@ class NvdIT {
             assertEquals(2, upstream.asked(Behaviour.PLAIN, Feeds.meta(feed)), feed);
         }
         // dependency-check asks for it first, and nucleus answers with a 404 of its own.
-        final var missing = Nucleus.request(Nucleus.nvd(Behaviour.PLAIN), "cache.properties", 404);
+        final var missing = Nucleus.request(Format.NVD.repository(Behaviour.PLAIN), "cache.properties", 404);
         assertTrue(nucleus.logWith(missing).contains(missing), missing);
         assertEquals(0, upstream.asked(Behaviour.PLAIN, "cache.properties"));
     }
 
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException {
-        assertCutOff(Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+        assertCutOff(Behaviour.CORRUPT);
     }
 
     @Test
     void cutsOffWhatTheUpstreamCutsShort() throws IOException, InterruptedException {
-        assertCutOff(Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(Behaviour.TRUNCATED);
     }
 
     @Test
@@ -68,7 +68,7 @@ class NvdIT {
         // Two large feeds, so two answers to cut off: the upstream sends the others whole.
         final var feeds = published("", new Feeds(2));
 
-        var last = client.update(Nucleus.nvd(Behaviour.INTERRUPTED), Map.of());
+        var last = client.update(Format.NVD.repository(Behaviour.INTERRUPTED), Map.of());
 
         assertEquals(FAILED, last.exitCode(), last.output());
         final var imported = client.cves(last);
@@ -94,7 +94,7 @@ class NvdIT {
     void followsRedirectToAnotherHost() throws IOException, InterruptedException {
         final var feeds = published("", new Feeds());
 
-        final var update = client.update(Nucleus.nvd(Behaviour.MOVED), Map.of());
+        final var update = client.update(Format.NVD.repository(Behaviour.MOVED), Map.of());
 
         assertEquals(0, update.exitCode(), update.output());
         assertEquals(feeds.cves(), client.cves(update), update.output());
@@ -108,10 +108,10 @@ class NvdIT {
 
     @Test
     void readsRestrictedRepositoryWithTokenOnly() throws IOException, InterruptedException {
-        final var feeds = published(Nucleus.NVD_RESTRICTED_FILES, new Feeds());
+        final var feeds = published(Format.NVD.restrictedFiles(), new Feeds());
 
-        final var allowed = client.update(Nucleus.NVD_RESTRICTED, Map.of("NUCLEUS_TOKEN", nucleus.token()));
-        final var refused = client.update(Nucleus.NVD_RESTRICTED, Map.of());
+        final var allowed = client.update(Format.NVD.restricted(), Map.of("NUCLEUS_TOKEN", nucleus.token()));
+        final var refused = client.update(Format.NVD.restricted(), Map.of());
 
         nucleus.assertWithoutToken("dependency-check", allowed.output());
         assertEquals(0, allowed.exitCode(), allowed.output());
@@ -119,7 +119,7 @@ class NvdIT {
         assertEquals(FAILED, refused.exitCode(), refused.output());
         assertTrue(refused.output().contains("status code: 401"), refused.output());
         assertEquals(Set.of(), client.cves(refused), refused.output());
-        nucleus.assertHidesToken("dependency-check", Nucleus.NVD_RESTRICTED, feeds.names().getFirst());
+        nucleus.assertHidesToken("dependency-check", Format.NVD.restricted(), feeds.names().getFirst());
     }
 
     /** Publishes a set of feeds in a directory of the upstream, which is empty or ends in a slash. */
@@ -130,12 +130,11 @@ class NvdIT {
 
     /**
      * An update fails because nucleus cut off a response that it had begun with 200, and imports nothing: every feed is
-     * bad. The event is how nucleus's line about a feed starts.
+     * bad.
      */
-    private static void assertCutOff(final Behaviour behaviour, final String event)
-            throws IOException, InterruptedException {
+    private static void assertCutOff(final Behaviour behaviour) throws IOException, InterruptedException {
         final var feeds = published("", new Feeds());
-        final var repository = Nucleus.nvd(behaviour);
+        final var repository = Format.NVD.repository(behaviour);
 
         final var update = client.update(repository, Map.of());
 
@@ -148,7 +147,7 @@ class NvdIT {
                         + Nucleus.CUT_OFF).matcher(update.output()).results().map(match -> match.group(1)).toList();
         assertFalse(failed.isEmpty(), update.output());
         for (final var feed : failed) {
-            nucleus.assertCutOff("dependency-check", repository, feed, feeds.cachedPath(feed), event);
+            nucleus.assertCutOff("dependency-check", Format.NVD, behaviour, feed, feeds.cachedPath(feed));
         }
     }
 }

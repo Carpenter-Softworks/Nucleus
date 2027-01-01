@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The real p2 director against nucleus, with repositories that the tests generate. */
 class P2DirectorIT {
 
-    private static final String REPOSITORY = Nucleus.p2(Behaviour.PLAIN);
+    private static final String REPOSITORY = Format.P2.repository(Behaviour.PLAIN);
 
     /** The director's exit code for a failure. */
     private static final int FAILED = 13;
@@ -107,7 +107,7 @@ class P2DirectorIT {
 
     @Test
     void cutsOffWrongByte() throws IOException, InterruptedException {
-        assertCutOff(Behaviour.CORRUPT, "Security event, no content: UntrustedContentException");
+        assertCutOff(Behaviour.CORRUPT);
     }
 
     /** Without p2's own checks, only a transfer that p2 takes for failed keeps the bundle out. */
@@ -125,7 +125,7 @@ class P2DirectorIT {
 
     @Test
     void cutsOffWhatTheUpstreamCutsShort() throws IOException, InterruptedException {
-        assertCutOff(Behaviour.TRUNCATED, "No content: BrokenBodyException");
+        assertCutOff(Behaviour.TRUNCATED);
     }
 
     @Test
@@ -197,10 +197,9 @@ class P2DirectorIT {
      * p2's own checks are off, as in {@link #installsWrongByteWithoutNucleus}, so they are not what fails it. The
      * director asks for the bundle once.
      */
-    private static void assertCutOff(final Behaviour behaviour, final String event)
-            throws IOException, InterruptedException {
+    private static void assertCutOff(final Behaviour behaviour) throws IOException, InterruptedException {
         final var site = P2Site.unreadable().published(upstream);
-        final var repository = Nucleus.p2(behaviour);
+        final var repository = Format.P2.repository(behaviour);
         final var before = requests().size();
 
         final var install = director.installUnchecked(through(repository, site.directory()), site.id());
@@ -208,7 +207,7 @@ class P2DirectorIT {
         assertEquals(FAILED, install.exitCode(), install.output());
         assertTrue(install.output().contains(CUT_OFF), install.output());
         assertEquals(Optional.empty(), install.sha256(DirectorClient.installed(site.fileName())), install.output());
-        nucleus.assertCutOff("p2 director", repository, site.bundlePath(), site.cachedPath(), event);
+        nucleus.assertCutOff("p2 director", Format.P2, behaviour, site.bundlePath(), site.cachedPath());
         assertStayedBelow(repository, before, 1);
         assertEquals(1, nucleus.logLines(Nucleus.request(repository, site.bundlePath(), 200), 1), install.output());
     }

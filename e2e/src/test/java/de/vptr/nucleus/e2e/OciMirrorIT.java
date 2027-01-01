@@ -31,7 +31,7 @@ class OciMirrorIT {
 
     private static final String DENIED = Registry.IMAGES + "/" + Nucleus.OCI_DENIED;
 
-    private static final String RESTRICTED = Registry.MIXED + "/" + Nucleus.OCI_RESTRICTED;
+    private static final String RESTRICTED = Registry.MIXED + "/" + Format.OCI.restricted();
 
     /** The set-ups. The Docker daemon has its mirrors in its own options, so each needs one of its own. */
     enum SetUp {

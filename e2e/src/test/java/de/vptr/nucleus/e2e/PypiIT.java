@@ -19,13 +19,7 @@ import org.testcontainers.containers.Network;
 /** Real pip and real uv against nucleus, with projects that the tests generate. */
 class PypiIT {
 
-    private static final String REPOSITORY = Nucleus.pypi(Behaviour.PLAIN);
-
-    /** How nucleus's line about a wrong byte starts. */
-    private static final String UNTRUSTED = "Security event, no content: UntrustedContentException";
-
-    /** How nucleus's line about a body that the upstream cut short starts. */
-    private static final String BROKEN = "No content: BrokenBodyException";
+    private static final String REPOSITORY = Format.PYPI.repository(Behaviour.PLAIN);
 
     /** What pip prints when nucleus cuts off a response that it reads. */
     private static final String PIP_CUT_OFF = "Connection interrupted while downloading";
@@ -96,25 +90,25 @@ class PypiIT {
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffWrongByte(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.CORRUPT, false, UNTRUSTED);
+        assertCutOff(client, Behaviour.CORRUPT, false);
     }
 
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffWrongByteOfMetadata(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.CORRUPT, true, UNTRUSTED);
+        assertCutOff(client, Behaviour.CORRUPT, true);
     }
 
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffWhatTheUpstreamCutsShort(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.TRUNCATED, false, BROKEN);
+        assertCutOff(client, Behaviour.TRUNCATED, false);
     }
 
     @ParameterizedTest
     @MethodSource("clients")
     void cutsOffMetadataThatTheUpstreamCutsShort(final String client) throws IOException, InterruptedException {
-        assertCutOff(client, Behaviour.TRUNCATED, true, BROKEN);
+        assertCutOff(client, Behaviour.TRUNCATED, true);
     }
 
     /**
@@ -146,16 +140,17 @@ class PypiIT {
     @ParameterizedTest
     @MethodSource("clients")
     void downloadsAgainAfterInterruption(final String client) throws IOException, InterruptedException {
+        final var repository = Format.PYPI.repository(Behaviour.INTERRUPTED);
         final var made = published(PypiPackage.of(Behaviour.INTERRUPTED));
 
-        final var install = client(client).install(Nucleus.pypi(Behaviour.INTERRUPTED), made, Optional.empty());
+        final var install = client(client).install(repository, made, Optional.empty());
 
         assertInstalled(install, List.of(made));
         if (PypiClient.PIP.equals(client)) {
             assertTrue(install.output().contains(PIP_CUT_OFF), install.output());
         }
         // Both answers began with a 200, so the client met a cut-off and no refusal, and got the whole file after it.
-        assertEquals(2, downloads(Nucleus.pypi(Behaviour.INTERRUPTED), made.wheelPath(), 2), install.output());
+        assertEquals(2, downloads(repository, made.wheelPath(), 2), install.output());
         // Once cut off and once whole: nucleus kept nothing of the first.
         assertEquals(2, upstream.asked(Behaviour.INTERRUPTED, made.wheelPath()), install.output());
     }
@@ -164,7 +159,8 @@ class PypiIT {
     void followsRedirectToAnotherHost() throws IOException, InterruptedException {
         final var made = published(PypiPackage.of(Behaviour.MOVED));
 
-        final var install = client(PypiClient.PIP).install(Nucleus.pypi(Behaviour.MOVED), made, Optional.empty());
+        final var install =
+                client(PypiClient.PIP).install(Format.PYPI.repository(Behaviour.MOVED), made, Optional.empty());
 
         assertInstalled(install, List.of(made));
         // nucleus asks for the page again for every file that it fetches, so only the files are counted.
@@ -182,8 +178,8 @@ class PypiIT {
     void readsRestrictedRepositoryWithTokenOnly(final String client) throws IOException, InterruptedException {
         final var made = published(PypiPackage.of(Behaviour.PLAIN));
 
-        final var allowed = client(client).install(Nucleus.PYPI_RESTRICTED, made, Optional.of(nucleus.token()));
-        final var refused = client(client).install(Nucleus.PYPI_RESTRICTED, made, Optional.empty());
+        final var allowed = client(client).install(Format.PYPI.restricted(), made, Optional.of(nucleus.token()));
+        final var refused = client(client).install(Format.PYPI.restricted(), made, Optional.empty());
 
         nucleus.assertWithoutToken(client, allowed.output());
         assertInstalled(allowed, List.of(made));
@@ -193,7 +189,7 @@ class PypiIT {
         assertEquals(1, refused.exitCode(), refused.output());
         final var unauthorized = PypiClient.PIP.equals(client) ? "401 Client Error: Unauthorized" : "401 Unauthorized";
         assertTrue(refused.output().contains(unauthorized), refused.output());
-        nucleus.assertHidesToken(client, Nucleus.PYPI_RESTRICTED, made.wheelPath());
+        nucleus.assertHidesToken(client, Format.PYPI.restricted(), made.wheelPath());
     }
 
     private static PypiClient client(final String name) {
@@ -218,13 +214,12 @@ class PypiIT {
      * content. The exit code is the client's own, not that of the time limit. The response is the wheel, or, with a
      * large metadata file, that file, and then the client never asks for the wheel. Allowed one retry, pip asks twice
      * for either, and uv twice for the metadata file. uv asks four times for the wheel: it first unpacks it while it
-     * arrives and then downloads it to disk, with one retry each. The event is how nucleus's line about the response
-     * starts.
+     * arrives and then downloads it to disk, with one retry each.
      */
-    private static void assertCutOff(final String client, final Behaviour behaviour, final boolean metadata,
-            final String event) throws IOException, InterruptedException {
+    private static void assertCutOff(final String client, final Behaviour behaviour, final boolean metadata)
+            throws IOException, InterruptedException {
         final var made = published(metadata ? PypiPackage.withLargeMetadata(behaviour) : PypiPackage.of(behaviour));
-        final var repository = Nucleus.pypi(behaviour);
+        final var repository = Format.PYPI.repository(behaviour);
         final var file = metadata ? made.metadataPath() : made.wheelPath();
         final var pip = PypiClient.PIP.equals(client);
 
@@ -233,7 +228,7 @@ class PypiIT {
         assertEquals(pip ? 1 : 2, install.exitCode(), install.output());
         assertTrue(install.output().contains(cutOff(client)), install.output());
         assertEquals(Optional.empty(), install.sha256(client(client).pathOf(made.installedMember())), install.output());
-        nucleus.assertCutOff(client, repository, file, metadata ? made.cachedMetadataPath() : file, event);
+        nucleus.assertCutOff(client, Format.PYPI, behaviour, file, metadata ? made.cachedMetadataPath() : file);
         final var requests = pip || metadata ? 2 : 4;
         assertEquals(requests, downloads(repository, file, requests), install.output());
         if (metadata) {
@@ -259,6 +254,6 @@ class PypiIT {
 
     private static long downloads(final String repository, final String file, final int expected)
             throws InterruptedException {
-        return nucleus.logLines("\"GET /" + repository + "/" + file + " HTTP/1.1\" 200 ", expected);
+        return nucleus.logLines(Nucleus.request(repository, file, 200), expected);
     }
 }
