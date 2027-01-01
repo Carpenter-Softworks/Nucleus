@@ -1,7 +1,10 @@
 package de.vptr.nucleus.app;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaAccess.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
@@ -22,15 +25,13 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import de.vptr.nucleus.app.fixture.RequestBoundaryFixture;
 import io.vertx.core.http.HttpServerRequest;
-import io.vertx.ext.web.Route;
-import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 
 /**
  * No later code may build a link from what the request says about its own address, take the request path from anywhere
- * but {@link PathFilter}, serve anything but reads, or define a route, which would skip the filters of Quarkus REST.
- * This catches the usual ways to do so, not every one: a header read by hand or a relative redirect, for example,
- * passes.
+ * but {@link PathFilter}, serve anything but reads, or define a route, which would skip the filters of Quarkus REST. Of
+ * vertx-web it may use only {@link RoutingContext}. This catches the usual ways to break this, not every one: a header
+ * read by hand or a relative redirect, for example, passes.
  */
 class RequestBoundaryTest {
 
@@ -59,12 +60,11 @@ class RequestBoundaryTest {
                     .orShould().dependOnClassesThat().belongToAnyOf(PathParam.class, RestPath.class)
                     .because("a request path is taken from PathFilter, which checks it");
 
-    /** {@code RoutingContext} is allowed, for what ADR-10 names. */
     private static final ArchRule NO_ROUTES = noClasses().should()
-            .dependOnClassesThat(assignableTo(Router.class).or(assignableTo(Route.class))
-                    .or(resideInAnyPackage("io.vertx.ext.web.handler..", "io.quarkus.vertx.web..",
-                            "io.quarkus.vertx.http.runtime.filters..")))
-            .because("a route or a filter of its own skips HostFilter and PathFilter");
+            .dependOnClassesThat(resideInAPackage("io.vertx.ext.web..").and(not(equivalentTo(RoutingContext.class)))
+                    .or(resideInAnyPackage("io.quarkus.vertx.web..", "io.quarkus.vertx.http.runtime.filters..")))
+            .because("a route or a filter of its own skips HostFilter and PathFilter, and of vertx-web "
+                    + "only RoutingContext is allowed (ADR-10)");
 
     @Test
     void productionCodeKeepsToTheBoundary() {
@@ -95,7 +95,7 @@ class RequestBoundaryTest {
     @Test
     void ruleCatchesRoutes() {
         Fence.assertCatches(NO_ROUTES, RequestBoundaryFixture.class, "router", "route", "routeViaContext",
-                "routeHandler", "filters");
+                "routeHandler", "sessionViaContext", "filters");
     }
 
     @Test

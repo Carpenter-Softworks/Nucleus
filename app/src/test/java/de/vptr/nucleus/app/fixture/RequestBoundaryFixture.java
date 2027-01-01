@@ -127,6 +127,11 @@ public final class RequestBoundaryFixture {
         return BodyHandler.create();
     }
 
+    /** Reaches {@code Session}, no route, without naming it. */
+    public static String sessionViaContext(final RoutingContext context) {
+        return context.session().id();
+    }
+
     public static Object filters(final Filters filters) {
         return filters;
     }

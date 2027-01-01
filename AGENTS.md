@@ -27,25 +27,18 @@ the section layout.
 
 ## Threading model
 
-Blocking code on virtual threads (`@RunOnVirtualThread`).
-`app/src/test/java/de/vptr/nucleus/app/ThreadingModelTest.java` enforces one
-thing: production classes in `de.vptr.nucleus..` must not depend on
-`io.smallrye.mutiny..` or `io.vertx.mutiny..`. It is itself proven against a
-deliberate violation (`MutinyViaVarFixture`). Do not weaken the rule to make a
-test pass; change the code.
-
-The test does not check these rules yet (#42 tracks widening the fence): no
-reactive return types and no `@NonBlocking`; Vert.x core only where Quarkus
-REST needs it, called from a virtual thread and awaited; of vertx-web only
-`RoutingContext`, for what ADR-10 names; of Netty only `Unpooled` in
-`FillResponder`, to send a buffer without a copy. That no code defines a route
-is checked, by `RequestBoundaryTest`.
+Blocking code on virtual threads (`@RunOnVirtualThread`, ADR-10).
+`ThreadingModelTest` and `RequestBoundaryTest` check the usual ways around it.
+No test checks that Vert.x core is used only where Quarkus REST needs it, and is
+called from a virtual thread and awaited, nor that a `RoutingContext` is used
+only for what ADR-10 names.
 
 ## Store
 
 Only `Space` deletes blobs while nucleus runs, under the lock that excludes
-publications, and only `Recovery` does at start. `BlobStore.forget` removes an
-index entry alone and leaves its file to `Space`. Entries go before their files.
+publications, and only `Recovery` at start; `ArchitectureTest` catches the usual
+ways to break this. `BlobStore.forget` removes an index entry alone and leaves
+its file to `Space`. Entries go before their files.
 `BlobStore` applies the deny rules in `find`, `stage` and `publish` (ADR-24).
 Any other way to look content up runs the same checks. `find` returns a denied
 copy of content that can change, marked `DENIED`: never serve it. Denied content
@@ -168,10 +161,10 @@ Every repository states in `access` who may read it (ADR-26). An endpoint calls
 `AccessCheck` right after it found the repository and before it looks at the
 file; `FillResponder` needs the `Grant` that this returns. `AccessBoundaryTest`
 fails for an endpoint class that never calls the check, not for a single method
-that skips it, and for cache classes used outside `app.fill` and `app.store`. An
-endpoint that serves no repository, such as a health check, is exempted there by
-name, with the reason. Never log a token, its hash, or the user name sent with
-it.
+that skips it, and for cache classes used outside the packages `fill` and
+`store` of both modules. An endpoint that serves no repository, such as a health
+check, is exempted there by name, with the reason. Never log a token, its hash,
+or the user name sent with it.
 
 ## Web UI
 
@@ -184,11 +177,11 @@ content. SQL stays in `app.store`. The UI reads the index through `Catalog`,
 which marks what a deny rule covers and which nothing else outside `app.store`
 uses; `AccessBoundaryTest` checks these. What the index holds came from an
 upstream or a client: show it as text, and link a name only if `RequestPath`
-gives the link back unchanged. Pages have no script and no inline style. Never
-use `.raw` or `.safe` in a template, nor `RawString` in code; `TemplatesTest`
-reads only the templates. No file goes under `META-INF/resources` and no code
-defines a route: both would skip `HostFilter`. `UiIT` looks for such files in
-the packaged application. An extension can bring a route of its own, which
+gives the link back unchanged. Pages have no script and no inline style, and
+nothing switches off Qute's escaping. The tests miss some ways to do so, such as
+a template parsed from a string. No file goes under `META-INF/resources` and no
+code defines a route: both would skip `HostFilter`. `UiIT` looks for such files
+in the packaged application. An extension can bring a route of its own, which
 nothing checks: look for one before you add an extension.
 
 A mirror's line says only what a request showed: that an answer began (a refused
@@ -386,6 +379,10 @@ past nucleus.
   what its reason names, look at it again.
 - `make format` fixes Markdown and Java formatting.
 - Run the Maven build through `make`, which uses devkit's pinned Maven.
+
+The ArchUnit tests, which use `Fence`, read the production classes of both
+modules. Each rule is proven against a fixture that breaks it, and a new rule
+needs one too. Do not weaken a rule to make a test pass; change the code.
 
 100% coverage means every decision point in the project's own code is
 exercised. It does not mean exception paths in general are tested, nor that

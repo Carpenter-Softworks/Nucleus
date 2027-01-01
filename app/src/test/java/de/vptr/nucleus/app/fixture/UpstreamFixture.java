@@ -17,6 +17,7 @@ import jakarta.ws.rs.client.ClientBuilder;
 
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 import io.netty.bootstrap.Bootstrap;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerRequest;
@@ -79,6 +80,15 @@ public final class UpstreamFixture {
 
     public static Object jaxRsClient() {
         return ClientBuilder.newClient();
+    }
+
+    public static Object upstreamClient(final UpstreamClient client) {
+        return client;
+    }
+
+    /** No violation: the compiler inlines the constant. */
+    public static int smallBody() {
+        return UpstreamClient.SMALL_BODY;
     }
 
     /** No violation: this connects to nothing. */

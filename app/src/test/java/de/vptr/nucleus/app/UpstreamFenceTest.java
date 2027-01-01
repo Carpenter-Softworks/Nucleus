@@ -23,11 +23,11 @@ import io.vertx.core.http.HttpClient;
 import io.vertx.core.net.NetClient;
 
 /**
- * Outside {@code core}'s {@code upstream} package, upstreams are asked only through {@link UpstreamClient}, which
- * checks the address that it connects to, limits where a redirect leads and keeps a login to its host. This catches the
- * usual ways around it, not every one: a datagram socket, a program that nucleus starts or a {@link URL} that
- * {@code URI.toURL()} makes and that is only handed on, for example, passes. So does every client that the rule does
- * not name.
+ * Outside {@code core}'s {@code upstream} package, upstreams are asked only through {@code Mirrors} and its
+ * {@link UpstreamClient}, which checks the address that it connects to, limits where a redirect leads and keeps a login
+ * to its host. This catches the usual ways around it, not every one: a datagram socket, a program that nucleus starts
+ * or a {@link URL} that {@code URI.toURL()} makes and that is only handed on, for example, passes. So does every client
+ * that the rule does not name.
  */
 class UpstreamFenceTest {
 
@@ -41,9 +41,16 @@ class UpstreamFenceTest {
             .resideOutsideOfPackage("de.vptr.nucleus.core.upstream").should().dependOnClassesThat(UNCHECKED_CLIENTS)
             .because("every request to an upstream goes through UpstreamClient, which checks where it goes (ADR-21)");
 
+    /** {@code SMALL_BODY} may be used: the compiler inlines it, which leaves no dependency. */
+    private static final ArchRule ADAPTERS_ASK_THROUGH_MIRRORS =
+            noClasses().that().resideOutsideOfPackage("de.vptr.nucleus.core.upstream").should().dependOnClassesThat()
+                    .belongToAnyOf(UpstreamClient.class).because(
+                            "an adapter asks through Mirrors, which goes on to the next mirror and names the upstream");
+
     @Test
     void productionCodeAsksThroughTheUpstreamClient() {
         Fence.assertProductionKeeps(NO_UNCHECKED_CLIENTS);
+        Fence.assertProductionKeeps(ADAPTERS_ASK_THROUGH_MIRRORS);
     }
 
     @Test
@@ -51,6 +58,12 @@ class UpstreamFenceTest {
         Fence.assertCatches(NO_UNCHECKED_CLIENTS, UpstreamFixture.class, "jdkClient", "url", "urlConnectionViaSubtype",
                 "socket", "socketFactory", "sslSocketFactory", "channel", "asynchronousChannel", "apacheClient",
                 "vertxClient", "vertxNetClient", "nettyClient", "jaxRsClient");
+    }
+
+    @Test
+    void ruleCatchesTheClientOutsideItsPackage() {
+        // smallBody is left out: that the rule does not report it is checked too.
+        Fence.assertCatches(ADAPTERS_ASK_THROUGH_MIRRORS, UpstreamFixture.class, "upstreamClient");
     }
 
     @Test
