@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
+import java.net.URL;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -15,8 +17,9 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+
+import de.vptr.nucleus.core.upstream.UpstreamClient;
 
 /**
  * The checks of a fence: production code keeps the rule, the rule catches a deliberate violation, and the scan of
@@ -32,10 +35,16 @@ final class Fence {
         assertDoesNotThrow(() -> rule.check(production));
     }
 
-    /** The production classes of both modules. */
+    /**
+     * The production classes of both modules: all that was loaded from where one class of each comes from, a directory
+     * or a JAR. By location, so that a class in a package of its own is scanned too.
+     */
     static JavaClasses production() {
-        return new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests())
-                .importPackages("de.vptr.nucleus");
+        return new ClassFileImporter().importUrls(List.of(location(PathFilter.class), location(UpstreamClient.class)));
+    }
+
+    private static URL location(final Class<?> type) {
+        return type.getProtectionDomain().getCodeSource().getLocation();
     }
 
     /** Checks that the scan of production code reaches each of these classes, which use what the fence bans. */
