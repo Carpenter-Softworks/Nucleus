@@ -1,5 +1,7 @@
 package de.vptr.nucleus.core.parse;
 
+import static de.vptr.nucleus.core.parse.ParsersTest.failing;
+import static de.vptr.nucleus.core.parse.ParsersTest.stream;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -8,9 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
@@ -28,6 +28,8 @@ import com.fasterxml.jackson.core.JsonToken;
 import de.vptr.nucleus.core.digest.RefusedContentException;
 
 class RewrittenJsonTest {
+
+    private static final String FAILED_BEFORE = "The stream failed or was closed before";
 
     private static final RewrittenJson.Edit NOTHING = (_, _) -> false;
 
@@ -54,6 +56,11 @@ class RewrittenJsonTest {
     void leavesOutWhatTheEditDealsWith() throws IOException {
         assertEquals("{\"a\":[{\"b\":1},{}],\"c\":\"out\"}", rewritten(
                 "{\"out\":{\"x\":[1,{}]},\"a\":[{\"out\":[[]],\"b\":1},{\"out\":0}],\"c\":\"out\"}", LEAVE_OUT));
+    }
+
+    @Test
+    void givesOutNothingWhereTheEditDealsWithEverything() throws IOException {
+        assertEquals("", rewritten("{\"a\":1}", (_, _) -> true));
     }
 
     @Test
@@ -90,18 +97,7 @@ class RewrittenJsonTest {
         final var failure = new IOException("broken") {
             private static final long serialVersionUID = 1L;
         };
-        final var broken = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-                throw failure;
-            }
-        };
-        final var document = new SequenceInputStream(stream("{\"a\":\"b\","), broken);
+        final var document = new SequenceInputStream(stream("{\"a\":\"b\","), failing(failure));
         try (var rewritten = new RewrittenJson(document, Long.MAX_VALUE, NOTHING)) {
             assertSame(failure, assertThrows(IOException.class, rewritten::readAllBytes));
         }
@@ -114,36 +110,41 @@ class RewrittenJsonTest {
             throw refusal;
         })) {
             assertSame(refusal, assertThrows(IOException.class, rewritten::readAllBytes));
-        }
-    }
-
-    @Test
-    void failsEveryReadAfterOneThatFailed() throws IOException {
-        final var refusals = new AtomicInteger();
-        final RewrittenJson.Edit once = (_, _) -> {
-            if (refusals.getAndIncrement() == 0) {
-                throw new IOException("refused");
-            }
-            return false;
-        };
-        try (var rewritten = new RewrittenJson(stream("{\"files\":[1]}"), Long.MAX_VALUE, once)) {
-            assertThrows(IOException.class, rewritten::readAllBytes);
-            final var again = assertThrows(IOException.class, rewritten::readAllBytes);
-            assertEquals("The document could not be rewritten", again.getMessage());
+            assertEquals(FAILED_BEFORE, assertThrows(IOException.class, rewritten::readAllBytes).getMessage());
         }
     }
 
     @Test
     void closingEarlyClosesTheDocumentAndReadsNoMore() throws IOException {
-        final var document = new Counting(stream("{\"a\":[" + "0,".repeat(100_000) + "0]}"));
+        final var document = new CloseRecorder(("{\"a\":[" + "0,".repeat(100_000) + "0]}").getBytes(UTF_8));
+        final var size = document.available();
         final var rewritten = new RewrittenJson(document, Long.MAX_VALUE, NOTHING);
         assertEquals('{', rewritten.read());
-        final var read = document.read;
+        final var left = document.available();
         rewritten.close();
         rewritten.close();
+        // Not even what was written already.
+        assertThrows(IOException.class, rewritten::read);
         assertEquals(1, document.closed);
-        assertEquals(read, document.read);
-        assertTrue(read < 100_000, () -> "read " + read);
+        assertEquals(left, document.available());
+        assertTrue(size - left < 100_000, () -> "left " + left);
+    }
+
+    @Test
+    void readsNothingWhenNothingIsAskedFor() throws IOException {
+        final var copied = new AtomicInteger();
+        final RewrittenJson.Edit counting = (_, _) -> {
+            copied.incrementAndGet();
+            return false;
+        };
+        final var document = "{\"a\":[" + "0,".repeat(10_000) + "0]}";
+        try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, counting)) {
+            // All of the first part, so that the next byte takes another token.
+            assertTrue(rewritten.read(new byte[document.length()]) < document.length());
+            final var before = copied.get();
+            assertEquals(0, rewritten.read(new byte[0]));
+            assertEquals(before, copied.get());
+        }
     }
 
     @Test
@@ -216,7 +217,7 @@ class RewrittenJsonTest {
         }
     }
 
-    /** How many bytes the stream gives out before it fails as too large, which every later read does too. */
+    /** How many bytes the stream gives out before it fails as too large. */
     private static long givenBeforeTooLarge(final InputStream rewritten) {
         final var given = new AtomicLong();
         final var buffer = new byte[100];
@@ -226,7 +227,7 @@ class RewrittenJsonTest {
             }
         });
         assertEquals("The rewritten document is larger than allowed", failure.getMessage());
-        assertThrows(IOException.class, () -> rewritten.read(buffer));
+        assertEquals(FAILED_BEFORE, assertThrows(IOException.class, () -> rewritten.read(buffer)).getMessage());
         return given.get();
     }
 
@@ -234,10 +235,6 @@ class RewrittenJsonTest {
         try (var rewritten = new RewrittenJson(stream(document), Long.MAX_VALUE, edit)) {
             return new String(rewritten.readAllBytes(), UTF_8);
         }
-    }
-
-    private static InputStream stream(final String content) {
-        return new ByteArrayInputStream(content.getBytes(UTF_8));
     }
 
     /** Each token with its text. */
@@ -249,28 +246,5 @@ class RewrittenJsonTest {
             }
         }
         return tokens;
-    }
-
-    private static final class Counting extends FilterInputStream {
-
-        private long read;
-        private int closed;
-
-        private Counting(final InputStream content) {
-            super(content);
-        }
-
-        @Override
-        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-            final var count = super.read(buffer, offset, length);
-            this.read += Math.max(count, 0);
-            return count;
-        }
-
-        @Override
-        public void close() throws IOException {
-            this.closed++;
-            super.close();
-        }
     }
 }

@@ -1,9 +1,9 @@
 package de.vptr.nucleus.core.parse;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
@@ -20,7 +20,7 @@ import de.vptr.nucleus.core.digest.RefusedContentException;
  * use nothing from it before. Exceptions of the upstream's stream, of the parser and of the edit leave as they are, and
  * every later read fails too. No byte beyond the given limit leaves this stream, which fails instead.
  */
-public final class RewrittenJson extends InputStream {
+public final class RewrittenJson extends SteppedStream {
 
     /** What is changed in the copy. */
     @FunctionalInterface
@@ -46,11 +46,7 @@ public final class RewrittenJson extends InputStream {
     private final Edit edit;
     /** How much was written so far. */
     private long size;
-    /** What was written and not yet read. */
-    private InputStream ready = InputStream.nullInputStream();
     private boolean ended;
-    /** Set while a token is copied, and so still set after a copy that failed. */
-    private boolean copying;
 
     /** Gives out at most {@code maxBytes} bytes. */
     public RewrittenJson(final InputStream document, final long maxBytes, final Edit edit) throws IOException {
@@ -74,39 +70,23 @@ public final class RewrittenJson extends InputStream {
     }
 
     @Override
-    public int read(final byte[] buffer, final int offset, final int length) throws IOException {
-        var read = this.ready.read(buffer, offset, length);
-        while (read < 0 && !this.ended) {
-            if (this.copying) {
-                throw new IOException("The document could not be rewritten");
-            }
-            this.copying = true;
+    Optional<InputStream> step() throws IOException {
+        // The generator passes its output on in blocks, so most tokens add nothing here. An empty part for each would
+        // double the time that a document of short tokens takes.
+        while (!this.ended && this.written.size() == 0) {
             this.copyNext();
-            this.copying = false;
-            // The generator passes its output on in blocks, so most tokens add nothing here.
-            if (this.written.size() > 0) {
-                this.size += this.written.size();
-                this.ready = new ByteArrayInputStream(this.written.toByteArray());
-                this.written.reset();
-                read = this.ready.read(buffer, offset, length);
-            }
         }
-        // Here and not where the size grows, so that every later read fails too.
+        this.size += this.written.size();
         if (this.size > this.maxBytes) {
             throw new RefusedContentException("The rewritten document is larger than allowed");
         }
-        return read;
-    }
-
-    @Override
-    public int read() throws IOException {
-        final var one = new byte[1];
-        return this.read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
+        return this.written.size() == 0 ? Optional.empty() : taken(this.written);
     }
 
     /** Closes the upstream's stream too, without reading the rest. */
     @Override
     public void close() throws IOException {
+        super.close();
         this.parser.close();
     }
 

@@ -25,7 +25,7 @@ import de.vptr.nucleus.core.parse.RewrittenJson;
  *
  * <p>
  * Only at its end is it known whether an entry is written and what its link is, so each entry is held until then, as it
- * will be written, up to {@link #MAX_ENTRY} bytes. It serves one document.
+ * will be written, up to {@link #MAX_ENTRY} bytes, checked after each token. It serves one document.
  */
 final class PageLinks implements RewrittenJson.Edit {
 
