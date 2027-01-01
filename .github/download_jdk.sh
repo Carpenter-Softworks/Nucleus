@@ -3,21 +3,27 @@
 # Pinned because setup-java's own temurin asks Adoptium's API for the newest 25, and
 # Adoptium took that API offline on 2026-12-24 to investigate a security incident. When that began
 # is not known. The checksum for x64 is unchanged since 2026-11-20, when Adoptium's container
-# Dockerfiles first named it. The file for arm64 matches the checksum and the signature that Adoptium
-# publishes beside it, checked on 2026-12-29.
+# Dockerfiles first named it. Both files passed the check below on 2027-01-01, when Adoptium's issue on
+# the incident said nothing of the key.
 # Renovate proposes a newer build only for the images that AGENTS.md names under "Deployment".
 # ImagesTest then fails until this file names the same build: check the signatures of the new
 # files, then change the URL, the checksums and what is said of them here.
 #
 # To check one, with the new file as jdk.tar.gz and the file at its URL plus ".sig" as jdk.sig:
 #   export GNUPGHOME="$(mktemp -d)"
-#   gpg --keyserver keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
-#   gpg --verify jdk.sig jdk.tar.gz
-# It has to say "Good signature" and name that primary key. That the key is not certified is
-# expected: the fingerprint is trusted because Adoptium's blog already named it in 2022, archived at
+#   gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 3B04D753C9050D9A5D343F39843C48A565F8F04B
+#   gpg --verify jdk.sig jdk.tar.gz &&
+#     tar -xzOf jdk.tar.gz --wildcards '*/release' | cat -v && sha256sum jdk.tar.gz
+# gpg has to say "Good signature", name that primary key, and say nothing against the key but that it is
+# not certified: a revoked key gives a "Good signature" too. A signature does not cover the file's name,
+# so what tar prints has to describe the build that the URL names, or another genuine one would pass: its
+# IMPLEMENTOR_VERSION and OS_ARCH, with the IMAGE_TYPE "JDK" and the LIBC "gnu".
+# The checksum to put here is the one that sha256sum printed.
+# That the key is Adoptium's is known from its blog, which named it in 2022, archived at
 # https://web.archive.org/web/20220808105107/https://blog.adoptium.net/2022/07/gpg-signed-releases/
-# A good signature does not show that Adoptium alone holds the key. Before taking a file signed
-# since the incident, read what Adoptium says about its release key.
+# No signature shows whether somebody else holds the key too, and a key server can lack a revocation.
+# Before trusting the key, whatever the date of the signature, read what Adoptium has said of it since
+# the incident: https://github.com/adoptium/infrastructure/issues/4634
 set -euo pipefail
 
 case $(uname -m) in

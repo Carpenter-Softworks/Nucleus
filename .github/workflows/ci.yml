@@ -14,7 +14,8 @@ jobs:
   gates:
     runs-on: ubuntu-latest
     # devkitw bounds each git command where timeout(1) is found, not the job or what git starts.
-    # DEVKIT_MAVEN_MIRROR stays unset on purpose: devkit's default mirror list applies.
+    # DEVKIT_MAVEN_MIRROR stays unset on purpose: devkit's default mirror list
+    # applies to the download of Maven itself.
     timeout-minutes: 40
     steps:
       # No later step pushes, so the token stays away from the build code.
@@ -35,6 +36,10 @@ jobs:
           distribution: "jdkfile"
           jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25" # a label for a jdkfile: the step above picks the build
+          # Maven Central answers some runs with 429, so Maven on the runner asks only Google's
+          # mirror of it (ADR-14). The mirror's id has to stay central, or Maven fetches again
+          # what the cache below holds.
+          mvn-mirrors: central:https://maven-central.storage-download.googleapis.com/maven2:*
       - name: Cache Maven packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
