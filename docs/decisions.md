@@ -3162,11 +3162,8 @@ Decision:
   flat repositories.
 - **`InRelease` can change** and nothing vouches for it, so it is `UNVERIFIED`.
   A fill reads it whole and refuses what is not a clearsigned text with a
-  `SHA256` section, such as a web page. A `SHA512` section is enough where there
-  is no `SHA256` one. That is not built yet: such an `InRelease` is refused
-  until then
-  ([#165](https://github.com/Carpenter-Softworks/Nucleus/issues/165)). Nucleus
-  does not check the signature.
+  `SHA256` or a `SHA512` section, such as a web page. Where it has both, only
+  the SHA-256 counts. Nucleus does not check the signature.
 - **An index never changes.** It is cached by its hash, also when it is asked
   for by name: Nucleus looks the name up in the stored `InRelease`. So a name
   and the hash found there share one entry. They are two paths upstream, and apt
