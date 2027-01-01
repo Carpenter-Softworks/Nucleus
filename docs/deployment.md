@@ -448,10 +448,11 @@ askui() { curl -s -w '%{http_version} %{http_code}\n' "$@" "https://$ui/"; }
 For the malformed host, the ninth prints `2 404` here, which is Traefik's own.
 
 Apply a new proof or password with `docker compose up -d --wait` too. To turn
-the UI off, take out these labels and the section `ui` of `nucleus.yaml`, set
-the label with the middlewares of the repositories back to `nucleus-clients`,
-and run that command again. If the label still names `nucleus-no-proof`, which
-is then not defined, Traefik answers every request for a repository with a 404.
+the UI off, take out the labels of the router `nucleus-ui` and of its
+middlewares `nucleus-ui-login` and `nucleus-ui-proof`, and the section `ui` of
+`nucleus.yaml`, and run that command again. The other labels can stay. Without
+the one that defines `nucleus-no-proof`, Traefik answers every request for a
+router that names it with a 404.
 
 ## Who can reach what
 

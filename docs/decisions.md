@@ -822,10 +822,13 @@ refusal.
 HEAD of verified content gets the headers of GET. For missing content it starts
 a fill, which ends once the upstream declares more than 64 KiB. Without a
 declared length it downloads the content, but only for as long as a request
-waits. A fill that only HEADs asked for is thus the one kind that does not go on
-([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)), unless
-one of them found a stale copy
-([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason)).
+waits. A fill that only HEADs asked for is thus the one kind that can end sooner
+([ADR-19](#adr-19-limits-on-fills-with-a-bounded-wait-and-then-a-503)). It goes
+on if one of them found a stale copy
+([ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason))
+or if Nucleus has to read the content itself, as for a checksum file of Maven's
+metadata
+([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Of the upstream's headers only the content type is stored and sent, so its
 `ETag` cannot end up on a rewritten body. Nothing verifies that type. Every body
 goes through a buffer, a direct one above 64 KiB, from a file opened before the
@@ -883,9 +886,8 @@ it. Only https and the hosts named for the upstream are fetched from, with
 defaults for well-known registries; redirects are followed by hand, at most
 five, with each hop checked. Credentials go to the origin of `url` and to
 `tokenHost` only, and stay dropped once a redirect left it. A link that a
-document names gets them only below the mirror's URL or one of its
-`credentialPaths`
-([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)).
+document names gets them only under the rules of
+[ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version).
 There is no global switch. Permitted addresses and CA certificates hold for all
 hosts of their upstream, since a private registry can hand downloads to private
 storage. `UpstreamFenceTest` fails when production code outside `core`'s
@@ -1355,8 +1357,8 @@ repeated `Host` to its first value before Nucleus sees it, and lets a trusted
 proxy's `X-Forwarded-Port`, `X-Forwarded-Proto` and `X-Forwarded-Ssl` change its
 port, which can end in a 421, or in a client's choice among repositories that
 differ by port only, if the proxy passes on a client's own. The headers on
-content do not protect a UI on the same host, whose policy admits what comes
-from that host: so the UI has a host that no `publicUrl` uses
+content do not protect a UI on the same host, whose `style-src 'self'` would
+admit a cached stylesheet: so the UI has a host that no `publicUrl` uses
 ([ADR-37](#adr-37-the-web-ui-behind-a-login-that-the-proxy-proves)).
 
 ## ADR-26: Access per repository, with tokens from the configuration file
@@ -1600,10 +1602,10 @@ The package also writes. `Parsers.jsonWriter` makes the writer for JSON, and
 and `RewrittenXml` are each a document with changes, and `PackedEntry` is an
 archive with one entry. These three are streams that write while they are read.
 `RewrittenXml` has fixed limits for the document and for each item in it, so
-that this package can read again what was stored. `PackedEntry` and
-`RewrittenJson` take the limit of their caller, which is the repository's
-largest file. The time of a packed entry is fixed: otherwise each refresh would
-give the same content other bytes and another `ETag`.
+that this package can read again what was stored. `PackedEntry`, `RewrittenJson`
+and, up to its 16 MiB, `HtmlWriter` take the limit of their caller, which is the
+repository's largest file. The time of a packed entry is fixed: otherwise each
+refresh would give the same content other bytes and another `ETag`.
 
 An exception of the stream that is read is passed on as it is, by readers and
 writers alike, since its type decides whether a stale copy may stand in
@@ -1656,16 +1658,15 @@ a security event
 ([ADR-29](#adr-29-maven-metadata-and-snapshots-with-checksums-made-from-the-stored-metadata)).
 Its text names the reason, a limit where one was passed, and never quotes the
 document. More than the caller of `PackedEntry` or `RewrittenJson` allows, or
-than `HtmlWriter` takes, is a `RefusedContentException` and no security event,
-since that limit says nothing about the document. So is JSON that is not one
-object. For limits that the JDK's XML reader checks, only the code in its
-message is read, since the text around it quotes the document and is in the
-language of the machine. `FillLog` still withholds the messages of the
-libraries, a `ZipException` of the JDK's ZIP reader included. For bytes that are
-invalid in a document's encoding the JDK also writes a line to stderr, which an
-`XMLReporter` does not stop; it names the byte and quotes no text. An upstream
-can cause one with each `maven-metadata.xml` and each document of a p2
-repository that is fetched.
+than `HtmlWriter` takes, is a `RefusedContentException` and no security event.
+So is JSON that is not one object. For limits that the JDK's XML reader checks,
+only the code in its message is read, since the text around it quotes the
+document and is in the language of the machine. `FillLog` still withholds the
+messages of the libraries, a `ZipException` of the JDK's ZIP reader included.
+For bytes that are invalid in a document's encoding the JDK also writes a line
+to stderr, which an `XMLReporter` does not stop; it names the byte and quotes no
+text. An upstream can cause one with each `maven-metadata.xml` and each document
+of a p2 repository that is fetched.
 
 For JSON the parser that `Parsers.json` returns converts (`RefusingParser`): a
 passed limit of Jackson's, JSON that is not well-formed and bytes that are not
@@ -2140,10 +2141,10 @@ Unpacking and hashing are CPU work on a virtual thread: a file at the limit, 2
 MB that unpack to 2 GiB, took 0.85 s of one core where it was measured.
 
 dependency-check 13.1.0 does not compare a feed with the hash in its `.meta`, so
-the check of Nucleus is the only one. By default, it looks at the feeds again
-four hours after an update at the earliest, and then asks for every `.meta`. In
-such a run, soon after the first import, it downloaded only the modified feed,
-not that of a year whose date was new too.
+the check of Nucleus is the only one. By default, dependency-check looks at the
+feeds again four hours after an update at the earliest, and then asks for every
+`.meta`. In a run soon after the first import, it downloaded only the modified
+feed, not that of a year whose date was new too.
 
 Not measured: whether NVD replaces a feed and its `.meta` together. On
 2026-12-31 both files had the same `Last-Modified` for each of three feeds.
@@ -2668,13 +2669,14 @@ Decision:
 - **An embedded configuration is to pass**, which is not built yet
   ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)): a member
   `data` of the root's `config` in an image manifest, if that `config` has the
-  media type of an image configuration, OCI's or Docker's, if its bytes have the
-  digest and the size that stand beside it, and if no rule in `deniedDigests`
-  names their SHA-256. Such a configuration names no content to fetch, so
-  nothing leads past Nucleus. One with the media type of a manifest would: by
-  its source, containerd reads it as a manifest and fetches what that names.
-  Docker's official `debian` images embed theirs, and until this is built none
-  of the 15 tags that were tried can be pulled.
+  media type of an image configuration, OCI's or Docker's, if the bytes in
+  `data` have the digest and the size that stand beside it, and if no rule in
+  `deniedDigests` names their SHA-256. `config` and each member that this looks
+  at has to be there once, whatever the case of its name. Such a configuration
+  names no content to fetch, so nothing leads past Nucleus. One with the media
+  type of a manifest would: by its source, containerd reads it as a manifest and
+  fetches what that names. Docker's official `debian` images embed theirs, and
+  until this is built none of the 15 tags that were tried can be pulled.
 - **The referrers API is not served**
   ([#102](https://github.com/Carpenter-Softworks/Nucleus/issues/102)). By the
   specification, a client that gets a 404 there asks for the tag `sha256-<hex>`
@@ -2897,8 +2899,8 @@ Decision:
   with another status than 200, 5xx or 429, rewritten while the fill reads it,
   and stored without a digest, `UNVERIFIED`. A mirror lacks it only if it says
   so of both, since an expired login can hide one. `p2.index` is passed on
-  unchanged. `.xml` and `.xml.xz` get a 404 without a request upstream, after
-  which a client tries the next form.
+  unchanged, `UNVERIFIED` too. `.xml` and `.xml.xz` get a 404 without a request
+  upstream, after which a client tries the next form.
 - **Locations stay inside.** One that the upstream URL of a configured p2
   repository covers becomes an address below that repository's `publicUrl`. The
   repository that serves the document comes first, then the others in the order
@@ -3180,8 +3182,8 @@ Decision:
   package that was checked once keeps its bytes also after the digests were
   emptied. It counts only then: beside a new index it would let old bytes pass.
 - **A `.deb` with neither is served all the same,** under a key of its own that
-  ends in `/unverified`. It counts as content that can change, with the
-  repository's `ttl` and `maxStale`, and claims no first use.
+  ends in `/unverified`. It is `UNVERIFIED`, counts as content that can change,
+  with the repository's `ttl` and `maxStale`, and claims no first use.
 - **What Nucleus would learn nothing from is a 404:** index patches (such as
   `Packages.diff/`), and a `Packages` in another compression than GZIP or XZ.
   apt then takes the full index, or the next compression. It prefers bzip2 to
