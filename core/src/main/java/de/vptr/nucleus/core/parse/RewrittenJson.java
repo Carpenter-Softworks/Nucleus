@@ -71,19 +71,16 @@ public final class RewrittenJson extends SteppedStream {
 
     @Override
     Optional<InputStream> step() throws IOException {
-        if (this.ended) {
-            return Optional.empty();
-        }
-        // The generator passes its output on in blocks, so most tokens add nothing here. An empty part for each of them
-        // would double the time that a large document takes. The last token always adds something, the closing brace.
-        do {
+        // The generator passes its output on in blocks. An empty part for each token between them would take about as
+        // long as copying the token.
+        while (!this.ended && this.written.size() == 0) {
             this.copyNext();
-        } while (this.written.size() == 0);
+        }
         this.size += this.written.size();
         if (this.size > this.maxBytes) {
             throw new RefusedContentException("The rewritten document is larger than allowed");
         }
-        return taken(this.written);
+        return this.written.size() == 0 ? Optional.empty() : taken(this.written);
     }
 
     /** Closes the upstream's stream too, without reading the rest. */
