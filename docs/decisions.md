@@ -1629,11 +1629,17 @@ The package also writes. `Parsers.jsonWriter` makes the writer for JSON, and
 ([ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version))
 and `RewrittenXml` are each a document with changes, and `PackedEntry` is an
 archive with one entry. These three are streams that write while they are read.
-`RewrittenXml` has fixed limits for the document and for each item in it, so
-that this package can read again what was stored. `PackedEntry`, `RewrittenJson`
-and, up to its 16 MiB, `HtmlWriter` take the limit of their caller, which is the
-repository's largest file. The time of a packed entry is fixed: otherwise each
-refresh would give the same content other bytes and another `ETag`.
+`InspectedJson` ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest))
+passes a document on unchanged and shows it to its caller on the way, in blocks
+that leave only once the parser is past them. So it holds a value, and the white
+space before one, as a whole, and the parser skips a string of any length. More
+than 16 MiB there is refused, about three times the largest JSON blob found in
+an image. `RewrittenXml` has fixed limits for the document and for each item in
+it, so that this package can read again what was stored. `PackedEntry`,
+`RewrittenJson` and, up to its 16 MiB, `HtmlWriter` take the limit of their
+caller, which is the repository's largest file. The time of a packed entry is
+fixed: otherwise each refresh would give the same content other bytes and
+another `ETag`.
 
 An exception of the stream that is read is passed on as it is, by readers and
 writers alike, since its type decides whether a stale copy may stand in
@@ -2699,12 +2705,13 @@ Decision:
   ([#163](https://github.com/Carpenter-Softworks/Nucleus/issues/163)): a member
   `data` of the root's `config` in an image manifest, if that `config` has the
   media type of an image configuration, OCI's or Docker's, if the bytes in
-  `data` have the digest and the size that stand beside it, and if no rule in
-  `deniedDigests` names their SHA-256. `config` and each member that this looks
-  at has to be there once, whatever the case of its name. An embedded one with
-  the media type of a manifest is refused: by its source, containerd reads it as
-  a manifest and fetches what that names. Docker's official `debian` images
-  embed their configuration.
+  `data` have the digest and the size that stand beside it, if no rule in
+  `deniedDigests` names their SHA-256, and if they pass the check of blobs
+  below. `config` and each member that this looks at has to be there once,
+  whatever the case of its name. An embedded one with the media type of a
+  manifest is refused: by its source, containerd reads it as a manifest and
+  fetches what that names. Docker's official `debian` images embed their
+  configuration.
 - **The index records the SHA-256 of an embedded configuration** with the entry
   of its manifest, and the store compares it with `deniedDigests` wherever it
   compares the manifest's own. So a rule also refuses a manifest that was stored
@@ -2718,13 +2725,18 @@ Decision:
   as a layer, and an index can then name it as a manifest, for which containerd
   does not ask Nucleus again. A blob that is a JSON object may therefore have no
   member `urls`, and no `data` other than `e30=`, directly in the root's
-  `config` or in an entry of its `layers` or `manifests`, whatever the case of
-  these names: containerd takes either from nowhere else. An embedded
+  `config`, `layers` or `manifests` or in an entry of a list there, whatever the
+  case of these names: containerd takes either from nowhere else. An embedded
   configuration is read for the same. A blob is passed on byte for byte while it
-  is read, at any size, since containerd has no limit there. One that does not
-  begin like a JSON object is not read.
-- **A blob that begins like a JSON object and that Nucleus cannot read** is
-  refused too. containerd reads some that the `parse` package does not
+  is read, but never the part that it is refused for: by its source, containerd
+  keeps what breaks off if it has as many bytes as the descriptor says, and the
+  64 KiB that a fill holds back
+  ([ADR-20](#adr-20-ranges-and-conditions-only-for-verified-content)) count from
+  the length that the registry claims. A blob that shows within its first 8 KiB
+  that it is no JSON object is not read as JSON.
+- **A blob or an embedded configuration that begins like a JSON object and that
+  Nucleus cannot read** is refused too. containerd reads some that the `parse`
+  package does not
   ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)),
   those with invalid UTF-8 or deeper nesting for example.
 - **The referrers API is not served**
@@ -2818,9 +2830,9 @@ Rejected:
   BuildKit attaches to an image has a `data`, and a label can have either name.
 - **Reading only blobs small enough to be a manifest.** containerd used a hidden
   one of 3 MiB.
-- **Deleting the blobs that were stored before they were read**, with a
-  migration. Nucleus had no release then, and a client that pulled such a blob
-  has it anyway.
+- **Deleting what was stored before it was read for this**, with a migration.
+  Nucleus had no release then, and a client that pulled such a blob has it
+  anyway.
 - **The referrers API as content that can change.** Its answer can come in
   pages, of which only the first would be cached. Nor an empty list: it would
   call a signed image unsigned.
@@ -2899,17 +2911,25 @@ directly, so where a registry's images lie below a path after its own `/v2/`,
 clients write that path into the image name.
 
 What is looked for in a blob follows how containerd reads a manifest. On
-2027-01-01 the one in Docker 29.10.2, asked with `ctr`, fetched a layer from
-another host for each of eleven ways to hide a manifest, past Nucleus: as a
-configuration, a layer or embedded, over one pull and over two, and with white
-space, invalid UTF-8 or unusual spellings among them. docker itself stopped the
-two pulls that were tried with it; podman and crane were not tried. Of 121 JSON
-blobs in 19 public images, read on the same day, none would be refused, and 28
-have a `data` in another place. A refused blob of up to 64 KiB is a 502, and a
-larger one breaks off before its end. A blob that begins like a JSON object is
-not served if it is not well-formed, has more than 256 MiB, is nested deeper
-than 100 levels or is not UTF-8, however harmless it is. Blobs that were stored
-before Nucleus read them are not looked at again.
+2027-01-01 the one in Docker 29.10.2, asked with `ctr content fetch`, fetched a
+layer from another host for each of eleven ways to hide a manifest, past
+Nucleus: as a configuration, a layer or embedded, over one pull and over two,
+and with white space, invalid UTF-8 or unusual spellings among them. docker
+itself stopped the two pulls that were tried with it; podman, crane, `ctr images
+pull` and Kubernetes were not tried. Of 161 JSON blobs of 21 public images,
+their signatures and attestations included, Nucleus refused none on the same
+day, and 28 have a `data` in another place. A refused blob of up to 64 KiB is a
+502, and so is a larger one without a declared length. Any other breaks off
+before its end, or is a 502 if Nucleus finds the reason before it has sent
+anything.
+
+A harmless blob is refused too if it begins like a JSON object and is not
+well-formed or passes a limit of the `parse` package, or if it is no image's and
+has a `data` in such a place, as in `{"layers":[{"data":[1]}]}`. A signature
+with its content in it is one long string, so an SBOM of more than about 12 MiB
+that is signed in this way is refused. No setting lets any of them through. What
+was stored before Nucleus read it for this, blobs and manifests with an embedded
+configuration, is not looked at again.
 
 A tag whose new manifest is refused, also one from a later mirror, goes on
 giving the old one for as long as that may stand in, as for all content that can
@@ -2944,19 +2964,25 @@ and crane does not ask again: they need a second pull. skopeo reads registries
 with podman's library, and this was not tried with it.
 
 **Premise:** docker, containerd, podman, crane and skopeo check what they get
-against the digest they asked for, treat a response that is cut off as failed,
-and accept all four media types whatever they asked for. Docker Hub, `ghcr.io`
-and `quay.io` answer a request that needs a token with a 401 and a Bearer
-challenge at the default `tokenHost`, also one with a Basic login (measured with
-a made-up one). `public.ecr.aws` and `registry.gitlab.com` do so for one without
-a login.
+against the digest they asked for, treat a response that is cut off as failed
+unless they have all of the content, and accept all four media types whatever
+they asked for. containerd takes descriptors from content that it holds only out
+of the root's `config`, `layers` and `manifests`, uses `urls` and `data` of no
+others, and reads them as Go's `encoding/json` does (read in the source of
+2.4.3). Docker Hub, `ghcr.io` and `quay.io` answer a request that needs a token
+with a 401 and a Bearer challenge at the default `tokenHost`, also one with a
+Basic login (measured with a made-up one). `public.ecr.aws` and
+`registry.gitlab.com` do so for one without a login.
 **Guard:** watcher: `OciIT` and `OciMirrorIT` for docker, containerd, podman and
 crane, with images of the OCI types, and `OciIT` with Docker's own types too.
-They see the digest check with a layer alone. skopeo was run by hand on
-2026-12-28 and has no watcher, so the README does not name it. For the
-registries, the two commands under "Container images" in `docs/operations.md`,
-by hand before the defaults in `TokenHosts` change. They send no login, so
-nothing watches that part.
+They see the digest check with a layer alone. `OciIT` also shows that containerd
+still uses a hidden manifest, but not whether it takes descriptors from another
+place too: before a newer containerd, which a newer Docker image brings, read
+`Children` in its `core/images/image.go` and each use of `URLs` and `Data`.
+skopeo was run by hand on 2026-12-28 and has no watcher, so the README does not
+name it. For the registries, the two commands under "Container images" in
+`docs/operations.md`, by hand before the defaults in `TokenHosts` change. They
+send no login, so nothing watches that part.
 
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 

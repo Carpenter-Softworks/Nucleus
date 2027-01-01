@@ -248,10 +248,12 @@ not see: read the one entry with `UnpackedEntry` and pack it anew with
 `PackedEntry`. Maven's metadata is read only to see that it is whole, and an
 image's manifest also to see that it has no member `urls` and no member `data`
 other than the empty object or the image's own configuration: a client would use
-both past the cache (ADR-35). An image's blobs are looked at for the same while
-they are passed on, with `InspectedJson`, since a client can take one for a
-manifest. What begins like a JSON object there and cannot be read is refused,
-never passed on. Use nothing from a document or an archive until its end was
+both past the cache (ADR-35). An image's blobs, while they are passed on, and an
+embedded configuration are read with `InspectedJson`, since a client can take
+either for a manifest: by place, only where a client takes a descriptor from.
+What begins like a JSON object there and cannot be read is refused. Never give
+out the part that content is refused for, since a client can keep what it got
+before the end. Use nothing from a document or an archive until its end was
 reached without an exception. `Parsers.xml` returns only after the end of the
 document and refuses one only with a `RefusedDocumentException`, which names the
 reason and is logged as a security event. The parser of `Parsers.json` refuses
