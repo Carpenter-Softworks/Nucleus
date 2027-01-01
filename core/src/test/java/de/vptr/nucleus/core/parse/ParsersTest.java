@@ -12,6 +12,7 @@ import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_ITEM;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAME;
 import static de.vptr.nucleus.core.parse.Parsers.MAX_XML_NAMES;
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16;
 import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -30,6 +31,10 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.Charset;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +43,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -51,6 +57,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.core.JsonToken;
+import com.sun.net.httpserver.HttpServer;
 
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 
@@ -351,6 +358,40 @@ class ParsersTest {
         assertThrows(XMLStreamException.class, () -> readXml(stream(document)));
     }
 
+    /** That a document is refused does not show that the JDK opened nothing before, so this counts the requests. */
+    @ParameterizedTest
+    @MethodSource
+    void opensNoUrl(final String document, final Charset charset) throws IOException, XMLStreamException {
+        final var requests = new AtomicInteger();
+        final var loopback = InetAddress.getLoopbackAddress();
+        final var server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            final var url = "http://" + loopback.getHostAddress() + ":" + server.getAddress().getPort() + "/";
+            final var bytes = document.replace("URL", url).getBytes(charset);
+            // With its own settings the JDK's reader opens the URL, so a request would be seen.
+            readXml(XMLInputFactory.newDefaultFactory().createXMLStreamReader(new ByteArrayInputStream(bytes)));
+            assertEquals(1, requests.get());
+            assertThrows(RefusedDocumentException.class, () -> Parsers.xml(bytes, NOTHING));
+            assertEquals(1, requests.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    static Stream<Arguments> opensNoUrl() {
+        return Stream
+                .of("<!DOCTYPE r SYSTEM 'URL'><r/>", "<!DOCTYPE r [<!ENTITY e SYSTEM 'URL'>]><r>&e;</r>",
+                        "<!DOCTYPE r [<!ENTITY % e SYSTEM 'URL'> %e;]><r/>")
+                .flatMap(document -> Stream.of(document, "<?xml version='1.1'?>" + document))
+                .flatMap(document -> Stream.of(UTF_8, UTF_16).map(charset -> arguments(document, charset)));
+    }
+
     @Test
     void builtInReferencesHaveNoLimitOfTheirOwn() throws XMLStreamException {
         final var count = 100_001;
@@ -626,7 +667,10 @@ class ParsersTest {
     }
 
     private static void readXml(final InputStream content) throws XMLStreamException {
-        final var reader = Parsers.xml(content);
+        readXml(Parsers.xml(content));
+    }
+
+    private static void readXml(final XMLStreamReader reader) throws XMLStreamException {
         while (reader.hasNext()) {
             reader.next();
         }
