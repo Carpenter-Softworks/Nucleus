@@ -4,8 +4,8 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Refuses a deny rule that cannot cover anything in its format, and warns about one that probably does not. It knows
- * common mistakes only: a rule that passes can still cover nothing.
+ * Refuses a deny rule that is known to cover nothing in its format, and warns about one that probably does not. It
+ * knows common mistakes only: a rule that passes can still cover nothing.
  *
  * <p>
  * A rule is compared by whole segments with canonical paths, which only the format packages make, and this one cannot
@@ -42,7 +42,9 @@ final class DeniedPathForms {
     // The kinds and the version are P2File's.
     private static final String P2_KIND = "(?:plugins|features|binary)";
     private static final String P2_VERSION = "[0-9]++\\.[0-9]++\\.[0-9]++(?:\\.[A-Za-z0-9_-]++|)";
-    /** The end of the file of a plugin or a feature, whose id and version the path has as two segments. */
+    /**
+     * The file of a plugin or a feature, whose id and version the path has as two segments, or its ending left on them.
+     */
     private static final Pattern P2_JAR = Pattern.compile("[_/]" + P2_VERSION + "\\.jar\\z");
     /**
      * A kind after a directory, although an artifact's path begins with it; an id followed by part of a version; an id
@@ -50,7 +52,10 @@ final class DeniedPathForms {
      */
     private static final Pattern DOUBTFUL_P2 = Pattern.compile("/" + P2_KIND + "(?![^/])|\\A" + P2_KIND + "/[^/]++/(?!"
             + P2_VERSION + "(?![^/]))|_" + P2_VERSION + "\\z|\\.feature\\.(?:group|jar)(?![^/])");
-    /** What looks like an id, where a kind or a directory belongs: a dot before a letter, but no document's name. */
+    /**
+     * What looks like an id, where a kind or a directory belongs: a dot before a letter. Not a document's name, nor
+     * what begins with a digit, as a directory for {@code 7.74.1.Final} does.
+     */
     private static final Pattern P2_ID_FIRST =
             Pattern.compile("\\A(?!(?:p2\\.index|(?:content|artifacts|compositeContent|compositeArtifacts)\\.jar)\\z)"
                     + "[A-Za-z][^/]*\\.[A-Za-z]");
@@ -58,8 +63,8 @@ final class DeniedPathForms {
     /** The path of a cached package: its name, its version if it has one, and {@code -}. */
     private static final Pattern APT_PACKAGE = Pattern.compile("\\A[^/]++/(?:[^/]++/|)-(?![^/])");
     /**
-     * The directory where a Debian archive has its packages' files; or a name and a version joined as in a file name,
-     * since neither holds an underscore.
+     * The directory where a Debian archive has its packages' files; or a name, a version and an architecture joined as
+     * in a file name, since a name and a version hold no underscore.
      */
     private static final Pattern DOUBTFUL_APT = Pattern.compile("(?<![^/])pool(?![^/])|\\A(?:[^/]++/|)[^/_]*+_");
 

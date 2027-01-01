@@ -1258,24 +1258,24 @@ tag asks the upstream and counts against its rate limit. Path rules are only as
 good as the one canonical path an adapter gives each resource. A rule that names
 another path for it covers nothing, so each is checked for common mistakes in
 its format at the start
-([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One that
-cannot match, such as npm's `lib/1.4`, stops the start. So does one that ends as
-the file of an npm, p2 or apt package does in its URL, such as
-`pool/main/f/foo/foo_1.2-1_amd64.deb`: only a package or a directory that is
-named like a file could match it. One that a real directory or image can match,
-such as Maven's `org.example/lib/1.4.2`, is kept with a WARN line, since a right
-rule of that shape has no other spelling. Until someone reads that line, Nucleus
-goes on serving what the rule was meant for. A mistyped name is accepted without
-a line and covers nothing. So is `nginx`, meant for Docker Hub's
-`library/nginx`: an organisation can have that name. A configuration with a rule
-that is refused no longer starts after an upgrade from a version that took it.
-One version on PyPI can take a rule for each of its files. A denied tag leaves
-the image reachable by its digest and its other tags; the digest of its manifest
-covers them all, since content of up to 64 KiB is never sent before it is
-checked. Metadata can list a version that is then refused. A rule does not reach
-a client that has another source, such as docker, containerd and podman with
-Nucleus as a mirror, which go on to the registry itself after a 403
-([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
+([#162](https://github.com/Carpenter-Softworks/Nucleus/issues/162)). One that is
+known to match nothing, such as npm's `lib/1.4`, stops the start. So does one
+that ends as the `.tgz`, `.jar` or `.deb` of an npm, p2 or apt package does in
+its URL, such as `pool/main/f/foo/foo_1.2-1_amd64.deb`: only a package or a
+directory that is named like a file could match it. One that a real directory or
+image can match, such as Maven's `org.example/lib/1.4.2`, is kept with a WARN
+line, since a right rule of that shape has no other spelling. Until someone
+reads that line, Nucleus goes on serving what the rule was meant for. A mistyped
+name is accepted without a line and covers nothing. So is `nginx`, meant for
+Docker Hub's `library/nginx`: an organisation can have that name. A
+configuration with a rule that is refused no longer starts after an upgrade from
+a version that took it. One version on PyPI can take a rule for each of its
+files. A denied tag leaves the image reachable by its digest and its other tags;
+the digest of its manifest covers them all, since content of up to 64 KiB is
+never sent before it is checked. Metadata can list a version that is then
+refused. A rule does not reach a client that has another source, such as docker,
+containerd and podman with Nucleus as a mirror, which go on to the registry
+itself after a 403 ([ADR-35](#adr-35-oci-images-pulled-by-tag-and-digest)).
 
 ## ADR-25: Maven releases, checked by the checksum files of their mirror
 

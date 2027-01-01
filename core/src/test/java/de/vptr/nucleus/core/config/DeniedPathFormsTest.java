@@ -127,8 +127,8 @@ class DeniedPathFormsTest {
     @ParameterizedTest
     @CsvSource({ "MAVEN, org/example", "NPM, @example", "NPM, lib/-", "OCI, example-org/example-image", "OCI, quay.io",
             "OCI, app/c_d__e--f.g/manifests/v1.0", "OCI, homebrew/core/python/3.12/manifests/3.12.8",
-            "OCI, example-org/7zip", "P2, releases/2026-12", "P2, R-4.34-202411201800", "P2, binary/org.example",
-            "P2, plugins/p2.index", "APT, libfoo", "APT, libfoo/1.2-1", "APT, dists/trixie",
+            "OCI, example-org/7zip", "P2, releases/2026-12", "P2, R-4.34-202411201800", "P2, 7.74.1.Final",
+            "P2, binary/org.example", "P2, plugins/p2.index", "APT, libfoo", "APT, libfoo/1.2-1", "APT, dists/trixie",
             "APT, foo/1.2-1/-/debian/pool/main/f/foo/foo_1.2-1_amd64.deb", "APT, foo/-/pool/foo.deb" })
     void acceptsRightRule(final Format format, final String path) throws IOException {
         assertEquals(Set.of(path), this.load(format, Assertions::fail, path));
@@ -191,6 +191,7 @@ class DeniedPathFormsTest {
             MAVEN, org.example
             MAVEN, .hidden/..a/b..
             OCI, v2/example-org/example-image
+            OCI, v2/example-org/example-image/manifests/1.4.2
             OCI, docker.io/library/debian
             OCI, example-org/app/1.4.2
             OCI, example-org/app/tags/v1.4
@@ -205,6 +206,7 @@ class DeniedPathFormsTest {
             P2, org.example
             P2, org.example.core/1.2.0.v1
             P2, features/org.example.feature.group
+            P2, features/org.example.feature.jar
             APT, pool/main/f/foo
             APT, debian/pool
             APT, foo_1.2-1_amd64

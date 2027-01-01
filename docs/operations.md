@@ -209,18 +209,18 @@ Clients then get a 403.
 - **`deniedPaths` of a repository is the way to block a package.** Each path
   covers itself and everything below it, by whole segments and in its exact
   case: `org/example/lib/1.4.2` covers that version, but not `1.4.20`. So write
-  a version as the file's name has it, with p2's qualifier
-  (`1.2.0.v20260101-1200`) and apt's revision (`5.6.1-1`), or deny the package.
-  Leave out what `publicUrl` and the upstream's `url` already name, such as
-  `maven2/` for Maven Central: Nucleus does not notice it. No upstream is asked
-  for a denied path. A version on PyPI can take one entry for each of its files.
-  A data feed of NVD is denied by its file name, such as
-  `nvdcve-2.0-2024.json.gz`, which covers it under every date. Its `.meta` is an
-  entry of its own, and Nucleus still asks the upstream for it while only the
-  feed is denied: it reads the `.meta` before it looks for the feed. So an entry
-  for the `.meta` alone refuses the feed too. And while the `.meta` cannot be
-  fetched and no stored copy may stand in, a request for a denied feed gets that
-  failure, a 404, 502 or 503, instead of the 403, and logs no denial.
+  a version in full, with p2's qualifier (`1.2.0.v20260101-1200`) and apt's
+  revision (`5.6.1-1`), or deny the package. Leave out what `publicUrl` and the
+  upstream's `url` already name, such as `maven2/` for Maven Central: Nucleus
+  does not always notice it. No upstream is asked for a denied path. A version
+  on PyPI can take one entry for each of its files. A data feed of NVD is denied
+  by its file name, such as `nvdcve-2.0-2024.json.gz`, which covers it under
+  every date. Its `.meta` is an entry of its own, and Nucleus still asks the
+  upstream for it while only the feed is denied: it reads the `.meta` before it
+  looks for the feed. So an entry for the `.meta` alone refuses the feed too.
+  And while the `.meta` cannot be fetched and no stored copy may stand in, a
+  request for a denied feed gets that failure, a 404, 502 or 503, instead of the
+  403, and logs no denial.
 - **In an npm repository, a path is a scope, a package or a version:**
   `'@example'`, `'@example/lib'`, `lib` or `lib/1.4.2`, as the tarball
   `lib-1.4.2.tgz` is stored. Quote one that starts with `@`. Nucleus does not
@@ -248,7 +248,7 @@ Clients then get a 403.
   same. A feature, its bundles and their source bundles have an id each, so each
   takes an entry. The id of a feature is the one in its file name, without the
   `.feature.group` that p2 adds to it elsewhere. Nucleus does not start with the
-  path of a `.jar` in the URL, such as
+  path of an artifact's `.jar` in the URL, such as
   `releases/2026-12/plugins/<id>_<version>.jar`. A directory, such as
   `releases/2026-12`, covers the documents below it, and with them the artifacts
   that are not stored yet; a stored one is still served.
@@ -355,7 +355,7 @@ is refused, and the next one only once that is corrected.
 An entry that most likely covers nothing, but that a directory or an image with
 an unusual name could match, is accepted with a WARN line, which names the line
 of the file and says what the right form is. Maven's `org.example/lib/1.4.2`,
-OCI's `library/debian/12`, p2's `<id>/<version>` without `plugins/` and apt's
+OCI's `library/debian/12`, p2's `org.example.core/1.2.0.v1` and apt's
 `pool/main/f/foo` are such. If the entry is right, leave it: the line comes back
 with each start, and no setting turns it off. An image's name can begin with a
 host, such as `ghcr.io/example-org/example-image`, if the upstream is another

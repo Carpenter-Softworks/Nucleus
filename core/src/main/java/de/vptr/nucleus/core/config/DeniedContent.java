@@ -10,9 +10,7 @@ import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.http.RequestPath;
 
-/**
- * Reads the lists of what is not served. Common mistakes are refused, since a rule that matches nothing gives no sign.
- */
+/** Reads the lists of what is not served. */
 final class DeniedContent {
 
     private static final Pattern SHA256 = Pattern.compile("sha256:([0-9a-fA-F]{64})");

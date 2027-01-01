@@ -85,8 +85,8 @@ first-use history go by it. Its tests request a denied path in each spelling it
 accepts. The package, and where the format allows it the version, are leading
 segments of the path, so that one entry in `deniedPaths` covers them, and
 `docs/operations.md` shows what the paths of its format look like.
-`DeniedPathForms` refuses a rule that cannot cover such a path and warns of
-common mistakes: a new format, a new kind of path or a wider grammar gets its
+`DeniedPathForms` refuses a rule that it knows to cover no such path and warns
+of likely mistakes: a new format, a new kind of path or a wider grammar gets its
 check there and a sample in its test. An adapter passes on the SHA-256 that the
 format names for exactly these bytes, so that denied content is refused before
 it is downloaded, and from one source only, apt's indexes excepted: `Digester`

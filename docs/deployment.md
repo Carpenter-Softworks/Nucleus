@@ -715,10 +715,11 @@ old one took, in any repository: it then does not start, and the log names the
 file, the line and the key of the first such rule. Or it starts and warns about
 one. Either most likely [covered
 nothing](operations.md#denying-a-package-or-a-file), so look for both with
-`docker compose logs nucleus | grep deniedPaths`, and correct such a rule rather
-than take it out. Migrations of the database only go forward. So to return to an
-older version, get its files and its image as for an upgrade, or build it as its
-own copy of this page says. Then run `chmod 644 deploy/Caddyfile`, and the same
-for `deploy/ui.caddy` if it has one. If it has none, take the UI out of
-`compose.override.yaml`. Then [restore](operations.md#restore) the backup made
-before the upgrade, `nucleus.yaml` included, and restart the proxy.
+`docker compose logs nucleus | grep deniedPaths`, and correct one that is wrong
+rather than take it out. Migrations of the database only go forward. So to
+return to an older version, get its files and its image as for an upgrade, or
+build it as its own copy of this page says. Then run
+`chmod 644 deploy/Caddyfile`, and the same for `deploy/ui.caddy` if it has one.
+If it has none, take the UI out of `compose.override.yaml`. Then
+[restore](operations.md#restore) the backup made before the upgrade,
+`nucleus.yaml` included, and restart the proxy.
