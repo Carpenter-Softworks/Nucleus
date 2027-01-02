@@ -2629,8 +2629,7 @@ Rejected:
 - **Refusing relative links.** devpi's are relative unless it is started with
   `--absolute-urls`.
 - **Refusing a long path early in `RequestPath.canonical`,** against a page
-  whose own URL is long. Such a page would take less time, but it bounds
-  nothing.
+  whose own URL is long. That makes such a page cheaper and bounds nothing.
 - **Naming a metadata file that Nucleus will refuse,** or serving one unchecked.
   pip fails the install on the first, and with the second Nucleus would vouch
   for what it never checked.

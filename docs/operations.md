@@ -114,8 +114,9 @@ you change the configuration.
   link to a file, or a container registry as the place to get a token. A host
   name with an underscore counts as none. No setting permits it.
 - **A URL above 8 KiB:** Nucleus asks for none, whether the upstream redirected
-  to it or named it. Most often it is the link to a tarball in the document of
-  an npm registry. No setting permits it: tell the registry's operator.
+  to it or named it. No setting permits it: tell the upstream's operator. The
+  line names the first mirror. If the web UI is on, its status page shows the
+  reason at the mirror it came from, as long as nothing failed there since.
 - **Content that does not match its digest:** fetch the file and its checksum
   files from the publisher's own server. An npm registry and a PyPI index have
   no such files: the digest is in the package's document, under `dist` of the

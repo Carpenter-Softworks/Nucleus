@@ -93,7 +93,7 @@ class UpstreamSecretsTest {
     @Test
     void noFailureShowsSecrets() throws IOException, GeneralSecurityException {
         final var moved = "https://cdn.test/" + PATH + "?sig=" + QUERY;
-        // Denied: the first URL, and each kind of target.
+        // Denied: as the first URL, or as a target.
         this.fetchUrl("http://up.test" + TARGET, TestUpstream.file(""));
         this.fetchUrl("https:" + TARGET, TestUpstream.file(""));
         this.fetchUrl("https://up.test" + TARGET.repeat(400), TestUpstream.file(""));

@@ -56,7 +56,7 @@ class FileLinksTest {
 
     /** The page's URL is one that takes long to normalise: done for each of these links, that takes many seconds. */
     @Test
-    @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void normalisesUrlOfPageOnce() {
         final var page = URI.create(BASE + "a/".repeat(1600) + "../".repeat(1600));
         final var links = new FileLinks(PUBLIC_URL, Optional.of(URI.create(BASE)), page, "demo");

@@ -52,13 +52,17 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
     private static final SequencedSet<Digest> NO_DIGESTS = Collections.unmodifiableSequencedSet(new LinkedHashSet<>());
 
     /**
-     * The upstream's link, resolved against the URL of its page, without its fragment. Empty if it is missing, longer
-     * than {@link #MAX_LINK} characters or no URL.
+     * The upstream's link, resolved against this URL, without its fragment. Empty if it is missing, longer than
+     * {@link #MAX_LINK} characters or no URL.
+     *
+     * @param base
+     *            the URL of the page, or its directory, which gives another result only for a link that is a fragment
+     *            alone, and for an empty one or a query alone if the page's URL has no path
      */
-    Optional<URI> link(final URI page) {
+    Optional<URI> link(final URI base) {
         try {
             return this.url.filter(link -> link.length() <= MAX_LINK)
-                    .map(link -> URI.create(page.resolve(URI.create(link)).toString().split("#", 2)[0]));
+                    .map(link -> URI.create(base.resolve(URI.create(link)).toString().split("#", 2)[0]));
         } catch (final IllegalArgumentException _) { // its message quotes the link
             return Optional.empty();
         }
