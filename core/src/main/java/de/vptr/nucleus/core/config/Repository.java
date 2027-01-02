@@ -13,10 +13,11 @@ import java.util.Set;
  * names of tokens. {@code upstreams} are mirrors of the same content, in the order they are asked. {@code quota}, if
  * there is one, is the most in bytes that the repository may take of the store. {@code freshness} says how long its
  * content that can change is served without asking them again. {@code deniedPaths} are not served, nor is anything
- * below them; they neither start nor end in a slash.
+ * below them; they neither start nor end in a slash. {@code artifactBaseUrl}, for a PyPI repository alone, is where the
+ * index has its files.
  */
 public record Repository(String name, Format format, URI publicUrl, Set<String> access, List<Upstream> upstreams,
-        Optional<Long> quota, Freshness freshness, Set<String> deniedPaths) {
+        Optional<Long> quota, Freshness freshness, Set<String> deniedPaths, Optional<URI> artifactBaseUrl) {
 
     /** The word in {@code access} for everyone, without a token. No token has this name. */
     public static final String ANONYMOUS = "anonymous";

@@ -40,6 +40,7 @@ public final class PypiRepository extends Adapter {
             Pattern.compile(Pattern.quote(PypiFile.JSON_TYPE) + "\\s*+(?:;.*|)", Pattern.CASE_INSENSITIVE);
 
     private final URI publicUrl;
+    private final Optional<URI> artifactBaseUrl;
     private final RecentPages recent = new RecentPages(System::nanoTime);
 
     /** What a page says of a file, the URL that answered it, and whether the mirror's own host sent it. */
@@ -59,6 +60,7 @@ public final class PypiRepository extends Adapter {
             final Duration bodyTime) throws GeneralSecurityException, IOException {
         super(repository, largestFile, listener, bodyTime);
         this.publicUrl = repository.publicUrl();
+        this.artifactBaseUrl = repository.artifactBaseUrl();
     }
 
     /**
@@ -95,8 +97,8 @@ public final class PypiRepository extends Adapter {
         try {
             requirePage(mirror, answer);
             final var upstream = this.recent.keeping(mirror, page.project(), began, answer);
-            final InputStream body = page.json()
-                    ? new RewrittenJson(upstream, this.largestFile(), new PageLinks(this.publicUrl, page.project()))
+            final var links = new FileLinks(this.publicUrl, this.artifactBaseUrl, answer.url(), page.project());
+            final InputStream body = page.json() ? new RewrittenJson(upstream, this.largestFile(), new PageLinks(links))
                     : new HtmlPage(upstream, this.largestFile(), this.publicUrl, page.project());
             return new UpstreamResponse(body, OptionalLong.empty(), Optional.of(page.contentType()), Set.of(),
                     laterMirror(mirror));
@@ -177,16 +179,10 @@ public final class PypiRepository extends Adapter {
      * The link of the file, resolved against the page's URL, with the suffix at the end of its path. Whether it may be
      * fetched is for the client to decide.
      */
-    @SuppressWarnings("PMD.PreserveStackTrace") // its text quotes the link
     private static URI link(final Mirrors.Mirror mirror, final Listed listed, final String suffix) throws IOException {
         final var failure = mirror.host() + ": no link to the file that can be fetched";
-        final var written = listed.file().url().orElseThrow(() -> new IOException(failure));
-        final URI url;
-        try {
-            url = listed.page().resolve(URI.create(written));
-        } catch (final IllegalArgumentException e) {
-            throw new IOException(failure);
-        }
+        final var url = listed.file().url().flatMap(written -> FileLinks.resolve(listed.page(), written))
+                .orElseThrow(() -> new IOException(failure));
         // Without a path, a suffix would become part of the host.
         if ("".equals(url.getRawPath())) {
             throw new IOException(failure);

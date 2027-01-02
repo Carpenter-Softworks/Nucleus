@@ -76,7 +76,7 @@ class P2FillTest {
     private static P2Repository refreshing(final TestUpstream server) throws GeneralSecurityException, IOException {
         final var configured = new Repository("p2", Format.P2, URI.create(P2RepositoryTest.PUBLIC_URL),
                 Set.of(Repository.ANONYMOUS), server.mirrors(), Optional.empty(),
-                new Freshness(Duration.ZERO, Duration.ofHours(1), false), Set.of());
+                new Freshness(Duration.ZERO, Duration.ofHours(1), false), Set.of(), Optional.empty());
         return new P2Repository(configured, List.of(configured), 100_000, (host, cause) -> {
         }, (document, what) -> {
         }, Duration.ofMinutes(1));

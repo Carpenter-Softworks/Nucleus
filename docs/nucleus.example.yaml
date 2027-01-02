@@ -237,6 +237,10 @@ repositories:
     # A file may take a 17th: the largest seen on pypi.org had 645 MB, which
     # needs 11 GiB. A project's page counts as a file too.
     quota: 50 GiB
+    # Where the index has its files, for clients that use this repository as a proxy
+    # index of uv: see "A proxy index of uv" in operations.md. The links on a
+    # project's page change with it.
+    #artifactBaseUrl: https://files.pythonhosted.org/packages/
     # A project's page is fetched whole again after this time, and a new release
     # shows up that much later.
     ttl: 1 hour

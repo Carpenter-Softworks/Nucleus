@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -216,10 +218,16 @@ class ConfigLoaderTest {
                                 + "deniedDigests, ui"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
-                                + "quota, ttl, maxStale, whenRemoved, deniedPaths"),
+                                + "quota, ttl, maxStale, whenRemoved, deniedPaths, artifactBaseUrl"),
                 arguments(with(FORMAT, ""), ":2: repositories.npm: missing key \"format\""),
                 arguments(with("username: bob", ""),
                         ":7: repositories.npm.upstreams[0].credentials: missing key \"username\""),
+
+                // Where a PyPI index has its files: the rules of any URL
+                arguments(with(FORMAT, "format: pypi\n    artifactBaseUrl: http://files.example.org/"),
+                        ":4: repositories.npm.artifactBaseUrl: " + BAD_URL),
+                arguments(with(FORMAT, "format: pypi\n    artifactBaseUrl: https://files.example.org/?a=b"),
+                        ":4: repositories.npm.artifactBaseUrl: must not carry user info, a query or a fragment"),
 
                 // Anchors and aliases
                 arguments(with(FORMAT, "format: &a npm"), BAD_FORMAT + "must not use an anchor or an alias"),
@@ -699,6 +707,25 @@ class ConfigLoaderTest {
                 this.loadInvalid(with(PUBLIC_URL, "'" + url + "'")).getMessage());
     }
 
+    @Test
+    void readsWhereTheIndexHasItsFilesIfNamed() throws IOException {
+        final var pypi = with(FORMAT, "format: pypi");
+        final var named = with(FORMAT, "format: pypi\n    artifactBaseUrl: HTTPS://Files.Example.org:443/packages");
+
+        assertEquals(Optional.empty(), this.load(pypi).repositories().getFirst().artifactBaseUrl());
+        assertEquals(Optional.of(URI.create("https://files.example.org/packages/")),
+                this.load(named).repositories().getFirst().artifactBaseUrl());
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "PYPI")
+    void refusesPlaceOfFilesForAnotherFormat(final Format format) throws IOException {
+        final var yaml = with(FORMAT, "format: " + format + "\n    artifactBaseUrl: https://files.example.org/");
+
+        assertEquals(this.file + ":4: repositories.npm.artifactBaseUrl: is of use only with the format pypi",
+                this.loadInvalid(yaml).getMessage());
+    }
+
     @ParameterizedTest
     @CsvSource({ "https://npm.example.org, https://npm.example.org/",
             "https://NPM.Example.org:443/Npm, https://npm.example.org/Npm/",
@@ -801,9 +828,10 @@ class ConfigLoaderTest {
                 "{file: hunter2}", "{file: /hunter2}", "{file: \"/hunter2\\0\"}", "{env: hunter2, file: hunter2}",
                 "{env: hunter2", "hunter2: x", "\"hunter2", "\"hunter2\\q\"", "hunter2\u0007", "@hunter2",
                 "{hunter2: a, hunter2: b}", "\"hunter2\\UFFFFFFFF\"");
-        final var urls = Stream.of("https://bob:hunter2@npm.example.org/", "https://hunter2@npm_js.example.org/",
-                "https://bob:hunter2 @npm.example.org/", "https://npm.example.org/?token=hunter2",
-                "https://npm.example.org/%hunter2", "https://npm.example.org:hunter2/");
+        final Supplier<Stream<String>> urls =
+                () -> Stream.of("https://bob:hunter2@npm.example.org/", "https://hunter2@npm_js.example.org/",
+                        "https://bob:hunter2 @npm.example.org/", "https://npm.example.org/?token=hunter2",
+                        "https://npm.example.org/%hunter2", "https://npm.example.org:hunter2/");
         final var credentials = Stream.of("{username: u, password: AAA,hunter2}", "{hunter2}")
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
         final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
@@ -843,10 +871,12 @@ class ConfigLoaderTest {
                 .of("hunter2", "[hunter2]", "{hunter2: 1}", "{total: hunter2}", "{perUpstream: [hunter2]}",
                         "{perClient: {hunter2: 1}}", "{perClientWhenIdle: 1 hunter2}")
                 .map(value -> VALID + "downloads: " + value + "\n");
+        final var places = Stream.concat(Stream.of(withRepositoryKey("artifactBaseUrl: https://hunter2/")),
+                urls.get().map(url -> withRepositoryKey("artifactBaseUrl: " + url).replace(FORMAT, "format: pypi")));
         return Stream
-                .of(downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+                .of(places, downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
                         passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
-                        freshness, urls.flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                        freshness, urls.get().flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 

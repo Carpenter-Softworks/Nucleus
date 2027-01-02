@@ -98,6 +98,7 @@ class CachePageTest {
 
     private static Repository repository(final String name, final Format format, final Set<String> access) {
         return new Repository(name, format, URI.create("https://" + name + ".example.org/"), access, List.of(),
-                Optional.empty(), new Freshness(Duration.ofMinutes(10), Duration.ofDays(1), false), Set.of());
+                Optional.empty(), new Freshness(Duration.ofMinutes(10), Duration.ofDays(1), false), Set.of(),
+                Optional.empty());
     }
 }

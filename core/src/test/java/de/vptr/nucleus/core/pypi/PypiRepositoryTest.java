@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -39,6 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
 import de.vptr.nucleus.core.digest.RefusedContentException;
@@ -550,6 +552,48 @@ class PypiRepositoryTest {
             }
             assertEquals(PAGE.equals(unavailable) ? List.of("/one" + PAGE, "/two" + PAGE, "/two" + FILE)
                     : List.of("/one" + PAGE, "/one" + FILE, "/two" + PAGE, "/two" + FILE), paths(server));
+        }
+    }
+
+    /** A repository whose configuration names this path of the server as the place of the index's files. */
+    private static PypiRepository proxyIndex(final TestUpstream server, final String files, final String... roots)
+            throws GeneralSecurityException, IOException {
+        return new PypiRepository(new Repository("pypi", Format.PYPI, URI.create(PUBLIC_URL),
+                Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(),
+                Optional.of(server.url("localhost", files))), 10_000, (host, cause) -> {
+                }, Duration.ofMinutes(1));
+    }
+
+    /** The page is redirected, and its relative link is below the place only as seen from where it went. */
+    @Test
+    void fetchesFileOfNewLinkFromTheUpstreamsLink() throws Exception {
+        final var files = new ConcurrentHashMap<String, String>();
+        final var path = "-/files/ab/" + FILENAME;
+        try (var server = serving(files); var repository = proxyIndex(server, "/moved/")) {
+            files.put(PAGE, TestUpstream.redirect(302, "/moved/demo/"));
+            files.put("/moved/demo/", right("../ab/" + FILENAME));
+            files.put("/moved/ab/" + FILENAME, file(CONTENT));
+
+            try (var response = repository.source(JSON).fetch()) {
+                final var body = text(response);
+                assertTrue(body.contains("\"" + PUBLIC_URL + path + "\""), body);
+            }
+            final var asked = PypiFile.of(path, "").orElseThrow();
+            TestFills.assertFetches(CONTENT, repository.source(asked));
+
+            assertEquals("/moved/ab/" + FILENAME, paths(server).getLast());
+        }
+    }
+
+    @Test
+    void keepsLinksOfLaterMirrorWhoseFilesLieElsewhere() throws Exception {
+        try (var server = serving(Map.of("/one" + PAGE, status(503), "/two" + PAGE, right("/two" + FILE)));
+                var repository = proxyIndex(server, "/files/", "/one/", "/two/");
+                var response = repository.source(JSON).fetch()) {
+            final var body = text(response);
+
+            assertTrue(body.contains("\"" + PUBLIC_URL + "demo/" + FILENAME + "\""), body);
+            assertFalse(body.contains("-/files/"), body);
         }
     }
 

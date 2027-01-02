@@ -51,7 +51,8 @@ class MetadataEditsTest {
         final var mirrors = List.of(
                 new Upstream(url, Optional.empty(), Set.of(), Set.of(), List.of(), List.of(), url.getRawAuthority()));
         return new Repository(name, Format.P2, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), mirrors,
-                Optional.empty(), new Freshness(Duration.ofMinutes(1), Duration.ofDays(1), true), Set.of());
+                Optional.empty(), new Freshness(Duration.ofMinutes(1), Duration.ofDays(1), true), Set.of(),
+                Optional.empty());
     }
 
     private String rewritten(final String document) throws IOException {

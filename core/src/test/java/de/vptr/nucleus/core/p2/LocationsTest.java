@@ -44,7 +44,8 @@ class LocationsTest {
         final var mirrors = Arrays.stream(upstreams).map(URI::create).map(url -> new Upstream(url, Optional.empty(),
                 Set.of(), Set.of(), List.of(), List.of(), url.getRawAuthority())).toList();
         return new Repository(name, format, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), mirrors,
-                Optional.empty(), new Freshness(Duration.ofMinutes(1), Duration.ofDays(1), true), Set.of());
+                Optional.empty(), new Freshness(Duration.ofMinutes(1), Duration.ofDays(1), true), Set.of(),
+                Optional.empty());
     }
 
     @ParameterizedTest

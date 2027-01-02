@@ -118,7 +118,7 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
 
         private static final Pattern FILENAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._+!-]*+(?<!\\.metadata)");
         /** How the second spelling of a file begins. */
-        private static final String PROXIED = "-/files/";
+        static final String PROXIED = "-/files/";
         /** A character that no segment of that spelling has, an empty segment, or one that starts with a dot. */
         private static final Pattern NOT_PROXIED = Pattern.compile("[^A-Za-z0-9._+!/-]|/[./]");
         private static final Pattern VERSION = Pattern.compile("-v?+[0-9]");

@@ -76,7 +76,7 @@ class P2RepositoryTest {
             final P2Repository.LeftOutListener leftOut, final String... roots)
             throws GeneralSecurityException, IOException {
         final var configured = new Repository("p2", Format.P2, URI.create(PUBLIC_URL), Set.of(Repository.ANONYMOUS),
-                server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of());
+                server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(), Optional.empty());
         return new P2Repository(configured, List.of(configured), largestFile, (host, cause) -> {
         }, leftOut, Duration.ofMinutes(1));
     }
