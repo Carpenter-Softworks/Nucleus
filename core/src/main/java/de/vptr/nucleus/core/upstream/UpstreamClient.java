@@ -177,9 +177,9 @@ public final class UpstreamClient implements Closeable {
     /**
      * Returns the final answer, whatever its status, except 5xx and 429. The caller closes it.
      * <p>
-     * Only https URLs of the upstream's own {@code host:port} and of its allowed hosts are fetched, and redirects are
-     * followed under the same rule, at most five of them. The upstream's login goes to the {@code host:port} of its URL
-     * only, and no longer once a redirect has led elsewhere.
+     * Only https URLs of at most 8 KiB are fetched, of the upstream's own {@code host:port} and of its allowed hosts,
+     * and redirects are followed under the same rule, at most five of them. The upstream's login goes to the
+     * {@code host:port} of its URL only, and no longer once a redirect has led elsewhere.
      * <p>
      * The path is sent as it is, with its percent-encoding and any dot segment. Headers and body come as the server
      * sent them, which can be a compressed body although none was asked for.

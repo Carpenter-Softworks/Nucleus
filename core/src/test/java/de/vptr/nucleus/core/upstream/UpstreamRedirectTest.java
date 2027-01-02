@@ -109,6 +109,44 @@ class UpstreamRedirectTest {
         }
     }
 
+    /** A URL of the server with this many characters that ends in a slash. */
+    private static URI ofLength(final TestUpstream server, final int length) {
+        final var root = server.url("up.test", "/").toString();
+        return URI.create(root + "a".repeat(length - root.length() - 1) + "/");
+    }
+
+    @Test
+    void requestsNoUrlAboveTheLimit() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
+            assertContent(client, ofLength(server, 8192));
+
+            assertFails(FetchDeniedException.class, "a URL above 8 KiB", client, ofLength(server, 8193));
+            assertEquals(1, server.requests().size());
+        }
+    }
+
+    /** The target is short, and what it is resolved against is not. */
+    @Test
+    void followsNoRedirectToUrlAboveTheLimit() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.inTurn(TestUpstream.redirect(302, "b"), TestUpstream.file("content"),
+                TestUpstream.redirect(302, "bc")); var client = server.client()) {
+            assertContent(client, ofLength(server, 8191));
+            assertTrue(requestLine(server.requests().getLast()).endsWith("a/b HTTP/1.1"));
+
+            assertFails(FetchDeniedException.class, "a URL above 8 KiB", client, ofLength(server, 8191));
+            assertEquals(3, server.requests().size());
+        }
+    }
+
+    /** Other refusals name the host, which can be as long as the URL. */
+    @Test
+    void namesNoHostOfUrlAboveTheLimit() throws IOException, GeneralSecurityException {
+        try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {
+            assertFails(FetchDeniedException.class, "a URL above 8 KiB", client,
+                    URI.create("http://" + "a".repeat(8192) + "/"));
+        }
+    }
+
     /** An allowed host without a port stands for port 443, and names are compared in any case of letters. */
     @ParameterizedTest
     @ValueSource(strings = { "https://cdn.test/", "HTTPS://CDN.Test:443/", "https://up.test/" })

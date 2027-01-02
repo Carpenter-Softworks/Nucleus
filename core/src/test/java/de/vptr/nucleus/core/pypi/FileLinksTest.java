@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,10 +20,13 @@ class FileLinksTest {
     private static final String FILENAME = "demo-1.0.tar.gz";
     private static final String FIRST_SPELLING = PUBLIC_URL + "demo/" + FILENAME;
 
-    private static String link(final Optional<String> base, final String filename, final Optional<String> url) {
-        final var entry = new FileEntry(filename, url, new LinkedHashSet<>(), new LinkedHashSet<>(), Optional.empty(),
+    private static FileEntry entry(final String filename, final Optional<String> url) {
+        return new FileEntry(filename, url, new LinkedHashSet<>(), new LinkedHashSet<>(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty());
-        return new FileLinks(PUBLIC_URL, base.map(URI::create), PAGE, "demo").link(entry);
+    }
+
+    private static String link(final Optional<String> base, final String filename, final Optional<String> url) {
+        return new FileLinks(PUBLIC_URL, base.map(URI::create), PAGE, "demo").link(entry(filename, url));
     }
 
     @ParameterizedTest
@@ -37,6 +41,29 @@ class FileLinksTest {
             BASE + "ab/demo-1.0.tar.gz#sha256=00, ab/demo-1.0.tar.gz" })
     void linksTheFileBelowThePlaceOfFiles(final String url, final String path) {
         assertEquals(PUBLIC_URL + "-/files/" + path, link(Optional.of(BASE), FILENAME, Optional.of(url)));
+    }
+
+    /** What follows the last slash of the page's path does not count, also where it is a dot segment. */
+    @ParameterizedTest
+    @CsvSource({ "ab/, demo-1.0.tar.gz", "ab/demo, demo-1.0.tar.gz", "ab/demo?a=/b/, demo-1.0.tar.gz",
+            "ab/.., demo-1.0.tar.gz", "ab/., demo-1.0.tar.gz", "cd/../ab/demo, demo-1.0.tar.gz",
+            "ab/cd/, ../demo-1.0.tar.gz", "ab/cd/../ef/, ../demo-1.0.tar.gz", "cd/, ./../ab/demo-1.0.tar.gz" })
+    void resolvesAgainstDirectoryOfPage(final String page, final String url) {
+        assertEquals(PUBLIC_URL + "-/files/ab/demo-1.0.tar.gz",
+                new FileLinks(PUBLIC_URL, Optional.of(URI.create(BASE)), URI.create(BASE + page), "demo")
+                        .link(entry(FILENAME, Optional.of(url))));
+    }
+
+    /** The page's URL is one that takes long to normalise: done for each of these links, that takes many seconds. */
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void normalisesUrlOfPageOnce() {
+        final var page = URI.create(BASE + "a/".repeat(1600) + "../".repeat(1600));
+        final var links = new FileLinks(PUBLIC_URL, Optional.of(URI.create(BASE)), page, "demo");
+        final var file = entry(FILENAME, Optional.of(FILENAME));
+        for (var i = 0; i < 50_000; i++) {
+            assertEquals(PUBLIC_URL + "-/files/" + FILENAME, links.link(file));
+        }
     }
 
     /** The link holds the upstream's text, as uv writes it into its lockfile. */

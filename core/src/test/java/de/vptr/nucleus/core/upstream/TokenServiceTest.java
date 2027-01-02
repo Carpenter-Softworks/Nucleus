@@ -353,6 +353,16 @@ class TokenServiceTest {
         this.assertConnectedToTheRegistryAlone();
     }
 
+    /** The challenge itself is short enough to be read: each slash of the service takes three characters in the URL. */
+    @Test
+    void refusesUrlAboveTheLimitAndConnectsNowhere() {
+        this.withoutToken = this.challenge(this.realm() + "\",service=\"" + "/".repeat(3000));
+
+        this.assertFails(FetchDeniedException.class, "a URL above 8 KiB");
+
+        this.assertConnectedToTheRegistryAlone();
+    }
+
     /** As for a redirect: the realm is not refused, it cannot be sent as it is. */
     @Test
     void failsAtRealmWithCharacterOutsideAscii() {

@@ -887,7 +887,7 @@ refused HEAD have no `Content-Length`.
 ## ADR-21: One client for upstream fetches, checking the address it connects to
 
 **Status:** Accepted
-**Date:** 2026-12-25
+**Date:** 2026-12-25 (the limit for a URL: 2027-01-02)
 
 Context: an upstream, its DNS or a redirect can point Nucleus at an address
 inside the operator's network. A check made before the HTTP client resolves the
@@ -907,6 +907,16 @@ There is no global switch. Permitted addresses and CA certificates hold for all
 hosts of their upstream, since a private registry can hand downloads to private
 storage. `UpstreamFenceTest` fails when production code outside `core`'s
 `upstream` package connects in one of the usual ways.
+
+A URL above 8 KiB is refused, the first one and each redirect, with a message
+that quotes nothing of it. A relative redirect is resolved against the URL that
+answered. The time for that can grow with the square of the URL's length, and no
+interrupt ends it: on 2027-01-02 a link of 500,000 characters, built for that,
+took 1.6 seconds of a processor. A document of npm has room for one of 4 MiB,
+which makes about two minutes (calculated). Read on the same day: of 184,186
+links to the tarballs of 393 packages on registry.npmjs.org the longest had 166
+characters, and of 357,524 links of the 400 most downloaded projects on pypi.org
+265. No other registry was read.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute
@@ -2448,7 +2458,8 @@ the lock into `BlobStore`.
 
 **Status:** Accepted
 **Date:** 2026-12-27 (pages and clients checked again: 2026-12-31; pages kept in
-memory, and uv's proxy index: 2027-01-01; the settings: 2027-01-02)
+memory, and uv's proxy index: 2027-01-01; the settings, and the cost of a page
+with a long URL: 2027-01-02)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2617,6 +2628,8 @@ Rejected:
   from another mirror than the file.
 - **Refusing relative links.** devpi's are relative unless it is started with
   `--absolute-urls`.
+- **Refusing a long path early in `RequestPath.canonical`,** against a page
+  whose own URL is long. That makes such a page cheaper and bounds nothing.
 - **Naming a metadata file that Nucleus will refuse,** or serving one unchecked.
   pip fails the install on the first, and with the second Nucleus would vouch
   for what it never checked.
@@ -2659,6 +2672,16 @@ says, can also leave PyPI's upstreams without places for downloads. An answer
 from memory also ends the pause of
 [ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason),
 so the next request for stale content can wait for a mirror that is still down.
+
+Where `artifactBaseUrl` is set, each link of a JSON page is resolved against the
+directory of the URL that answered the page, and a hostile mirror can redirect
+to one of 8 KiB
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
+A page of 1 MiB, full of short entries, then took 6 seconds of a processor, and
+0.2 seconds with a short URL (measured on 2027-01-02, the worst of the shapes
+tried). That makes about three minutes for a page as large as that of `ddtrace`,
+and 25 for one of 256 MiB, the most that is read. An interrupt ends it. As many
+of them at once as there are processors can leave other requests no turn.
 
 A page is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for

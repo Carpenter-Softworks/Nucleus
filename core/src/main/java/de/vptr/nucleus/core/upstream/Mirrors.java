@@ -97,8 +97,7 @@ public final class Mirrors implements Closeable {
 
         /**
          * As {@link UpstreamClient#get}, for a link that a document of this mirror names. The client's rules decide
-         * whether the URL may be fetched: it has to be https, at the upstream's own host or one of its
-         * {@code allowedHosts}.
+         * whether the URL may be fetched.
          * <p>
          * The login goes with the request only if {@code byOrigin} holds, the link's path as written begins with the
          * path of the mirror's URL or with one of the upstream's {@code credentialPaths}, and the path is plain once
@@ -126,7 +125,7 @@ public final class Mirrors implements Closeable {
                 this.answeredAt = Optional.of(this.clock.instant());
                 return answer;
             } catch (final IOException e) {
-                // A link from a document can name a host of any length.
+                // A link from a document can name a long host.
                 this.lastFailure = Optional.of(new MirrorHealth.Failure(this.clock.instant(),
                         "%.500s".formatted(Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()))));
                 throw e;

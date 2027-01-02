@@ -65,7 +65,8 @@ final class TokenService {
      *
      * @throws FetchDeniedException
      *             for a realm that is not an https URL at the token service's host, or has a login, a query or a
-     *             fragment, which gets no request, and for an answer that came after a redirect to another host
+     *             fragment, or whose URL is above 8 KiB with the service and the scope, which gets no request, and for
+     *             an answer that came after a redirect to another host
      * @throws UpstreamUnavailableException
      *             if the token service was not reached or answered 5xx or 429
      * @throws BrokenBodyException
