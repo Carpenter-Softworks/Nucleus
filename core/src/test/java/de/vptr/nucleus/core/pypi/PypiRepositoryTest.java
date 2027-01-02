@@ -619,7 +619,7 @@ class PypiRepositoryTest {
         }
 
         @Test
-        void keepsLinksOfLaterMirrorWhoseFilesLieElsewhere() throws Exception {
+        void linksInTheFirstSpellingForLaterMirrorWhoseFilesLieElsewhere() throws Exception {
             try (var server = serving(Map.of("/one" + PAGE, status(503), "/two" + PAGE, right("/two" + FILE)));
                     var repository = proxyIndex(server, "/files/", "/one/", "/two/");
                     var response = repository.source(JSON).fetch()) {

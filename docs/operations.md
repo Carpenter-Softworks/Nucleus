@@ -877,13 +877,18 @@ the links on the index's page as text, with the host in lower case and without
 the default port. A page that writes them otherwise does not match.
 
 **Compare one link in the first `uv.lock` with the link of the same file on the
-index's own page.** They have to be equal. If `artifactBaseUrl` is too short, or
-`artifact-base-url` in `uv.toml` does not end in `-/files/`, uv writes links
-that do not exist, without an error.
+index's own page.** It has to be the same address, without the `#…` that a page
+can add. If `artifactBaseUrl` differs from the index's `artifact-base-url`, or
+the one in `uv.toml` does not end in `-/files/`, uv can write links that do not
+exist, without an error, and the lockfile still installs through Nucleus. Then
+correct the setting, and if it was `artifactBaseUrl`, drop the stored pages: see
+the end of [pip and uv](#pip-and-uv). Delete `uv.lock` before you lock again,
+since uv keeps the links in it. It then picks the versions anew too.
 
 In a project whose default is another index than the one in `proxy-for`, uv
-stops with an error, in `uv lock`, `uv sync` and `uv run` alike. Name that index
-in the project's `pyproject.toml` too, as one that no package uses by itself:
+stops with an error, in `uv lock`, `uv sync` and `uv run` alike. Name the index
+of `proxy-for` in the project's `pyproject.toml` too, as one that no package
+uses by itself:
 
 ```toml
 [[tool.uv.index]]
@@ -899,10 +904,11 @@ the links on the project's page change for every client that asks for JSON, and
 for uv without a proxy index those in a new `uv.lock`. Both kinds of links work,
 whether the key is set or not.
 
-A page that was stored before the key was set has the old links, and `uv lock`
-fails on them until Nucleus fetches the page again: once its `ttl` is over, or
-up to `maxStale` later while the upstream is down. To drop such pages at once,
-see the end of [pip and uv](#pip-and-uv).
+A page that was stored before the key was set or changed keeps its links until
+Nucleus fetches it again: once its `ttl` is over, or up to `maxStale` later
+while the upstream is down. Until then, `uv lock` fails on a page from before
+the key was set, and takes wrong links from one that was stored with a wrong
+value. To drop such pages at once, see the end of [pip and uv](#pip-and-uv).
 
 Nucleus finds the project in the file's name. For 69 of 461,024 files in a
 sample of pypi.org, the name gives another project or none. Below `-/files/`,
@@ -912,7 +918,8 @@ not cover it there, so deny its digest too. `uv lock` fails if it picks a
 version with such a file, even where an older version would do: pin another
 version. It also fails if the version has a file that the upstream links
 elsewhere than below `artifactBaseUrl`, such as one that came from a later
-upstream with other links.
+upstream with other links, or whose link Nucleus cannot take over, such as one
+with a query.
 
 ## Container images
 
@@ -1944,7 +1951,8 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed). The log line says
   which. A file and its metadata get the 502 too where Nucleus cannot use the
   page that it reads for them, and where the page has no link to the file that
-  Nucleus can fetch. Once the page is right again, that can last a minute more.
+  Nucleus can fetch, such as one of more than 8 KiB. Once the page is right
+  again, that can last a minute more.
 - **A 502 for the document of a p2 repository, each time:** it was refused or
   its JAR is damaged (see [Eclipse p2](#eclipse-p2)), or it is [larger than
   allowed](#when-a-file-is-larger-than-allowed). The log line says which. The

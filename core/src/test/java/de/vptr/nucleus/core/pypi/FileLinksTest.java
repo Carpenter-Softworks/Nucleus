@@ -27,7 +27,7 @@ class FileLinksTest {
 
     @ParameterizedTest
     @ValueSource(strings = { BASE + "ab/cd/" + FILENAME, "../../packages/ab/cd/" + FILENAME })
-    void keepsTheLinkWithoutThePlaceOfFiles(final String url) {
+    void linksInTheFirstSpellingWithoutThePlaceOfFiles(final String url) {
         assertEquals(FIRST_SPELLING, link(Optional.empty(), FILENAME, Optional.of(url)));
     }
 
@@ -42,8 +42,8 @@ class FileLinksTest {
     /** The link holds the upstream's text, as uv writes it into its lockfile. */
     @ParameterizedTest
     @CsvSource({ "ab/demo-1.0%2Blocal.tar.gz, demo-1.0+local.tar.gz", "a~b/demo-1.0.tar.gz, demo-1.0.tar.gz",
-            "@ab/demo-1.0.tar.gz, demo-1.0.tar.gz", "a=b/demo-1.0.tar.gz, demo-1.0.tar.gz",
-            ".ab/demo-1.0.tar.gz, demo-1.0.tar.gz" })
+            "@ab/demo-1.0.tar.gz, demo-1.0.tar.gz", "@ab%2Fdemo-1.0.tar.gz, demo-1.0.tar.gz",
+            "a=b/demo-1.0.tar.gz, demo-1.0.tar.gz", ".ab/demo-1.0.tar.gz, demo-1.0.tar.gz" })
     void linksTheUpstreamsTextUnchanged(final String path, final String filename) {
         assertEquals(PUBLIC_URL + "-/files/" + path, link(Optional.of(BASE), filename, Optional.of(BASE + path)));
     }
@@ -67,19 +67,19 @@ class FileLinksTest {
             "demo-1.0.tar.gz", BASE + "ab/demo-1.0.tar.gz?a=b", BASE + "a%2Fb/demo-1.0.tar.gz",
             BASE + "ab/../demo-1.0.tar.gz", BASE + "./demo-1.0.tar.gz", BASE + "ab//demo-1.0.tar.gz",
             BASE + "ab/demo-2.0.tar.gz", BASE + "ab/demo-1.0.tar.gz.metadata", "https://secret %" })
-    void keepsLinkThatTheSecondSpellingCannotName(final String url) {
+    void linksInTheFirstSpellingWhatTheSecondCannotName(final String url) {
         assertEquals(FIRST_SPELLING, link(Optional.of(BASE), FILENAME, Optional.of(url)));
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "other-1.0.tar.gz", "demo.tar.gz" })
-    void keepsLinkWhereTheNameDoesNotGiveTheProject(final String filename) {
+    void linksInTheFirstSpellingWhereTheNameDoesNotGiveTheProject(final String filename) {
         assertEquals(PUBLIC_URL + "demo/" + filename,
                 link(Optional.of(BASE), filename, Optional.of(BASE + "ab/" + filename)));
     }
 
     @Test
-    void keepsTheLinkOfAnEntryWithoutOne() {
+    void linksInTheFirstSpellingAnEntryWithoutLink() {
         assertEquals(FIRST_SPELLING, link(Optional.of(BASE), FILENAME, Optional.empty()));
     }
 }

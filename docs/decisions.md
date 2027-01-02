@@ -2481,10 +2481,11 @@ Decision:
   filename = [A-Za-z0-9_][A-Za-z0-9._+!-]*
   ```
 
-  A file name does not end in `.metadata`. Every spelling of a project is
-  answered, without a redirect, and cached under the name that PEP 503 makes of
-  it: lower case, with one `-` for each run of `.`, `_` and `-`. Everything else
-  gets a 404 without asking the upstream, the list of all projects included.
+  A file name does not end in `.metadata`, and a directory is any segment that a
+  request path can have. Every spelling of a project is answered, without a
+  redirect, and cached under the name that PEP 503 makes of it: lower case, with
+  one `-` for each run of `.`, `_` and `-`. Everything else gets a 404 without
+  asking the upstream, the list of all projects included.
 - **`publicUrl` is the index.** A page is at `<publicUrl><project>/` and a file
   at `<publicUrl><project>/<filename>`. The `url` of an upstream is its index
   too, what a user gives pip as `--index-url`.
@@ -2497,16 +2498,16 @@ Decision:
   here too, so a deny rule and the first use cover both spellings, and link and
   digests come from the project's page. A file whose name gives another project
   is looked for in that one, which mostly ends in a 404, and a rule for its own
-  project does not cover it there. Measured on 2027-01-01 on the pages of the
-  400 most downloaded projects of pypi.org and of 400 others drawn at random
-  from a list of the most downloaded: right for all but 69 of 461,024 files,
-  without 36 whose names are outside the grammar.
+  project does not cover it there. A name that gives none gets a 404. Measured
+  on 2027-01-01 on the pages of the 400 most downloaded projects of pypi.org and
+  of 400 others drawn at random from a list of the most downloaded: right for
+  all but 69 of 461,024 files, without 36 whose names are outside the grammar.
 - **The JSON page links a file there only where `artifactBaseUrl` is set,** the
   upstream's link begins with it, and a request for the new link leads back to
   the same project and file name. What follows `artifactBaseUrl` is taken over
   as it is written, since uv puts it into `uv.lock`. Every other file is linked
   at `<publicUrl><project>/<filename>`, on which uv fails instead of writing a
-  wrong `uv.lock`. The HTML page links every file there, since uv asks for JSON.
+  wrong `uv.lock`. The HTML page links every file so, since uv asks for JSON.
 - **An upstream is asked for JSON alone.** Nucleus sends
   `Accept: application/vnd.pypi.simple.v1+json`, never the client's, and takes
   only a 200 of that type as a page. No HTML is read.
@@ -2547,8 +2548,8 @@ Decision:
   its link, which it resolves against the URL that answered the page, and
   fetches the link from the same mirror, with the upstream's login only under
   the rules of ADR-30. A link above 8 KiB counts as none: the time to resolve a
-  relative one grows with the square of its length, and one of 2 MB took about
-  25 seconds. The file must reach `CORRUPTION_CHECKED`: with `md5` alone it is
+  relative one grows with the square of its length, and one of 2 MB took 25 to
+  27 seconds. The file must reach `CORRUPTION_CHECKED`: with `md5` alone it is
   served, without a digest that Nucleus knows, or with a malformed one, it is
   refused before the download, with a 502 and a security event. The page still
   lists such a file.

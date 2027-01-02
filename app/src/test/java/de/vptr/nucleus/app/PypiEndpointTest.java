@@ -205,7 +205,7 @@ class PypiEndpointTest extends RepositoryTests {
             "/pypi/-/files/other/one_file-1.0%2Blocal-py3-none-any.whl.metadata",
             "/pypi/-/files/one_file-1%2E0+local-py3-none-any%2Ewhl",
             "/pypi/-/files/ab/one_file-1.0+local-py3-none-any%2Ewhl%2Emetadata",
-            "/pypi/-/files/a~b/denied_project-1.0.tar.gz",
+            "/pypi/-/files/a~b/denied_project-1.0.tar.gz", "/pypi/-/files/@ab%2Fdenied_project-1.0.tar.gz",
             "/pypi/-/files/.ab/one_file-1.0+local-py3-none-any.whl.metadata" })
     void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
         this.assertDenied(path);
