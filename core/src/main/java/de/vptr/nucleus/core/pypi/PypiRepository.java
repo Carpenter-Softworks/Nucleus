@@ -30,8 +30,8 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
  * <p>
  * Every upstream is asked for the JSON page of a project alone. A page is passed on with its links replaced by those of
  * this repository, as JSON or as the HTML that nucleus writes from it. A distribution file and its metadata are fetched
- * from the link that the mirror's page names, and checked against the digests named there. A page of up to 16 MiB that
- * was read stays in memory for a minute, and files are looked up in it.
+ * from the link that the mirror's page names, and checked against the digests named there. A page that was read stays
+ * in memory for a minute, and files are looked up in it, unless it is too large for that (see {@link RecentPages}).
  */
 public final class PypiRepository extends Adapter {
 
@@ -41,7 +41,7 @@ public final class PypiRepository extends Adapter {
 
     private final URI publicUrl;
     private final Optional<URI> artifactBaseUrl;
-    private final RecentPages recent = new RecentPages(System::nanoTime);
+    private final RecentPages recent;
     private final ParsePlaces places;
 
     /** What a page says of a file, the URL that answered it, and whether the mirror's own host sent it. */
@@ -58,11 +58,15 @@ public final class PypiRepository extends Adapter {
      *            as for {@link Mirrors}
      * @param places
      *            where a look-up in a kept page waits
+     * @param pageMemory
+     *            the most bytes of pages that are kept in memory
      */
     public PypiRepository(final Repository repository, final long largestFile, final RefusalListener listener,
-            final Duration bodyTime, final ParsePlaces places) throws GeneralSecurityException, IOException {
+            final Duration bodyTime, final ParsePlaces places, final long pageMemory)
+            throws GeneralSecurityException, IOException {
         super(repository, largestFile, listener, bodyTime);
         this.places = places;
+        this.recent = new RecentPages(pageMemory, System::nanoTime);
         this.publicUrl = repository.publicUrl();
         this.artifactBaseUrl = repository.artifactBaseUrl();
     }

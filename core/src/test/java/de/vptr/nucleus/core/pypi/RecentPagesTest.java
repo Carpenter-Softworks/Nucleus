@@ -51,6 +51,10 @@ class RecentPagesTest {
 
     private static final long TIME = Duration.ofMinutes(1).toNanos();
     private static final URI URL = URI.create("https://one.test/demo/?signed=1");
+    /** The total of the pages that are kept, as by default. */
+    private static final long KEPT = 64L << 20;
+    /** A total below the largest page. */
+    private static final int SMALL = 1 << 20;
     /** As many of the smallest entries as there is room for. */
     private static final int MOST = 1024;
 
@@ -59,7 +63,7 @@ class RecentPagesTest {
 
     /** About to overflow, as a clock that is compared by its difference may. */
     private final AtomicLong nanos = new AtomicLong(Long.MAX_VALUE - 1);
-    private final RecentPages pages = new RecentPages(this.nanos::get);
+    private RecentPages pages = new RecentPages(KEPT, this.nanos::get);
 
     /** The body of an answer, which knows what was done with it. After its content it ends, or fails. */
     private static class Body extends FilterInputStream {
@@ -686,7 +690,7 @@ class RecentPagesTest {
         final var largest = new byte[RecentPages.MAX_PAGE];
         this.pass("large", answer(new Body(largest), OptionalLong.empty()));
         // What the largest page leaves room for.
-        final var rest = (int) ((RecentPages.MAX_KEPT - RecentPages.MAX_PAGE) / (64 << 10));
+        final var rest = (int) ((KEPT - RecentPages.MAX_PAGE) / (64 << 10));
         for (var number = 0; number < rest; number++) {
             this.pass("p" + number, "page");
         }
@@ -700,5 +704,57 @@ class RecentPagesTest {
         assertEquals("page", this.kept("p1"));
         assertEquals(RecentPages.MAX_PAGE,
                 this.get("large", answer("another")).orElseThrow().open().readAllBytes().length);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, true", "true, false", "false, true", "false, false" })
+    void keepsPageOfExactlyTheSmallerTotal(final boolean get, final boolean declared) throws IOException {
+        this.pages = new RecentPages(SMALL, this.nanos::get);
+        final var content = new byte[SMALL];
+        content[content.length - 1] = 1;
+        final var answer = answer(new Body(content), length(declared, content.length));
+
+        if (get) {
+            this.get("demo", answer);
+        } else {
+            this.pass("demo", answer);
+        }
+
+        assertArrayEquals(content, this.get("demo", answer("another")).orElseThrow().open().readAllBytes());
+    }
+
+    /** It would push out every other page and then itself. */
+    @ParameterizedTest
+    @CsvSource({ "true, true", "true, false", "false, true", "false, false" })
+    void takesPageAboveTheSmallerTotalForTooLarge(final boolean get, final boolean declared) throws IOException {
+        this.pages = new RecentPages(SMALL, this.nanos::get);
+        this.pass("before", "page");
+        final var content = new byte[SMALL + 1];
+        final var body = new Body(content);
+        final var answer = answer(body, length(declared, content.length));
+
+        if (get) {
+            assertEquals(Optional.empty(), this.get("demo", answer));
+            assertEquals(!declared, body.read);
+        } else {
+            assertArrayEquals(content, this.pass("demo", answer));
+        }
+
+        assertEquals("too large", this.kept("demo"));
+        assertEquals("page", this.kept("before"));
+    }
+
+    @Test
+    void dropsTheOneKeptFirstBeyondTheSmallerTotal() throws IOException {
+        this.pages = new RecentPages(SMALL, this.nanos::get);
+        for (var number = 0; number < SMALL / (64 << 10); number++) {
+            this.pass("p" + number, "page");
+        }
+        assertEquals("page", this.kept("p0"));
+
+        this.pass("one more", "page");
+
+        assertEquals("", this.kept("p0"));
+        assertEquals("page", this.kept("p1"));
     }
 }

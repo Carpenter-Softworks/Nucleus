@@ -440,8 +440,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /**
      * With 15 places for an upstream, a quota of 17 MiB makes a 16th of it the largest file, and one client gets 11
-     * places while nobody else has any. These, the 31 places in all and one more look-up at once than by default are
-     * numbers other than the defaults.
+     * places while nobody else has any. These, the 31 places in all, one more look-up at once than by default and 1 MiB
+     * of PyPI pages are numbers other than the defaults.
      */
     private Path configuration() throws IOException {
         final var upstream = """
@@ -583,6 +583,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           perClientWhenIdle: 11
                         limits:
                           lookUps: %d
+                          pypiPages: 1 MiB
                         deniedDigests: ['%s', '%s']
                         ui:
                           host: ui.example.org

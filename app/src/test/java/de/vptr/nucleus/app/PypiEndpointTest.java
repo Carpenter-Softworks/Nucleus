@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -77,6 +78,24 @@ class PypiEndpointTest extends RepositoryTests {
         this.assertRepresentation("/pypi/" + name + "/", "Accept: " + (json ? JSON_PAGE : "text/html"), content,
                 pageHeaders(content, json ? JSON_PAGE : HTML_PAGE));
         assertEquals(List.of(pagePath(name)), this.upstream.paths());
+    }
+
+    /** The configuration keeps 1 MiB of pages; by default this one would be asked for only once. */
+    @Test
+    void asksAgainForPageAboveTheConfiguredMemory() throws IOException {
+        final var name = packageName();
+        final var file = wheel(name);
+        final var listing = page(name, entry(this.upstream.pypiFiles(), file, CONTENT, Optional.empty()));
+        final var padded = Arrays.copyOf(listing, listing.length + (1 << 20));
+        Arrays.fill(padded, listing.length, padded.length, (byte) ' ');
+        this.upstream.publish(pagePath(name), padded, JSON_PAGE);
+        this.upstream.publish("/files/" + file, CONTENT);
+        final var client = this.connect();
+
+        client.request("GET", "/pypi/" + name + "/" + file);
+
+        assertBody(CONTENT, client.response());
+        assertEquals(List.of(pagePath(name), pagePath(name), "/files/" + file), this.upstream.paths());
     }
 
     /** In both spellings, without a request for the page before. */

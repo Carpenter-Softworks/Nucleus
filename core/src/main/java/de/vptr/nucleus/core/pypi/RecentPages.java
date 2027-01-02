@@ -30,21 +30,26 @@ final class RecentPages {
      * is larger (ADR-34); it is parsed while it arrives.
      */
     static final int MAX_PAGE = 16 << 20;
-    /** The most that all entries count together, which bounds the memory that pages take between requests. */
-    static final long MAX_KEPT = 64L << 20;
-
-    /** The least that an entry counts towards {@link #MAX_KEPT}, which bounds how many there are. */
+    /** The least that an entry counts towards {@link #maxKept}, which bounds how many there are. */
     private static final int LEAST = 64 << 10;
     private static final int BLOCK = 64 << 10;
     private static final long TIME = Duration.ofMinutes(1).toNanos();
 
+    /** The most that all entries count together, which bounds the memory that pages take between requests. */
+    private final long maxKept;
+    /**
+     * The most bytes of a page that is kept. A page above the total would push out every other page and then itself.
+     */
+    private final long maxPage;
     private final LongSupplier nanoClock;
     /** By project, in the order they were put, which is not that of their age. */
     private final SequencedMap<String, Entry> entries = new LinkedHashMap<>();
     /** The readings that run. It holds none that is done. */
     private final Map<Key, Reading> readings = new HashMap<>();
 
-    RecentPages(final LongSupplier nanoClock) {
+    RecentPages(final long maxKept, final LongSupplier nanoClock) {
+        this.maxKept = maxKept;
+        this.maxPage = Math.min(MAX_PAGE, maxKept);
         this.nanoClock = nanoClock;
     }
 
@@ -134,7 +139,7 @@ final class RecentPages {
 
     /** Whether the page is too large by its declared length, which is then remembered. */
     private boolean noteIfTooLarge(final Key key, final long began, final UpstreamAnswer answer) {
-        final var large = answer.length().orElse(0) > MAX_PAGE;
+        final var large = answer.length().orElse(0) > this.maxPage;
         if (large) {
             this.offer(key, began, Optional.empty());
         }
@@ -176,7 +181,7 @@ final class RecentPages {
         final var now = this.now();
         this.entries.values().removeIf(entry -> now - entry.began() >= TIME);
         var total = this.entries.values().stream().mapToLong(Entry::size).sum();
-        while (total > MAX_KEPT) {
+        while (total > this.maxKept) {
             total -= this.entries.pollFirstEntry().getValue().size();
         }
     }
@@ -251,7 +256,7 @@ final class RecentPages {
                     blocks.add(Arrays.copyOf(this.block.array(), this.block.position()));
                     this.page = Optional.of(new Page(List.copyOf(blocks), length, this.url, this.fromOrigin));
                     RecentPages.this.offer(this.key, this.began, this.page);
-                } else if (length + read > MAX_PAGE) {
+                } else if (length + read > RecentPages.this.maxPage) {
                     RecentPages.this.offer(this.key, this.began, Optional.empty());
                 } else {
                     this.copy(blocks, buffer, offset, read);

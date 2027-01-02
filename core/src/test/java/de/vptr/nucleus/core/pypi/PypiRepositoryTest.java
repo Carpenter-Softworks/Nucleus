@@ -40,6 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Limits;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.digest.DigestAlgorithm;
@@ -90,7 +91,7 @@ class PypiRepositoryTest {
             final long largestFile, final String... roots) throws GeneralSecurityException, IOException {
         return new PypiRepository(TestFills.repository(Format.PYPI, PUBLIC_URL, FRESHNESS, server.mirrors(roots)),
                 largestFile, (host, cause) -> {
-                }, Duration.ofMinutes(1), places);
+                }, Duration.ofMinutes(1), places, Limits.DEFAULTS.pypiPages());
     }
 
     static PypiRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
@@ -571,7 +572,7 @@ class PypiRepositoryTest {
             return new PypiRepository(new Repository("pypi", Format.PYPI, URI.create(PUBLIC_URL),
                     Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(),
                     Optional.of(server.url("localhost", files))), 10_000, (host, cause) -> {
-                    }, Duration.ofMinutes(1), new ParsePlaces(2));
+                    }, Duration.ofMinutes(1), new ParsePlaces(2), Limits.DEFAULTS.pypiPages());
         }
 
         /** The page is redirected, and its relative link is below the place only as seen from where it went. */
@@ -700,7 +701,7 @@ class PypiRepositoryTest {
                     TestFills.repository(Format.PYPI, PUBLIC_URL, FRESHNESS,
                             List.of(UpstreamChecks.withLogin(origin, path, credentialPaths, allowedHosts))),
                     10_000, (host, cause) -> {
-                    }, Duration.ofMinutes(1), new ParsePlaces(2));
+                    }, Duration.ofMinutes(1), new ParsePlaces(2), Limits.DEFAULTS.pypiPages());
         }
     }
 

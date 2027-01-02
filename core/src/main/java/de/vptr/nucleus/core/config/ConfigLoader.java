@@ -106,8 +106,9 @@ public final class ConfigLoader {
     }
 
     private static Limits limits(final YamlNode node) {
-        node.only("lookUps");
-        return new Limits(count(node, "lookUps", Limits.DEFAULTS.lookUps()));
+        node.only("lookUps", "pypiPages");
+        return new Limits(count(node, "lookUps", Limits.DEFAULTS.lookUps()),
+                node.find("pypiPages").map(Quantities::size).orElse(Limits.DEFAULTS.pypiPages()));
     }
 
     private static int count(final YamlNode node, final String key, final int fallback) {
