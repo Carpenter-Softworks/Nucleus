@@ -24,8 +24,8 @@ import de.vptr.nucleus.core.http.RequestPath;
 final class Locations {
 
     /**
-     * The longest location that is resolved, without the space around it: the time to resolve and normalize one grows
-     * with the square of its length, and no interrupt ends it.
+     * The longest location that is resolved, without the space around it: the time to resolve and normalize one can
+     * grow with the square of its length, and no interrupt ends it.
      */
     private static final int MAX_LOCATION = 8 * 1024;
 
@@ -105,7 +105,7 @@ final class Locations {
                 .filter(root -> root.covers(place)).flatMap(root -> root.address(place).stream()).findFirst());
     }
 
-    /** An address below own's publicUrl that nucleus answers with a 404 and that names the location's host. */
+    /** An address below own's publicUrl that nucleus answers with a 404 and that names the location's host, if any. */
     String outside(final String directory, final String location) {
         return this.publicUrl + "-/outside/" + this.host(directory, location).orElse("no-host") + "/";
     }
@@ -118,12 +118,10 @@ final class Locations {
 
     private Optional<URI> resolve(final String directory, final String location) {
         final var stripped = location.strip();
-        if (stripped.length() > MAX_LOCATION) {
-            return Optional.empty();
-        }
         try {
             // The directory is appended, not resolved: a colon in its first segment would read as a scheme.
-            return Optional.of(URI.create(this.base + directory).resolve(new URI(stripped)).normalize());
+            return stripped.length() > MAX_LOCATION ? Optional.empty()
+                    : Optional.of(URI.create(this.base + directory).resolve(new URI(stripped)).normalize());
         } catch (final URISyntaxException _) { // its message quotes the location
             return Optional.empty();
         }

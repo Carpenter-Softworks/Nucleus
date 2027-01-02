@@ -1421,11 +1421,11 @@ Nucleus writes each document anew, so that clients stay at Nucleus:
 - **A reference that no p2 repository here covers is left out,** and so is every
   mapping rule whose output does not start with `${repoUrl}/`. Nucleus logs a
   line that starts with "Left out of" and names the repository, the document and
-  the host. For a repository, it names the same host for the same reason at most
-  once an hour, so not for every document. One document causes at most 20 of
-  these lines. Look for them when a build resolves directly but not through
-  Nucleus. If one names a reference, configure a repository for its host if you
-  want it.
+  the host, or says that there is none. For a repository, it names the same host
+  for the same reason at most once an hour, so not for every document. One
+  document causes at most 20 of these lines. Look for them when a build resolves
+  directly but not through Nucleus. If one names a reference and its host,
+  configure a repository for that host if you want it.
 - **Lists of mirrors and addresses for statistics are left out,** and so are the
   properties `artifact.reference` and `p2.blobstore.name`, which name another
   place for artifacts. Clients would ask those hosts themselves. So the project

@@ -171,8 +171,10 @@ class MetadataEditsTest {
     @Test
     void resolvesNoLocationAboveTheLimit() throws IOException {
         final var covered = "a/../".repeat(1638) + "xy";
-        final var output = "https://host.example.com/" + "a".repeat(8192 - 26) + "/";
-        final var document = "<child location='%s'/><repository uri='%s'/><rule output='%s${id}'/>";
+        final var host = "https://host.example.com/";
+        // Of an output, what ends in the last slash before the variable is resolved.
+        final var output = host + "a".repeat(8192 - host.length() - "/".length());
+        final var document = "<child location='%s'/><repository uri='%s'/><rule output='%s/${id}'/>";
 
         this.assertRewritten(
                 inRoot("<child location='" + OWN + "nested/xy/'/><repository uri='" + OWN + "nested/xy/'/>"),
@@ -181,7 +183,7 @@ class MetadataEditsTest {
 
         this.reports.clear();
         this.assertRewritten(inRoot("<child location='" + OWN + "-/outside/no-host/'/>"),
-                inRoot(document.formatted(covered + "z", covered + "z", output.replace(".com/", ".com/a"))));
+                inRoot(document.formatted(covered + "z", covered + "z", output + "a")));
         assertEquals(List.of("a reference that names no host", "a mapping rule that names no host"), this.reports);
     }
 
