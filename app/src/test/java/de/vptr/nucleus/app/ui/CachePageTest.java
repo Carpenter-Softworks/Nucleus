@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Limits;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Store;
@@ -93,7 +94,7 @@ class CachePageTest {
 
     private static NucleusConfig config(final Repository... repositories) {
         return new NucleusConfig(List.of(repositories), List.of(), new Store(Path.of("/store"), 200L << 30),
-                Downloads.DEFAULTS, Set.of(), Optional.empty());
+                Downloads.DEFAULTS, Limits.DEFAULTS, Set.of(), Optional.empty());
     }
 
     private static Repository repository(final String name, final Format format, final Set<String> access) {

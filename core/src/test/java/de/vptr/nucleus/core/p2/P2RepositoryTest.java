@@ -46,6 +46,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.parse.UnpackedEntry;
 import de.vptr.nucleus.core.parse.Zips;
@@ -78,7 +79,7 @@ class P2RepositoryTest {
         final var configured = new Repository("p2", Format.P2, URI.create(PUBLIC_URL), Set.of(Repository.ANONYMOUS),
                 server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(), Optional.empty());
         return new P2Repository(configured, List.of(configured), largestFile, (host, cause) -> {
-        }, leftOut, Duration.ofMinutes(1));
+        }, leftOut, Duration.ofMinutes(1), new ParsePlaces(2));
     }
 
     static P2Repository repository(final TestUpstream server, final String... roots)

@@ -57,6 +57,7 @@ public final class AptRepository extends Adapter {
      * so nothing expires. It is not stored, since a later version may read what this one refuses. Guarded by itself.
      */
     private final SequencedMap<String, RefusedDocumentException> refused = new LinkedHashMap<>();
+    private final ParsePlaces places;
 
     /** Makes the response of an answer that holds content, and may close it by throwing. */
     @FunctionalInterface
@@ -72,10 +73,13 @@ public final class AptRepository extends Adapter {
      *            {@link UpstreamClient#SMALL_BODY}
      * @param bodyTime
      *            as for {@link Mirrors}
+     * @param places
+     *            where a {@code Packages} waits to be parsed
      */
     public AptRepository(final Repository repository, final long largestFile, final RefusalListener listener,
-            final Duration bodyTime) throws GeneralSecurityException, IOException {
+            final Duration bodyTime, final ParsePlaces places) throws GeneralSecurityException, IOException {
         super(repository, largestFile, listener, bodyTime);
+        this.places = places;
     }
 
     /** What the {@code InRelease} is cached under. It can change, as often as the repository's freshness says. */
@@ -150,8 +154,8 @@ public final class AptRepository extends Adapter {
     /**
      * Puts on record the packages that a {@code Packages} index names, by their canonical paths, with their SHA-256,
      * unless they are on record by now. This waits while too many others parse, so that of the requests for a new index
-     * no more than {@link ParsePlaces#COUNT} parse it. Nothing is recorded before the content was read to its end
-     * without a failure, which proves it.
+     * no more than there are places parse it. Nothing is recorded before the content was read to its end without a
+     * failure, which proves it.
      *
      * @param content
      *            of the index; a failure to read it must show at its end at the latest. It is left open
@@ -162,7 +166,7 @@ public final class AptRepository extends Adapter {
     public boolean record(final AptFile.HashedIndex index, final InputStream content, final ListedDigests digests)
             throws IOException {
         final var list = this.resource(index).key();
-        return ParsePlaces.run(() -> {
+        return this.places.run(() -> {
             if (digests.isRecorded(list)) {
                 return true;
             }

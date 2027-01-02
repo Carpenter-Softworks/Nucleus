@@ -83,9 +83,14 @@ class PypiRepositoryTest {
     /** A repository whose mirrors are these paths of the server, {@code /} if none is named. */
     static PypiRepository repository(final TestUpstream server, final long largestFile, final String... roots)
             throws GeneralSecurityException, IOException {
+        return repository(server, new ParsePlaces(2), largestFile, roots);
+    }
+
+    private static PypiRepository repository(final TestUpstream server, final ParsePlaces places,
+            final long largestFile, final String... roots) throws GeneralSecurityException, IOException {
         return new PypiRepository(TestFills.repository(Format.PYPI, PUBLIC_URL, FRESHNESS, server.mirrors(roots)),
                 largestFile, (host, cause) -> {
-                }, Duration.ofMinutes(1));
+                }, Duration.ofMinutes(1), places);
     }
 
     static PypiRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
@@ -440,15 +445,16 @@ class PypiRepositoryTest {
     @Test
     void runsNoMoreLookUpsAtOnceThanThereArePlaces() throws Exception {
         final var release = new CountDownLatch(1);
-        final var held = new CountDownLatch(ParsePlaces.COUNT);
+        final var count = 2;
+        final var places = new ParsePlaces(count);
+        final var held = new CountDownLatch(count);
         try (var server = serving(Map.of(PAGE, right(FILE), FILE, file(CONTENT)));
-                var repository = repository(server)) {
-            final var holders =
-                    Stream.generate(() -> Thread.ofVirtual().start(new FutureTask<>(() -> ParsePlaces.run(() -> {
-                        held.countDown();
-                        UpstreamChecks.await(() -> release.getCount() == 0);
-                        return "held";
-                    })))).limit(ParsePlaces.COUNT).toList();
+                var repository = repository(server, places, 10_000)) {
+            final var holders = Stream.generate(() -> Thread.ofVirtual().start(new FutureTask<>(() -> places.run(() -> {
+                held.countDown();
+                UpstreamChecks.await(() -> release.getCount() == 0);
+                return "held";
+            })))).limit(count).toList();
             final var looked = new FutureTask<>(() -> {
                 TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
                 return "found";
@@ -565,7 +571,7 @@ class PypiRepositoryTest {
             return new PypiRepository(new Repository("pypi", Format.PYPI, URI.create(PUBLIC_URL),
                     Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(),
                     Optional.of(server.url("localhost", files))), 10_000, (host, cause) -> {
-                    }, Duration.ofMinutes(1));
+                    }, Duration.ofMinutes(1), new ParsePlaces(2));
         }
 
         /** The page is redirected, and its relative link is below the place only as seen from where it went. */
@@ -694,7 +700,7 @@ class PypiRepositoryTest {
                     TestFills.repository(Format.PYPI, PUBLIC_URL, FRESHNESS,
                             List.of(UpstreamChecks.withLogin(origin, path, credentialPaths, allowedHosts))),
                     10_000, (host, cause) -> {
-                    }, Duration.ofMinutes(1));
+                    }, Duration.ofMinutes(1), new ParsePlaces(2));
         }
     }
 

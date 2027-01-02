@@ -12,6 +12,7 @@ import de.vptr.nucleus.core.access.Grant;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.fill.FillLimits;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.pypi.PypiFile;
 import de.vptr.nucleus.core.pypi.PypiRepository;
 import io.quarkus.runtime.Startup;
@@ -23,9 +24,9 @@ import io.vertx.ext.web.RoutingContext;
 public final class PypiRepositories extends Repositories<PypiRepository> {
 
     PypiRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
-            final FillResponder responder) {
+            final FillResponder responder, final ParsePlaces places) {
         super(config, Format.PYPI, repository -> new PypiRepository(repository, config.largestFile(repository), log,
-                limits.fillDuration()), responder);
+                limits.fillDuration(), places), responder);
     }
 
     /**

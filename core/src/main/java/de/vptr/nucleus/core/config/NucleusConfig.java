@@ -15,7 +15,7 @@ import de.vptr.nucleus.core.digest.Digest;
  * is no web UI.
  */
 public record NucleusConfig(List<Repository> repositories, List<AccessToken> tokens, Store store, Downloads downloads,
-        Set<Digest> deniedDigests, Optional<Ui> ui) {
+        Limits limits, Set<Digest> deniedDigests, Optional<Ui> ui) {
 
     /** Copies the collections, so that nobody can change them later. */
     public NucleusConfig {

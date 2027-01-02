@@ -60,11 +60,16 @@ class AptRecordTest {
     }
 
     private static AptRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {
+        return repository(server, new ParsePlaces(2));
+    }
+
+    private static AptRepository repository(final TestUpstream server, final ParsePlaces places)
+            throws GeneralSecurityException, IOException {
         return new AptRepository(
                 TestFills.repository(Format.APT, "https://nucleus.example/apt/",
                         new Freshness(Duration.ofMinutes(5), Duration.ofMinutes(1), false), server.mirrors()),
                 10_000, (host, cause) -> {
-                }, Duration.ofMinutes(1));
+                }, Duration.ofMinutes(1), places);
     }
 
     private static AptFile.HashedIndex index(final int number) {
@@ -218,13 +223,14 @@ class AptRecordTest {
     /** Those that wait for a place read nothing, since the index is on record once they get one. */
     @Test
     void parsesNewIndexNoMoreOftenThanThereArePlaces() throws Exception {
-        final var reading = new CountDownLatch(ParsePlaces.COUNT);
+        final var count = 3;
+        final var reading = new CountDownLatch(count);
         final var open = new CountDownLatch(1);
         final var requests = new ArrayList<FutureTask<Boolean>>();
         final var waiting = new ArrayList<HeldContent>();
-        try (var server = serving(Map.of()); var repository = repository(server)) {
+        try (var server = serving(Map.of()); var repository = repository(server, new ParsePlaces(count))) {
             try {
-                for (var i = 0; i < ParsePlaces.COUNT; i++) {
+                for (var i = 0; i < count; i++) {
                     final var content = new HeldContent(INDEX, reading, open);
                     final var request = new FutureTask<>(() -> repository.record(index(0), content, this.records));
                     requests.add(request);
@@ -249,7 +255,7 @@ class AptRecordTest {
             for (final var request : requests) {
                 assertTrue(request.get(10, TimeUnit.SECONDS));
             }
-            assertTrue(this.records.calls.get() <= ParsePlaces.COUNT, () -> this.records.calls + " records");
+            assertTrue(this.records.calls.get() <= count, () -> this.records.calls + " records");
             assertTrue(waiting.stream().noneMatch(content -> content.wasRead()));
         }
     }

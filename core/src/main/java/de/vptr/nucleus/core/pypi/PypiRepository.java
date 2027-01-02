@@ -42,6 +42,7 @@ public final class PypiRepository extends Adapter {
     private final URI publicUrl;
     private final Optional<URI> artifactBaseUrl;
     private final RecentPages recent = new RecentPages(System::nanoTime);
+    private final ParsePlaces places;
 
     /** What a page says of a file, the URL that answered it, and whether the mirror's own host sent it. */
     private record Listed(FileEntry file, URI page, boolean fromOrigin) {
@@ -55,10 +56,13 @@ public final class PypiRepository extends Adapter {
      *            it
      * @param bodyTime
      *            as for {@link Mirrors}
+     * @param places
+     *            where a look-up in a kept page waits
      */
     public PypiRepository(final Repository repository, final long largestFile, final RefusalListener listener,
-            final Duration bodyTime) throws GeneralSecurityException, IOException {
+            final Duration bodyTime, final ParsePlaces places) throws GeneralSecurityException, IOException {
         super(repository, largestFile, listener, bodyTime);
+        this.places = places;
         this.publicUrl = repository.publicUrl();
         this.artifactBaseUrl = repository.artifactBaseUrl();
     }
@@ -161,7 +165,7 @@ public final class PypiRepository extends Adapter {
         if (held.isPresent()) {
             final var page = held.get();
             // Parsing alone: no upstream is asked or waited for while the place is held.
-            return ParsePlaces.run(() -> find(mirror, filename, page.open(), page.url(), page.fromOrigin()));
+            return this.places.run(() -> find(mirror, filename, page.open(), page.url(), page.fromOrigin()));
         }
         try (var answer = this.requestPage(mirror, file)) {
             return find(mirror, filename, answer.body(), answer.url(), answer.fromOrigin());

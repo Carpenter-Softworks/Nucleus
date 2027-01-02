@@ -49,6 +49,7 @@ import de.vptr.nucleus.core.fill.CacheFills;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.store.InMemoryCacheIndex;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.upstream.TestUpstream;
@@ -79,7 +80,7 @@ class P2FillTest {
                 new Freshness(Duration.ZERO, Duration.ofHours(1), false), Set.of(), Optional.empty());
         return new P2Repository(configured, List.of(configured), 100_000, (host, cause) -> {
         }, (document, what) -> {
-        }, Duration.ofMinutes(1));
+        }, Duration.ofMinutes(1), new ParsePlaces(2));
     }
 
     private static FillException refusal(final CacheFills fills, final P2Repository repository,

@@ -213,8 +213,8 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n",
-                        ":1: configuration: unknown key; expected one of: repositories, store, downloads, tokens, "
-                                + "deniedDigests, ui"),
+                        ":1: configuration: unknown key; expected one of: repositories, store, downloads, limits, "
+                                + "tokens, deniedDigests, ui"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
                                 + "quota, ttl, maxStale, whenRemoved, deniedPaths, artifactBaseUrl"),
@@ -407,6 +407,12 @@ class ConfigLoaderTest {
                                 + "perClientWhenIdle"),
                 arguments(VALID + "downloads:\n  total:\n", ":19: downloads.total: must not be empty"),
                 arguments(VALID + "downloads:\n  total: [1]\n", ":19: downloads.total: must be a single value"),
+
+                // The limits of the machine
+                arguments(VALID + "limits: 2\n", ":18: limits: must be a mapping"),
+                arguments(VALID + "limits: {}\n", ":18: limits: must not be empty"),
+                arguments(VALID + "limits:\n  perHost: 1\n", ":19: limits: unknown key; expected one of: lookUps"),
+                arguments(VALID + "limits:\n  lookUps:\n", ":19: limits.lookUps: must not be empty"),
 
                 // Tokens
                 arguments(with(TOKENS, "tokens: {}\n"), ":14: tokens: must not be empty"),
@@ -869,9 +875,12 @@ class ConfigLoaderTest {
                 .of("hunter2", "[hunter2]", "{hunter2: 1}", "{total: hunter2}", "{perUpstream: [hunter2]}",
                         "{perClient: {hunter2: 1}}", "{perClientWhenIdle: 1 hunter2}")
                 .map(value -> VALID + "downloads: " + value + "\n");
+        final var limits =
+                Stream.of("hunter2", "[hunter2]", "{hunter2: 1}", "{lookUps: hunter2}", "{lookUps: [hunter2]}")
+                        .map(value -> VALID + "limits: " + value + "\n");
         final var places = Stream.concat(Stream.of(withRepositoryKey("artifactBaseUrl: https://hunter2/")),
                 urls.stream().map(url -> withRepositoryKey("artifactBaseUrl: " + url).replace(FORMAT, "format: pypi")));
-        return Stream.of(places, downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+        return Stream.of(places, downloads, limits, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
                 passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store, freshness,
                 urls.stream().flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
@@ -1011,8 +1020,11 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void hasDefaultPlacesForDownloads() throws IOException {
+    void hasDefaultPlacesAndLimitsThatTheFileCanSet() throws IOException {
         assertEquals(new Downloads(32, 16, 8, 12), this.load(VALID).downloads());
+        assertEquals(new Limits(Math.max(1, Runtime.getRuntime().availableProcessors() / 2)),
+                this.load(VALID).limits());
+        assertEquals(new Limits(9999), this.load(VALID + "limits:\n  lookUps: 9999\n").limits());
     }
 
     @ParameterizedTest
@@ -1031,6 +1043,8 @@ class ConfigLoaderTest {
             assertEquals(this.file + ":19: downloads." + key + ": " + BAD_COUNT,
                     this.loadInvalid(VALID + "downloads:\n  " + key + ": " + written + "\n").getMessage());
         }
+        assertEquals(this.file + ":19: limits.lookUps: " + BAD_COUNT,
+                this.loadInvalid(VALID + "limits:\n  lookUps: " + written + "\n").getMessage());
     }
 
     @Test
