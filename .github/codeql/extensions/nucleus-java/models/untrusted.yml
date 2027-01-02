@@ -22,6 +22,7 @@ extensions:
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "contentType", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "headers", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.upstream", "UpstreamAnswer", false, "url", "", "", "ReturnValue", "remote", "manual"]
+      - ["de.vptr.nucleus.core.pypi", "RecentPages", false, "keeping", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.pypi", "RecentPages$Page", false, "open", "", "", "ReturnValue", "remote", "manual"]
       - ["de.vptr.nucleus.core.pypi", "RecentPages$Page", false, "url", "", "", "ReturnValue", "remote", "manual"]
       # Stored content and what the index says of it, which came from an upstream or a client earlier.

@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.function.Consumer;
 
 /** One request whose outcome several threads need: one of them runs it and the others wait for it. */
 public final class SharedFetch<T> {
@@ -20,16 +19,16 @@ public final class SharedFetch<T> {
     }
 
     private final Task task;
-    private final Consumer<SharedFetch<T>> onFailure;
+    private final Runnable onFailure;
 
     /**
      * A fetch that has not run yet.
      *
      * @param onFailure
-     *            is called with this before anyone is told of a failure, so that the next asks anew. It must not throw,
-     *            or those who wait would wait forever
+     *            is run before anyone is told of a failure, so that the next asks anew. It must not throw, or those who
+     *            wait would wait forever
      */
-    public SharedFetch(final Source<T> source, final Consumer<SharedFetch<T>> onFailure) {
+    public SharedFetch(final Source<T> source, final Runnable onFailure) {
         this.task = new Task(source);
         this.onFailure = onFailure;
     }
@@ -78,7 +77,7 @@ public final class SharedFetch<T> {
 
         @Override
         protected void setException(final Throwable failure) {
-            SharedFetch.this.onFailure.accept(SharedFetch.this);
+            SharedFetch.this.onFailure.run();
             super.setException(failure);
         }
     }

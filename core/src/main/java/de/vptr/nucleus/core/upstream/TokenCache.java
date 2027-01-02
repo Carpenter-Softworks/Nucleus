@@ -83,7 +83,7 @@ final class TokenCache {
         private Entry(final String scope, final Challenge challenge) {
             this.challenge = challenge;
             this.fetch = new SharedFetch<>(() -> TokenCache.this.source.fetch(challenge, scope),
-                    _ -> TokenCache.this.drop(scope, this));
+                    () -> TokenCache.this.drop(scope, this));
         }
 
         private boolean hasTime(final TokenService.Token token) {

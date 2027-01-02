@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,7 +29,7 @@ class SharedFetchTest {
 
     private final AtomicInteger runs = new AtomicInteger();
     private final CompletableFuture<Void> release = new CompletableFuture<>();
-    private final List<SharedFetch<Object>> failed = new CopyOnWriteArrayList<>();
+    private final AtomicInteger failed = new AtomicInteger();
 
     /** A call of {@link SharedFetch#get} on a thread of its own. */
     private record Call(Thread thread, FutureTask<Object> result) {
@@ -59,7 +58,7 @@ class SharedFetchTest {
         return new SharedFetch<>(() -> {
             this.hold();
             return new Object();
-        }, this.failed::add);
+        }, this.failed::incrementAndGet);
     }
 
     private static Stream<Throwable> failures() {
@@ -99,7 +98,7 @@ class SharedFetchTest {
         assertSame(value, fetch.result().orElseThrow());
         assertSame(value, fetch.get("unused"));
         assertEquals(1, this.runs.get());
-        assertTrue(this.failed.isEmpty());
+        assertEquals(0, this.failed.get());
     }
 
     @ParameterizedTest
@@ -108,7 +107,7 @@ class SharedFetchTest {
         final var fetch = new SharedFetch<Object>(() -> {
             this.hold();
             return fail(failure);
-        }, this.failed::add);
+        }, this.failed::incrementAndGet);
         final var first = this.running(fetch);
         final var second = call(fetch);
         awaitJoined(second.thread());
@@ -121,7 +120,7 @@ class SharedFetchTest {
         assertSame(failure, assertThrows(Throwable.class, () -> fetch.get("unused")));
         assertEquals(Optional.empty(), fetch.result());
         assertEquals(1, this.runs.get());
-        assertEquals(List.of(fetch), this.failed);
+        assertEquals(1, this.failed.get());
     }
 
     @Test
@@ -130,8 +129,8 @@ class SharedFetchTest {
         final var fetch = new SharedFetch<Object>(() -> {
             this.hold();
             throw new IOException("refused");
-        }, failure -> {
-            this.failed.add(failure);
+        }, () -> {
+            this.failed.incrementAndGet();
             reported.join();
         });
         final var first = this.running(fetch);
@@ -139,13 +138,13 @@ class SharedFetchTest {
         awaitJoined(second.thread());
 
         this.release.complete(null);
-        await(() -> !this.failed.isEmpty() && first.thread().getState() == Thread.State.WAITING);
+        await(() -> this.failed.get() > 0 && first.thread().getState() == Thread.State.WAITING);
 
         assertEquals(Thread.State.WAITING, second.thread().getState());
         assertEquals(Optional.empty(), fetch.result());
         reported.complete(null);
         assertThrows(ExecutionException.class, second.result()::get);
-        assertSame(fetch, this.failed.getFirst());
+        assertEquals(1, this.failed.get());
     }
 
     @Test
@@ -170,6 +169,6 @@ class SharedFetchTest {
         this.release.complete(null);
         assertSame(first.result().get(), other.result().get());
         assertEquals(1, this.runs.get());
-        assertTrue(this.failed.isEmpty());
+        assertEquals(0, this.failed.get());
     }
 }

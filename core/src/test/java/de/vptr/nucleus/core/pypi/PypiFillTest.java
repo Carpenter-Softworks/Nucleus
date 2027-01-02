@@ -194,23 +194,25 @@ class PypiFillTest {
 
     /**
      * What the first mirror does not list is remembered for a minute, what a later one does not is not: a file, its
-     * metadata, and metadata without a digest. The first mirror is asked again then, and the later one's page is still
-     * kept.
+     * metadata, and metadata without a digest. Each fill has a repository of its own, since a page that is kept would
+     * hide whether the upstream is asked again.
      */
     @ParameterizedTest
-    @CsvSource({ "404, file, 1", "404, metadata, 1", "404, no digest, 1", "503, file, 3", "503, metadata, 3",
-            "503, no digest, 3" })
+    @CsvSource({ "404, file, 1", "404, metadata, 1", "404, no digest, 1", "503, file, 4", "503, metadata, 4",
+            "503, no digest, 4" })
     void remembersOnlyWhatTheFirstMirrorDoesNotList(final int first, final String kind, final int requests,
             @TempDir final Path root) throws Exception {
         final var fills = TestFills.open(root);
         final var missing = "no digest".equals(kind) ? page(entry(FILE)) : page();
         final var files = first == 404 ? Map.of("/one" + PAGE, missing)
                 : Map.of("/one" + PAGE, status(first), "/two" + PAGE, missing);
-        try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
+        try (var server = serving(files)) {
             final var wanted = "file".equals(kind) ? DISTRIBUTION : METADATA;
             for (var i = 0; i < 2; i++) {
-                assertEquals(FillException.Reason.NOT_FOUND,
-                        TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
+                try (var repository = repository(server, 1000, "/one/", "/two/")) {
+                    assertEquals(FillException.Reason.NOT_FOUND,
+                            TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
+                }
             }
             assertEquals(requests, server.requests().size());
         }

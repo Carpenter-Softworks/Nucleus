@@ -26,6 +26,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -45,6 +46,7 @@ import de.vptr.nucleus.core.digest.UntrustedContentException;
 import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
 import de.vptr.nucleus.core.upstream.FetchDeniedException;
 import de.vptr.nucleus.core.upstream.InterruptedRead;
@@ -408,6 +410,66 @@ class PypiRepositoryTest {
         }
     }
 
+    /** The first mirror's kept page does not list the file, and the later one's, which was just served, does. */
+    @Test
+    void looksFileUpInThePageJustSentByLaterMirror() throws Exception {
+        final var files = new ConcurrentHashMap<String, String>();
+        final var newer = "demo-2.0.tar.gz";
+        try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
+            files.put("/one" + PAGE, right("/one" + FILE));
+            files.put("/one" + FILE, file(CONTENT));
+            TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+
+            files.put("/one" + PAGE, status(503));
+            files.put("/two" + PAGE, page("{\"filename\":\"" + newer + "\",\"url\":\"/two/files/" + newer + "\","
+                    + digests("hashes", "sha256", hex("SHA-256", CORE)) + "}"));
+            files.put("/two/files/" + newer, file(CORE));
+            try (var response = repository.source(JSON).fetch()) {
+                response.body().readAllBytes();
+            }
+            TestFills.assertFetches(CORE, repository.source(new PypiFile.Distribution("demo", newer)));
+
+            assertEquals(List.of("/one" + PAGE, "/one" + FILE, "/one" + PAGE, "/two" + PAGE, "/one" + PAGE,
+                    "/two/files/" + newer), paths(server));
+        }
+    }
+
+    /** The test holds every place, and the look-up waits for one with the page already read. */
+    @Test
+    void runsNoMoreLookUpsAtOnceThanThereArePlaces() throws Exception {
+        final var release = new CountDownLatch(1);
+        final var held = new CountDownLatch(ParsePlaces.COUNT);
+        try (var server = serving(Map.of(PAGE, right(FILE), FILE, file(CONTENT)));
+                var repository = repository(server)) {
+            final var holders =
+                    Stream.generate(() -> Thread.ofVirtual().start(new FutureTask<>(() -> ParsePlaces.run(() -> {
+                        held.countDown();
+                        UpstreamChecks.await(() -> release.getCount() == 0);
+                        return "held";
+                    })))).limit(ParsePlaces.COUNT).toList();
+            final var looked = new FutureTask<>(() -> {
+                TestFills.assertFetches(CONTENT, repository.source(DISTRIBUTION));
+                return "found";
+            });
+            try {
+                assertTrue(held.await(10, TimeUnit.SECONDS));
+                final var looker = Thread.ofVirtual().start(looked);
+
+                UpstreamChecks
+                        .await(() -> looker.getState() == Thread.State.WAITING && Stream.of(looker.getStackTrace())
+                                .anyMatch(frame -> ParsePlaces.class.getName().equals(frame.getClassName())));
+                assertEquals(List.of(PAGE), paths(server));
+            } finally {
+                release.countDown();
+            }
+            assertEquals("found", looked.get(10, TimeUnit.SECONDS));
+            for (final var holder : holders) {
+                holder.join();
+            }
+            assertEquals(List.of(PAGE, FILE), paths(server));
+        }
+    }
+
     @Test
     void resolvesRelativeLinkAgainstWhereThePageWasRedirectedTo() throws Exception {
         final var files = new ConcurrentHashMap<String, String>();
@@ -656,7 +718,7 @@ class PypiRepositoryTest {
             assertTrue((file ? sent : fetched).await(10, TimeUnit.SECONDS));
             if (file) {
                 // The page, which the adapter reads whole inside the fetch.
-                read.awaitFrame(frame -> RecentPages.class.getName().equals(frame.getClassName()));
+                read.awaitFrame(frame -> (RecentPages.class.getName() + "$CopiedBody").equals(frame.getClassName()));
             }
             read.interrupt();
 
@@ -669,8 +731,8 @@ class PypiRepositoryTest {
 
     /**
      * The body of the answer never ends, so that the server only gets past it once the connection is gone. It is
-     * refused: compressed, of another type, or no JSON. A page is parsed while it arrives only if it is too large to
-     * keep, and then it is asked for twice.
+     * refused: compressed, of another type, or no JSON. For a file, a page is parsed while it arrives only if it is too
+     * large to keep, and then it is asked for twice.
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|',
