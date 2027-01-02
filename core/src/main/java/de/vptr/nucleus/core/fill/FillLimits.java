@@ -18,7 +18,7 @@ import de.vptr.nucleus.core.config.Downloads;
  *            holds the document as well, up to 1 MiB, that of an image's JSON blob one value of it, up to 16 MiB. A
  *            fill of the HTML page of a PyPI project holds that page, up to 16 MiB, and up to three times that while it
  *            is built, more if the index sends very long texts. One that reads the page of a PyPI project, for itself
- *            or for a file, holds up to 16 MiB more, until it has read it. The upstream link is the bottleneck
+ *            or for a file, holds up to 16 MiB more. The upstream link is the bottleneck
  * @param fillsPerClient
  *            fills running at once that one client triggered, its share: half of an upstream's share, so that one
  *            client does not take every place there

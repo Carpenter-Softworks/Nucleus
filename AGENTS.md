@@ -224,15 +224,15 @@ reads whole inside `fetch`, as Maven's metadata, it allows at most
 `UpstreamClient.SMALL_BODY` bytes: the fill cannot give such a read up, and a
 body of that size gets a minute. Only the document that names a file, npm's and
 PyPI's, may be as large as the repository's largest file; it is read as a
-stream, and nothing checks the fill's time limit meanwhile (#101). PyPI's page
-of up to 16 MiB is the exception: `RecentPages` reads it whole and keeps it for
-a minute, with its mirror, its URL and `fromOrigin`. Take a file's link and all
-its digests from one such page, and never log one. To share one request among
-threads, use `SharedFetch`. A fill takes everything of one resource from one
-mirror; a link in that mirror's document is fetched with `Mirror.get`, under the
-client's rules for the address, and with the login only if the mirror's own host
-sent that document (`UpstreamAnswer.fromOrigin`) and the link lies below the
-mirror's URL or one of its `credentialPaths` (ADR-30). Where a format allows
+stream, and nothing checks the fill's time limit meanwhile (#101). For a file,
+PyPI's page of up to 16 MiB is read whole instead, by `RecentPages`, which keeps
+it for a minute, with its mirror, its URL and `fromOrigin`. Take a file's link
+and all its digests from one such page, and never log one. To share one request
+among threads, use `SharedFetch`. A fill takes everything of one resource from
+one mirror; a link in that mirror's document is fetched with `Mirror.get`, under
+the client's rules for the address, and with the login only if the mirror's own
+host sent that document (`UpstreamAnswer.fromOrigin`) and the link lies below
+the mirror's URL or one of its `credentialPaths` (ADR-30). Where a format allows
 relative links, as PyPI does, they are resolved against the URL that answered,
 `UpstreamAnswer.url`.
 

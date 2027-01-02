@@ -48,7 +48,7 @@ class ParsePlacesTest {
     }
 
     @Test
-    void endsTheWaitAtAnInterruptWithoutLosingPlace() throws Exception {
+    void endsTheWaitAtAnInterruptAndKeepsTheNumberOfPlaces() throws Exception {
         final var release = new CountDownLatch(1);
         final var held = new CountDownLatch(ParsePlaces.COUNT);
         final var holders = Stream.generate(() -> holding(held, release)).limit(ParsePlaces.COUNT).toList();
@@ -71,12 +71,14 @@ class ParsePlacesTest {
         for (final var holder : holders) {
             holder.join();
         }
-        // Every place can be taken again at once.
+        // Every place can be taken again at once, and no more than those.
         final var again = new CountDownLatch(ParsePlaces.COUNT);
         final var end = new CountDownLatch(1);
         final var others = Stream.generate(() -> holding(again, end)).limit(ParsePlaces.COUNT).toList();
         try {
             assertTrue(again.await(10, TimeUnit.SECONDS));
+            final var more = holding(new CountDownLatch(1), end);
+            await(() -> more.getState() == Thread.State.WAITING);
         } finally {
             end.countDown();
         }

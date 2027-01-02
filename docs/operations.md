@@ -803,10 +803,10 @@ downloads:
 This has a price. One file may then take only a 65th of a quota instead of a
 17th, so one of 660 MB needs 40 GiB instead of 11. Check the repositories'
 quotas too: a document that no longer fits is not refreshed any more, and is a
-502 once `maxStale` is over. The pages of projects can take four times the
-memory: see [Memory](deployment.md#memory). One client can hold 50 of an
-upstream's 64 places. The upstream sees up to 64 downloads at once from one
-address, and it was not tried how registries take that.
+502 once `maxStale` is over. The pages that downloads are working on can take
+four times the memory: see [Memory](deployment.md#memory). One client can hold
+50 of an upstream's 64 places. The upstream sees up to 64 downloads at once from
+one address, and it was not tried how registries take that.
 
 A `uv.lock` that was written elsewhere can take uv past Nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,

@@ -2503,9 +2503,9 @@ Decision:
   wait for one reading and share its failure. Link and digests still come from
   one page of one mirror. A fill of a page always asks the mirror. What it gets
   takes the place of the kept page, of whichever mirror, unless that one was
-  asked for later. A repository keeps at most 64 MiB, and the oldest goes first.
-  A larger page is read anew for each file. The look-ups in memory share their
-  places with those of
+  asked for later. A repository keeps at most 64 MiB, and the one that was kept
+  first goes first. A larger page is read anew for each file. The look-ups in
+  memory share their places with those of
   [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one):
   with no download to wait for, one client could keep every processor busy with
   names that do not exist.
@@ -2611,17 +2611,23 @@ no project to deny by and no digest to check
 that sends JSON as `application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
-with npm. A new file costs the mirror's page once more if that was not asked for
-in the last minute or if it is above 16 MiB: 31 MB for each file of `ddtrace`,
-and once a minute a request more, which finds out that the page is too large.
-Nothing checks the fill's time limit while that page is read, nor that of a fill
-that waits for it
+with npm. A new file costs the mirror's page once more if that is not in memory
+any more, or is above 16 MiB: 31 MB for each file of `ddtrace`, and once a
+minute a request more, which finds out that the page is too large. While the
+first mirror serves pages but not their files, each file costs the page of both
+mirrors, since one takes the place of the other. Nothing checks the fill's time
+limit while that page is read, nor that of a fill that waits for it
 ([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). For a
 minute, files are looked up in what the index said then. One that it has added
 since is missing, one that it has removed can still be fetched, and a link that
 has moved or expired fails. A 404 is remembered for another minute. A page that
 arrived whole and is no JSON page is refused for its files for that minute,
-without asking again. An answer from memory also ends the pause of
+without asking again. A fill that waits for a place to look a file up keeps its
+place for downloads, and nothing checks its time limit then either. So a client
+that takes all places for look-ups, as
+[ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)
+says, can also leave PyPI's upstreams without places for downloads. An answer
+from memory also ends the pause of
 [ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason),
 so the next request for stale content can wait for a mirror that is still down.
 
@@ -3144,18 +3150,18 @@ a 404 unless it is stored. A version republished with other bytes fails at the
 client's own check while Nucleus still holds the old bytes, and Nucleus logs
 nothing. Each request for an artifact that is not stored costs one read of its
 directory's document. One client can take all places for these reads, which
-delays new p2 artifacts and apt indexes for the others, and each request that
-waits holds one of the 1024 places for readers until its client leaves. The
-look-up of a client that left ends at its first read. An installed Eclipse looks
-for updates at the original site, and the statistics host no longer hears of
-downloads. Clients of one repository can see the `publicUrl` of another.
-Metadata has no digest, so a mirror that lies in a document is believed, as with
-Maven's. An update of the JDK can bring another zlib, which packs the same
-document into other bytes. Only artifacts at the three default paths with a
-version of three numbers, with or without a qualifier, are served. PyDev's site
-keeps all its artifacts in one directory, since it is hosted as a GitHub
-release, which has no folders: none of them is served
-([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
+delays new p2 artifacts, new files of PyPI and apt indexes for the others, and
+each request that waits holds one of the 1024 places for readers until its
+client leaves. The look-up of a client that left ends at its first read. An
+installed Eclipse looks for updates at the original site, and the statistics
+host no longer hears of downloads. Clients of one repository can see the
+`publicUrl` of another. Metadata has no digest, so a mirror that lies in a
+document is believed, as with Maven's. An update of the JDK can bring another
+zlib, which packs the same document into other bytes. Only artifacts at the
+three default paths with a version of three numbers, with or without a
+qualifier, are served. PyDev's site keeps all its artifacts in one directory,
+since it is hosted as a GitHub release, which has no folders: none of them is
+served ([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Read on 2026-12-31: 32 update sites with 10,823 artifacts. Each has its
 documents as a JAR or as plain XML, and every id and version fits the paths

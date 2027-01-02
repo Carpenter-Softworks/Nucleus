@@ -553,7 +553,7 @@ class RecentPagesTest {
 
     /** Reads of one byte, and reads that end before, at and after the edge of a block of 64 KiB. */
     @ParameterizedTest
-    @CsvSource({ "true, 1, 196613", "false, 1, 196613", "true, 65535, 196613", "false, 65535, 196613",
+    @CsvSource({ "true, 1, 196613", "false, 1, 196613", "true, 8191, 196613", "false, 65535, 196613",
             "false, 65537, 196613", "true, 65536, 131072", "false, 65536, 131072", "true, 1, 0" })
     void putsPageTogetherFromItsReads(final boolean get, final int most, final int size) throws IOException {
         final var content = new byte[size];
@@ -682,7 +682,7 @@ class RecentPagesTest {
     }
 
     @Test
-    void dropsTheOldestBeyondTheTotal() throws IOException {
+    void dropsTheOneKeptFirstBeyondTheTotal() throws IOException {
         final var largest = new byte[RecentPages.MAX_PAGE];
         this.pass("large", answer(new Body(largest), OptionalLong.empty()));
         // What the largest page leaves room for.

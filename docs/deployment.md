@@ -657,11 +657,11 @@ value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB.
 Nucleus keeps the page of a PyPI project in memory for a minute after it asked
 the index for it: up to 64 MiB for each repository, and none above 16 MiB. It
 drops the older ones when it next fetches a page or looks up a new file there,
-so an idle repository can hold them for longer. A page that is still being read
-takes up to 16 MiB as well, and up to 16 are read at once for one upstream,
-unless `downloads.perUpstream` says otherwise. That makes 256 MiB for one
-upstream at the most, which is rare: of 2,904 pages on pypi.org, 150 had more
-than 1 MiB. These sizes have no setting of their own yet
+so an idle repository can hold them for longer. A page that a download still
+needs takes up to 16 MiB as well, and up to 16 downloads run at once for one
+upstream, unless `downloads.perUpstream` says otherwise. That makes 256 MiB for
+one upstream at the most, which is rare: of 2,904 pages on pypi.org, 150 had
+more than 1 MiB. These sizes have no setting of their own yet
 ([#184](https://github.com/Carpenter-Softworks/Nucleus/issues/184)).
 
 It also holds the HTML page of a project while it writes it: one of 14 MB needed
