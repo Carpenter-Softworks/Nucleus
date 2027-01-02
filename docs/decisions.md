@@ -3071,7 +3071,8 @@ send no login, so nothing watches that part.
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 
 **Status:** Accepted
-**Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31)
+**Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31; the
+limit for a location: 2027-01-02)
 
 Context: a p2 repository describes itself in documents that a client finds by
 trying names: `p2.index`, then `content` and `artifacts` as `.xml.xz`, `.jar` or
@@ -3105,6 +3106,15 @@ Decision:
   whose output does not start with `${repoUrl}/` are left out. For a reference
   or a rule that was left out, Nucleus logs the host, the same text at most once
   an hour for each repository.
+- **A location above 8 KiB counts as one that names nothing,** not even a host:
+  a child then becomes `<publicUrl>-/outside/no-host/`, and a reference is left
+  out. Of a mapping rule's output, only what stands before its first variable
+  counts. The time to resolve a location grows with the square of its length,
+  and nothing ends it early: one of 1,000,000 characters took 6 to 12 seconds,
+  and a document has room for 127 of them. Measured on 2027-01-02, a document of
+  127 MiB that holds only locations at the limit, each built to take long, still
+  keeps a processor busy for 7 to 14 seconds, but an interrupt ends that: as a
+  JAR it went on for 0.03 seconds after one.
 - **Edits go by the element's name at any depth,** and a document with a prefix
   in a name is refused: p2's parser compares local names, trims attribute values
   and loses its place inside a `<child>`.
