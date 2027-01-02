@@ -803,10 +803,10 @@ downloads:
 This has a price. One file may then take only a 65th of a quota instead of a
 17th, so one of 660 MB needs 40 GiB instead of 11. Check the repositories'
 quotas too: a document that no longer fits is not refreshed any more, and is a
-502 once `maxStale` is over. HTML pages can take more memory: see
-[Memory](deployment.md#memory). One client can hold 50 of an upstream's 64
-places. The upstream sees up to 64 downloads at once from one address, and it
-was not tried how registries take that.
+502 once `maxStale` is over. The pages that downloads are working on can take
+four times the memory: see [Memory](deployment.md#memory). One client can hold
+50 of an upstream's 64 places. The upstream sees up to 64 downloads at once from
+one address, and it was not tried how registries take that.
 
 A `uv.lock` that was written elsewhere can take uv past Nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
@@ -1831,7 +1831,9 @@ files are still served.
   not list is a 404 too. For apt, see [apt](#apt): a list that is asked for by
   its name and that `InRelease` does not name is a 404 too. After a mirror's 404
   it asks no other. Nucleus remembers a 404 for a minute, except that of an apt
-  list, and Maven for a day; `mvn -U` asks Nucleus again.
+  list, and Maven for a day; `mvn -U` asks Nucleus again. It also keeps the page
+  of a PyPI project for a minute, so a file that was just added there can be
+  missing for about two, and one whose link has just changed can fail as long.
 - **A build that does not see a new version or snapshot:** Nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
@@ -1869,7 +1871,7 @@ files are still served.
   [larger than allowed](#when-a-file-is-larger-than-allowed). The log line says
   which. A file and its metadata get the 502 too where Nucleus cannot use the
   page that it reads for them, and where the page has no link to the file that
-  Nucleus can fetch.
+  Nucleus can fetch. Once the page is right again, that can last a minute more.
 - **A 502 for the document of a p2 repository, each time:** it was refused or
   its JAR is damaged (see [Eclipse p2](#eclipse-p2)), or it is [larger than
   allowed](#when-a-file-is-larger-than-allowed). The log line says which. The

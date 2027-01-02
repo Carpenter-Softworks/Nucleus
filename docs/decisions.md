@@ -2447,7 +2447,8 @@ the lock into `BlobStore`.
 ## ADR-34: PyPI indexes, asked for JSON alone, with pages that Nucleus writes
 
 **Status:** Accepted
-**Date:** 2026-12-27 (pages and clients checked again: 2026-12-31)
+**Date:** 2026-12-27 (pages and clients checked again: 2026-12-31; pages kept in
+memory: 2027-01-01)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2495,6 +2496,19 @@ Decision:
   `maxStale`, and answered with `Vary: Accept`. A request gets the JSON page if
   its `Accept` names the JSON type, whatever else it holds and whatever the
   weights, otherwise the HTML page.
+- **A page of up to 16 MiB also stays in memory for a minute after it was asked
+  for,** as the bytes that the mirror sent, with the mirror, the URL that
+  answered and whether the mirror's own host sent it. Files and metadata asked
+  for in that time are looked up in it. Those that need the same page at once
+  wait for one reading and share its failure. Link and digests still come from
+  one page of one mirror. A fill of a page always asks the mirror. What it gets
+  takes the place of the kept page, of whichever mirror, unless that one was
+  asked for later. A repository keeps at most 64 MiB, and the one that was kept
+  first goes first. A larger page is read anew for each file. The look-ups in
+  memory share their places with those of
+  [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one):
+  with no download to wait for, one client could keep every processor busy with
+  names that do not exist.
 - **The JSON page is the upstream's, rewritten while the fill reads it.** In
   each entry of `files`, by its place in the document and at every occurrence,
   `url` becomes Nucleus's own link, and `core-metadata` the digests that Nucleus
@@ -2510,12 +2524,13 @@ Decision:
   member of its entry.
 - **A file** is cached under `<project>/<filename>`. It is immutable and its
   first use is recorded. A fill asks the mirror for the project's JSON page,
-  takes the entry with that file name, its digests and its link, which it
-  resolves against the URL that answered the page, and fetches the link from the
-  same mirror, with the upstream's login only under the rules of ADR-30. The
-  file must reach `CORRUPTION_CHECKED`: with `md5` alone it is served, without a
-  digest that Nucleus knows, or with a malformed one, it is refused before the
-  download, with a 502 and a security event. The page still lists such a file.
+  unless that is in memory, takes the entry with that file name, its digests and
+  its link, which it resolves against the URL that answered the page, and
+  fetches the link from the same mirror, with the upstream's login only under
+  the rules of ADR-30. The file must reach `CORRUPTION_CHECKED`: with `md5`
+  alone it is served, without a digest that Nucleus knows, or with a malformed
+  one, it is refused before the download, with a 502 and a security event. The
+  page still lists such a file.
 - **A metadata file** is cached under `<project>/<filename>/metadata`, so that a
   deny rule for the file covers it, with its own first use and the digests that
   the page names for it in `core-metadata`, or in `dist-info-metadata` where the
@@ -2545,9 +2560,21 @@ Rejected:
   `project-status` comes after `files` and belongs in the head, and the last of
   two `files` counts. One project of 2,904 is above the limit, and only for
   clients that take no JSON.
-- **Remembering the entries of a page** for the next file. It needs a bound in
-  bytes, a lifetime, and the mirror and login rule that they came with, and
-  nobody measured what it saves.
+- **Keeping the entries of a page instead of its bytes.** What objects take is
+  only an estimate, so the bound would be one too, and the page would need a
+  second reader. Looking a file up in the 9.9 MB of `pydantic-core` takes about
+  20 ms.
+- **Keeping a page for its `ttl`.** A file that is missing from it and a link
+  that has moved would each need a second reading.
+- **A copy of the upstream's page in the store, or a row in the database for
+  each file.** The first ties a file to a mirror that may be down by then. The
+  second takes 15,057 rows for `pydantic-core` and has to be cleaned up. p2
+  keeps no checksums in memory
+  ([ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)),
+  since it reads them from a stored document in 55 ms; here each look-up would
+  be a download.
+- **Keeping pages of up to 32 MiB.** Of 2,904 pages that adds the one of
+  `ddtrace`, and doubles the 256 MiB that 16 readings at once can hold.
 - **The upstream's path inside Nucleus's link.** The client would choose what is
   fetched and under which project, so a denied file could be reached under
   another name, and its digest would have to come from the request.
@@ -2584,18 +2611,33 @@ no project to deny by and no digest to check
 that sends JSON as `application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
-with npm. Each new file costs the mirror's page once more, 31 MB for `ddtrace`,
-and so do its metadata file and a request for a file name that the page does not
-list ([#118](https://github.com/Carpenter-Softworks/Nucleus/issues/118)).
-Nothing checks the fill's time limit while that page is read
-([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). A page is
-fetched whole again after each `ttl`
+with npm. A new file costs the mirror's page once more if that is not in memory
+any more, or is above 16 MiB: 31 MB for each file of `ddtrace`, and once a
+minute a request more, which finds out that the page is too large. While the
+first mirror serves pages but not their files, each file costs the page of both
+mirrors, since one takes the place of the other. Nothing checks the fill's time
+limit while that page is read, nor that of a fill that waits for it
+([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). For a
+minute, files are looked up in what the index said then. One that it has added
+since is missing, one that it has removed can still be fetched, and a link that
+has moved or expired fails. A 404 is remembered for another minute. A page that
+arrived whole and is no JSON page is refused for its files for that minute,
+without asking again. A fill that waits for a place to look a file up keeps its
+place for downloads, and nothing checks its time limit then either. So a client
+that takes all places for look-ups, as
+[ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)
+says, can also leave PyPI's upstreams without places for downloads. An answer
+from memory also ends the pause of
+[ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason),
+so the next request for stale content can wait for a mirror that is still down.
+
+A page is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for
 each representation that clients ask for. A refused page of which no copy may
-stand in is downloaded again with every request. An HTML page takes up to three
-times its size in memory while it is built, and more if the index sends very
-long texts, which are read before they are refused. That of `ddtrace` does not
-fit, so a client that takes only HTML gets a 502 for it
+stand in is downloaded again with every request for it. An HTML page takes up to
+three times its size in memory while it is built, and more if the index sends
+very long texts, which are read before they are refused. That of `ddtrace` does
+not fit, so a client that takes only HTML gets a 502 for it
 ([#117](https://github.com/Carpenter-Softworks/Nucleus/issues/117)).
 
 A file whose name is outside the grammar is missing from the page without an
@@ -3049,8 +3091,10 @@ Decision:
   is why
   [ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
   rejected this for npm. At most half as many of these look-ups as there are
-  processors, and at least one, run at once, for all repositories together and
-  with the indexes of
+  processors, and at least one, run at once, for all repositories together, with
+  those in the pages of
+  [ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)
+  and with the indexes of
   [ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass):
   each keeps a processor busy, and without a bound some dozens of them would
   leave no other request a turn. SHA-256 and SHA-512 are passed on where
@@ -3074,9 +3118,8 @@ Rejected:
   ([ADR-28](#adr-28-one-place-that-reads-xml-json-and-archives-with-fixed-limits)).
 - **The checksums from the mirror, for every fill.** 500 new artifacts of the
   largest repository measured would fetch its document of 2.5 MB 500 times.
-- **An index of checksums in memory.** It would be the first state in an
-  adapter. One look-up in the largest document, 7.8 MB of XML with 4,887
-  artifacts, took about 55 ms, and 200 ms the first time.
+- **An index of checksums in memory.** One look-up in the largest document, 7.8
+  MB of XML with 4,887 artifacts, took about 55 ms, and 200 ms the first time.
 - **Storing an artifact without a checksum,** with its first use recorded. A
   mirror that leaves the checksums out would pass.
 - **The directory first in an artifact's path,** or the request path as it is. A
@@ -3107,18 +3150,18 @@ a 404 unless it is stored. A version republished with other bytes fails at the
 client's own check while Nucleus still holds the old bytes, and Nucleus logs
 nothing. Each request for an artifact that is not stored costs one read of its
 directory's document. One client can take all places for these reads, which
-delays new p2 artifacts and apt indexes for the others, and each request that
-waits holds one of the 1024 places for readers until its client leaves. The
-look-up of a client that left ends at its first read. An installed Eclipse looks
-for updates at the original site, and the statistics host no longer hears of
-downloads. Clients of one repository can see the `publicUrl` of another.
-Metadata has no digest, so a mirror that lies in a document is believed, as with
-Maven's. An update of the JDK can bring another zlib, which packs the same
-document into other bytes. Only artifacts at the three default paths with a
-version of three numbers, with or without a qualifier, are served. PyDev's site
-keeps all its artifacts in one directory, since it is hosted as a GitHub
-release, which has no folders: none of them is served
-([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
+delays new p2 artifacts, new files of PyPI and apt indexes for the others, and
+each request that waits holds one of the 1024 places for readers until its
+client leaves. The look-up of a client that left ends at its first read. An
+installed Eclipse looks for updates at the original site, and the statistics
+host no longer hears of downloads. Clients of one repository can see the
+`publicUrl` of another. Metadata has no digest, so a mirror that lies in a
+document is believed, as with Maven's. An update of the JDK can bring another
+zlib, which packs the same document into other bytes. Only artifacts at the
+three default paths with a version of three numbers, with or without a
+qualifier, are served. PyDev's site keeps all its artifacts in one directory,
+since it is hosted as a GitHub release, which has no folders: none of them is
+served ([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Read on 2026-12-31: 32 update sites with 10,823 artifacts. Each has its
 documents as a JAR or as plain XML, and every id and version fits the paths
@@ -3313,13 +3356,15 @@ Decision:
   taken from its file name, so that one deny rule covers it in every suite.
 - **At most half as many `Packages` are parsed at once as there are processors,
   and at least one,** together with the look-ups of
-  [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one).
+  [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)
+  and of
+  [ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes).
   Each is also recorded in its place, so that clients that ask for a new one at
   the same time do not all parse it. The last 4096 of each repository that were
   refused are remembered until a restart. So a place is also held while the
-  database works, and p2's look-ups wait meanwhile. With a silent database,
-  looking an index up took 15 to 20 seconds. Recording one has a limit that is
-  50 seconds longer, so up to 70.
+  database works, and the look-ups of p2 and PyPI wait meanwhile. With a silent
+  database, looking an index up took 15 to 20 seconds. Recording one has a limit
+  that is 50 seconds longer, so up to 70.
 
 Rejected:
 

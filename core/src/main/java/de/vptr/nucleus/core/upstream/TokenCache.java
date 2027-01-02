@@ -5,8 +5,6 @@ import java.io.InterruptedIOException;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.SequencedMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.function.LongSupplier;
 
 import de.vptr.nucleus.core.config.Secret;
@@ -29,7 +27,7 @@ final class TokenCache {
     private final Source source;
     private final LongSupplier nanoClock;
     /** By scope, the oldest first. It holds no fetch that has failed. */
-    private final SequencedMap<String, Fetch> entries = new LinkedHashMap<>();
+    private final SequencedMap<String, Entry> entries = new LinkedHashMap<>();
 
     TokenCache(final Source source, final LongSupplier nanoClock) {
         this.source = source;
@@ -38,8 +36,8 @@ final class TokenCache {
 
     /** A token of this scope that was fetched and has time left. It waits for no fetch. */
     synchronized Optional<Secret> cached(final String scope) {
-        return Optional.ofNullable(this.entries.get(scope)).filter(fetch -> fetch.isDone() && fetch.hasTime())
-                .map(fetch -> fetch.resultNow().secret());
+        return Optional.ofNullable(this.entries.get(scope))
+                .flatMap(entry -> entry.fetch.result().filter(entry::hasTime)).map(TokenService.Token::secret);
     }
 
     /**
@@ -54,81 +52,50 @@ final class TokenCache {
      *             what {@link Source#fetch} threw, the same for all who waited for it
      */
     Secret get(final String scope, final Challenge challenge, final Optional<Secret> refused) throws IOException {
-        final Fetch fetch;
+        final Entry entry;
         synchronized (this) {
             var found = this.entries.get(scope);
             if (found == null || !found.serves(challenge, refused)) {
-                found = new Fetch(scope, challenge);
+                found = new Entry(scope, challenge);
                 this.entries.putLast(scope, found);
                 if (this.entries.size() > MAX) {
                     this.entries.pollFirstEntry();
                 }
             }
-            fetch = found;
+            entry = found;
         }
-        // Every caller, so that an entry whose first one died before it ran is run by the next. It does nothing for a
-        // fetch that runs or is done.
-        fetch.run();
-        return await(fetch);
+        return entry.fetch.get("Interrupted while waiting for a token").secret();
     }
 
-    /** The token of this fetch once it is done, or what it threw. */
-    @SuppressWarnings("PMD.PreserveStackTrace") // the cause itself is thrown, so that its type stays
-    private static Secret await(final Fetch fetch) throws IOException {
-        try {
-            return fetch.get().secret();
-        } catch (final InterruptedException e) {
-            Thread.currentThread().interrupt();
-            final var interruption = new InterruptedIOException("Interrupted while waiting for a token");
-            interruption.initCause(e);
-            throw interruption;
-        } catch (final ExecutionException e) {
-            final var cause = e.getCause();
-            if (cause instanceof final IOException failure) {
-                throw failure;
-            }
-            if (cause instanceof final Error error) {
-                throw error;
-            }
-            throw (RuntimeException) cause;
-        }
-    }
-
-    private synchronized void drop(final String scope, final Fetch fetch) {
+    private synchronized void drop(final String scope, final Entry entry) {
         // Not an entry that has taken its place.
-        this.entries.remove(scope, fetch);
+        this.entries.remove(scope, entry);
     }
 
-    /** One fetch and, once it is done, its token. */
-    private final class Fetch extends FutureTask<TokenService.Token> {
+    /** One fetch and what its token depends on. */
+    private final class Entry {
 
-        private final String scope;
         private final Challenge challenge;
         /** Taken before the request, so that the token is not used longer than its service says. */
         private final long since = TokenCache.this.nanoClock.getAsLong();
+        private final SharedFetch<TokenService.Token> fetch;
 
-        private Fetch(final String scope, final Challenge challenge) {
-            super(() -> TokenCache.this.source.fetch(challenge, scope));
-            this.scope = scope;
+        private Entry(final String scope, final Challenge challenge) {
             this.challenge = challenge;
+            this.fetch = new SharedFetch<>(() -> TokenCache.this.source.fetch(challenge, scope),
+                    () -> TokenCache.this.drop(scope, this));
         }
 
-        /** Takes a failed fetch out before anyone is told, so that whoever asks next tries anew. */
-        @Override
-        protected void setException(final Throwable failure) {
-            TokenCache.this.drop(this.scope, this);
-            super.setException(failure);
+        private boolean hasTime(final TokenService.Token token) {
+            return TokenCache.this.nanoClock.getAsLong() - this.since < token.lifetime().toNanos();
         }
 
-        /** Only for a fetch that is done. */
-        private boolean hasTime() {
-            return TokenCache.this.nanoClock.getAsLong() - this.since < this.resultNow().lifetime().toNanos();
-        }
-
+        /** A fetch that has no result yet is running or about to: a failed one is not among the entries. */
         @SuppressWarnings("PMD.CompareObjectsWithEquals") // the very instance: the same text may be fetched again
         private boolean serves(final Challenge asked, final Optional<Secret> refused) {
-            return this.challenge.equals(asked) && (!this.isDone()
-                    || (this.hasTime() && refused.filter(token -> token == this.resultNow().secret()).isEmpty()));
+            return this.challenge.equals(asked) && this.fetch.result()
+                    .map(token -> this.hasTime(token) && refused.filter(old -> old == token.secret()).isEmpty())
+                    .orElse(true);
         }
     }
 }

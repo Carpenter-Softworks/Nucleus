@@ -10,6 +10,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import de.vptr.nucleus.core.config.Credentials;
 import de.vptr.nucleus.core.config.Secret;
@@ -60,6 +65,24 @@ public final class UpstreamChecks {
     /** None of the server's requests carried a login. */
     public static void assertNoLogin(final TestUpstream server) {
         assertTrue(server.requests().stream().noneMatch(head -> head.contains("Authorization:")));
+    }
+
+    /** Waits for a state that no one signals. */
+    public static void await(final BooleanSupplier state) {
+        while (!state.getAsBoolean()) {
+            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
+        }
+    }
+
+    /** Whether this frame is of a thread that waits in a {@link SharedFetch} for the request of another. */
+    public static boolean waitsForFetch(final StackTraceElement frame) {
+        return FutureTask.class.getName().equals(frame.getClassName()) && "awaitDone".equals(frame.getMethodName());
+    }
+
+    /** Waits until the thread waits for the fetch of another. */
+    public static void awaitJoined(final Thread thread) {
+        await(() -> thread.getState() == Thread.State.WAITING
+                && Stream.of(thread.getStackTrace()).anyMatch(UpstreamChecks::waitsForFetch));
     }
 
     /** The paths that the requests so far asked for. */

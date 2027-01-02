@@ -25,8 +25,6 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -616,10 +614,8 @@ class TokenServiceTest {
             }
         })).limit(2).toList();
         final var threads = reads.stream().map(Thread.ofVirtual()::start).toList();
-        while (threads.stream().flatMap(thread -> Stream.of(thread.getStackTrace()))
-                .noneMatch(TokenCacheTest::waitsForFetch)) {
-            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(1));
-        }
+        UpstreamChecks.await(() -> threads.stream().flatMap(thread -> Stream.of(thread.getStackTrace()))
+                .anyMatch(UpstreamChecks::waitsForFetch));
         release.countDown();
         return List.of(reads.getFirst().get(), reads.getLast().get());
     }

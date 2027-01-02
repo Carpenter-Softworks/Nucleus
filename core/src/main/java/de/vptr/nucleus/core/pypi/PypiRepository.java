@@ -17,6 +17,7 @@ import de.vptr.nucleus.core.digest.Verification;
 import de.vptr.nucleus.core.fill.Adapter;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.RewrittenJson;
 import de.vptr.nucleus.core.store.Resource;
 import de.vptr.nucleus.core.upstream.Mirrors;
@@ -29,7 +30,8 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
  * <p>
  * Every upstream is asked for the JSON page of a project alone. A page is passed on with its links replaced by those of
  * this repository, as JSON or as the HTML that nucleus writes from it. A distribution file and its metadata are fetched
- * from the link that the mirror's page names, and checked against the digests named there.
+ * from the link that the mirror's page names, and checked against the digests named there. A page of up to 16 MiB that
+ * was read stays in memory for a minute, and files are looked up in it.
  */
 public final class PypiRepository extends Adapter {
 
@@ -38,6 +40,7 @@ public final class PypiRepository extends Adapter {
             Pattern.compile(Pattern.quote(PypiFile.JSON_TYPE) + "\\s*+(?:;.*|)", Pattern.CASE_INSENSITIVE);
 
     private final URI publicUrl;
+    private final RecentPages recent = new RecentPages(System::nanoTime);
 
     /** What a page says of a file, the URL that answered it, and whether the mirror's own host sent it. */
     private record Listed(FileEntry file, URI page, boolean fromOrigin) {
@@ -87,13 +90,14 @@ public final class PypiRepository extends Adapter {
 
     /** The page, rewritten or written anew while it is read, which leaves its length and digest unknown. */
     private UpstreamResponse page(final Mirrors.Mirror mirror, final PypiFile.Page page) throws IOException {
+        final var began = this.recent.now();
         final var answer = this.get(mirror, page);
         try {
             requirePage(mirror, answer);
+            final var upstream = this.recent.keeping(mirror, page.project(), began, answer);
             final InputStream body = page.json()
-                    ? new RewrittenJson(answer.body(), this.largestFile(),
-                            new PageLinks(this.publicUrl, page.project()))
-                    : new HtmlPage(answer.body(), this.largestFile(), this.publicUrl, page.project());
+                    ? new RewrittenJson(upstream, this.largestFile(), new PageLinks(this.publicUrl, page.project()))
+                    : new HtmlPage(upstream, this.largestFile(), this.publicUrl, page.project());
             return new UpstreamResponse(body, OptionalLong.empty(), Optional.of(page.contentType()), Set.of(),
                     laterMirror(mirror));
         } catch (final IOException | RuntimeException | Error e) {
@@ -126,6 +130,18 @@ public final class PypiRepository extends Adapter {
         return mirror.get(file.upstreamPath(), PypiFile.JSON_TYPE, this.largestFile());
     }
 
+    /** {@link #get}, with {@link #requirePage}; closes an answer that it refuses. */
+    private UpstreamAnswer requestPage(final Mirrors.Mirror mirror, final PypiFile file) throws IOException {
+        final var answer = this.get(mirror, file);
+        try {
+            requirePage(mirror, answer);
+            return answer;
+        } catch (final IOException | RuntimeException | Error e) {
+            answer.close();
+            throw e;
+        }
+    }
+
     /** As {@link UpstreamResponse#requireContent}, and refuses what is not said to be a JSON page. */
     private static void requirePage(final Mirrors.Mirror mirror, final UpstreamAnswer answer) throws IOException {
         UpstreamResponse.requireContent(mirror, answer);
@@ -134,14 +150,27 @@ public final class PypiRepository extends Adapter {
         }
     }
 
-    /** Reads the page to its end, and closes it before anything else is asked for. */
+    /**
+     * What the page says of the file: a page of the last minute, else one that is read to its end now and closed before
+     * anything else is asked for.
+     */
     private Listed listed(final Mirrors.Mirror mirror, final PypiFile file, final String filename) throws IOException {
-        try (var answer = this.get(mirror, file)) {
-            requirePage(mirror, answer);
-            final var entry = ProjectPage.find(answer.body(), filename)
-                    .orElseThrow(() -> UpstreamResponse.notFound(mirror, "no such file"));
-            return new Listed(entry, answer.url(), answer.fromOrigin());
+        final var held = this.recent.get(mirror, file.project(), () -> this.requestPage(mirror, file));
+        if (held.isPresent()) {
+            final var page = held.get();
+            // Parsing alone: no upstream is asked or waited for while the place is held.
+            return ParsePlaces.run(() -> find(mirror, filename, page.open(), page.url(), page.fromOrigin()));
         }
+        try (var answer = this.requestPage(mirror, file)) {
+            return find(mirror, filename, answer.body(), answer.url(), answer.fromOrigin());
+        }
+    }
+
+    private static Listed find(final Mirrors.Mirror mirror, final String filename, final InputStream page,
+            final URI url, final boolean fromOrigin) throws IOException {
+        final var entry =
+                ProjectPage.find(page, filename).orElseThrow(() -> UpstreamResponse.notFound(mirror, "no such file"));
+        return new Listed(entry, url, fromOrigin);
     }
 
     /**

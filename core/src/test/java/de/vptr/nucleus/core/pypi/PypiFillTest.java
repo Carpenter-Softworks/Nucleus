@@ -75,7 +75,8 @@ class PypiFillTest {
                         TestFills.content(fills, repository.resource(METADATA), repository.source(METADATA)));
             }
 
-            assertEquals(4, server.requests().size());
+            // The page that was read for the file serves its metadata.
+            assertEquals(3, server.requests().size());
             assertEquals(sha256(CONTENT), index.claimFirstUse(
                     new ResourceKey("pypi", "another", "demo/demo-1.0.tar.gz"), Digest.sha256Of(new byte[0])));
             assertEquals(sha256(CORE), index.claimFirstUse(
@@ -178,11 +179,14 @@ class PypiFillTest {
         final var index = new InMemoryCacheIndex();
         final var fills = TestFills.open(root, index);
         try (var server = serving(Map.of(PAGE, file("{\"files\":", TYPE))); var repository = repository(server)) {
-            var requests = 0;
-            for (final var wanted : List.of(JSON, HTML, DISTRIBUTION, JSON)) {
+            // The file is looked up in what was read for the page before it.
+            final var requests = List.of(1, 2, 2, 3);
+            final var wanted = List.of(JSON, HTML, DISTRIBUTION, JSON);
+            for (var i = 0; i < wanted.size(); i++) {
+                final var file = wanted.get(i);
                 assertEquals(FillException.Reason.FAILED,
-                        TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
-                assertEquals(++requests, server.requests().size());
+                        TestFills.refusal(fills, repository.resource(file), repository.source(file)).reason());
+                assertEquals(requests.get(i), server.requests().size());
             }
             assertEquals(Map.of(), index.contents(Optional.empty()));
         }
@@ -190,7 +194,8 @@ class PypiFillTest {
 
     /**
      * What the first mirror does not list is remembered for a minute, what a later one does not is not: a file, its
-     * metadata, and metadata without a digest.
+     * metadata, and metadata without a digest. Each fill has a repository of its own, since a page that is kept would
+     * hide whether the upstream is asked again.
      */
     @ParameterizedTest
     @CsvSource({ "404, file, 1", "404, metadata, 1", "404, no digest, 1", "503, file, 4", "503, metadata, 4",
@@ -201,11 +206,13 @@ class PypiFillTest {
         final var missing = "no digest".equals(kind) ? page(entry(FILE)) : page();
         final var files = first == 404 ? Map.of("/one" + PAGE, missing)
                 : Map.of("/one" + PAGE, status(first), "/two" + PAGE, missing);
-        try (var server = serving(files); var repository = repository(server, 1000, "/one/", "/two/")) {
+        try (var server = serving(files)) {
             final var wanted = "file".equals(kind) ? DISTRIBUTION : METADATA;
             for (var i = 0; i < 2; i++) {
-                assertEquals(FillException.Reason.NOT_FOUND,
-                        TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
+                try (var repository = repository(server, 1000, "/one/", "/two/")) {
+                    assertEquals(FillException.Reason.NOT_FOUND,
+                            TestFills.refusal(fills, repository.resource(wanted), repository.source(wanted)).reason());
+                }
             }
             assertEquals(requests, server.requests().size());
         }

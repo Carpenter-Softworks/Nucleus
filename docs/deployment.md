@@ -652,12 +652,24 @@ shows that. Docker does not restart an unhealthy container.
 
 Java takes at most a quarter of the machine's memory for its heap. Most content
 passes in small pieces. Of a JSON blob of a container image Nucleus holds one
-value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB. It
-holds the HTML page of a PyPI project in memory while it writes it: one of 14 MB
-needed a heap of 56 MB, and up to 16 of them are written at once for one
-upstream, unless `downloads.perUpstream` says otherwise. Only clients that ask
-for no JSON get that page, such as pip 22.1.2. If many of them share a small
-machine, allow a larger heap in `compose.override.yaml`:
+value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB.
+
+Nucleus keeps the page of a PyPI project in memory for a minute after it asked
+the index for it: up to 64 MiB for each repository, and none above 16 MiB. It
+drops the older ones when it next fetches a page or looks up a new file there,
+so an idle repository can hold them for longer. A page that a download still
+needs takes up to 16 MiB as well, and up to 16 downloads run at once for one
+upstream, unless `downloads.perUpstream` says otherwise. That makes 256 MiB for
+one upstream at the most, which is rare: of 2,904 pages on pypi.org, 150 had
+more than 1 MiB. These sizes have no setting of their own yet
+([#184](https://github.com/Carpenter-Softworks/Nucleus/issues/184)).
+
+It also holds the HTML page of a project while it writes it: one of 14 MB needed
+a heap of 56 MB, and up to 16 of these too are written at once. Only clients
+that ask for no JSON get that page, such as pip 22.1.2.
+
+If many clients share a small machine, allow a larger heap in
+`compose.override.yaml`:
 
 ```yaml
 services:
