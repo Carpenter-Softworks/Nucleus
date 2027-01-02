@@ -683,11 +683,20 @@ to 65 MB more for one that was packed with `xz -9`. Up to `limits.lookUps` are
 read at once: unless that is set, half as many as there are processors, and at
 least one.
 
-Nucleus does not compare `limits` with the heap. Too much shows only under load,
-when Java runs out of memory. So before you raise one of the two, add up
-`limits.pypiPages` for each PyPI repository, 16 MiB for each download that can
-run at once from their upstreams, and, if you serve apt, 95 MB for each of
-`limits.lookUps`.
+Nucleus does not compare any of this with the heap. Too much shows only under
+load, when Java runs out of memory. So before you change one of `limits` or
+allow more downloads, add up:
+
+- `limits.pypiPages` for each PyPI repository;
+- 16 MiB, or `limits.pypiPages` where that is less, for each download that can
+  run at once from their upstreams;
+- if you serve apt, 100 MB for each of `limits.lookUps`.
+
+Stay well below the heap: the HTML pages come on top, and so does everything
+else. With one PyPI repository, apt and 4 processors, the defaults come to about
+540 MB, which is the whole heap of a machine with 2 GB. If memory is short, set
+`limits.pypiPages` below 16 MiB, since only then do the downloads take less too:
+with 4 MiB, the first two come to about 70 MB instead of 340 MB.
 
 ## Long waits
 

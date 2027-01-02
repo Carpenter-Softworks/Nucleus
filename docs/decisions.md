@@ -2516,17 +2516,17 @@ Decision:
   `maxStale`, and answered with `Vary: Accept`. A request gets the JSON page if
   its `Accept` names the JSON type, whatever else it holds and whatever the
   weights, otherwise the HTML page.
-- **A page of up to 16 MiB also stays in memory for a minute after it was asked
-  for,** as the bytes that the mirror sent, with the mirror, the URL that
-  answered and whether the mirror's own host sent it. Files and metadata asked
-  for in that time are looked up in it. Those that need the same page at once
-  wait for one reading and share its failure. Link and digests still come from
-  one page of one mirror. A fill of a page always asks the mirror. What it gets
-  takes the place of the kept page, of whichever mirror, unless that one was
-  asked for later. A repository keeps at most what `limits.pypiPages` says, 64
-  MiB by default, and no page larger than that. The one that was kept first goes
-  first. A page that is too large is read anew for each file. The look-ups in
-  memory share their places with those of
+- **A page also stays in memory for a minute after it was asked for,** as the
+  bytes that the mirror sent, with the mirror, the URL that answered and whether
+  the mirror's own host sent it. Files and metadata asked for in that time are
+  looked up in it. Those that need the same page at once wait for one reading
+  and share its failure. Link and digests still come from one page of one
+  mirror. A fill of a page always asks the mirror. What it gets takes the place
+  of the kept page, of whichever mirror, unless that one was asked for later. A
+  repository keeps at most what `limits.pypiPages` says, 64 MiB by default, and
+  no page above that or above 16 MiB. The one that was kept first goes first. A
+  page that is too large is read anew for each file. The look-ups in memory
+  share their places with those of
   [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one):
   with no download to wait for, one client could keep every processor busy with
   names that do not exist.
@@ -2641,19 +2641,19 @@ upstream that sends JSON as `application/json` is refused.
 
 Whoever controls a mirror's page supplies the digest and the file together, as
 with npm. A new file costs the mirror's page once more if that is not in memory
-any more, or is above 16 MiB: 31 MB for each file of `ddtrace`, and once a
-minute a request more, which finds out that the page is too large. While the
-first mirror serves pages but not their files, each file costs the page of both
+any more, or is too large to keep: 31 MB for each file of `ddtrace`, and now and
+then a request more, which finds out that it is too large. While the first
+mirror serves pages but not their files, each file costs the page of both
 mirrors, since one takes the place of the other. Nothing checks the fill's time
 limit while that page is read, nor that of a fill that waits for it
 ([#101](https://github.com/Carpenter-Softworks/Nucleus/issues/101)). For a
 minute, files are looked up in what the index said then. One that it has added
 since is missing, one that it has removed can still be fetched, and a link that
-has moved or expired fails. A 404 is remembered for another minute. A page that
-arrived whole and is no JSON page is refused for its files for that minute,
-without asking again. A fill that waits for a place to look a file up keeps its
-place for downloads, and nothing checks its time limit then either. So a client
-that takes all places for look-ups, as
+has moved or expired fails. A 404 is remembered for another minute. A kept page
+that is no JSON page is refused for its files for that minute, without asking
+again. A fill that waits for a place to look a file up keeps its place for
+downloads, and nothing checks its time limit then either. So a client that takes
+all places for look-ups, as
 [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)
 says, can also leave PyPI's upstreams without places for downloads. An answer
 from memory also ends the pause of
@@ -3163,10 +3163,10 @@ Rejected:
 - **An index of checksums in memory.** One look-up in the largest document, 7.8
   MB of XML with 4,887 artifacts, took about 55 ms, and 200 ms the first time.
 - **A limit on the look-ups of each format.** Together they could take every
-  processor, which is what the one limit prevents.
-- **A share of the processors as the setting.** The default is one. With 4
-  processors, 50% and 74% both make two, and the file would not say which number
-  applies.
+  processor.
+- **A share of the processors as the setting.** The default already is a share.
+  With 4 processors, 50% and 74% both make two, and the file would not say which
+  number applies.
 - **Storing an artifact without a checksum,** with its first use recorded. A
   mirror that leaves the checksums out would pass.
 - **The directory first in an artifact's path,** or the request path as it is. A

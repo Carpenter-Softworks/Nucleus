@@ -292,8 +292,9 @@ A document of any size that is parsed on a request's thread, with the
 `FillResponder.read` that takes a reading, or from memory, as PyPI's pages are,
 keeps a processor busy: read it in one of the `ParsePlaces`, as
 `P2Repository.listed` does. All formats share the one instance, which
-`FillProducer` makes (`ArchitectureTest` checks this). apt's `Packages` are read
-so, with `PackagesReader`. An `InRelease`, of at most 1 MiB, needs no place.
+`FillProducer` makes: `ArchitectureTest` checks that nothing else makes one, and
+`P2EndpointTest` that it is one. apt's `Packages` are read so, with
+`PackagesReader`. An `InRelease`, of at most 1 MiB, needs no place.
 
 ## Deployment
 

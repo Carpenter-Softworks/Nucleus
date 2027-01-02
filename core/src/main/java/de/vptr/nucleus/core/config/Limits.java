@@ -6,7 +6,8 @@ package de.vptr.nucleus.core.config;
  * @param lookUps
  *            how many large documents are searched at once, for all repositories together; at least one
  * @param pypiPages
- *            the most bytes of pages that a repository of the format pypi keeps in memory
+ *            the most bytes of pages that a repository of the format pypi keeps in memory. A larger page is not kept,
+ *            nor one above 16 MiB
  */
 public record Limits(int lookUps, long pypiPages) {
 

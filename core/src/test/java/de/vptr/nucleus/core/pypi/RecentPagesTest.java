@@ -51,7 +51,7 @@ class RecentPagesTest {
 
     private static final long TIME = Duration.ofMinutes(1).toNanos();
     private static final URI URL = URI.create("https://one.test/demo/?signed=1");
-    /** The total of the pages that are kept, as by default. */
+    /** The total of the pages that are kept. */
     private static final long KEPT = 64L << 20;
     /** A total below the largest page. */
     private static final int SMALL = 1 << 20;

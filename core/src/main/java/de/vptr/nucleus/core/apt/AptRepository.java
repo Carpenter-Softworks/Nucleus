@@ -153,8 +153,8 @@ public final class AptRepository extends Adapter {
 
     /**
      * Puts on record the packages that a {@code Packages} index names, by their canonical paths, with their SHA-256,
-     * unless they are on record by now. This waits while too many others parse, so that of the requests for a new index
-     * no more than there are places parse it. Nothing is recorded before the content was read to its end without a
+     * unless they are on record by now. This waits while too many others parse, so that at most as many requests for a
+     * new index parse it as there are places. Nothing is recorded before the content was read to its end without a
      * failure, which proves it.
      *
      * @param content

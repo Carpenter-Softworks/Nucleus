@@ -10,6 +10,7 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -51,6 +52,10 @@ class P2EndpointTest extends RepositoryTests {
     @Inject
     ParsePlaces places;
 
+    /** What another class that asks for the places gets. */
+    @Inject
+    ParsePlaces placesOfOthers;
+
     private static String plugin() {
         return "plugins/" + bundle() + "_1.0.0.jar";
     }
@@ -66,6 +71,12 @@ class P2EndpointTest extends RepositoryTests {
                 throw new IllegalStateException(e);
             }
         })));
+    }
+
+    /** Otherwise p2, apt and PyPI would each have as many places as the file says. */
+    @Test
+    void sharesPlacesToParseAmongAllFormats() {
+        assertSame(this.places, this.placesOfOthers);
     }
 
     /** The file names one more than the default, so that a bean that ignores the key has too few places. */

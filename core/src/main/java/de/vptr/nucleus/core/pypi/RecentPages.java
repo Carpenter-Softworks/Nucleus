@@ -26,8 +26,7 @@ import de.vptr.nucleus.core.upstream.UpstreamAnswer;
 final class RecentPages {
 
     /**
-     * The most bytes of a page that stays in memory, which bounds what one reading holds. One of 2,904 measured pages
-     * is larger (ADR-34); it is parsed while it arrives.
+     * The most that {@link #maxPage} can be, whatever is configured. One of 2,904 measured pages is larger (ADR-34).
      */
     static final int MAX_PAGE = 16 << 20;
     /** The least that an entry counts towards {@link #maxKept}, which bounds how many there are. */
@@ -38,7 +37,8 @@ final class RecentPages {
     /** The most that all entries count together, which bounds the memory that pages take between requests. */
     private final long maxKept;
     /**
-     * The most bytes of a page that is kept. A page above the total would push out every other page and then itself.
+     * The most bytes of a page that is kept, which bounds what one reading holds. A larger one is parsed while it
+     * arrives. One above the total would push out every other page and then itself.
      */
     private final long maxPage;
     private final LongSupplier nanoClock;

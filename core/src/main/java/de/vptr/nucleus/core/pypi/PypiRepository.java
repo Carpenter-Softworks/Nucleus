@@ -59,7 +59,7 @@ public final class PypiRepository extends Adapter {
      * @param places
      *            where a look-up in a kept page waits
      * @param pageMemory
-     *            the most bytes of pages that are kept in memory
+     *            the most bytes of pages that are kept in memory. A larger page is not kept, nor one above 16 MiB
      */
     public PypiRepository(final Repository repository, final long largestFile, final RefusalListener listener,
             final Duration bodyTime, final ParsePlaces places, final long pageMemory)

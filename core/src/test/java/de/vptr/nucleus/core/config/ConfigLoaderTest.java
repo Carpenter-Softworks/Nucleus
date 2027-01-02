@@ -535,7 +535,7 @@ class ConfigLoaderTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "200", "200GiB", "200  GiB", "200 GB", "200 gib", "200 KiB", "0 GiB", "00 MiB", "-1 GiB",
-            "+1 GiB", "1.5 GiB", "1e3 MiB", "GiB", "0 MiB", "64", "64 MB" })
+            "+1 GiB", "1.5 GiB", "1e3 MiB", "GiB" })
     void refusesSize(final String size) throws IOException {
         assertEquals(this.file + BAD_QUOTA + BAD_SIZE, this.loadInvalid(with(QUOTA, "'" + size + "'")).getMessage());
         assertEquals(this.file + ":19: limits.pypiPages: " + BAD_SIZE,

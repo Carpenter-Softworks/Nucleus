@@ -17,14 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -33,8 +31,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import de.vptr.nucleus.core.config.Format;
-import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.fill.HeldContent;
+import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.parse.RefusedDocumentException;
 import de.vptr.nucleus.core.upstream.BrokenBodyException;
@@ -47,9 +45,8 @@ class P2ListingTest {
     /** A repository as {@code repository(server)} makes it, but with this many places to parse. */
     private static P2Repository withPlaces(final TestUpstream server, final int count)
             throws GeneralSecurityException, IOException {
-        final var configured =
-                new Repository("p2", Format.P2, URI.create(P2RepositoryTest.PUBLIC_URL), Set.of(Repository.ANONYMOUS),
-                        server.mirrors(), Optional.empty(), P2RepositoryTest.FRESHNESS, Set.of(), Optional.empty());
+        final var configured = TestFills.repository(Format.P2, P2RepositoryTest.PUBLIC_URL, P2RepositoryTest.FRESHNESS,
+                server.mirrors());
         return new P2Repository(configured, List.of(configured), 1_000_000, (host, cause) -> {
         }, (document, what) -> {
         }, Duration.ofMinutes(1), new ParsePlaces(count));
