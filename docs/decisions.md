@@ -887,7 +887,7 @@ refused HEAD have no `Content-Length`.
 ## ADR-21: One client for upstream fetches, checking the address it connects to
 
 **Status:** Accepted
-**Date:** 2026-12-25
+**Date:** 2026-12-25 (the limit for a URL: 2027-01-02)
 
 Context: an upstream, its DNS or a redirect can point Nucleus at an address
 inside the operator's network. A check made before the HTTP client resolves the
@@ -907,6 +907,15 @@ There is no global switch. Permitted addresses and CA certificates hold for all
 hosts of their upstream, since a private registry can hand downloads to private
 storage. `UpstreamFenceTest` fails when production code outside `core`'s
 `upstream` package connects in one of the usual ways.
+
+A URL above 8 KiB is refused, the first one and each redirect, before anything
+else is checked and with a message that quotes nothing of it. A relative
+redirect is resolved against the URL that answered. The time for that can grow
+with the square of the URL's length, and no interrupt ends it: on 2027-01-02 a
+link of 500,000 characters, built for that, took 1.6 seconds of a processor, and
+a document of npm has room for one of 4 MiB, which makes about two minutes. The
+longest of 184,186 links to tarballs on registry.npmjs.org had 166 characters,
+and of 357,524 links on pypi.org 265.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute
@@ -2448,7 +2457,8 @@ the lock into `BlobStore`.
 
 **Status:** Accepted
 **Date:** 2026-12-27 (pages and clients checked again: 2026-12-31; pages kept in
-memory, and uv's proxy index: 2027-01-01; the settings: 2027-01-02)
+memory, and uv's proxy index: 2027-01-01; the settings, and the cost of a page
+with a long URL: 2027-01-02)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2659,6 +2669,15 @@ says, can also leave PyPI's upstreams without places for downloads. An answer
 from memory also ends the pause of
 [ADR-23](#adr-23-a-stored-copy-stands-in-when-a-refresh-fails-for-a-passing-reason),
 so the next request for stale content can wait for a mirror that is still down.
+
+Where `artifactBaseUrl` is set, each link of a JSON page is resolved against the
+URL that answered the page, and a hostile mirror can redirect to one at the
+limit of 8 KiB
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
+A page of 1 MiB, full of the shortest entries, then took 6 seconds of a
+processor, and 0.2 seconds with a short URL (measured on 2027-01-02). That makes
+about three minutes for one as large as that of `ddtrace`, and more for a larger
+one. An interrupt and the fill's time limit both end it.
 
 A page is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for

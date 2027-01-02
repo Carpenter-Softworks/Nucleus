@@ -22,6 +22,11 @@ final class TargetRules {
 
     private static final int HTTPS_PORT = 443;
     private static final Set<Integer> REDIRECTS = Set.of(301, 302, 303, 307, 308);
+    /**
+     * The longest URL that is fetched: the time to resolve a redirect against one can grow with the square of its
+     * length, and no interrupt ends it.
+     */
+    private static final int MAX_URL = 8 * 1024;
 
     private final String origin;
     private final Set<String> allowed;
@@ -42,7 +47,7 @@ final class TargetRules {
     }
 
     /**
-     * The {@code host:port} of a URL that may be fetched.
+     * The {@code host:port} of a URL that may be fetched, which has at most {@link #MAX_URL} characters.
      *
      * @throws FetchDeniedException
      *             for any other URL; its message quotes nothing but {@code host:port}
@@ -50,6 +55,8 @@ final class TargetRules {
      *             for a URL with a character outside ASCII, which the client would send as another one
      */
     String check(final URI url) throws IOException {
+        // First, since the host that the other messages name can be as long as the URL.
+        requireShort(url);
         // Without a host that URI can read, the rest of the URL could be anything.
         if (url.getHost() == null) {
             throw new FetchDeniedException("a URL without a host");
@@ -66,6 +73,12 @@ final class TargetRules {
         }
         requireAscii(url, host);
         return host;
+    }
+
+    private static void requireShort(final URI url) throws FetchDeniedException {
+        if (url.toString().length() > MAX_URL) {
+            throw new FetchDeniedException("a URL above 8 KiB");
+        }
     }
 
     /** The client would send any other character as another one. */
