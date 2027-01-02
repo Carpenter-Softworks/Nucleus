@@ -3,9 +3,12 @@ package de.vptr.nucleus.core.pypi;
 import java.net.URI;
 import java.util.Optional;
 
+import de.vptr.nucleus.core.http.RequestPath;
+
 /**
- * The link that a page of nucleus names for a file: {@code <project>/<filename>}, or, for a file that the page links
- * below {@code artifactBaseUrl}, the second spelling of {@link PypiFile} with its path there. It is made for one page.
+ * The link that the JSON page of nucleus names for a file: {@code <project>/<filename>}, or, for a file that the
+ * upstream's page links below {@code artifactBaseUrl}, the second spelling of {@link PypiFile} with its path there. It
+ * is made for one page. The HTML page does not use this class, since uv asks for JSON.
  */
 final class FileLinks {
 
@@ -33,15 +36,6 @@ final class FileLinks {
         this.project = project;
     }
 
-    /** A link of the upstream, as it is on the page, resolved against the page's URL; empty if it is no URL. */
-    static Optional<URI> resolve(final URI page, final String link) {
-        try {
-            return Optional.of(page.resolve(URI.create(link)));
-        } catch (final IllegalArgumentException _) { // its message quotes the link
-            return Optional.empty();
-        }
-    }
-
     /** Where a client gets the file of this entry from nucleus. */
     String link(final FileEntry file) {
         final var distribution = new PypiFile.Distribution(this.project, file.filename());
@@ -52,10 +46,21 @@ final class FileLinks {
     /** The second spelling, if the entry's link lies below the base and that spelling asks for this file. */
     private Optional<String> proxied(final String base, final PypiFile.Distribution distribution,
             final FileEntry file) {
-        return file.url().flatMap(written -> resolve(this.page, written)).map(url -> url.toString().split("#", 2)[0])
-                .filter(url -> url.startsWith(base))
+        return file.link(this.page).map(URI::toString).filter(url -> url.startsWith(base))
                 .map(url -> PypiFile.Distribution.PROXIED + url.substring(base.length()))
-                .filter(path -> PypiFile.of(path, "").filter(distribution::equals).isPresent())
-                .map(path -> this.publicUrl + path);
+                .filter(path -> this.leadsTo(path, distribution)).map(path -> this.publicUrl + path);
+    }
+
+    /**
+     * Whether a request for this path below {@code publicUrl}, as it is written, asks for this file. It is checked with
+     * {@code .metadata} after it, the longer of the two paths that uv asks for: if that one is accepted, the file's is
+     * too.
+     */
+    private boolean leadsTo(final String path, final PypiFile.Distribution distribution) {
+        final var root = this.publicUrl.getRawPath();
+        final var metadata = new PypiFile.Metadata(distribution.project(), distribution.filename());
+        return RequestPath.canonical(root + path + PypiFile.Metadata.SUFFIX)
+                .flatMap(requested -> PypiFile.of(requested.substring(root.length()), "")).filter(metadata::equals)
+                .isPresent();
     }
 }

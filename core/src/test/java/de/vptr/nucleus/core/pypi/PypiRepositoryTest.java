@@ -555,45 +555,79 @@ class PypiRepositoryTest {
         }
     }
 
-    /** A repository whose configuration names this path of the server as the place of the index's files. */
-    private static PypiRepository proxyIndex(final TestUpstream server, final String files, final String... roots)
-            throws GeneralSecurityException, IOException {
-        return new PypiRepository(new Repository("pypi", Format.PYPI, URI.create(PUBLIC_URL),
-                Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(),
-                Optional.of(server.url("localhost", files))), 10_000, (host, cause) -> {
-                }, Duration.ofMinutes(1));
-    }
+    /** With {@code artifactBaseUrl}. */
+    @Nested
+    class ProxyIndex {
 
-    /** The page is redirected, and its relative link is below the place only as seen from where it went. */
-    @Test
-    void fetchesFileOfNewLinkFromTheUpstreamsLink() throws Exception {
-        final var files = new ConcurrentHashMap<String, String>();
-        final var path = "-/files/ab/" + FILENAME;
-        try (var server = serving(files); var repository = proxyIndex(server, "/moved/")) {
-            files.put(PAGE, TestUpstream.redirect(302, "/moved/demo/"));
-            files.put("/moved/demo/", right("../ab/" + FILENAME));
-            files.put("/moved/ab/" + FILENAME, file(CONTENT));
-
-            try (var response = repository.source(JSON).fetch()) {
-                final var body = text(response);
-                assertTrue(body.contains("\"" + PUBLIC_URL + path + "\""), body);
-            }
-            final var asked = PypiFile.of(path, "").orElseThrow();
-            TestFills.assertFetches(CONTENT, repository.source(asked));
-
-            assertEquals("/moved/ab/" + FILENAME, paths(server).getLast());
+        /** A repository whose configuration names this path of the server as the place of the index's files. */
+        private static PypiRepository proxyIndex(final TestUpstream server, final String files, final String... roots)
+                throws GeneralSecurityException, IOException {
+            return new PypiRepository(new Repository("pypi", Format.PYPI, URI.create(PUBLIC_URL),
+                    Set.of(Repository.ANONYMOUS), server.mirrors(roots), Optional.empty(), FRESHNESS, Set.of(),
+                    Optional.of(server.url("localhost", files))), 10_000, (host, cause) -> {
+                    }, Duration.ofMinutes(1));
         }
-    }
 
-    @Test
-    void keepsLinksOfLaterMirrorWhoseFilesLieElsewhere() throws Exception {
-        try (var server = serving(Map.of("/one" + PAGE, status(503), "/two" + PAGE, right("/two" + FILE)));
-                var repository = proxyIndex(server, "/files/", "/one/", "/two/");
-                var response = repository.source(JSON).fetch()) {
-            final var body = text(response);
+        /** The page is redirected, and its relative link is below the place only as seen from where it went. */
+        @Test
+        void fetchesFileOfSecondSpellingFromTheUpstreamsLink() throws Exception {
+            final var files = new ConcurrentHashMap<String, String>();
+            final var path = "-/files/ab/" + FILENAME;
+            try (var server = serving(files); var repository = proxyIndex(server, "/moved/")) {
+                files.put(PAGE, TestUpstream.redirect(302, "/moved/demo/"));
+                files.put("/moved/demo/", right("../ab/" + FILENAME));
+                files.put("/moved/ab/" + FILENAME, file(CONTENT));
 
-            assertTrue(body.contains("\"" + PUBLIC_URL + "demo/" + FILENAME + "\""), body);
-            assertFalse(body.contains("-/files/"), body);
+                try (var response = repository.source(JSON).fetch()) {
+                    final var body = text(response);
+                    assertTrue(body.contains("\"" + PUBLIC_URL + path + "\""), body);
+                }
+                final var asked = PypiFile.of(path, "").orElseThrow();
+                TestFills.assertFetches(CONTENT, repository.source(asked));
+
+                assertEquals("/moved/ab/" + FILENAME, paths(server).getLast());
+
+                // The key does not change the links of the HTML page.
+                try (var response = repository.source(HTML).fetch()) {
+                    final var body = text(response);
+                    assertTrue(body.contains("demo/" + FILENAME), body);
+                    assertFalse(body.contains("-/files/"), body);
+                }
+            }
+        }
+
+        @Test
+        void servesPageWithLinkAboveTheLimitButFetchesNothingByIt() throws Exception {
+            final var files = new ConcurrentHashMap<String, String>();
+            final var other = "demo-2.0.tar.gz";
+            try (var server = serving(files); var repository = proxyIndex(server, "/files/")) {
+                final var hashes = digests("hashes", "sha256", hex("SHA-256", CONTENT));
+                files.put(PAGE, page(entry("/files/" + "secret/".repeat(1200) + FILENAME, hashes),
+                        "{\"filename\":\"" + other + "\",\"url\":\"/files/" + other + "\"}"));
+
+                try (var response = repository.source(JSON).fetch()) {
+                    final var body = text(response);
+                    assertTrue(body.contains("\"" + PUBLIC_URL + "demo/" + FILENAME + "\""), body);
+                    assertTrue(body.contains("\"" + PUBLIC_URL + "-/files/" + other + "\""), body);
+                    assertFalse(body.contains("secret"), body);
+                }
+                final var failure = assertFails(IOException.class, NO_LINK, server, repository, DISTRIBUTION);
+
+                assertFalse(failure.toString().contains("secret"), failure::toString);
+                assertEquals(List.of(PAGE), paths(server));
+            }
+        }
+
+        @Test
+        void keepsLinksOfLaterMirrorWhoseFilesLieElsewhere() throws Exception {
+            try (var server = serving(Map.of("/one" + PAGE, status(503), "/two" + PAGE, right("/two" + FILE)));
+                    var repository = proxyIndex(server, "/files/", "/one/", "/two/");
+                    var response = repository.source(JSON).fetch()) {
+                final var body = text(response);
+
+                assertTrue(body.contains("\"" + PUBLIC_URL + "demo/" + FILENAME + "\""), body);
+                assertFalse(body.contains("-/files/"), body);
+            }
         }
     }
 

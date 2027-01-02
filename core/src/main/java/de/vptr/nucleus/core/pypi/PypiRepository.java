@@ -181,13 +181,12 @@ public final class PypiRepository extends Adapter {
      */
     private static URI link(final Mirrors.Mirror mirror, final Listed listed, final String suffix) throws IOException {
         final var failure = mirror.host() + ": no link to the file that can be fetched";
-        final var url = listed.file().url().flatMap(written -> FileLinks.resolve(listed.page(), written))
-                .orElseThrow(() -> new IOException(failure));
+        final var url = listed.file().link(listed.page()).orElseThrow(() -> new IOException(failure));
         // Without a path, a suffix would become part of the host.
         if ("".equals(url.getRawPath())) {
             throw new IOException(failure);
         }
-        // The fragment, often a hash, is dropped; the suffix goes before a query. Nothing is decoded on the way.
-        return URI.create(url.toString().split("#", 2)[0].replaceFirst("(?=\\?)|$", suffix));
+        // The suffix goes before a query. Nothing is decoded on the way.
+        return URI.create(url.toString().replaceFirst("(?=\\?)|$", suffix));
     }
 }

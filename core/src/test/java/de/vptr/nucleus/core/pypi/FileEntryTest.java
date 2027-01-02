@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 
@@ -130,6 +131,36 @@ class FileEntryTest {
             "\"filename\":\"a\",\"filename\":{}" })
     void buildsNothingWithoutFileNameInTheGrammar(final String members) throws IOException {
         assertEquals(Optional.empty(), built(members));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|',
+            value = { "../a%2Bb.whl | https://example.org/simple/a%2Bb.whl",
+                    "a.whl#sha256=00 | https://example.org/simple/demo/a.whl",
+                    "https://files.example.org/a.whl#x | https://files.example.org/a.whl",
+                    "a.whl? | https://example.org/simple/demo/a.whl?",
+                    "a.whl?#x | https://example.org/simple/demo/a.whl?", "mailto:x | mailto:x" })
+    void resolvesItsLinkAgainstThePage(final String url, final String link) throws IOException {
+        assertEquals(Optional.of(URI.create(link)), linkOf("\"url\":\"" + url + "\""));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "\"size\":1", "\"url\":1", "\"url\":\"https://secret %\"" })
+    void hasNoLinkWithoutUrl(final String member) throws IOException {
+        assertEquals(Optional.empty(), linkOf(member));
+    }
+
+    @Test
+    void resolvesNoLinkAboveTheLimit() throws IOException {
+        final var longest = "a".repeat(8192);
+
+        assertEquals(Optional.of(URI.create("https://example.org/simple/demo/" + longest)),
+                linkOf("\"url\":\"" + longest + "\""));
+        assertEquals(Optional.empty(), linkOf("\"url\":\"" + longest + "a\""));
+    }
+
+    private static Optional<URI> linkOf(final String member) throws IOException {
+        return entry(member).link(URI.create("https://example.org/simple/demo/"));
     }
 
     private static FileEntry entry(final String members) throws IOException {

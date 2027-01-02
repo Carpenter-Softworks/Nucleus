@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -828,10 +827,9 @@ class ConfigLoaderTest {
                 "{file: hunter2}", "{file: /hunter2}", "{file: \"/hunter2\\0\"}", "{env: hunter2, file: hunter2}",
                 "{env: hunter2", "hunter2: x", "\"hunter2", "\"hunter2\\q\"", "hunter2\u0007", "@hunter2",
                 "{hunter2: a, hunter2: b}", "\"hunter2\\UFFFFFFFF\"");
-        final Supplier<Stream<String>> urls =
-                () -> Stream.of("https://bob:hunter2@npm.example.org/", "https://hunter2@npm_js.example.org/",
-                        "https://bob:hunter2 @npm.example.org/", "https://npm.example.org/?token=hunter2",
-                        "https://npm.example.org/%hunter2", "https://npm.example.org:hunter2/");
+        final var urls = List.of("https://bob:hunter2@npm.example.org/", "https://hunter2@npm_js.example.org/",
+                "https://bob:hunter2 @npm.example.org/", "https://npm.example.org/?token=hunter2",
+                "https://npm.example.org/%hunter2", "https://npm.example.org:hunter2/");
         final var credentials = Stream.of("{username: u, password: AAA,hunter2}", "{hunter2}")
                 .map(value -> VALID.substring(0, VALID.indexOf("credentials:")) + "credentials: " + value + "\n");
         final var hosts = Stream.of("hunter2", "[https://hunter2]", "[hunter2/x]", "['hunter2 x']", "[bob@hunter2]",
@@ -872,11 +870,10 @@ class ConfigLoaderTest {
                         "{perClient: {hunter2: 1}}", "{perClientWhenIdle: 1 hunter2}")
                 .map(value -> VALID + "downloads: " + value + "\n");
         final var places = Stream.concat(Stream.of(withRepositoryKey("artifactBaseUrl: https://hunter2/")),
-                urls.get().map(url -> withRepositoryKey("artifactBaseUrl: " + url).replace(FORMAT, "format: pypi")));
-        return Stream
-                .of(places, downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
-                        passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store,
-                        freshness, urls.get().flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
+                urls.stream().map(url -> withRepositoryKey("artifactBaseUrl: " + url).replace(FORMAT, "format: pypi")));
+        return Stream.of(places, downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+                passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store, freshness,
+                urls.stream().flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
     }
 

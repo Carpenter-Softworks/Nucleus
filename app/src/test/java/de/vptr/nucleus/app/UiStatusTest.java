@@ -136,7 +136,7 @@ class UiStatusTest extends LinkRequests {
                 List.of(List.of("releases", host + " (1 of 2)", "", "last failed at T: " + host + ": status 503"),
                         List.of("releases", host + " (2 of 2)", "last answered at T", ""),
                         List.of("npm", host, "last answered at T", "")),
-                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).subList(19, 29).stream()
+                HtmlTables.rows(TIME.matcher(page).replaceAll("T")).stream().skip(19)
                         .filter(row -> !NOTHING.equals(row.get(2))).toList());
         final var times = TIME.matcher(page).results().map(UiStatusTest::instant).toList();
         assertEquals(3, times.size());
