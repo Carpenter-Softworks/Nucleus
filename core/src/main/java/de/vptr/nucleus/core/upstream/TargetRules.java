@@ -47,7 +47,7 @@ final class TargetRules {
     }
 
     /**
-     * The {@code host:port} of a URL that may be fetched, which has at most {@link #MAX_URL} characters.
+     * The {@code host:port} of a URL that may be fetched.
      *
      * @throws FetchDeniedException
      *             for any other URL; its message quotes nothing but {@code host:port}
@@ -55,7 +55,7 @@ final class TargetRules {
      *             for a URL with a character outside ASCII, which the client would send as another one
      */
     String check(final URI url) throws IOException {
-        // First, since the host that the other messages name can be as long as the URL.
+        // First, since the host that other messages name can be as long as the URL.
         requireShort(url);
         // Without a host that URI can read, the rest of the URL could be anything.
         if (url.getHost() == null) {

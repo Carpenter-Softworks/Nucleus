@@ -310,7 +310,7 @@ class MirrorsTest {
         }
     }
 
-    /** The refused link says something of the mirror that sent it, and its host can have any length. */
+    /** The refused link says something of the mirror that sent it, and its host can be long. */
     @Test
     void recordsStartOfReasonForRefusedLink() throws IOException, GeneralSecurityException {
         final var link = URI.create("https://" + "a".repeat(600) + "/file");

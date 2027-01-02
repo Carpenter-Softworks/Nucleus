@@ -108,11 +108,14 @@ you change the configuration.
   CA, set `caFile` to the CA's certificate as its operator gives it to you,
   never as the connection shows it. For a public one, something may be
   intercepting the connection.
-- **Not https, a login in the URL, a URL without a host, or a URL above 8 KiB:**
-  the upstream redirected to a URL that Nucleus never fetches, the document of
-  an npm registry names one as the link to a tarball, the page of a PyPI index
-  as the link to a file, or a container registry as the place to get a token. A
-  host name with an underscore counts as none. No setting permits it.
+- **Not https, a login in the URL, or a URL without a host:** the upstream
+  redirected to a URL that Nucleus never fetches, the document of an npm
+  registry names one as the link to a tarball, the page of a PyPI index as the
+  link to a file, or a container registry as the place to get a token. A host
+  name with an underscore counts as none. No setting permits it.
+- **A URL above 8 KiB:** Nucleus asks for none, whether the upstream redirected
+  to it or named it. Most often it is the link to a tarball in the document of
+  an npm registry. No setting permits it: tell the registry's operator.
 - **Content that does not match its digest:** fetch the file and its checksum
   files from the publisher's own server. An npm registry and a PyPI index have
   no such files: the digest is in the package's document, under `dist` of the

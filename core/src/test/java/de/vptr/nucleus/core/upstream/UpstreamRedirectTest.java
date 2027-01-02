@@ -138,7 +138,7 @@ class UpstreamRedirectTest {
         }
     }
 
-    /** Every other refusal names the host, which can be as long as the URL. */
+    /** Other refusals name the host, which can be as long as the URL. */
     @Test
     void namesNoHostOfUrlAboveTheLimit() throws IOException, GeneralSecurityException {
         try (var server = TestUpstream.answering(TestUpstream.file("content")); var client = server.client()) {

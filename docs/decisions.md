@@ -908,14 +908,15 @@ hosts of their upstream, since a private registry can hand downloads to private
 storage. `UpstreamFenceTest` fails when production code outside `core`'s
 `upstream` package connects in one of the usual ways.
 
-A URL above 8 KiB is refused, the first one and each redirect, before anything
-else is checked and with a message that quotes nothing of it. A relative
-redirect is resolved against the URL that answered. The time for that can grow
-with the square of the URL's length, and no interrupt ends it: on 2027-01-02 a
-link of 500,000 characters, built for that, took 1.6 seconds of a processor, and
-a document of npm has room for one of 4 MiB, which makes about two minutes. The
-longest of 184,186 links to tarballs on registry.npmjs.org had 166 characters,
-and of 357,524 links on pypi.org 265.
+A URL above 8 KiB is refused, the first one and each redirect, with a message
+that quotes nothing of it. A relative redirect is resolved against the URL that
+answered. The time for that can grow with the square of the URL's length, and no
+interrupt ends it: on 2027-01-02 a link of 500,000 characters, built for that,
+took 1.6 seconds of a processor. A document of npm has room for one of 4 MiB,
+which makes about two minutes (calculated). Read on the same day: of 184,186
+links to the tarballs of 393 packages on registry.npmjs.org the longest had 166
+characters, and of 357,524 links of the 400 most downloaded projects on pypi.org
+265. No other registry was read.
 
 For each request, everything up to the head of the final answer has to arrive
 within a minute, and a body within the time a fill may take, or within a minute
@@ -2627,6 +2628,9 @@ Rejected:
   from another mirror than the file.
 - **Refusing relative links.** devpi's are relative unless it is started with
   `--absolute-urls`.
+- **Refusing a long path early in `RequestPath.canonical`,** against a page
+  whose own URL is long. It bounds nothing, and saves nothing where the URL is
+  built to take long, since the links then come out short.
 - **Naming a metadata file that Nucleus will refuse,** or serving one unchecked.
   pip fails the install on the first, and with the second Nucleus would vouch
   for what it never checked.
@@ -2671,13 +2675,14 @@ from memory also ends the pause of
 so the next request for stale content can wait for a mirror that is still down.
 
 Where `artifactBaseUrl` is set, each link of a JSON page is resolved against the
-URL that answered the page, and a hostile mirror can redirect to one at the
-limit of 8 KiB
-([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
-A page of 1 MiB, full of the shortest entries, then took 6 seconds of a
-processor, and 0.2 seconds with a short URL (measured on 2027-01-02). That makes
-about three minutes for one as large as that of `ddtrace`, and more for a larger
-one. An interrupt and the fill's time limit both end it.
+URL that answered the page, and a hostile mirror can redirect to one of 8 KiB
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to))
+that is built to take long. A page of 1 MiB, full of short entries, then took 16
+seconds of a processor, and 0.2 seconds with a short URL (measured on
+2027-01-02, the worst of the shapes tried). That makes about eight minutes for a
+page as large as that of `ddtrace`, and 70 for one of 256 MiB, the most that is
+read. An interrupt ends it, and so do the two hours that a fill may take. As
+many of them at once as there are processors can leave other requests no turn.
 
 A page is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for

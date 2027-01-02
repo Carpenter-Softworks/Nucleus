@@ -96,6 +96,7 @@ class UpstreamSecretsTest {
         // Denied: the first URL, and each kind of target.
         this.fetchUrl("http://up.test" + TARGET, TestUpstream.file(""));
         this.fetchUrl("https:" + TARGET, TestUpstream.file(""));
+        this.fetchUrl("https://up.test" + TARGET.repeat(400), TestUpstream.file(""));
         this.fetch(TestUpstream.redirect(302, moved));
         this.fetch(TestUpstream.redirect(302, "https://user:" + PASSWORD + "@up.test" + TARGET));
         // Unavailable; the listener hears of the refused address too.
@@ -120,20 +121,18 @@ class UpstreamSecretsTest {
         this.fetch(TestUpstream.response(200, "3\r\ncon\r\n" + moved + "\r\n", "Transfer-Encoding: chunked"));
 
         // One each, and the listener's two.
-        assertEquals(
-                List.of("up.test:443: not https", "a URL without a host", "cdn.test:443: a host that is not allowed",
-                        "up.test:443: a login in the URL", "private.test: 10.0.0.1 is not a public address",
-                        "private.test:443: RefusedAddressException", "gone.test:443: UnknownHostException",
-                        "up.test:PORT: status 503", "up.test:PORT: SocketTimeoutException",
-                        "(certificate_unknown) No subject alternative DNS name matching other.test found.",
-                        "other.test:PORT: SSLHandshakeException",
-                        "up.test:PORT: status 302 with an unreadable Location",
-                        "up.test:PORT: status 302 with an unreadable Location",
-                        "up.test:PORT: more than five redirects", "up.test:PORT: neither a length nor chunking",
-                        "up.test:PORT: ClientProtocolException", "up.test:PORT: neither a length nor chunking",
-                        "up.test:PORT: a body larger than allowed", "up.test:PORT: a body larger than allowed",
-                        "up.test:PORT: SocketTimeoutException", "up.test:PORT: MalformedChunkCodingException"),
-                this.messages);
+        assertEquals(List.of("up.test:443: not https", "a URL without a host", "a URL above 8 KiB",
+                "cdn.test:443: a host that is not allowed", "up.test:443: a login in the URL",
+                "private.test: 10.0.0.1 is not a public address", "private.test:443: RefusedAddressException",
+                "gone.test:443: UnknownHostException", "up.test:PORT: status 503",
+                "up.test:PORT: SocketTimeoutException",
+                "(certificate_unknown) No subject alternative DNS name matching other.test found.",
+                "other.test:PORT: SSLHandshakeException", "up.test:PORT: status 302 with an unreadable Location",
+                "up.test:PORT: status 302 with an unreadable Location", "up.test:PORT: more than five redirects",
+                "up.test:PORT: neither a length nor chunking", "up.test:PORT: ClientProtocolException",
+                "up.test:PORT: neither a length nor chunking", "up.test:PORT: a body larger than allowed",
+                "up.test:PORT: a body larger than allowed", "up.test:PORT: SocketTimeoutException",
+                "up.test:PORT: MalformedChunkCodingException"), this.messages);
         for (final var trace : this.traces) {
             for (final var secret : List.of(PASSWORD, encoded(PASSWORD), encoded("user:" + PASSWORD), QUERY, PATH)) {
                 assertFalse(trace.contains(secret), trace);
