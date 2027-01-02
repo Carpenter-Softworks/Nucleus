@@ -652,12 +652,24 @@ shows that. Docker does not restart an unhealthy container.
 
 Java takes at most a quarter of the machine's memory for its heap. Most content
 passes in small pieces. Of a JSON blob of a container image Nucleus holds one
-value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB. It
-holds the HTML page of a PyPI project in memory while it writes it: one of 14 MB
-needed a heap of 56 MB, and up to 16 of them are written at once for one
-upstream, unless `downloads.perUpstream` says otherwise. Only clients that ask
-for no JSON get that page, such as pip 22.1.2. If many of them share a small
-machine, allow a larger heap in `compose.override.yaml`:
+value at a time, up to 16 MiB; the longest found in 161 of them had 227 KB.
+
+Nucleus keeps the page of a PyPI project in memory for a minute after it asked
+the index for it: up to 64 MiB for each repository, and none above 16 MiB. It
+drops the older ones when it next fetches a page or looks up a new file there,
+so an idle repository can hold them for longer. A page that is still being read
+takes up to 16 MiB as well, and up to 16 are read at once for one upstream,
+unless `downloads.perUpstream` says otherwise. That makes 256 MiB for one
+upstream at the most, which is rare: of 2,904 pages on pypi.org, 150 had more
+than 1 MiB. These sizes have no setting of their own yet
+([#184](https://github.com/Carpenter-Softworks/Nucleus/issues/184)).
+
+It also holds the HTML page of a project while it writes it: one of 14 MB needed
+a heap of 56 MB, and up to 16 of these too are written at once. Only clients
+that ask for no JSON get that page, such as pip 22.1.2.
+
+If many clients share a small machine, allow a larger heap in
+`compose.override.yaml`:
 
 ```yaml
 services:
@@ -665,11 +677,6 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
 ```
-
-Nucleus keeps the pages of PyPI projects that it read in the last minute, up to
-64 MiB for each repository. It drops the older ones when the repository is next
-asked for a page or a new file, so an idle one can hold them for longer. While
-it reads a page of up to 16 MiB, it holds up to twice its size.
 
 Nucleus reads each new `Packages` of an apt repository. For the largest
 measured, with 64,755 packages, that takes about a second and some 30 MB, and up

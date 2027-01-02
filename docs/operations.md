@@ -803,10 +803,10 @@ downloads:
 This has a price. One file may then take only a 65th of a quota instead of a
 17th, so one of 660 MB needs 40 GiB instead of 11. Check the repositories'
 quotas too: a document that no longer fits is not refreshed any more, and is a
-502 once `maxStale` is over. HTML pages can take more memory: see
-[Memory](deployment.md#memory). One client can hold 50 of an upstream's 64
-places. The upstream sees up to 64 downloads at once from one address, and it
-was not tried how registries take that.
+502 once `maxStale` is over. The pages of projects can take four times the
+memory: see [Memory](deployment.md#memory). One client can hold 50 of an
+upstream's 64 places. The upstream sees up to 64 downloads at once from one
+address, and it was not tried how registries take that.
 
 A `uv.lock` that was written elsewhere can take uv past Nucleus.
 `uv sync --frozen` downloads from the links in it, whatever index is configured,
@@ -1833,7 +1833,7 @@ files are still served.
   it asks no other. Nucleus remembers a 404 for a minute, except that of an apt
   list, and Maven for a day; `mvn -U` asks Nucleus again. It also keeps the page
   of a PyPI project for a minute, so a file that was just added there can be
-  missing for two.
+  missing for about two, and one whose link has just changed can fail as long.
 - **A build that does not see a new version or snapshot:** Nucleus asks for a
   `maven-metadata.xml` again only once the repository's `ttl` is over, also with
   `mvn -U`. After that, see [When an upstream fails](#when-an-upstream-fails).
