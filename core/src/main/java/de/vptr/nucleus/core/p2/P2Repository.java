@@ -56,6 +56,7 @@ public final class P2Repository extends Adapter {
 
     private final Locations locations;
     private final LeftOutListener leftOut;
+    private final ParsePlaces places;
 
     /**
      * Takes about 0.1 s, see {@link Mirrors}.
@@ -66,12 +67,15 @@ public final class P2Repository extends Adapter {
      *            the most bytes an artifact or a document may hold, as the upstream sends it and as nucleus stores it
      * @param bodyTime
      *            as for {@link Mirrors}
+     * @param places
+     *            where a document waits to be parsed
      */
     public P2Repository(final Repository repository, final List<Repository> all, final long largestFile,
-            final RefusalListener listener, final LeftOutListener leftOut, final Duration bodyTime)
-            throws GeneralSecurityException, IOException {
+            final RefusalListener listener, final LeftOutListener leftOut, final Duration bodyTime,
+            final ParsePlaces places) throws GeneralSecurityException, IOException {
         this.locations = new Locations(repository, all);
         this.leftOut = leftOut;
+        this.places = places;
         super(repository, largestFile, listener, bodyTime);
     }
 
@@ -114,7 +118,7 @@ public final class P2Repository extends Adapter {
      */
     public Optional<ListedArtifact> listed(final P2File.Artifact artifact, final InputStream artifactsJar)
             throws IOException {
-        return ParsePlaces.run(() -> {
+        return this.places.run(() -> {
             // Buffered, since the ZIP reader asks for only 512 bytes at a time.
             try (var document = unpacked("The stored artifacts document", new BufferedInputStream(artifactsJar),
                     artifact.listing().entry())) {

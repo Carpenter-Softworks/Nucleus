@@ -213,8 +213,8 @@ class ConfigLoaderTest {
                 arguments(with(FORMAT, "<<: {format: npm}"), ":3: repositories.npm: " + NOT_PLAIN_KEY),
                 arguments(with(FORMAT, "format: npm\n    format: npm"), ":4: repositories.npm: duplicate key"),
                 arguments("repository: {}\n",
-                        ":1: configuration: unknown key; expected one of: repositories, store, downloads, tokens, "
-                                + "deniedDigests, ui"),
+                        ":1: configuration: unknown key; expected one of: repositories, store, downloads, limits, "
+                                + "tokens, deniedDigests, ui"),
                 arguments(with(FORMAT, "format: npm\n    timeToLive: 5"),
                         ":4: repositories.npm: unknown key; expected one of: format, publicUrl, access, upstreams, "
                                 + "quota, ttl, maxStale, whenRemoved, deniedPaths, artifactBaseUrl"),
@@ -408,6 +408,14 @@ class ConfigLoaderTest {
                 arguments(VALID + "downloads:\n  total:\n", ":19: downloads.total: must not be empty"),
                 arguments(VALID + "downloads:\n  total: [1]\n", ":19: downloads.total: must be a single value"),
 
+                // The limits of the machine
+                arguments(VALID + "limits: 2\n", ":18: limits: must be a mapping"),
+                arguments(VALID + "limits: {}\n", ":18: limits: must not be empty"),
+                arguments(VALID + "limits:\n  perHost: 1\n",
+                        ":19: limits: unknown key; expected one of: lookUps, pypiPages"),
+                arguments(VALID + "limits:\n  lookUps:\n", ":19: limits.lookUps: must not be empty"),
+                arguments(VALID + "limits:\n  pypiPages:\n", ":19: limits.pypiPages: must not be empty"),
+
                 // Tokens
                 arguments(with(TOKENS, "tokens: {}\n"), ":14: tokens: must not be empty"),
                 arguments(with("  ci:\n", "  anonymous:\n"),
@@ -489,6 +497,7 @@ class ConfigLoaderTest {
         final var config = this.load(with(QUOTA, written).replace(FORMAT, "format: npm\n    quota: " + written));
         assertEquals(new Store(Path.of(DIRECTORY), bytes), config.store());
         assertEquals(Optional.of(bytes), config.repositories().getFirst().quota());
+        assertEquals(bytes, this.load(VALID + "limits:\n  pypiPages: " + written + "\n").limits().pypiPages());
     }
 
     /** Two tokens, a hash in upper case, and a last day long gone. */
@@ -529,6 +538,8 @@ class ConfigLoaderTest {
             "+1 GiB", "1.5 GiB", "1e3 MiB", "GiB" })
     void refusesSize(final String size) throws IOException {
         assertEquals(this.file + BAD_QUOTA + BAD_SIZE, this.loadInvalid(with(QUOTA, "'" + size + "'")).getMessage());
+        assertEquals(this.file + ":19: limits.pypiPages: " + BAD_SIZE,
+                this.loadInvalid(VALID + "limits:\n  pypiPages: '" + size + "'\n").getMessage());
     }
 
     /** The first does not fit a {@code long} in bytes, the second not even as a number. */
@@ -536,6 +547,8 @@ class ConfigLoaderTest {
     @ValueSource(strings = { "8388608 TiB", "9223372036854775808 MiB" })
     void refusesSizeThatOverflows(final String size) throws IOException {
         assertEquals(this.file + BAD_QUOTA + "is too large", this.loadInvalid(with(QUOTA, size)).getMessage());
+        assertEquals(this.file + ":19: limits.pypiPages: is too large",
+                this.loadInvalid(VALID + "limits:\n  pypiPages: " + size + "\n").getMessage());
     }
 
     @Test
@@ -869,9 +882,13 @@ class ConfigLoaderTest {
                 .of("hunter2", "[hunter2]", "{hunter2: 1}", "{total: hunter2}", "{perUpstream: [hunter2]}",
                         "{perClient: {hunter2: 1}}", "{perClientWhenIdle: 1 hunter2}")
                 .map(value -> VALID + "downloads: " + value + "\n");
+        final var limits = Stream
+                .of("hunter2", "[hunter2]", "{hunter2: 1}", "{lookUps: hunter2}", "{lookUps: [hunter2]}",
+                        "{pypiPages: hunter2}", "{pypiPages: hunter2 MiB}", "{pypiPages: [hunter2]}")
+                .map(value -> VALID + "limits: " + value + "\n");
         final var places = Stream.concat(Stream.of(withRepositoryKey("artifactBaseUrl: https://hunter2/")),
                 urls.stream().map(url -> withRepositoryKey("artifactBaseUrl: " + url).replace(FORMAT, "format: pypi")));
-        return Stream.of(places, downloads, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
+        return Stream.of(places, downloads, limits, ui, tokens, denied, hosts, tokenHosts, paths, ranges, authorities,
                 passwords.map(password -> with(PASSWORD, password)), credentials, declarations, store, freshness,
                 urls.stream().flatMap(url -> Stream.of(with(PUBLIC_URL, url), with(UPSTREAM_URL, url))))
                 .flatMap(rows -> rows);
@@ -1011,8 +1028,12 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void hasDefaultPlacesForDownloads() throws IOException {
+    void hasDefaultPlacesAndLimitsThatTheFileCanSet() throws IOException {
         assertEquals(new Downloads(32, 16, 8, 12), this.load(VALID).downloads());
+        final var lookUps = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        assertEquals(new Limits(lookUps, 64L << 20), this.load(VALID).limits());
+        assertEquals(new Limits(9999, 64L << 20), this.load(VALID + "limits:\n  lookUps: 9999\n").limits());
+        assertEquals(new Limits(lookUps, 3L << 30), this.load(VALID + "limits:\n  pypiPages: 3 GiB\n").limits());
     }
 
     @ParameterizedTest
@@ -1031,6 +1052,8 @@ class ConfigLoaderTest {
             assertEquals(this.file + ":19: downloads." + key + ": " + BAD_COUNT,
                     this.loadInvalid(VALID + "downloads:\n  " + key + ": " + written + "\n").getMessage());
         }
+        assertEquals(this.file + ":19: limits.lookUps: " + BAD_COUNT,
+                this.loadInvalid(VALID + "limits:\n  lookUps: " + written + "\n").getMessage());
     }
 
     @Test
@@ -1064,6 +1087,7 @@ class ConfigLoaderTest {
         assertEquals(List.of(AddressRange.parse("192.168.1.20/32")), internal.privateAddresses());
         assertEquals(new Store(Path.of("/var/lib/nucleus"), 200L << 30), config.store());
         assertEquals(new Downloads(32, 16, 8, 12), config.downloads());
+        assertEquals(Limits.DEFAULTS, config.limits());
         assertEquals(Optional.of(20L << 30), maven.quota());
         assertEquals(List.of(token("ci", "0".repeat(64), LAST_DAY)), config.tokens());
         assertEquals(

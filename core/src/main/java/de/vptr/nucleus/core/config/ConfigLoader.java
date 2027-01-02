@@ -59,7 +59,7 @@ public final class ConfigLoader {
             final Consumer<String> warnings) {
         final var repositories = new ArrayList<Repository>();
         final var owners = new HashMap<URI, String>();
-        final var root = YamlNode.read(file, warnings).only("repositories", "store", "downloads", "tokens",
+        final var root = YamlNode.read(file, warnings).only("repositories", "store", "downloads", "limits", "tokens",
                 "deniedDigests", "ui");
         final var tokens = root.find("tokens").map(AccessLoader::tokens).orElse(List.of());
         final var tokenNames = tokens.stream().map(AccessToken::name).collect(Collectors.toSet());
@@ -75,6 +75,7 @@ public final class ConfigLoader {
         RegistryPaths.check(repositories, nodes);
         return new NucleusConfig(repositories, tokens, store(root.get("store")),
                 root.find("downloads").map(ConfigLoader::downloads).orElse(Downloads.DEFAULTS),
+                root.find("limits").map(ConfigLoader::limits).orElse(Limits.DEFAULTS),
                 DeniedContent.digests(root.find("deniedDigests")), root.find("ui").map(node -> ui(node, repositories)));
     }
 
@@ -102,6 +103,12 @@ public final class ConfigLoader {
         return new Downloads(count(node, "total", defaults.total()), count(node, "perUpstream", defaults.perUpstream()),
                 count(node, "perClient", defaults.perClient()),
                 count(node, "perClientWhenIdle", defaults.perClientWhenIdle()));
+    }
+
+    private static Limits limits(final YamlNode node) {
+        node.only("lookUps", "pypiPages");
+        return new Limits(count(node, "lookUps", Limits.DEFAULTS.lookUps()),
+                node.find("pypiPages").map(Quantities::size).orElse(Limits.DEFAULTS.pypiPages()));
     }
 
     private static int count(final YamlNode node, final String key, final int fallback) {
@@ -252,7 +259,7 @@ public final class ConfigLoader {
 
     private static Secret password(final YamlNode node, final Map<String, String> environment) {
         final var keys = node.mapping("must be {file: …} or {env: …}; a secret is never written in this file").keySet();
-        if (!Set.of("env").equals(keys) && !Set.of("file").equals(keys)) {
+        if (!Set.of(Set.of("env"), Set.of("file")).contains(keys)) {
             throw node.error("must have exactly one of: env, file");
         }
         return keys.contains("env") ? fromEnvironment(node.get("env"), environment) : fromFile(node.get("file"));

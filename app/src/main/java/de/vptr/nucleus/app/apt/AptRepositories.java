@@ -19,6 +19,7 @@ import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.digest.Digest;
 import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillLimits;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.store.ListedDigests;
 import de.vptr.nucleus.core.store.ResourceKey;
 import io.quarkus.runtime.Startup;
@@ -33,10 +34,9 @@ public final class AptRepositories extends Repositories<AptRepository> {
     private final FillLog log;
 
     AptRepositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
-            final FillResponder responder, final ListedDigests digests) {
-        super(config, Format.APT,
-                repository -> new AptRepository(repository, config.largestFile(repository), log, limits.fillDuration()),
-                responder);
+            final FillResponder responder, final ListedDigests digests, final ParsePlaces places) {
+        super(config, Format.APT, repository -> new AptRepository(repository, config.largestFile(repository), log,
+                limits.fillDuration(), places), responder);
         this.digests = digests;
         this.log = log;
     }

@@ -42,6 +42,7 @@ import de.vptr.nucleus.app.fill.LogCapture;
 import de.vptr.nucleus.core.config.Downloads;
 import de.vptr.nucleus.core.config.Format;
 import de.vptr.nucleus.core.config.Freshness;
+import de.vptr.nucleus.core.config.Limits;
 import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.config.Repository;
 import de.vptr.nucleus.core.config.Store;
@@ -301,7 +302,8 @@ class StoreProducerTest {
         return new NucleusConfig(
                 List.of(repository("limited", Optional.of(MIB), Set.of("denied")),
                         repository("other", Optional.empty(), Set.of())),
-                List.of(), new Store(directory, quota), Downloads.DEFAULTS, Set.of(DENIED), Optional.empty());
+                List.of(), new Store(directory, quota), Downloads.DEFAULTS, Limits.DEFAULTS, Set.of(DENIED),
+                Optional.empty());
     }
 
     /** Opens the producer's store as the container does, with the deny rules that the producer gives. */

@@ -22,25 +22,29 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class ParsePlacesTest {
 
+    private static final int COUNT = 3;
+
+    private final ParsePlaces places = new ParsePlaces(COUNT);
+
     @Test
     void freesItsPlaceAfterAnException() throws IOException {
         final var checked = new IOException("x");
         final var unchecked = new IllegalStateException("x");
 
-        for (var i = 0; i <= ParsePlaces.COUNT; i++) {
-            assertSame(checked, assertThrows(IOException.class, () -> ParsePlaces.run(() -> {
+        for (var i = 0; i <= COUNT; i++) {
+            assertSame(checked, assertThrows(IOException.class, () -> this.places.run(() -> {
                 throw checked;
             })));
-            assertSame(unchecked, assertThrows(IllegalStateException.class, () -> ParsePlaces.run(() -> {
+            assertSame(unchecked, assertThrows(IllegalStateException.class, () -> this.places.run(() -> {
                 throw unchecked;
             })));
         }
-        assertEquals("read", ParsePlaces.run(() -> "read"));
+        assertEquals("read", this.places.run(() -> "read"));
     }
 
     /** Takes a place on a thread of its own and holds it until the release. */
-    private static Thread holding(final CountDownLatch held, final CountDownLatch release) {
-        return Thread.ofVirtual().start(new FutureTask<>(() -> ParsePlaces.run(() -> {
+    private Thread holding(final CountDownLatch held, final CountDownLatch release) {
+        return Thread.ofVirtual().start(new FutureTask<>(() -> this.places.run(() -> {
             held.countDown();
             await(() -> release.getCount() == 0);
             return "held";
@@ -50,12 +54,12 @@ class ParsePlacesTest {
     @Test
     void endsTheWaitAtAnInterruptAndKeepsTheNumberOfPlaces() throws Exception {
         final var release = new CountDownLatch(1);
-        final var held = new CountDownLatch(ParsePlaces.COUNT);
-        final var holders = Stream.generate(() -> holding(held, release)).limit(ParsePlaces.COUNT).toList();
+        final var held = new CountDownLatch(COUNT);
+        final var holders = Stream.generate(() -> this.holding(held, release)).limit(COUNT).toList();
         try {
             assertTrue(held.await(10, TimeUnit.SECONDS));
             final var waiting = new FutureTask<>(() -> {
-                final var thrown = assertThrows(InterruptedIOException.class, () -> ParsePlaces.run(Assertions::fail));
+                final var thrown = assertThrows(InterruptedIOException.class, () -> this.places.run(Assertions::fail));
                 assertTrue(Thread.currentThread().isInterrupted());
                 return thrown;
             });
@@ -72,12 +76,12 @@ class ParsePlacesTest {
             holder.join();
         }
         // Every place can be taken again at once, and no more than those.
-        final var again = new CountDownLatch(ParsePlaces.COUNT);
+        final var again = new CountDownLatch(COUNT);
         final var end = new CountDownLatch(1);
-        final var others = Stream.generate(() -> holding(again, end)).limit(ParsePlaces.COUNT).toList();
+        final var others = Stream.generate(() -> this.holding(again, end)).limit(COUNT).toList();
         try {
             assertTrue(again.await(10, TimeUnit.SECONDS));
-            final var more = holding(new CountDownLatch(1), end);
+            final var more = this.holding(new CountDownLatch(1), end);
             await(() -> more.getState() == Thread.State.WAITING);
         } finally {
             end.countDown();

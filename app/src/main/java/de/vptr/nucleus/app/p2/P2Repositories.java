@@ -14,6 +14,7 @@ import de.vptr.nucleus.core.config.NucleusConfig;
 import de.vptr.nucleus.core.fill.FillLimits;
 import de.vptr.nucleus.core.p2.P2File;
 import de.vptr.nucleus.core.p2.P2Repository;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.store.Resource;
 import io.quarkus.runtime.Startup;
 import io.vertx.ext.web.RoutingContext;
@@ -24,9 +25,9 @@ import io.vertx.ext.web.RoutingContext;
 public final class P2Repositories extends Repositories<P2Repository> {
 
     P2Repositories(final NucleusConfig config, final FillLimits limits, final FillLog log,
-            final FillResponder responder) {
+            final FillResponder responder, final ParsePlaces places) {
         super(config, Format.P2, repository -> new P2Repository(repository, config.repositories(),
-                config.largestFile(repository), log, log, limits.fillDuration()), responder);
+                config.largestFile(repository), log, log, limits.fillDuration(), places), responder);
     }
 
     /**

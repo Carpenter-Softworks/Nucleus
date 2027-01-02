@@ -33,6 +33,7 @@ import de.vptr.nucleus.core.fill.ContentSource;
 import de.vptr.nucleus.core.fill.FillException;
 import de.vptr.nucleus.core.fill.TestFills;
 import de.vptr.nucleus.core.fill.UpstreamResponse;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.upstream.TestUpstream;
 import de.vptr.nucleus.core.upstream.UpstreamClient;
 
@@ -64,7 +65,7 @@ class AptRepositoryTest {
             throws GeneralSecurityException, IOException {
         return new AptRepository(TestFills.repository(Format.APT, "https://nucleus.example/apt/", FRESHNESS, mirrors),
                 largestFile, (host, cause) -> {
-                }, Duration.ofMinutes(1));
+                }, Duration.ofMinutes(1), new ParsePlaces(2));
     }
 
     static AptRepository repository(final TestUpstream server) throws GeneralSecurityException, IOException {

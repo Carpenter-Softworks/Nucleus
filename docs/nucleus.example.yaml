@@ -79,6 +79,22 @@ downloads:
   # all. No higher than perClient, it changes nothing.
   perClientWhenIdle: 12
 
+# Optional, as is each key in it: two limits that depend on the machine. The
+# defaults are estimates. Nucleus does not compare either with Java's heap: see
+# "Memory" in deployment.md before you change one.
+limits:
+  # How many large documents are searched at once, for all repositories together:
+  # the artifacts of a p2 directory, a Packages of apt, and the pages of PyPI that
+  # are kept in memory. One more waits, however long that takes: with 1, a slow
+  # one holds up all others. With as many as there are processors, other requests
+  # can be left without a turn. A whole number from 1 to 9999. Left out, it is
+  # half as many as Java sees processors, and at least one.
+  # lookUps: 2
+  # For each repository of the format pypi, the memory for the pages that it keeps
+  # for a minute: a whole number of MiB, GiB or TiB, 64 MiB if left out. A page
+  # above this, or above 16 MiB, is fetched again for each file.
+  pypiPages: 64 MiB
+
 # Optional: tokens that clients read with, each under a name like a
 # repository's, but not anonymous. Make them as operations.md describes; Nucleus
 # accepts no other form.

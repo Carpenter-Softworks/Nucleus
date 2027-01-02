@@ -1972,9 +1972,10 @@ files are still served.
   all clients without a token share its places. If it counts eight or more of a
   token, its users have taken them all; see "Tokens for clients". If it counts
   16 of one upstream, or 32 in all, mirrors are slow or do not answer, or too
-  much is fetched at once. One uv can take all of a client's places by itself:
-  see [pip and uv](#pip-and-uv). The numbers are the defaults of `downloads` in
-  [nucleus.example.yaml](nucleus.example.yaml).
+  much is fetched at once. Downloads from PyPI can also be waiting for a
+  look-up: see `limits.lookUps`. One uv can take all of a client's places by
+  itself: see [pip and uv](#pip-and-uv). The numbers are the defaults of
+  `downloads`. Both keys are in [nucleus.example.yaml](nucleus.example.yaml).
 - **A 503 without a line:** more than 1024 requests wait or read at once.
 
 ## When downloads get a 503 because the store is full

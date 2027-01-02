@@ -10,12 +10,20 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+import jakarta.inject.Inject;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,6 +31,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import de.vptr.nucleus.app.fill.Capture;
+import de.vptr.nucleus.core.config.Limits;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import io.quarkus.test.common.TestResourceScope;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -39,8 +49,64 @@ class P2EndpointTest extends RepositoryTests {
     private static final byte[] CONTENT = randomBytes(1024);
     private static final String DOCUMENT = "/p2/artifacts.jar";
 
+    @Inject
+    ParsePlaces places;
+
+    /** What another class that asks for the places gets. */
+    @Inject
+    ParsePlaces placesOfOthers;
+
     private static String plugin() {
         return "plugins/" + bundle() + "_1.0.0.jar";
+    }
+
+    /** Takes a place on a thread of its own and holds it until the release. */
+    private Thread holding(final CountDownLatch held, final CountDownLatch release) {
+        return Thread.ofVirtual().start(new FutureTask<>(() -> this.places.run(() -> {
+            held.countDown();
+            try {
+                // Timed, so that a holder never looks like the one that waits for a place.
+                return release.await(10, TimeUnit.SECONDS);
+            } catch (final InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        })));
+    }
+
+    /** Otherwise p2, apt and PyPI would each have as many places as the file says. */
+    @Test
+    void sharesPlacesToParseAmongAllFormats() {
+        assertSame(this.places, this.placesOfOthers);
+    }
+
+    /** The file names one more than the default, so that a bean that ignores the key has too few places. */
+    @Test
+    void parsesAsManyAtOnceAsTheFileSays() throws InterruptedException {
+        final var count = Limits.DEFAULTS.lookUps() + 1;
+        final var held = new CountDownLatch(count);
+        final var release = new CountDownLatch(1);
+        final var readings = new ArrayList<Thread>();
+        try {
+            for (var i = 0; i < count; i++) {
+                readings.add(this.holding(held, release));
+            }
+            assertTrue(held.await(5, TimeUnit.SECONDS));
+            final var more = new CountDownLatch(1);
+            final var waiter = this.holding(more, release);
+            readings.add(waiter);
+            final var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (waiter.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+
+            assertEquals(Thread.State.WAITING, waiter.getState());
+            assertEquals(1, more.getCount());
+        } finally {
+            release.countDown();
+            for (final var reading : readings) {
+                assertTrue(reading.join(Duration.ofSeconds(5)));
+            }
+        }
     }
 
     @Test

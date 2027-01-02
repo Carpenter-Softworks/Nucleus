@@ -24,10 +24,12 @@ import org.junit.jupiter.api.Test;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.lang.ArchRule;
 
+import de.vptr.nucleus.app.fill.FillProducer;
 import de.vptr.nucleus.app.fixture.ArchitectureFixture;
 import de.vptr.nucleus.app.fixture.apt.AptFixture;
 import de.vptr.nucleus.app.fixture.npm.NpmFixture;
 import de.vptr.nucleus.core.config.Format;
+import de.vptr.nucleus.core.parse.ParsePlaces;
 import de.vptr.nucleus.core.store.FileOpsFixture;
 import de.vptr.nucleus.core.store.ListedDigests;
 import de.vptr.nucleus.core.store.Resource;
@@ -38,10 +40,10 @@ import io.quarkus.qute.RawString;
 
 /**
  * Every class is below {@code de.vptr.nucleus.app} or {@code de.vptr.nucleus.core}. The packages of the formats stay
- * apart, and no packages form a cycle. Formats reach the store only through its front, few classes delete files, and no
- * code uses Qute's {@code RawString}. This catches the usual ways to break this, not every one: a class of {@code app}
- * in a package of {@code core}, whose exemptions it then has, or a file that is replaced by a move, for example,
- * passes.
+ * apart, and no packages form a cycle. Formats reach the store only through its front, few classes delete files, one
+ * makes the parse places, and no code uses Qute's {@code RawString}. This catches the usual ways to break this, not
+ * every one: a class of {@code app} in a package of {@code core}, whose exemptions it then has, or a file that is
+ * replaced by a move, for example, passes.
  */
 class ArchitectureTest {
 
@@ -79,6 +81,11 @@ class ArchitectureTest {
             .accessTargetWhere(target(owner(assignableTo(STORE + "FileOps"))).and(target(name("delete"))))
             .because("only Space deletes blobs while nucleus runs, and only Recovery at start");
 
+    private static final ArchRule ONE_SET_OF_PARSE_PLACES =
+            noClasses().that().doNotHaveFullyQualifiedName(FillProducer.class.getName()).should()
+                    .accessTargetWhere(target(owner(assignableTo(ParsePlaces.class))).and(target(name("<init>"))))
+                    .because("all formats share the processors, so they share one set of places");
+
     private static final ArchRule NO_RAW_STRING = noClasses().should().dependOnClassesThat()
             .belongToAnyOf(RawString.class).because("it switches off Qute's escaping");
 
@@ -90,6 +97,7 @@ class ArchitectureTest {
         Fence.assertProductionKeeps(FORMATS_USE_THE_FRONT_OF_THE_STORE);
         Fence.assertProductionKeeps(FEW_DELETE_FILES);
         Fence.assertProductionKeeps(ONLY_SPACE_AND_RECOVERY_DELETE);
+        Fence.assertProductionKeeps(ONE_SET_OF_PARSE_PLACES);
         Fence.assertProductionKeeps(NO_RAW_STRING);
     }
 
@@ -136,6 +144,12 @@ class ArchitectureTest {
     @Test
     void ruleCatchesRemovalFromTheStore() {
         Fence.assertCatches(ONLY_SPACE_AND_RECOVERY_DELETE, FileOpsFixture.class, "deletion");
+    }
+
+    @Test
+    void ruleCatchesFurtherParsePlaces() {
+        Fence.assertCatches(ONE_SET_OF_PARSE_PLACES, ArchitectureFixture.class, "parsePlaces",
+                "parsePlacesViaReference");
     }
 
     @Test

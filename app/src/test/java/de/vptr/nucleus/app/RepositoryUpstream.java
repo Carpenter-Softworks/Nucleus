@@ -43,6 +43,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 
+import de.vptr.nucleus.core.config.Limits;
 import de.vptr.nucleus.core.digest.Digest;
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
@@ -439,7 +440,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
 
     /**
      * With 15 places for an upstream, a quota of 17 MiB makes a 16th of it the largest file, and one client gets 11
-     * places while nobody else has any. These and the 31 places in all are numbers other than the defaults.
+     * places while nobody else has any. These, the 31 places in all, one more look-up at once than by default and 1 MiB
+     * of PyPI pages are numbers other than the defaults.
      */
     private Path configuration() throws IOException {
         final var upstream = """
@@ -579,6 +581,9 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                           total: 31
                           perUpstream: 15
                           perClientWhenIdle: 11
+                        limits:
+                          lookUps: %d
+                          pypiPages: 1 MiB
                         deniedDigests: ['%s', '%s']
                         ui:
                           host: ui.example.org
@@ -588,7 +593,7 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
                         upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
                         this.pypiFiles(), upstream.formatted("pypi"), upstream.formatted("apt"),
-                        upstream.formatted("apt-restricted"), oci, mixed, this.store(),
+                        upstream.formatted("apt-restricted"), oci, mixed, this.store(), Limits.DEFAULTS.lookUps() + 1,
                         Digest.sha256Of(DENIED_MANIFEST), Digest.sha256Of(DENIED_CONFIGURATION), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
