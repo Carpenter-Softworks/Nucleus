@@ -234,16 +234,18 @@ Clients then get a 403.
   `zope-interface/zope_interface-8.7.tar.gz`. Write the project's name in lower
   case, with a single `-` in place of each run of `-`, `_` and `.`: Nucleus does
   not start with a rule whose project is written otherwise. The file's name
-  keeps its exact case, and a rule for a file covers its metadata too. A version
-  covers none of its files: deny each of them, the wheels as well as the
-  `.tar.gz`, or the project. A file that is added to the version later is not
-  covered, so deny the project while it is in the wrong hands. Nucleus does not
-  start with a rule whose second part does not end as an archive or an installer
-  does, such as `zope-interface/8.7` or `zope-interface/zope_interface-8.7`. If
-  an index has a file with another ending, deny its digest or the project. A
-  mistyped name with such an ending is accepted and covers nothing: copy it from
-  the project's page. The pages are stored as `zope-interface/-/json` and
-  `zope-interface/-/html`; deny the project, not one of them.
+  keeps its exact case, and a rule for a file covers its metadata too, and the
+  file under the path that [a proxy index of uv](#a-proxy-index-of-uv) asks for.
+  A version covers none of its files: deny each of them, the wheels as well as
+  the `.tar.gz`, or the project. A file that is added to the version later is
+  not covered, so deny the project while it is in the wrong hands. Nucleus does
+  not start with a rule whose second part does not end as an archive or an
+  installer does, such as `zope-interface/8.7` or
+  `zope-interface/zope_interface-8.7`. If an index has a file with another
+  ending, deny its digest or the project. A mistyped name with such an ending is
+  accepted and covers nothing: copy it from the project's page. The pages are
+  stored as `zope-interface/-/json` and `zope-interface/-/html`; deny the
+  project, not one of them.
 - **In a p2 repository, a path starts with the kind of artifact:**
   `plugins/<id>` covers every version of a bundle in every directory, and
   `plugins/<id>/<version>` one version. `features/…` and `binary/…` work the
@@ -722,8 +724,6 @@ writes from it. What it does not do:
   is such a one, and so are pypiserver and Gitea by their documentation or
   source. Artifactory sends JSON only when that is switched on. A page sent as
   `application/json` is refused too.
-- **No proxy index of uv.** uv needs the file paths of the index behind it, and
-  Nucleus has paths of its own.
 - **No signatures,** though a page can still say that a file has one.
 - **Links other than those to the files are passed on as they are,** such as
   `provenance`, so they lead past Nucleus.
@@ -808,19 +808,21 @@ four times the memory: see [Memory](deployment.md#memory). One client can hold
 50 of an upstream's 64 places. The upstream sees up to 64 downloads at once from
 one address, and it was not tried how registries take that.
 
-A `uv.lock` that was written elsewhere can take uv past Nucleus.
-`uv sync --frozen` downloads from the links in it, whatever index is configured,
-so Nucleus sees no request and no deny rule applies. `uv sync --locked` refuses
-it if another index is configured, and a plain `uv sync` writes it anew with the
-links of that one. If none is configured, both take the links as they are. Only
-a firewall keeps clients from other indexes for certain.
+A `uv.lock` that was written elsewhere can take uv past Nucleus. `uv sync
+--frozen` downloads from the links in it, whatever index is configured, so
+Nucleus sees no request and no deny rule applies. `uv sync --locked` refuses it
+if another index is configured, and a plain `uv sync` writes it anew with the
+links of that one. If none is configured, both take the links as they are. With
+Nucleus as [a proxy index](#a-proxy-index-of-uv) for the index that the lockfile
+names, both download through Nucleus. Only a firewall keeps clients from other
+indexes for certain.
 
-Whoever cannot reach Nucleus cannot install from a `uv.lock` that names it
-([#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113)). For a
-project that is shared with them,
-`uv export --frozen --no-emit-project --format requirements-txt` writes the
-versions and hashes without a link or an index. uv and pip install from that
-file. All of this was tried with uv 0.14.0.
+Whoever cannot reach Nucleus cannot install from a `uv.lock` that names it. For
+a project that is shared with them, use Nucleus as [a proxy
+index](#a-proxy-index-of-uv), or write another file: `uv export --frozen
+--no-emit-project --format requirements-txt` writes the versions and hashes
+without a link or an index. uv and pip install from that file. All of this was
+tried with uv 0.14.0.
 
 A project's page is fetched whole again once its `ttl` is over, and a new
 release shows up that much later. Stored files need no upstream, but pip needs
@@ -830,9 +832,9 @@ when a client asks. Fetching the JSON page does not renew the HTML page, nor the
 other way round. So set `maxStale` to the longest outage that builds have to get
 through plus the longest time between two builds.
 
-After a change of `publicUrl`, stored pages keep their old links, as npm's
-documents do. To drop them at once, stop Nucleus, run this with the repository's
-name in place of `pypi`, and start it with the new `publicUrl`:
+After a change of `publicUrl` or `artifactBaseUrl`, stored pages keep their old
+links, as npm's documents do. To drop them at once, stop Nucleus, run this with
+the repository's name in place of `pypi`, and start it with the new setting:
 
 ```sql
 DELETE FROM cache_entry WHERE repository = 'pypi'
@@ -841,6 +843,54 @@ AND (path LIKE '%/-/json' OR path LIKE '%/-/html');
 
 Files stay. A `uv.lock` that was written through the old `publicUrl` still names
 it.
+
+### A proxy index of uv
+
+uv can fetch through Nucleus and still write the links of PyPI into `uv.lock`,
+so that the lockfile also works for those who cannot reach Nucleus. uv 0.14.0
+calls this experimental and says so at each run. Name the place of PyPI's files
+in the [configuration](nucleus.example.yaml) of the repository:
+
+```yaml
+artifactBaseUrl: https://files.pythonhosted.org/packages/
+```
+
+and Nucleus in `~/.config/uv/uv.toml` of each client, in place of a
+`[[tool.uv.index]]` and `UV_DEFAULT_INDEX`:
+
+```toml
+[[proxy-index]]
+name = "nucleus"
+url = "https://pypi.example.org/simple/"
+proxy-for = "https://pypi.org/simple/"
+artifact-base-url = "https://pypi.example.org/simple/-/files/"
+```
+
+uv takes the login from the same two variables as above. For an index other than
+PyPI, name the place of its files in both: in `artifactBaseUrl`, and in the
+`artifact-base-url` of its `[[tool.uv.index]]` in `pyproject.toml`, without
+which uv refuses a proxy index for it.
+
+**`artifact-base-url` has to end in `-/files/`.** With the URL of the index
+alone, uv writes links into `uv.lock` that do not exist, without an error. So
+look at one link in the first `uv.lock` that it writes: after
+`https://files.pythonhosted.org/packages/` it has to go on with directories such
+as `b5/95/141f…/`, not with the name of the project.
+
+Without `artifactBaseUrl`, `uv sync --frozen` and `uv sync --locked` install
+through Nucleus from a `uv.lock` that names PyPI, since they ask for the files
+alone. Where uv needs a project's page, as `uv lock` does, it fails. With it,
+the links on the project's page change for every client that asks for JSON, and
+for uv without a proxy index those in a new `uv.lock`. Both kinds of links work,
+whether the key is set or not. A page that is stored already has the old links
+until its `ttl` is over.
+
+Nucleus finds the project in the file's name. For 69 of 461,024 files in a
+sample of pypi.org that does not work. Such a file gets a 404 below `-/files/`,
+and `uv lock` refuses the version that has one, since all files of a version
+have to be there. The same goes for a file that the upstream links elsewhere
+than below `artifactBaseUrl`, such as one that came from a later upstream with
+other links.
 
 ## Container images
 
