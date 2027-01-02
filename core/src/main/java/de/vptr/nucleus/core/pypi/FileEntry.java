@@ -4,6 +4,7 @@ import static de.vptr.nucleus.core.parse.JsonObjects.nextName;
 import static de.vptr.nucleus.core.parse.JsonObjects.string;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -23,7 +24,7 @@ import de.vptr.nucleus.core.digest.DigestAlgorithm;
  *            a name in the grammar of {@link PypiFile}
  * @param url
  *            the upstream's link as it is on the page, neither resolved nor checked; empty if it is missing or no
- *            string. Never shown to a client
+ *            string
  * @param digests
  *            of the file, from the weakest algorithm to the strongest, one per algorithm
  * @param metadataDigests
@@ -43,7 +44,25 @@ record FileEntry(String filename, Optional<String> url, SequencedSet<Digest> dig
         SequencedSet<Digest> metadataDigests, Optional<String> requiresPython, Optional<String> yanked,
         Optional<String> gpgSig, Optional<String> provenance) {
 
+    /**
+     * The longest link that is resolved: resolving a relative one takes time that grows with the square of its length.
+     */
+    private static final int MAX_LINK = 8 * 1024;
+
     private static final SequencedSet<Digest> NO_DIGESTS = Collections.unmodifiableSequencedSet(new LinkedHashSet<>());
+
+    /**
+     * The upstream's link, resolved against the URL of its page, without its fragment. Empty if it is missing, longer
+     * than {@link #MAX_LINK} characters or no URL.
+     */
+    Optional<URI> link(final URI page) {
+        try {
+            return this.url.filter(link -> link.length() <= MAX_LINK)
+                    .map(link -> URI.create(page.resolve(URI.create(link)).toString().split("#", 2)[0]));
+        } catch (final IllegalArgumentException _) { // its message quotes the link
+            return Optional.empty();
+        }
+    }
 
     /**
      * Takes the members of one entry of {@code files} and applies the rules on what counts. Of two equal names the

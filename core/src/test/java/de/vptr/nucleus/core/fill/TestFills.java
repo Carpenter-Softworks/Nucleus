@@ -86,7 +86,7 @@ public final class TestFills {
     public static Repository repository(final Format format, final String publicUrl, final Freshness freshness,
             final List<Upstream> mirrors) {
         return new Repository(format.name().toLowerCase(Locale.ROOT), format, URI.create(publicUrl),
-                Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), freshness, Set.of());
+                Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), freshness, Set.of(), Optional.empty());
     }
 
     /** The source gives exactly this content. */

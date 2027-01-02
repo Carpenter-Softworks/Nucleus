@@ -1934,7 +1934,7 @@ class FillResponderTest {
             final List<String> authorization) {
         final var repository = new Repository(resource.key().repository(), Format.MAVEN,
                 URI.create("https://npm.example.org/"), Set.of(access), List.of(), Optional.empty(),
-                new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of());
+                new Freshness(Duration.ZERO, Duration.ZERO, false), Set.of(), Optional.empty());
         return (Grant) new AccessRules(tokens, InstantSource.system()).check(repository, authorization, "client");
     }
 

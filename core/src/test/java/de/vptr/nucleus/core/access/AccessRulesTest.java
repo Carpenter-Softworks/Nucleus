@@ -212,7 +212,7 @@ class AccessRulesTest {
     private static Repository repository(final String name, final String... access) {
         return new Repository(name, Format.MAVEN, URI.create("https://nucleus.example.org/" + name + "/"),
                 Set.of(access), List.of(), Optional.empty(), new Freshness(Duration.ZERO, Duration.ZERO, false),
-                Set.of());
+                Set.of(), Optional.empty());
     }
 
     private static AccessToken accessToken(final String name, final String password) {

@@ -159,7 +159,7 @@ class NucleusConfigTest {
     void boundsFileByTheSmallerQuota(final long storeQuota, final Long repositoryQuota, final long largest) {
         final var repository = new Repository("name", Format.MAVEN, URI.create("https://maven.example.org/"),
                 Set.of(Repository.ANONYMOUS), List.of(UPSTREAM), Optional.ofNullable(repositoryQuota), FRESHNESS,
-                Set.of());
+                Set.of(), Optional.empty());
         final var config = new NucleusConfig(List.of(repository), List.of(), new Store(STORE.directory(), storeQuota),
                 Downloads.DEFAULTS, Set.of(), Optional.empty());
         assertEquals(largest, config.largestFile(repository));
@@ -171,8 +171,9 @@ class NucleusConfigTest {
         final var access = new HashSet<>(Set.of("ci"));
         final var paths = new HashSet<>(Set.of("evil-lib"));
         final var digests = new HashSet<>(Set.of(DENIED));
-        final var repositories = new ArrayList<>(List.of(new Repository("npm", Format.NPM,
-                URI.create("https://npm.example.org/"), access, upstreams, Optional.empty(), FRESHNESS, paths)));
+        final var repositories =
+                new ArrayList<>(List.of(new Repository("npm", Format.NPM, URI.create("https://npm.example.org/"),
+                        access, upstreams, Optional.empty(), FRESHNESS, paths, Optional.empty())));
         final var token = new AccessToken("ci", new Digest(DigestAlgorithm.SHA256, "ab".repeat(32)), LocalDate.EPOCH);
         final var tokens = new ArrayList<>(List.of(token));
         final var config =
@@ -194,7 +195,7 @@ class NucleusConfigTest {
     @CsvSource({ "anonymous, true", "ci, false", "anonymous ci, false" })
     void isAnonymousOnlyIfAccessSaysSo(final String access, final boolean anonymous) {
         final var repository = new Repository("npm", Format.NPM, URI.create("https://npm.example.org/"),
-                Set.of(access.split(" ")), List.of(UPSTREAM), Optional.empty(), FRESHNESS, Set.of());
+                Set.of(access.split(" ")), List.of(UPSTREAM), Optional.empty(), FRESHNESS, Set.of(), Optional.empty());
         assertEquals(anonymous, repository.isAnonymous());
     }
 
@@ -228,6 +229,6 @@ class NucleusConfigTest {
 
     private static Repository repository(final Format format, final String publicUrl) {
         return new Repository("name", format, URI.create(publicUrl), Set.of(Repository.ANONYMOUS), List.of(UPSTREAM),
-                Optional.empty(), FRESHNESS, Set.of());
+                Optional.empty(), FRESHNESS, Set.of(), Optional.empty());
     }
 }

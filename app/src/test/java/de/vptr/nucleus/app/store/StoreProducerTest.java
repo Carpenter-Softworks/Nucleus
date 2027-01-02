@@ -321,7 +321,7 @@ class StoreProducerTest {
     private static Repository repository(final String name, final Optional<Long> quota, final Set<String> deniedPaths) {
         return new Repository(name, Format.MAVEN, URI.create("https://" + name + ".example.org/"),
                 Set.of(Repository.ANONYMOUS), List.of(), quota, new Freshness(Duration.ZERO, Duration.ZERO, false),
-                deniedPaths);
+                deniedPaths, Optional.empty());
     }
 
     /** Takes room for content of this length, and gives it back. */

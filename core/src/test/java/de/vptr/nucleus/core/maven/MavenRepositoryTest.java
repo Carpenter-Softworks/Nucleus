@@ -117,7 +117,7 @@ class MavenRepositoryTest {
             final Freshness freshness, final RefusalListener listener) throws GeneralSecurityException, IOException {
         return new MavenRepository(
                 new Repository("releases", Format.MAVEN, URI.create("https://nucleus.example/maven/"),
-                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), freshness, Set.of()),
+                        Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(), freshness, Set.of(), Optional.empty()),
                 largestFile, listener, Duration.ofMinutes(1));
     }
 
@@ -408,7 +408,7 @@ class MavenRepositoryTest {
     private static ResourceKey key(final String publicUrl, final Set<String> access, final Optional<Long> quota,
             final Upstream... mirrors) throws GeneralSecurityException, IOException {
         try (var repository = new MavenRepository(new Repository("releases", Format.MAVEN, URI.create(publicUrl),
-                access, List.of(mirrors), quota, FRESHNESS, Set.of()), 1000, (host, cause) -> {
+                access, List.of(mirrors), quota, FRESHNESS, Set.of(), Optional.empty()), 1000, (host, cause) -> {
                 }, Duration.ofMinutes(1))) {
             return repository.resource(ARTIFACT).key();
         }

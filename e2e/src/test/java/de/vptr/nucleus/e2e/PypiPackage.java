@@ -18,9 +18,17 @@ import java.util.zip.ZipOutputStream;
  * A version of a Python project that no other test has, as an index holds it: its JSON page, its wheel, which has a
  * member of random content above the 64 KiB up to which nucleus verifies before it answers, and the wheel's metadata
  * file. The page links the wheel below the upstream's segment of one {@link Behaviour}, so that only the repository
- * with that upstream should serve it.
+ * with that upstream should serve it. The upstream has its files where a repository has them, below the project's name,
+ * or in directories of their own below {@link #ARTIFACT_BASE_URL}.
  */
 final class PypiPackage {
+
+    /** The directory of the upstream below which some projects have their files. */
+    private static final String PACKAGES = "packages/";
+
+    /** The place of these files at the upstream that answers well: the {@code artifact-base-url} of its index. */
+    static final String ARTIFACT_BASE_URL =
+            "https://upstream:" + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/" + PACKAGES;
 
     private static final String VERSION = "1.0.0";
 
@@ -35,9 +43,13 @@ final class PypiPackage {
     private final byte[] content = random(CONTENT);
     private final byte[] metadata;
     private final byte[] wheel;
+    /** Where the upstream has the wheel and its metadata file. */
+    private final String directory;
 
-    private PypiPackage(final Behaviour behaviour, final Optional<PypiPackage> dependency, final String description) {
+    private PypiPackage(final Behaviour behaviour, final Optional<PypiPackage> dependency, final String description,
+            final boolean inPackages) {
         this.behaviour = behaviour;
+        this.directory = inPackages ? PACKAGES + "ab/cd/" : this.pagePath();
         this.metadata = """
                 Metadata-Version: 2.1
                 Name: %s
@@ -52,17 +64,25 @@ final class PypiPackage {
     }
 
     static PypiPackage of(final Behaviour behaviour) {
-        return new PypiPackage(behaviour, Optional.empty(), "");
+        return new PypiPackage(behaviour, Optional.empty(), "", false);
     }
 
     static PypiPackage depending(final Behaviour behaviour, final PypiPackage dependency) {
-        return new PypiPackage(behaviour, Optional.of(dependency), "");
+        return new PypiPackage(behaviour, Optional.of(dependency), "", false);
+    }
+
+    /**
+     * A project of the upstream that answers well with its files below {@link #ARTIFACT_BASE_URL}, which may depend on
+     * another.
+     */
+    static PypiPackage inPackages(final Optional<PypiPackage> dependency) {
+        return new PypiPackage(Behaviour.PLAIN, dependency, "", true);
     }
 
     /** A project whose metadata file is above 64 KiB too, so that nucleus begins to answer for it as well. */
     static PypiPackage withLargeMetadata(final Behaviour behaviour) {
         return new PypiPackage(behaviour, Optional.empty(),
-                Base64.getMimeEncoder(76, new byte[] { '\n' }).encodeToString(random(CONTENT)));
+                Base64.getMimeEncoder(76, new byte[] { '\n' }).encodeToString(random(CONTENT)), false);
     }
 
     /** Returns what a project that depends on this version names. */
@@ -78,6 +98,16 @@ final class PypiPackage {
     /** Returns the path of the wheel in a repository, under which nucleus caches it too. */
     String wheelPath() {
         return this.pagePath() + this.filename();
+    }
+
+    /** Returns the path of the wheel at the upstream. */
+    String upstreamWheelPath() {
+        return this.directory + this.filename();
+    }
+
+    /** Returns the path of the wheel below {@link #ARTIFACT_BASE_URL}, if the upstream has it there. */
+    String artifactPath() {
+        return this.upstreamWheelPath().substring(PACKAGES.length());
     }
 
     /** Returns the path of the metadata file in a repository. */
@@ -121,10 +151,10 @@ final class PypiPackage {
         final var page = """
                 {"meta":{"api-version":"1.0"},"name":"%s","files":[{"filename":"%s",\
                 "url":"https://upstream:%d/%s/%s","hashes":{"sha256":"%s"},"core-metadata":{"sha256":"%s"}}]}"""
-                .formatted(this.name, this.filename(), UpstreamServer.PORT, this.behaviour.segment(), this.wheelPath(),
-                        wheelDigest, metadataDigest);
+                .formatted(this.name, this.filename(), UpstreamServer.PORT, this.behaviour.segment(),
+                        this.upstreamWheelPath(), wheelDigest, metadataDigest);
         return Map.of(this.pagePath() + UpstreamServer.INDEX, page.getBytes(StandardCharsets.US_ASCII),
-                this.wheelPath(), this.wheel, this.metadataPath(), this.metadata);
+                this.upstreamWheelPath(), this.wheel, this.upstreamWheelPath() + ".metadata", this.metadata);
     }
 
     private String metadataSha256() {

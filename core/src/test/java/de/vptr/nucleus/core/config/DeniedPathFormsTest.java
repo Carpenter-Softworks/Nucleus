@@ -48,6 +48,9 @@ class DeniedPathFormsTest {
             Format.P2,
             "ends in .jar as a file does, which covers nothing; must be plugins/<id>/<version>, or plugins/<id> for "
                     + "every version, and likewise with features or binary",
+            Format.PYPI,
+            "must start with the project's name in lower case, with a single - in place of each run of -, _ and ., "
+                    + "such as zope-interface",
             Format.APT,
             "names a file as its URL does, or a version after =, which covers nothing; must be a package or one "
                     + "version of it as the file name has them, such as libfoo or libfoo/1.2-1");
@@ -165,6 +168,7 @@ class DeniedPathFormsTest {
             APT, debian/pool/main/f/foo/foo_1.2-1_amd64.deb
             APT, foo_1.2-1_amd64.deb
             APT, foo=1.2-1
+            PYPI, -/files/ab/cd/demo-1.0.tar.gz
             """)
     void refusesWhatCannotCoverAnything(final Format format, final String path) throws IOException {
         this.assertRefused(format, path, Objects.requireNonNull(REFUSALS.get(format)));

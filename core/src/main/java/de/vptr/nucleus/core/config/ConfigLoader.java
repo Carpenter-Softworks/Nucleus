@@ -138,14 +138,20 @@ public final class ConfigLoader {
     private static Repository repository(final String name, final YamlNode node, final Set<String> tokenNames,
             final Map<String, String> environment) {
         node.only("format", "publicUrl", "access", "upstreams", "quota", "ttl", "maxStale", "whenRemoved",
-                "deniedPaths");
+                "deniedPaths", "artifactBaseUrl");
         final var format = format(node.get("format"));
         final var publicUrl = url(node.get("publicUrl"));
         final var upstreams = upstreams(node.get("upstreams"), environment);
         final var access = node.get("access");
+        final var artifactBaseUrl = node.find("artifactBaseUrl").map(found -> {
+            if (format != Format.PYPI) {
+                throw found.error("is of use only with the format pypi");
+            }
+            return url(found);
+        });
         final var repository = new Repository(name, format, publicUrl, AccessLoader.access(access, tokenNames),
                 upstreams, node.find("quota").map(Quantities::size), freshness(node),
-                DeniedContent.paths(node.find("deniedPaths"), format));
+                DeniedContent.paths(node.find("deniedPaths"), format), artifactBaseUrl);
         AccessLoader.checkLogins(access, repository);
         return repository;
     }

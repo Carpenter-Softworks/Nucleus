@@ -12,8 +12,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -93,6 +95,20 @@ class PageLinksTest {
     }
 
     @Test
+    void linksEachFileByWhereThePageHasIt() throws IOException {
+        final var base = URI.create("https://files.example.org/packages/");
+        final var document = page("{\"filename\":\"demo-1.0.tar.gz\",\"url\":\"" + base + "ab/demo-1.0.tar.gz\"}",
+                "{\"filename\":\"demo-2.0.tar.gz\",\"url\":\"https://files.example.org/demo-2.0.tar.gz\"}");
+
+        assertEquals(page(
+                "{\"filename\":\"demo-1.0.tar.gz\",\"url\":\"" + PUBLIC_URL
+                        + "-/files/ab/demo-1.0.tar.gz\",\"core-metadata\":false}",
+                "{\"filename\":\"demo-2.0.tar.gz\",\"url\":\"" + PUBLIC_URL
+                        + "demo/demo-2.0.tar.gz\",\"core-metadata\":false}"),
+                rewritten(document, Optional.of(base)));
+    }
+
+    @Test
     void namesTheMetadataDigestsFromTheWeakestOn() throws IOException {
         final var sha256 = "a".repeat(64);
         final var md5 = "b".repeat(32);
@@ -163,11 +179,21 @@ class PageLinksTest {
     }
 
     private static RewrittenJson rewriting(final InputStream document) throws IOException {
-        return new RewrittenJson(document, Long.MAX_VALUE, new PageLinks(PUBLIC_URL, "demo"));
+        return rewriting(document, Optional.empty());
+    }
+
+    private static RewrittenJson rewriting(final InputStream document, final Optional<URI> base) throws IOException {
+        final var page = URI.create("https://index.example.org/simple/demo/");
+        return new RewrittenJson(document, Long.MAX_VALUE,
+                new PageLinks(new FileLinks(PUBLIC_URL, base, page, "demo")));
     }
 
     private static String rewritten(final String document) throws IOException {
-        try (var rewritten = rewriting(stream(document))) {
+        return rewritten(document, Optional.empty());
+    }
+
+    private static String rewritten(final String document, final Optional<URI> base) throws IOException {
+        try (var rewritten = rewriting(stream(document), base)) {
             return new String(rewritten.readAllBytes(), UTF_8);
         }
     }

@@ -85,8 +85,8 @@ class OciRepositoryTest {
             throws GeneralSecurityException, IOException {
         return new OciRepository(new Repository("oci", Format.OCI, URI.create("https://nucleus.example/"),
                 Set.of(Repository.ANONYMOUS), mirrors, Optional.empty(),
-                new Freshness(Duration.ofMinutes(5), Duration.ofMinutes(1), false), Set.of()), largestFile,
-                (host, cause) -> {
+                new Freshness(Duration.ofMinutes(5), Duration.ofMinutes(1), false), Set.of(), Optional.empty()),
+                largestFile, (host, cause) -> {
                 }, Duration.ofMinutes(1));
     }
 

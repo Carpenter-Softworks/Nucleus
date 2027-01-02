@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
 
@@ -35,8 +34,7 @@ final class PageLinks implements RewrittenJson.Edit {
     /** The depth of an entry: below the root object and the array {@code files}. */
     private static final int ENTRY = 3;
 
-    private final URI publicUrl;
-    private final String project;
+    private final FileLinks links;
     /** The entry that the parser is in. */
     private Optional<Held> entry = Optional.empty();
 
@@ -54,14 +52,11 @@ final class PageLinks implements RewrittenJson.Edit {
     /**
      * For one reading of one page.
      *
-     * @param publicUrl
-     *            of the repository, ending in a slash
-     * @param project
-     *            the normalised name that was requested
+     * @param links
+     *            for the files of this page
      */
-    PageLinks(final URI publicUrl, final String project) {
-        this.publicUrl = publicUrl;
-        this.project = project;
+    PageLinks(final FileLinks links) {
+        this.links = links;
     }
 
     @Override
@@ -123,8 +118,7 @@ final class PageLinks implements RewrittenJson.Edit {
     private void finish(final Held held, final JsonGenerator generator) throws IOException {
         final var file = held.file().build();
         if (file.isPresent()) {
-            final var link = new PypiFile.Distribution(this.project, file.get().filename()).link(this.publicUrl);
-            held.writer().writeStringField("url", link);
+            held.writer().writeStringField("url", this.links.link(file.get()));
             writeMetadata(held.writer(), file.get().metadataDigests());
             held.writer().writeEndObject();
             held.checkSize();

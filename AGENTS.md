@@ -96,6 +96,13 @@ PyPI's page names no `.metadata` without a digest that nucleus knows, and no
 file whose name is outside the grammar. A file without such a digest stays on
 the page, and the adapter refuses it before the download.
 
+A PyPI file is also answered below `-/files/`, where only its name counts:
+`PypiFile` takes the project from it, and the canonical path is
+`<project>/<filename>` here too. `FileLinks` writes such a link only if a
+request for it leads back to the same file. `FileEntry.link` resolves an
+upstream's link, and takes one above 8 KiB for none, since a long one can hold a
+thread for minutes.
+
 Where `Accept` chooses between representations, the adapter chooses, and the
 representation is the last segment of the canonical path, after a segment `-`
 (`lodash/-/full`): each has its own entry, and one entry in `deniedPaths` covers

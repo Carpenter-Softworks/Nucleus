@@ -82,6 +82,6 @@ class StatusPageTest {
     private static Repository repository(final String name, final Format format, final Set<String> access,
             final Optional<Long> quota) {
         return new Repository(name, format, URI.create("https://" + name + ".example.org/"), access, List.of(), quota,
-                new Freshness(Duration.ofMinutes(10), Duration.ofDays(1), false), Set.of());
+                new Freshness(Duration.ofMinutes(10), Duration.ofDays(1), false), Set.of(), Optional.empty());
     }
 }

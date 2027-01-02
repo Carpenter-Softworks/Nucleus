@@ -54,7 +54,8 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
  * with the mirror {@code /npm/}, a denied scope, package and version, the p2 repository {@code p2} with the mirror
  * {@code /p2/}, a denied version of a plugin and a denied directory, the p2 repository {@code p2-restricted} with the
  * mirror {@code /p2-restricted/}, which needs a token, and the PyPI repository {@code pypi} with the mirror
- * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, the apt repository
+ * {@code /pypi/}, whose files are below {@code /files/}, a denied project and a denied file, the PyPI repository
+ * {@code pypi-proxy} with the same mirror, which names {@code /files/} as the place of its files, the apt repository
  * {@code apt} with the mirror {@code /apt/}, a denied package and a denied version, and the apt repository
  * {@code apt-restricted} with the mirror {@code /apt-restricted/}, which needs a token. All those are below paths of
  * {@code npm.example.org}. OCI repositories on {@code oci.example.org} are {@code oci} at the root with the mirror
@@ -91,6 +92,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
     /** The {@code publicUrl} of {@code pypi}. */
     static final String PYPI = "https://npm.example.org/pypi/";
     static final String JSON_PAGE = "application/vnd.pypi.simple.v1+json";
+    /** The {@code publicUrl} of {@code pypi-proxy}. */
+    static final String PYPI_PROXY = "https://npm.example.org/pypi-proxy/";
 
     /** The password in the login of {@code oci-token}. */
     static final String PASSWORD = "planted-password";
@@ -552,6 +555,12 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                             access: [anonymous]
                             deniedPaths: [denied-project, one-file/one_file-1.0+local-py3-none-any.whl]
                             upstreams:
+                        %s  pypi-proxy:
+                            format: pypi
+                            publicUrl: https://npm.example.org/pypi-proxy/
+                            artifactBaseUrl: '%s'
+                            access: [anonymous]
+                            upstreams:
                         %s  apt:
                             format: apt
                             publicUrl: https://npm.example.org/apt/
@@ -578,7 +587,8 @@ public final class RepositoryUpstream implements QuarkusTestResourceLifecycleMan
                         %s%s%s%s""".formatted(upstream.formatted("one"), upstream.formatted("two"),
                         upstream.formatted("restricted"), upstream.formatted("nvd"), upstream.formatted("npm"),
                         upstream.formatted("p2"), upstream.formatted("p2-restricted"), upstream.formatted("pypi"),
-                        upstream.formatted("apt"), upstream.formatted("apt-restricted"), oci, mixed, this.store(),
+                        this.pypiFiles(), upstream.formatted("pypi"), upstream.formatted("apt"),
+                        upstream.formatted("apt-restricted"), oci, mixed, this.store(),
                         Digest.sha256Of(DENIED_MANIFEST), Digest.sha256Of(DENIED_CONFIGURATION), hash(this.proof),
                         token.formatted("valid", hash(this.valid), "9999-12-31"),
                         token.formatted("second", hash(this.second), "9999-12-31"),
