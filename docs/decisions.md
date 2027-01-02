@@ -2475,7 +2475,7 @@ Decision:
 
   ```text
   page     = project [ "/" ]
-  file     = project "/" filename
+  file     = project "/" filename | "-/files/" *( directory "/" ) filename
   metadata = file ".metadata"
   project  = alnum [ *( alnum | "." | "_" | "-" ) alnum ]
   filename = [A-Za-z0-9_][A-Za-z0-9._+!-]*
@@ -2493,15 +2493,20 @@ Decision:
   ([#113](https://github.com/Carpenter-Softworks/Nucleus/issues/113)). The
   directories are ignored. The project is what precedes the first `-` in the
   name of a wheel or an egg, and else what precedes the last hyphen before a
-  digit, or before `v` and a digit. The cached path stays
-  `<project>/<filename>`, so a deny rule and the first use cover both spellings,
-  and link and digests come from the project's page. Measured on 2027-01-01 on
-  800 pages of pypi.org: right for all but 69 of 461,024 files, which get a 404
-  there.
+  digit, or before `v` and a digit. The cached path is `<project>/<filename>`
+  here too, so a deny rule and the first use cover both spellings, and link and
+  digests come from the project's page. A file whose name gives another project
+  is looked for in that one, which mostly ends in a 404, and a rule for its own
+  project does not cover it there. Measured on 2027-01-01 on the pages of the
+  400 most downloaded projects of pypi.org and of 400 others drawn at random
+  from a list of the most downloaded: right for all but 69 of 461,024 files,
+  without 36 whose names are outside the grammar.
 - **The JSON page links a file there only where `artifactBaseUrl` is set,** the
-  upstream's link begins with it, and the path leads back to the same project
-  and file name. Every other file keeps its link, on which uv fails instead of
-  writing a wrong `uv.lock`.
+  upstream's link begins with it, and a request for the new link leads back to
+  the same project and file name. What follows `artifactBaseUrl` is taken over
+  as it is written, since uv puts it into `uv.lock`. Every other file is linked
+  at `<publicUrl><project>/<filename>`, on which uv fails instead of writing a
+  wrong `uv.lock`. The HTML page links every file there, since uv asks for JSON.
 - **An upstream is asked for JSON alone.** Nucleus sends
   `Accept: application/vnd.pypi.simple.v1+json`, never the client's, and takes
   only a 200 of that type as a page. No HTML is read.
@@ -2541,10 +2546,12 @@ Decision:
   unless that is in memory, takes the entry with that file name, its digests and
   its link, which it resolves against the URL that answered the page, and
   fetches the link from the same mirror, with the upstream's login only under
-  the rules of ADR-30. The file must reach `CORRUPTION_CHECKED`: with `md5`
-  alone it is served, without a digest that Nucleus knows, or with a malformed
-  one, it is refused before the download, with a 502 and a security event. The
-  page still lists such a file.
+  the rules of ADR-30. A link above 8 KiB counts as none: the time to resolve a
+  relative one grows with the square of its length, and one of 2 MB took about
+  25 seconds. The file must reach `CORRUPTION_CHECKED`: with `md5` alone it is
+  served, without a digest that Nucleus knows, or with a malformed one, it is
+  refused before the download, with a 502 and a security event. The page still
+  lists such a file.
 - **A metadata file** is cached under `<project>/<filename>/metadata`, so that a
   deny rule for the file covers it, with its own first use and the digests that
   the page names for it in `core-metadata`, or in `dist-info-metadata` where the
@@ -2560,9 +2567,9 @@ Rejected:
 - **An HTML library.** A new dependency for the same job.
 - **A model of the page, written out as both representations.** It drops the
   keys it does not know, which a later version of the API adds.
-- **Fixed `simple/` and `files/` below `publicUrl`.** Two prefixes that the
-  upstream's side does not have; an operator who wants `simple/` puts it into
-  `publicUrl`.
+- **Fixed `simple/` and `files/` below `publicUrl` as the only paths.** Two
+  prefixes that the upstream's side does not have; an operator who wants
+  `simple/` puts it into `publicUrl`.
 - **Serving a file without a digest on first use alone.** A wrong first download
   stays on record, and nothing finds a truncated one.
 - **Demanding a SHA-256.** It refuses an old mirror for nothing: every file
@@ -2592,8 +2599,9 @@ Rejected:
 - **Comparing the directories with the page.** All spellings share one fill, so
   a wrong directory could leave a 404 for the right one. uv checks the hash in
   its lockfile.
-- **Such links without a setting.** They would change the links in every new
-  lockfile, and Nucleus cannot know which index the clients name in `proxy-for`.
+- **Links below `-/files/` without a setting.** They would change the links in
+  every new lockfile that uv writes without a proxy index, and Nucleus cannot
+  know which index the clients name in `proxy-for`.
 - **Reading the stored page for a file's link,** as an NVD feed's `.meta` is
   read
   ([ADR-31](#adr-31-nvd-feeds-cached-by-the-date-in-their-meta)). The stored
@@ -2685,17 +2693,19 @@ worked with uv 0.14.0.
 
 **Premise:** pip and uv ask for a file under the link in the page and for its
 metadata under that link with `.metadata`, check both against the digests of the
-page, and fail on a response that is cut off. A proxy index of uv asks for a
-file at `artifact-base-url` followed by its path at the original index, and
-refuses a page's link outside that prefix.
+page, and fail on a response that is cut off. With a proxy index, uv asks for a
+file at the proxy's `artifact-base-url` followed by its path below the
+`artifact-base-url` of the original index, and refuses a page's link outside the
+proxy's.
 **Guard:** watcher: `PypiIT` for the links, for the digests and for a response
 that is cut off, the last two of a wheel and of its metadata file, with one
 version of each client
 ([ADR-32](#adr-32-end-to-end-tests-with-real-clients-in-a-network-without-a-way-out)).
 For the digests the clients ask the upstream itself, since Nucleus lets no whole
 file with a wrong byte through. `PypiIT` also locks and installs through a proxy
-index, which uv calls experimental. Before a new major version of pip or a new
-minor version of uv is supported, run it with that version, and by hand an
+index, which uv calls experimental, and expects uv to refuse a file that is
+linked outside its `artifact-base-url`. Before a new major version of pip or a
+new minor version of uv is supported, run it with that version, and by hand an
 install with a client that takes the HTML page, one from a source distribution,
 and `uv sync --locked`.
 

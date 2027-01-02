@@ -234,13 +234,14 @@ Clients then get a 403.
   `zope-interface/zope_interface-8.7.tar.gz`. Write the project's name in lower
   case, with a single `-` in place of each run of `-`, `_` and `.`: Nucleus does
   not start with a rule whose project is written otherwise. The file's name
-  keeps its exact case, and a rule for a file covers its metadata too, and the
-  file under the path that [a proxy index of uv](#a-proxy-index-of-uv) asks for.
-  A version covers none of its files: deny each of them, the wheels as well as
-  the `.tar.gz`, or the project. A file that is added to the version later is
-  not covered, so deny the project while it is in the wrong hands. Nucleus does
-  not start with a rule whose second part does not end as an archive or an
-  installer does, such as `zope-interface/8.7` or
+  keeps its exact case, and a rule for a file covers its metadata too. It also
+  covers the file under the path that [a proxy index of
+  uv](#a-proxy-index-of-uv) asks for, unless the file's name gives another
+  project. A version covers none of its files: deny each of them, the wheels as
+  well as the `.tar.gz`, or the project. A file that is added to the version
+  later is not covered, so deny the project while it is in the wrong hands.
+  Nucleus does not start with a rule whose second part does not end as an
+  archive or an installer does, such as `zope-interface/8.7` or
   `zope-interface/zope_interface-8.7`. If an index has a file with another
   ending, deny its digest or the project. A mistyped name with such an ending is
   accepted and covers nothing: copy it from the project's page. The pages are
@@ -773,8 +774,8 @@ url = "https://pypi.example.org/simple/"
 default = true
 ```
 
-`uv.lock` holds Nucleus's link for every file, with its hash, size and upload
-time, and `uv sync --locked` works from it.
+With such an index, `uv.lock` holds Nucleus's link for every file, with its
+hash, size and upload time, and `uv sync --locked` works from it.
 
 pip also takes the login in the index URL, but do not put it there: when pip
 builds a source distribution, it passes that URL to a second pip as an argument,
@@ -812,10 +813,10 @@ A `uv.lock` that was written elsewhere can take uv past Nucleus. `uv sync
 --frozen` downloads from the links in it, whatever index is configured, so
 Nucleus sees no request and no deny rule applies. `uv sync --locked` refuses it
 if another index is configured, and a plain `uv sync` writes it anew with the
-links of that one. If none is configured, both take the links as they are. With
-Nucleus as [a proxy index](#a-proxy-index-of-uv) for the index that the lockfile
-names, both download through Nucleus. Only a firewall keeps clients from other
-indexes for certain.
+links of that one. If none is configured, both take the links as they are. But
+with Nucleus as [a proxy index](#a-proxy-index-of-uv) for the index that the
+lockfile names, all three download through Nucleus. Only a firewall keeps
+clients from other indexes for certain.
 
 Whoever cannot reach Nucleus cannot install from a `uv.lock` that names it. For
 a project that is shared with them, use Nucleus as [a proxy
@@ -842,7 +843,7 @@ AND (path LIKE '%/-/json' OR path LIKE '%/-/html');
 ```
 
 Files stay. A `uv.lock` that was written through the old `publicUrl` still names
-it.
+it, unless uv wrote it through a proxy index.
 
 ### A proxy index of uv
 
@@ -866,31 +867,52 @@ proxy-for = "https://pypi.org/simple/"
 artifact-base-url = "https://pypi.example.org/simple/-/files/"
 ```
 
-uv takes the login from the same two variables as above. For an index other than
-PyPI, name the place of its files in both: in `artifactBaseUrl`, and in the
-`artifact-base-url` of its `[[tool.uv.index]]` in `pyproject.toml`, without
-which uv refuses a proxy index for it.
+uv takes the login from the same two variables as above.
 
-**`artifact-base-url` has to end in `-/files/`.** With the URL of the index
-alone, uv writes links into `uv.lock` that do not exist, without an error. So
-look at one link in the first `uv.lock` that it writes: after
-`https://files.pythonhosted.org/packages/` it has to go on with directories such
-as `b5/95/141f…/`, not with the name of the project.
+For an index other than PyPI, name its URL in `proxy-for`, and the place of its
+files in two settings with the same value: in `artifactBaseUrl`, and in the
+`artifact-base-url` of its `[[tool.uv.index]]` in `pyproject.toml`, without
+which uv refuses a proxy index for it. Nucleus compares `artifactBaseUrl` with
+the links on the index's page as text, with the host in lower case and without
+the default port. A page that writes them otherwise does not match.
+
+**Compare one link in the first `uv.lock` with the link of the same file on the
+index's own page.** They have to be equal. If `artifactBaseUrl` is too short, or
+`artifact-base-url` in `uv.toml` does not end in `-/files/`, uv writes links
+that do not exist, without an error.
+
+In a project whose default is another index than the one in `proxy-for`, uv
+stops with an error, in `uv lock`, `uv sync` and `uv run` alike. Name that index
+in the project's `pyproject.toml` too, as one that no package uses by itself:
+
+```toml
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple/"
+explicit = true
+```
 
 Without `artifactBaseUrl`, `uv sync --frozen` and `uv sync --locked` install
 through Nucleus from a `uv.lock` that names PyPI, since they ask for the files
 alone. Where uv needs a project's page, as `uv lock` does, it fails. With it,
 the links on the project's page change for every client that asks for JSON, and
 for uv without a proxy index those in a new `uv.lock`. Both kinds of links work,
-whether the key is set or not. A page that is stored already has the old links
-until its `ttl` is over.
+whether the key is set or not.
+
+A page that was stored before the key was set has the old links, and `uv lock`
+fails on them until Nucleus fetches the page again: once its `ttl` is over, or
+up to `maxStale` later while the upstream is down. To drop such pages at once,
+see the end of [pip and uv](#pip-and-uv).
 
 Nucleus finds the project in the file's name. For 69 of 461,024 files in a
-sample of pypi.org that does not work. Such a file gets a 404 below `-/files/`,
-and `uv lock` refuses the version that has one, since all files of a version
-have to be there. The same goes for a file that the upstream links elsewhere
-than below `artifactBaseUrl`, such as one that came from a later upstream with
-other links.
+sample of pypi.org, the name gives another project or none. Below `-/files/`,
+Nucleus looks for such a file in the project that the name gives, which mostly
+ends in a 404. A rule in `deniedPaths` for its own project or for the file does
+not cover it there, so deny its digest too. `uv lock` fails if it picks a
+version with such a file, even where an older version would do: pin another
+version. It also fails if the version has a file that the upstream links
+elsewhere than below `artifactBaseUrl`, such as one that came from a later
+upstream with other links.
 
 ## Container images
 
@@ -1874,7 +1896,8 @@ files are still served.
   some old ones do. A private tarball whose link gets no login can end in a 404
   as well: see [npm and pnpm](#npm-and-pnpm). For PyPI, it serves the pages of
   projects, the files on them and their metadata, and some files are [missing
-  from their page](#pip-and-uv). If every project gets a 404, check that the
+  from their page](#pip-and-uv) or have [a name that does not give their
+  project](#a-proxy-index-of-uv). If every project gets a 404, check that the
   upstream's `url` is the index itself. For NVD, it serves only the yearly
   feeds, the modified feed and their `.meta` files. For p2, see [Eclipse
   p2](#eclipse-p2): an artifact that its directory's `artifacts` document does
@@ -2040,8 +2063,9 @@ those back. Keep Nucleus running until the last step.
    step 4 if a repository needs one:
    - Maven: the `<mirror>` and its `<server>` in `settings.xml`.
    - npm and pnpm: `registry`, the login and `audit=false` in `.npmrc`.
-   - pip and uv: the index in `pip.conf` or `pyproject.toml`, variables such as
-     `PIP_INDEX_URL` and `UV_DEFAULT_INDEX`, and the login.
+   - pip and uv: the index in `pip.conf` or `pyproject.toml`, the
+     `[[proxy-index]]` in `uv.toml`, variables such as `PIP_INDEX_URL` and
+     `UV_DEFAULT_INDEX`, and the login.
    - dependency-check: `nvdDatafeedUrl` and the login. It then asks NVD's API,
      for which it recommends a key. To stay with the feeds, name NVD's own:
      `https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-{0}.json.gz`.
@@ -2061,10 +2085,12 @@ those back. Keep Nucleus running until the last step.
    - `package-lock.json`, if it has [links to Nucleus](#npm-and-pnpm):
      `npm install --package-lock-only --omit-lockfile-registry-resolved`. It
      keeps the versions and the hashes.
-   - `uv.lock`: `uv lock --default-index https://pypi.org/simple/`. Without the
-     option, uv keeps the links to Nucleus if no index is configured. Look at
-     the diff: uv takes another hash without a word if the index has other bytes
-     now. A version, a file or a hash that changed belongs to step 4.
+   - `uv.lock`, unless uv wrote it through [a proxy
+     index](#a-proxy-index-of-uv): `uv lock --default-index
+     https://pypi.org/simple/`. Without the option, uv keeps the links to
+     Nucleus if no index is configured. Look at the diff: uv takes another hash
+     without a word if the index has other bytes now. A version, a file or a
+     hash that changed belongs to step 4.
 4. **Find what only Nucleus still has.** Nucleus has no list of it: it does not
    ask again for a file that never changes. So build each project once without
    Nucleus and with empty client caches. If a file is missing, fetch it through
