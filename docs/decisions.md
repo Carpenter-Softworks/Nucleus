@@ -3071,7 +3071,8 @@ send no login, so nothing watches that part.
 ## ADR-36: p2 repositories, with documents packed anew and checksums from the stored one
 
 **Status:** Accepted
-**Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31)
+**Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31; the
+limit for a location: 2027-01-02)
 
 Context: a p2 repository describes itself in documents that a client finds by
 trying names: `p2.index`, then `content` and `artifacts` as `.xml.xz`, `.jar` or
@@ -3105,6 +3106,12 @@ Decision:
   whose output does not start with `${repoUrl}/` are left out. For a reference
   or a rule that was left out, Nucleus logs the host, the same text at most once
   an hour for each repository.
+- **A location above 8 KiB counts as one that names nothing,** not even a host:
+  a child then becomes `<publicUrl>-/outside/no-host/`, and the log line for a
+  reference or a mapping rule says that it names no host. The time to resolve
+  one can grow with the square of its length, and no interrupt ends it: on
+  2027-01-02 one of 1,000,000 characters, built for that, took 6 to 13 seconds,
+  and a document has room for more than a hundred.
 - **Edits go by the element's name at any depth,** and a document with a prefix
   in a name is refused: p2's parser compares local names, trims attribute values
   and loses its place inside a `<child>`.
@@ -3180,16 +3187,22 @@ nothing. Each request for an artifact that is not stored costs one read of its
 directory's document. One client can take all places for these reads, which
 delays new p2 artifacts, new files of PyPI and apt indexes for the others, and
 each request that waits holds one of the 1024 places for readers until its
-client leaves. The look-up of a client that left ends at its first read. An
-installed Eclipse looks for updates at the original site, and the statistics
-host no longer hears of downloads. Clients of one repository can see the
-`publicUrl` of another. Metadata has no digest, so a mirror that lies in a
-document is believed, as with Maven's. An update of the JDK can bring another
-zlib, which packs the same document into other bytes. Only artifacts at the
-three default paths with a version of three numbers, with or without a
-qualifier, are served. PyDev's site keeps all its artifacts in one directory,
-since it is hosted as a GitHub release, which has no folders: none of them is
-served ([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
+client leaves. The look-up of a client that left ends at its first read. A
+hostile document can keep a processor busy while it is rewritten, and an
+interrupt may not end that. One full of locations at the limit of 8 KiB, each
+built to take long, takes 7 to 14 seconds (measured on 2027-01-02). One full of
+short locations, in a directory with a path of 980 characters, takes about four
+minutes (calculated from 300,000 of them, which took 12 seconds). As many of
+them at once as there are processors leave no other request a turn. An installed
+Eclipse looks for updates at the original site, and the statistics host no
+longer hears of downloads. Clients of one repository can see the `publicUrl` of
+another. Metadata has no digest, so a mirror that lies in a document is
+believed, as with Maven's. An update of the JDK can bring another zlib, which
+packs the same document into other bytes. Only artifacts at the three default
+paths with a version of three numbers, with or without a qualifier, are served.
+PyDev's site keeps all its artifacts in one directory, since it is hosted as a
+GitHub release, which has no folders: none of them is served
+([#164](https://github.com/Carpenter-Softworks/Nucleus/issues/164)).
 
 Read on 2026-12-31: 32 update sites with 10,823 artifacts. Each has its
 documents as a JAR or as plain XML, and every id and version fits the paths

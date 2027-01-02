@@ -136,6 +136,25 @@ class LocationsTest {
         assertEquals(Optional.empty(), LOCATIONS.host("", "https://a" + longest + "/"));
     }
 
+    /** The longest one climbs back, since a path above 1000 characters is never covered. */
+    @Test
+    void resolvesNoLocationAboveTheLimit() {
+        final var longest = "a/../".repeat(1638) + "xy";
+        assertEquals(8192, longest.length());
+        assertEquals(Optional.of(OWN + "nested/xy/"), LOCATIONS.of("nested/", longest));
+        assertEquals(Optional.of(OWN + "nested/xy/"), LOCATIONS.of("nested/", " \n" + longest + " "));
+        assertEquals(Optional.empty(), LOCATIONS.of("nested/", longest + "z"));
+    }
+
+    @Test
+    void namesNoHostForLocationAboveTheLimit() {
+        final var host = "https://elsewhere.example.com/";
+        final var longest = host + "a".repeat(8192 - host.length());
+        assertEquals(Optional.of("elsewhere.example.com"), LOCATIONS.host("", longest));
+        assertEquals(Optional.empty(), LOCATIONS.host("", longest + "a"));
+        assertEquals(OWN + "-/outside/no-host/", LOCATIONS.outside("", longest + "a"));
+    }
+
     @Test
     void resolvesAgainstDirectoryForHost() {
         assertEquals(Optional.of("download.example.org"), LOCATIONS.host("a:b/", "../.."));

@@ -19,9 +19,15 @@ import de.vptr.nucleus.core.http.RequestPath;
  * The repository's own upstreams come first, then those of the other p2 repositories in the order of the configuration.
  * An address counts as not covered, although its host is configured, if it has another scheme than http or https,
  * another port, a query, a fragment or user info, or if what follows the upstream's path is no canonical path of
- * {@link RequestPath} or has a segment {@code -}.
+ * {@link RequestPath} or has a segment {@code -}. A location above {@link #MAX_LOCATION} characters names nothing.
  */
 final class Locations {
+
+    /**
+     * The longest location that is resolved, without the space around it: the time to resolve and normalize one can
+     * grow with the square of its length, and no interrupt ends it.
+     */
+    private static final int MAX_LOCATION = 8 * 1024;
 
     private static final Pattern SCHEME = Pattern.compile("(?i)http(s)?+");
 
@@ -99,7 +105,7 @@ final class Locations {
                 .filter(root -> root.covers(place)).flatMap(root -> root.address(place).stream()).findFirst());
     }
 
-    /** An address below own's publicUrl that nucleus answers with a 404 and that names the location's host. */
+    /** An address below own's publicUrl that nucleus answers with a 404 and that names the location's host, if any. */
     String outside(final String directory, final String location) {
         return this.publicUrl + "-/outside/" + this.host(directory, location).orElse("no-host") + "/";
     }
@@ -111,9 +117,11 @@ final class Locations {
     }
 
     private Optional<URI> resolve(final String directory, final String location) {
+        final var stripped = location.strip();
         try {
             // The directory is appended, not resolved: a colon in its first segment would read as a scheme.
-            return Optional.of(URI.create(this.base + directory).resolve(new URI(location.strip())).normalize());
+            return stripped.length() > MAX_LOCATION ? Optional.empty()
+                    : Optional.of(URI.create(this.base + directory).resolve(new URI(stripped)).normalize());
         } catch (final URISyntaxException _) { // its message quotes the location
             return Optional.empty();
         }

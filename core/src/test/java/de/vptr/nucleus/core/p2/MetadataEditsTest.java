@@ -167,6 +167,26 @@ class MetadataEditsTest {
         assertEquals(List.of("a mapping rule " + report), this.reports);
     }
 
+    /** At the limit each is resolved: two are covered, and the rule names its host. One above, each names nothing. */
+    @Test
+    void resolvesNoLocationAboveTheLimit() throws IOException {
+        final var covered = "a/../".repeat(1638) + "xy";
+        final var host = "https://host.example.com/";
+        // Of an output, what ends in the last slash before the variable is resolved.
+        final var output = host + "a".repeat(8192 - host.length() - "/".length());
+        final var document = "<child location='%s'/><repository uri='%s'/><rule output='%s/${id}'/>";
+
+        this.assertRewritten(
+                inRoot("<child location='" + OWN + "nested/xy/'/><repository uri='" + OWN + "nested/xy/'/>"),
+                inRoot(document.formatted(covered, covered, output)));
+        assertEquals(List.of("a mapping rule to host.example.com"), this.reports);
+
+        this.reports.clear();
+        this.assertRewritten(inRoot("<child location='" + OWN + "-/outside/no-host/'/>"),
+                inRoot(document.formatted(covered + "z", covered + "z", output + "a")));
+        assertEquals(List.of("a reference that names no host", "a mapping rule that names no host"), this.reports);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "<a:repository/>", "<repository><a:b/></repository>", "<repository a:b='c'/>",
             "<repository xmlns:x='u'/>", "<other a:b='c'/>",
