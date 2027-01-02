@@ -14,7 +14,8 @@ final class FileLinks {
 
     private final URI publicUrl;
     private final Optional<URI> artifactBaseUrl;
-    private final URI page;
+    /** What a relative link is resolved against, instead of the page's URL. */
+    private final URI directory;
     private final String project;
 
     /**
@@ -32,7 +33,8 @@ final class FileLinks {
     FileLinks(final URI publicUrl, final Optional<URI> artifactBaseUrl, final URI page, final String project) {
         this.publicUrl = publicUrl;
         this.artifactBaseUrl = artifactBaseUrl;
-        this.page = page;
+        // Once: each link would normalise the page's URL anew, in time that can grow with the square of its length.
+        this.directory = page.resolve(".");
         this.project = project;
     }
 
@@ -46,7 +48,7 @@ final class FileLinks {
     /** The second spelling, if the entry's link lies below the base and that spelling asks for this file. */
     private Optional<String> proxied(final String base, final PypiFile.Distribution distribution,
             final FileEntry file) {
-        return file.link(this.page).map(URI::toString).filter(url -> url.startsWith(base))
+        return file.link(this.directory).map(URI::toString).filter(url -> url.startsWith(base))
                 .map(url -> PypiFile.Distribution.PROXIED + url.substring(base.length()))
                 .filter(path -> this.leadsTo(path, distribution)).map(path -> this.publicUrl + path);
     }

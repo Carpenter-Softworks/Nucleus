@@ -2629,8 +2629,8 @@ Rejected:
 - **Refusing relative links.** devpi's are relative unless it is started with
   `--absolute-urls`.
 - **Refusing a long path early in `RequestPath.canonical`,** against a page
-  whose own URL is long. It bounds nothing, and saves nothing where the URL is
-  built to take long, since the links then come out short.
+  whose own URL is long. Such a page would take less time, but it bounds
+  nothing.
 - **Naming a metadata file that Nucleus will refuse,** or serving one unchecked.
   pip fails the install on the first, and with the second Nucleus would vouch
   for what it never checked.
@@ -2675,14 +2675,14 @@ from memory also ends the pause of
 so the next request for stale content can wait for a mirror that is still down.
 
 Where `artifactBaseUrl` is set, each link of a JSON page is resolved against the
-URL that answered the page, and a hostile mirror can redirect to one of 8 KiB
-([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to))
-that is built to take long. A page of 1 MiB, full of short entries, then took 16
-seconds of a processor, and 0.2 seconds with a short URL (measured on
-2027-01-02, the worst of the shapes tried). That makes about eight minutes for a
-page as large as that of `ddtrace`, and 70 for one of 256 MiB, the most that is
-read. An interrupt ends it, and so do the two hours that a fill may take. As
-many of them at once as there are processors can leave other requests no turn.
+directory of the URL that answered the page, and a hostile mirror can redirect
+to one of 8 KiB
+([ADR-21](#adr-21-one-client-for-upstream-fetches-checking-the-address-it-connects-to)).
+A page of 1 MiB, full of short entries, then took 6 seconds of a processor, and
+0.2 seconds with a short URL (measured on 2027-01-02, the worst of the shapes
+tried). That makes about three minutes for a page as large as that of `ddtrace`,
+and 25 for one of 256 MiB, the most that is read. An interrupt ends it. As many
+of them at once as there are processors can leave other requests no turn.
 
 A page is fetched whole again after each `ttl`
 ([#79](https://github.com/Carpenter-Softworks/Nucleus/issues/79)), and once for
