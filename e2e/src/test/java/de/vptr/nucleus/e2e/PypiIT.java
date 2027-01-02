@@ -34,6 +34,9 @@ class PypiIT {
     /** What uv prints when a file does not have the digest that the page names. */
     private static final String UV_WRONG_DIGEST = "Hash mismatch for ";
 
+    /** What uv prints when a link of a proxy index's page does not lie below its {@code artifact-base-url}. */
+    private static final String UV_WRONG_PREFIX = "does not match the `artifact-base-url` prefix";
+
     /** The clients by their name. */
     private static final Map<String, PypiClient> CLIENTS = new LinkedHashMap<>();
 
@@ -97,8 +100,8 @@ class PypiIT {
      */
     @Test
     void locksThroughProxyIndexWhatWorksWithoutNucleus() throws IOException, InterruptedException {
-        final var dependency = published(PypiPackage.of(Behaviour.PLAIN));
-        final var requested = published(PypiPackage.depending(Behaviour.PLAIN, dependency));
+        final var dependency = published(PypiPackage.inPackages(Optional.empty()));
+        final var requested = published(PypiPackage.inPackages(Optional.of(dependency)));
         final var projects = List.of(requested, dependency);
         final var uv = proxiedUv();
 
@@ -107,9 +110,9 @@ class PypiIT {
 
         assertInstalled(through, projects);
         for (final var installed : projects) {
-            assertDownloads(Nucleus.PYPI_PROXIED, atIndex(installed.wheelPath()), atIndex(installed.metadataPath()), 1,
-                    through);
-            assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.wheelPath()), through.output());
+            final var file = atIndex(installed);
+            assertDownloads(Nucleus.PYPI_PROXIED, file, file + ".metadata", 1, through);
+            assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.upstreamWheelPath()), through.output());
         }
 
         final var direct = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.empty());
@@ -120,18 +123,13 @@ class PypiIT {
         assertFalse(lockfile.contains(Registry.ADDRESS), lockfile);
         nucleus.assertWithoutToken(PypiClient.UV, lockfile);
 
-        // Every line that names the wheel, in either spelling and with any status, its metadata file's included.
-        final var lines = new LinkedHashMap<PypiPackage, Long>();
-        for (final var installed : projects) {
-            lines.put(installed, nucleus.logLines(installed.wheelPath(), 2));
-        }
-
         final var frozen = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.of(lockfile));
 
         assertInstalled(frozen, projects);
+        // Once each by nucleus, by uv without it and by uv with the lockfile. nucleus has the file stored by then, so a
+        // request through it would leave the count at two.
         for (final var installed : projects) {
-            final var before = Objects.requireNonNull(lines.get(installed));
-            assertEquals(before, nucleus.logLines(installed.wheelPath(), Math.toIntExact(before) + 1), frozen.output());
+            assertEquals(3, upstream.asked(Behaviour.PLAIN, installed.upstreamWheelPath()), frozen.output());
         }
     }
 
@@ -141,8 +139,8 @@ class PypiIT {
      */
     @Test
     void installsLockfileOfUpstreamThroughProxyIndex() throws IOException, InterruptedException {
-        final var dependency = published(PypiPackage.of(Behaviour.PLAIN));
-        final var requested = published(PypiPackage.depending(Behaviour.PLAIN, dependency));
+        final var dependency = published(PypiPackage.inPackages(Optional.empty()));
+        final var requested = published(PypiPackage.inPackages(Optional.of(dependency)));
         final var projects = List.of(requested, dependency);
         final var uv = proxiedUv();
         final var direct = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.empty());
@@ -154,11 +152,12 @@ class PypiIT {
 
         assertInstalled(through, projects);
         for (final var installed : projects) {
-            final var file = atIndex(installed.wheelPath());
+            final var file = atIndex(installed);
             assertEquals(1, downloads(Nucleus.PYPI_PROXIED, file, 1), through.output());
         }
 
-        final var asked = projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.wheelPath())).toList();
+        final var asked =
+                projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.upstreamWheelPath())).toList();
         final var refused = uv.sync(requested, Optional.of(Nucleus.PYPI_PROXIED), Optional.empty(), lockfile);
 
         assertTrue(refused.failed(), refused.output());
@@ -166,8 +165,29 @@ class PypiIT {
         for (final var installed : projects) {
             assertEquals(Optional.empty(), refused.sha256(uv.pathOf(installed.installedMember())), refused.output());
         }
-        assertEquals(asked, projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.wheelPath())).toList(),
+        assertEquals(asked,
+                projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.upstreamWheelPath())).toList(),
                 refused.output());
+    }
+
+    /**
+     * uv refuses a link of the page that does not lie below the proxy's {@code artifact-base-url}, as ADR-34 assumes,
+     * and writes no lockfile. Without the proxy the same project locks and installs.
+     */
+    @Test
+    void refusesLinkOutsideArtifactBaseUrl() throws IOException, InterruptedException {
+        final var made = published(PypiPackage.of(Behaviour.PLAIN));
+        final var uv = proxiedUv();
+
+        final var through =
+                uv.sync(made, Optional.of(Nucleus.PYPI_PROXIED), Optional.of(nucleus.token()), Optional.empty());
+        final var direct = uv.sync(made, Optional.empty(), Optional.empty(), Optional.empty());
+
+        assertTrue(through.failed(), through.output());
+        assertTrue(through.output().contains(UV_WRONG_PREFIX), through.output());
+        assertEquals(Optional.empty(), through.sha256("uv.lock"), through.output());
+        assertInstalled(direct, List.of(made));
+        assertTrue(direct.sha256("uv.lock").isPresent(), direct.output());
     }
 
     @ParameterizedTest
@@ -284,9 +304,12 @@ class PypiIT {
                 registry.certificate() + upstream.certificate());
     }
 
-    /** Returns where a repository answers a file by its path at the index, as a proxy index of uv asks for it. */
-    private static String atIndex(final String file) {
-        return "-/files/" + file;
+    /**
+     * Returns where a repository answers a wheel by its path below {@link PypiPackage#ARTIFACT_BASE_URL}, as a proxy
+     * index of uv asks for it.
+     */
+    private static String atIndex(final PypiPackage installed) {
+        return "-/files/" + installed.artifactPath();
     }
 
     private static String cutOff(final String client) {

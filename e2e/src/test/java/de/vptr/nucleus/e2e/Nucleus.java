@@ -36,7 +36,7 @@ import org.testcontainers.utility.MountableFile;
  *
  * <p>
  * {@link #PYPI_PROXIED} is a PyPI repository for a proxy index of uv: it is read with the token only, and its
- * {@code artifactBaseUrl} names the upstream that answers well.
+ * {@code artifactBaseUrl} is {@link PypiPackage#ARTIFACT_BASE_URL}.
  *
  * <p>
  * For container images it also has {@link #OCI_DENIED} and, on further hosts, {@link #OCI_OPEN}, {@link #MIRROR} and
@@ -53,7 +53,10 @@ final class Nucleus {
     /** The id of the bundle that {@link #P2_DENIED} and {@link #MAVEN_DENIED} deny. */
     static final String DENIED_BUNDLE = P2Site.ID_PREFIX + "denied";
 
-    /** A PyPI repository whose page links the files where a proxy index of uv looks for them. */
+    /**
+     * A PyPI repository whose page links a file below {@link PypiPackage#ARTIFACT_BASE_URL} where a proxy index of uv
+     * looks for it.
+     */
     static final String PYPI_PROXIED = "pypi-proxied";
 
     /** Denies every image below {@code denied/}. */
@@ -254,7 +257,7 @@ final class Nucleus {
         yaml.append(repository(MAVEN_DENIED, Format.MAVEN, Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
                 .append("    deniedPaths: [%s]%n".formatted(P2Site.mavenDirectory(DENIED_BUNDLE)));
         yaml.append(repository(PYPI_PROXIED, Format.PYPI, Behaviour.PLAIN, plain, "ci", upstreamAddress))
-                .append("    artifactBaseUrl: https://upstream:%d/%s%n".formatted(UpstreamServer.PORT, plain));
+                .append("    artifactBaseUrl: %s%n".formatted(PypiPackage.ARTIFACT_BASE_URL));
         yaml.append(repository(OCI_DENIED, Format.OCI, Behaviour.PLAIN, plain, "anonymous", upstreamAddress))
                 .append("    deniedPaths: [denied]\n");
         yaml.append(repository(OCI_OPEN, Format.OCI, publicUrl(Registry.MIXED, OCI_OPEN), Behaviour.PLAIN, plain,

@@ -33,7 +33,7 @@ final class PypiClient {
     /** The mode of {@code ~/.netrc}, a regular file with rw-------, as operators are told to set it. */
     private static final int FOR_ITS_OWNER = 0b1_000_000_110_000_000;
 
-    /** The index of the upstream that answers well, which is also where it has its files. */
+    /** The index of the upstream that answers well. */
     private static final String UPSTREAM_INDEX =
             "https://upstream:" + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/";
 
@@ -128,8 +128,8 @@ final class PypiClient {
         final var command = this.uv(project, requested, """
                 name = "upstream"
                 url = "%1$s"
-                artifact-base-url = "%1$s"
-                """.formatted(UPSTREAM_INDEX), token, variables,
+                artifact-base-url = "%2$s"
+                """.formatted(UPSTREAM_INDEX, PypiPackage.ARTIFACT_BASE_URL), token, variables,
                 lockfile.map(_ -> new String[] { "--frozen" }).orElseGet(() -> new String[0]));
         return Execution.of(this.client, this.container,
                 ExecConfig.builder().command(command).envVars(variables).workDir(project).build(), project);
