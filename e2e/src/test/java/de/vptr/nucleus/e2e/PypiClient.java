@@ -2,8 +2,10 @@ package de.vptr.nucleus.e2e;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.testcontainers.containers.ExecConfig;
 import org.testcontainers.containers.GenericContainer;
@@ -12,9 +14,10 @@ import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * pip or uv, in a container that stays up, both from the image of uv. Each {@link #install} has a project and a home
- * directory of its own, and so a cache of its own. It asks one host for its index and trusts only that host's
- * certificate: {@link Registry} for nucleus, or the upstream itself.
+ * pip or uv, in a container that stays up, both from the image of uv. Each {@link #install} and {@link #sync} has a
+ * project and a home directory of its own, and so a cache of its own. For {@link #install} the client asks one host for
+ * its index and trusts only that host's certificate: {@link Registry} for nucleus, or the upstream itself. For
+ * {@link #sync} it has to trust both.
  */
 final class PypiClient {
 
@@ -30,11 +33,18 @@ final class PypiClient {
     /** The mode of {@code ~/.netrc}, a regular file with rw-------, as operators are told to set it. */
     private static final int FOR_ITS_OWNER = 0b1_000_000_110_000_000;
 
+    /** The index of the upstream that answers well, which is also where it has its files. */
+    private static final String UPSTREAM_INDEX =
+            "https://upstream:" + UpstreamServer.PORT + "/" + Behaviour.PLAIN.segment() + "/";
+
     private final GenericContainer<?> container;
     private final String client;
     private final String address;
 
-    /** Takes the client's command, {@link #PIP} or {@link #UV}, and the host and port of the index. */
+    /**
+     * Takes the client's command, {@link #PIP} or {@link #UV}, the host and port of nucleus or of the index, and the
+     * certificates to trust, as PEM.
+     */
     PypiClient(final Network network, final String client, final String address, final String certificate) {
         this.client = client;
         this.address = address;
@@ -55,10 +65,10 @@ final class PypiClient {
      */
     Execution install(final String repository, final PypiPackage requested, final Optional<String> token)
             throws IOException, InterruptedException {
-        final var directory = "/work/" + UUID.randomUUID();
+        final var directory = newDirectory();
         final var home = directory + "/home";
         final var project = directory + "/project";
-        final var index = "https://" + this.address + "/" + repository + "/";
+        final var index = this.indexOf(repository);
         final var variables = new HashMap<String, String>();
         variables.put("HOME", home);
         final String[] command;
@@ -86,29 +96,77 @@ final class PypiClient {
             command = new String[] { "timeout", "120", PIP, "install", "--target", "target", "--report", REPORT,
                     requested.requirement() };
         } else {
-            this.container.copyFileToContainer(Transferable.of("""
-                    [project]
-                    name = "probe"
-                    version = "1.0.0"
-                    requires-python = ">=3.14"
-                    dependencies = ["%s"]
-
-                    [[tool.uv.index]]
+            command = this.uv(project, requested, """
                     name = "nucleus"
                     url = "%s"
-                    default = true
-                    """.formatted(requested.requirement(), index)), project + "/pyproject.toml");
-            token.ifPresent(one -> {
-                variables.put("UV_INDEX_NUCLEUS_USERNAME", Nucleus.USER);
-                variables.put("UV_INDEX_NUCLEUS_PASSWORD", one);
-            });
-            variables.put("SSL_CERT_FILE", CERTIFICATE);
-            variables.put("UV_HTTP_RETRIES", "1");
-            variables.put("UV_PYTHON", "/usr/local/bin/python3");
-            variables.put("UV_PYTHON_DOWNLOADS", "never");
-            command = new String[] { "timeout", "120", UV, "sync" };
+                    """.formatted(index), token, variables);
         }
         return Execution.of(this.client, this.container,
                 ExecConfig.builder().command(command).envVars(variables).workDir(project).build(), project);
+    }
+
+    /**
+     * Runs {@code uv sync} for a project whose default index is the upstream that answers well. A repository of the
+     * host, if given, is the proxy index of that index, as operators are told to write it, with the token, if given, in
+     * uv's environment. A lockfile, if given, is taken as it is.
+     */
+    Execution sync(final PypiPackage requested, final Optional<String> proxy, final Optional<String> token,
+            final Optional<String> lockfile) throws IOException, InterruptedException {
+        final var directory = newDirectory();
+        final var home = directory + "/home";
+        final var project = directory + "/project";
+        final var variables = new HashMap<String, String>();
+        variables.put("HOME", home);
+        proxy.ifPresent(repository -> this.container.copyFileToContainer(Transferable.of("""
+                [[proxy-index]]
+                name = "nucleus"
+                url = "%1$s"
+                proxy-for = "%2$s"
+                artifact-base-url = "%1$s-/files/"
+                """.formatted(this.indexOf(repository), UPSTREAM_INDEX)), home + "/.config/uv/uv.toml"));
+        lockfile.ifPresent(one -> this.container.copyFileToContainer(Transferable.of(one), project + "/uv.lock"));
+        final var command = this.uv(project, requested, """
+                name = "upstream"
+                url = "%1$s"
+                artifact-base-url = "%1$s"
+                """.formatted(UPSTREAM_INDEX), token, variables,
+                lockfile.map(_ -> new String[] { "--frozen" }).orElseGet(() -> new String[0]));
+        return Execution.of(this.client, this.container,
+                ExecConfig.builder().command(command).envVars(variables).workDir(project).build(), project);
+    }
+
+    private static String newDirectory() {
+        return "/work/" + UUID.randomUUID();
+    }
+
+    private String indexOf(final String repository) {
+        return "https://" + this.address + "/" + repository + "/";
+    }
+
+    /**
+     * Writes a project whose one dependency comes from its default index, which the lines name, adds what uv needs to
+     * the environment, and returns the command.
+     */
+    private String[] uv(final String project, final PypiPackage requested, final String index,
+            final Optional<String> token, final Map<String, String> variables, final String... options) {
+        this.container.copyFileToContainer(Transferable.of("""
+                [project]
+                name = "probe"
+                version = "1.0.0"
+                requires-python = ">=3.14"
+                dependencies = ["%s"]
+
+                [[tool.uv.index]]
+                %sdefault = true
+                """.formatted(requested.requirement(), index)), project + "/pyproject.toml");
+        token.ifPresent(one -> {
+            variables.put("UV_INDEX_NUCLEUS_USERNAME", Nucleus.USER);
+            variables.put("UV_INDEX_NUCLEUS_PASSWORD", one);
+        });
+        variables.put("SSL_CERT_FILE", CERTIFICATE);
+        variables.put("UV_HTTP_RETRIES", "1");
+        variables.put("UV_PYTHON", "/usr/local/bin/python3");
+        variables.put("UV_PYTHON_DOWNLOADS", "never");
+        return Stream.concat(Stream.of("timeout", "120", UV, "sync"), Stream.of(options)).toArray(String[]::new);
     }
 }

@@ -1,6 +1,7 @@
 package de.vptr.nucleus.e2e;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -39,6 +40,7 @@ class PypiIT {
     private static Network network;
     private static Upstream upstream;
     private static Nucleus nucleus;
+    private static Registry registry;
 
     @BeforeAll
     static void start() throws IOException, InterruptedException {
@@ -46,7 +48,7 @@ class PypiIT {
         network = IsolatedNetwork.create();
         upstream = new Upstream(network);
         nucleus = new Nucleus(network, upstream);
-        final var registry = new Registry(network);
+        registry = new Registry(network);
         clients().forEach(
                 name -> CLIENTS.put(name, new PypiClient(network, name, Registry.ADDRESS, registry.certificate())));
     }
@@ -87,6 +89,85 @@ class PypiIT {
             assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.wheelPath()), second.output());
             assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.metadataPath()), second.output());
         }
+    }
+
+    /**
+     * uv installs through nucleus as a proxy index, and writes the lockfile that it writes without nucleus. That
+     * lockfile then installs without it.
+     */
+    @Test
+    void locksThroughProxyIndexWhatWorksWithoutNucleus() throws IOException, InterruptedException {
+        final var dependency = published(PypiPackage.of(Behaviour.PLAIN));
+        final var requested = published(PypiPackage.depending(Behaviour.PLAIN, dependency));
+        final var projects = List.of(requested, dependency);
+        final var uv = proxiedUv();
+
+        final var through =
+                uv.sync(requested, Optional.of(Nucleus.PYPI_PROXIED), Optional.of(nucleus.token()), Optional.empty());
+
+        assertInstalled(through, projects);
+        for (final var installed : projects) {
+            assertDownloads(Nucleus.PYPI_PROXIED, atIndex(installed.wheelPath()), atIndex(installed.metadataPath()), 1,
+                    through);
+            assertEquals(1, upstream.asked(Behaviour.PLAIN, installed.wheelPath()), through.output());
+        }
+
+        final var direct = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.empty());
+
+        assertInstalled(direct, projects);
+        final var lockfile = through.read("uv.lock");
+        assertEquals(direct.read("uv.lock"), lockfile, through.output());
+        assertFalse(lockfile.contains(Registry.ADDRESS), lockfile);
+        nucleus.assertWithoutToken(PypiClient.UV, lockfile);
+
+        // Every line that names the wheel, in either spelling and with any status, its metadata file's included.
+        final var lines = new LinkedHashMap<PypiPackage, Long>();
+        for (final var installed : projects) {
+            lines.put(installed, nucleus.logLines(installed.wheelPath(), 2));
+        }
+
+        final var frozen = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.of(lockfile));
+
+        assertInstalled(frozen, projects);
+        for (final var installed : projects) {
+            final var before = Objects.requireNonNull(lines.get(installed));
+            assertEquals(before, nucleus.logLines(installed.wheelPath(), Math.toIntExact(before) + 1), frozen.output());
+        }
+    }
+
+    /**
+     * A lockfile that was written at the upstream installs through nucleus, and without the token not at all: uv does
+     * not go to the upstream instead.
+     */
+    @Test
+    void installsLockfileOfUpstreamThroughProxyIndex() throws IOException, InterruptedException {
+        final var dependency = published(PypiPackage.of(Behaviour.PLAIN));
+        final var requested = published(PypiPackage.depending(Behaviour.PLAIN, dependency));
+        final var projects = List.of(requested, dependency);
+        final var uv = proxiedUv();
+        final var direct = uv.sync(requested, Optional.empty(), Optional.empty(), Optional.empty());
+        assertInstalled(direct, projects);
+        final var lockfile = Optional.of(direct.read("uv.lock"));
+
+        final var through =
+                uv.sync(requested, Optional.of(Nucleus.PYPI_PROXIED), Optional.of(nucleus.token()), lockfile);
+
+        assertInstalled(through, projects);
+        for (final var installed : projects) {
+            final var file = atIndex(installed.wheelPath());
+            assertEquals(1, downloads(Nucleus.PYPI_PROXIED, file, 1), through.output());
+        }
+
+        final var asked = projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.wheelPath())).toList();
+        final var refused = uv.sync(requested, Optional.of(Nucleus.PYPI_PROXIED), Optional.empty(), lockfile);
+
+        assertTrue(refused.failed(), refused.output());
+        assertTrue(refused.output().contains("401 Unauthorized"), refused.output());
+        for (final var installed : projects) {
+            assertEquals(Optional.empty(), refused.sha256(uv.pathOf(installed.installedMember())), refused.output());
+        }
+        assertEquals(asked, projects.stream().map(one -> upstream.asked(Behaviour.PLAIN, one.wheelPath())).toList(),
+                refused.output());
     }
 
     @ParameterizedTest
@@ -197,6 +278,17 @@ class PypiIT {
         return Objects.requireNonNull(CLIENTS.get(name), name);
     }
 
+    /** uv that reaches nucleus and the upstream, and trusts the certificates of both. */
+    private static PypiClient proxiedUv() throws IOException, InterruptedException {
+        return new PypiClient(network, PypiClient.UV, Registry.ADDRESS,
+                registry.certificate() + upstream.certificate());
+    }
+
+    /** Returns where a repository answers a file by its path at the index, as a proxy index of uv asks for it. */
+    private static String atIndex(final String file) {
+        return "-/files/" + file;
+    }
+
     private static String cutOff(final String client) {
         return PypiClient.PIP.equals(client) ? PIP_CUT_OFF : UV_CUT_OFF;
     }
@@ -249,8 +341,13 @@ class PypiIT {
     /** nucleus's access log shows as many downloads of the wheel and of its metadata file, each with a 200. */
     private static void assertDownloads(final String repository, final PypiPackage installed, final int expected,
             final Execution install) throws InterruptedException {
-        assertEquals(expected, downloads(repository, installed.wheelPath(), expected), install.output());
-        assertEquals(expected, downloads(repository, installed.metadataPath(), expected), install.output());
+        assertDownloads(repository, installed.wheelPath(), installed.metadataPath(), expected, install);
+    }
+
+    private static void assertDownloads(final String repository, final String wheel, final String metadata,
+            final int expected, final Execution install) throws InterruptedException {
+        assertEquals(expected, downloads(repository, wheel, expected), install.output());
+        assertEquals(expected, downloads(repository, metadata, expected), install.output());
     }
 
     private static long downloads(final String repository, final String file, final int expected)
