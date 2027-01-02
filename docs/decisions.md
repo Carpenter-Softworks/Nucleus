@@ -2448,7 +2448,7 @@ the lock into `BlobStore`.
 
 **Status:** Accepted
 **Date:** 2026-12-27 (pages and clients checked again: 2026-12-31; pages kept in
-memory, and uv's proxy index: 2027-01-01)
+memory, and uv's proxy index: 2027-01-01; the settings: 2027-01-02)
 
 Context: a Python index describes a project on one page, which `Accept` selects
 as JSON (PEP 691) or as HTML (PEP 503), and which links each file wherever the
@@ -2523,8 +2523,9 @@ Decision:
   wait for one reading and share its failure. Link and digests still come from
   one page of one mirror. A fill of a page always asks the mirror. What it gets
   takes the place of the kept page, of whichever mirror, unless that one was
-  asked for later. A repository keeps at most 64 MiB, and the one that was kept
-  first goes first. A larger page is read anew for each file. The look-ups in
+  asked for later. A repository keeps at most what `limits.pypiPages` says, 64
+  MiB by default, and no page larger than that. The one that was kept first goes
+  first. A page that is too large is read anew for each file. The look-ups in
   memory share their places with those of
   [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one):
   with no download to wait for, one client could keep every processor busy with
@@ -2597,6 +2598,12 @@ Rejected:
   be a download.
 - **Keeping pages of up to 32 MiB.** Of 2,904 pages that adds the one of
   `ddtrace`, and doubles the 256 MiB that 16 readings at once can hold.
+- **One limit on the memory of all repositories together.** A busy one would
+  push out the pages of the others, and pages that are being read come on top
+  either way.
+- **Refusing a limit above Java's heap.** One just below it fails as well, and
+  the check would not see what look-ups and downloads take. `docs/deployment.md`
+  says what to add up.
 - **Comparing the directories with the page.** All spellings share one fill, so
   a wrong directory could leave a 404 for the right one. uv checks the hash in
   its lockfile.
@@ -3072,7 +3079,7 @@ send no login, so nothing watches that part.
 
 **Status:** Accepted
 **Date:** 2026-12-27 (more sites read, a feature installed: 2026-12-31; the
-limit for a location: 2027-01-02)
+limit for a location, and the setting for look-ups: 2027-01-02)
 
 Context: a p2 repository describes itself in documents that a client finds by
 trying names: `p2.index`, then `content` and `artifacts` as `.xml.xz`, `.jar` or
@@ -3125,9 +3132,9 @@ Decision:
   stored. It is read before the fill, since a fill must not read the cache: that
   is why
   [ADR-30](#adr-30-npm-packages-with-rewritten-metadata-and-tarballs-keyed-by-version)
-  rejected this for npm. At most half as many of these look-ups as there are
-  processors, and at least one, run at once, for all repositories together, with
-  those in the pages of
+  rejected this for npm. At most `limits.lookUps` of these look-ups run at once,
+  by default half as many as there are processors, and at least one. That is for
+  all repositories together, with those in the pages of
   [ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes)
   and with the indexes of
   [ADR-38](#adr-38-apt-repositories-with-checksums-recorded-from-the-indexes-that-pass):
@@ -3155,6 +3162,11 @@ Rejected:
   largest repository measured would fetch its document of 2.5 MB 500 times.
 - **An index of checksums in memory.** One look-up in the largest document, 7.8
   MB of XML with 4,887 artifacts, took about 55 ms, and 200 ms the first time.
+- **A limit on the look-ups of each format.** Together they could take every
+  processor, which is what the one limit prevents.
+- **A share of the processors as the setting.** The default is one. With 4
+  processors, 50% and 74% both make two, and the file would not say which number
+  applies.
 - **Storing an artifact without a checksum,** with its first use recorded. A
   mirror that leaves the checksums out would pass.
 - **The directory first in an artifact's path,** or the request path as it is. A
@@ -3341,7 +3353,8 @@ That no other site sends the proof is seen only by reading those sites.
 ## ADR-38: apt repositories, with checksums recorded from the indexes that pass
 
 **Status:** Accepted
-**Date:** 2026-12-28 (SHA-512 and more archives: 2026-12-31)
+**Date:** 2026-12-28 (SHA-512 and more archives: 2026-12-31; the setting for
+look-ups: 2027-01-02)
 
 Context: an apt client fetches `InRelease`, which is signed and lists the
 SHA-256 of every index. From there it fetches `Packages`, which lists the
@@ -3395,8 +3408,9 @@ Decision:
   content tells what it is.
 - **A `.deb` is cached under** `<package>/<version>/-/<its whole path>`, both
   taken from its file name, so that one deny rule covers it in every suite.
-- **At most half as many `Packages` are parsed at once as there are processors,
-  and at least one,** together with the look-ups of
+- **At most `limits.lookUps` `Packages` are parsed at once, by default half as
+  many as there are processors, and at least one,** together with the look-ups
+  of
   [ADR-36](#adr-36-p2-repositories-with-documents-packed-anew-and-checksums-from-the-stored-one)
   and of
   [ADR-34](#adr-34-pypi-indexes-asked-for-json-alone-with-pages-that-nucleus-writes).
