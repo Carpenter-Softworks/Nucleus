@@ -3,6 +3,7 @@ package de.vptr.nucleus.core.pypi;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /**
@@ -15,6 +16,13 @@ import java.util.regex.Pattern;
  * name is letters, digits, {@code .}, {@code _}, {@code +}, {@code !} and {@code -}, begins with a letter, a digit or
  * {@code _}, and does not end in {@code .metadata}. A file's path with {@code .metadata} after it asks for the file's
  * metadata. Any other path asks for none of them.
+ *
+ * <p>
+ * A file has a second spelling for uv, which uses nucleus as a proxy index: {@code -/files/}, the file's path at the
+ * original index, and {@code .metadata} after that for its metadata. The directories of that path are ignored. The
+ * project comes from the file's name: what precedes the first {@code -} of a wheel or an egg, and of any other file
+ * what precedes the last {@code -} that has a digit, or {@code v} and a digit, after it. A name that gives no project
+ * asks for nothing.
  *
  * <p>
  * The records hold the normalised name of the project: every run of {@code .}, {@code _} and {@code -} is one
@@ -35,13 +43,14 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
      *            the JSON one if and only if this names {@link #JSON_TYPE}, whatever the {@code q}
      */
     static Optional<PypiFile> of(final String path, final String accept) {
-        final var separator = path.indexOf('/');
-        final var spelling = separator < 0 ? path : path.substring(0, separator);
+        final var plain = Distribution.firstSpelling(path);
+        final var separator = plain.indexOf('/');
+        final var spelling = separator < 0 ? plain : plain.substring(0, separator);
         if (!Page.PROJECT.matcher(spelling).matches()) {
             return Optional.empty();
         }
         final var project = Page.normalised(spelling);
-        final var file = separator < 0 ? "" : path.substring(separator + 1);
+        final var file = separator < 0 ? "" : plain.substring(separator + 1);
         if (file.isEmpty()) {
             return Optional.of(new Page(project, Page.namesJson(accept)));
         }
@@ -108,10 +117,33 @@ public sealed interface PypiFile permits PypiFile.Page, PypiFile.Distribution, P
     record Distribution(String project, String filename) implements PypiFile {
 
         private static final Pattern FILENAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._+!-]*+(?<!\\.metadata)");
+        /** How the second spelling of a file begins. */
+        private static final String PROXIED = "-/files/";
+        /** A character that no segment of that spelling has, an empty segment, or one that starts with a dot. */
+        private static final Pattern NOT_PROXIED = Pattern.compile("[^A-Za-z0-9._+!/-]|/[./]");
+        private static final Pattern VERSION = Pattern.compile("-v?+[0-9]");
 
         /** Whether this is the name of a distribution file. */
         static boolean isFilename(final String name) {
             return FILENAME.matcher(name).matches();
+        }
+
+        /**
+         * The path with the first spelling of a file in place of the second, and any other path as it is. Without a
+         * project it begins with a slash, which asks for nothing.
+         */
+        private static String firstSpelling(final String path) {
+            final var name = path.substring(path.lastIndexOf('/') + 1);
+            return path.startsWith(PROXIED) && !NOT_PROXIED.matcher(path).find() ? projectIn(name) + "/" + name : path;
+        }
+
+        /** The project as the name of a file or of its metadata spells it, empty if it gives none. */
+        private static String projectIn(final String name) {
+            final var file =
+                    name.endsWith(Metadata.SUFFIX) ? name.substring(0, name.length() - Metadata.SUFFIX.length()) : name;
+            final var end = file.endsWith(".whl") || file.endsWith(".egg") ? file.indexOf('-')
+                    : VERSION.matcher(file).results().mapToInt(MatchResult::start).reduce(0, (_, last) -> last);
+            return file.substring(0, Math.max(end, 0));
         }
 
         /** Refuses a project or a file name outside the grammar, and a project that is not normalised. */

@@ -46,6 +46,47 @@ class PypiFileTest {
         assertEquals(Optional.empty(), PypiFile.of(path, JSON));
     }
 
+    /** The second spelling, whose project comes from the file's name. */
+    @ParameterizedTest
+    @CsvSource({ "requests-2.32.3-py3-none-any.whl, requests", "setuptools-0.6c11-py2.7.egg, setuptools",
+            "typing_extensions-4.12.2-py3-none-any.whl, typing-extensions",
+            "zope.interface-7.0-cp312-cp312-manylinux_2_17_x86_64.whl, zope-interface",
+            "demo-1.0-1-py3-none-any.whl, demo", "zope-interface-8.7.tar.gz, zope-interface",
+            "typing_extensions-4.12.2.tar.gz, typing-extensions", "demo-v1.0.zip, demo", "demo-2-1.0.tar.gz, demo-2",
+            "Django-5.0.TAR.GZ, django", "Zope.Interface-3.0-py3-none-any.whl, zope-interface" })
+    void proxiedFile(final String filename, final String project) {
+        final var path = "-/files/ab/cd/ef01/" + filename;
+        assertEquals(Optional.of(new PypiFile.Distribution(project, filename)), PypiFile.of(path, PIP));
+        assertEquals(Optional.of(new PypiFile.Metadata(project, filename)), PypiFile.of(path + ".metadata", PIP));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "demo.tar.gz", "demo.whl", "demo.egg", "1.0.zip", "demo", "demo-latest.zip",
+            "demo-V1.0.zip", "demo-v.zip", "-1.0.tar.gz", "-demo-1.0-py3-none-any.whl", "_demo-1.0.tar.gz",
+            "demo_-1.0.tar.gz", "de+mo-1.0.tar.gz", "de!mo-1.0-py3-none-any.whl", "demo-1.0~1.tar.gz",
+            "demo-1.0.metadata.metadata", ".metadata" })
+    void noneOfProxiedName(final String filename) {
+        assertEquals(Optional.empty(), PypiFile.of("-/files/ab/" + filename, JSON));
+        assertEquals(Optional.empty(), PypiFile.of("-/files/ab/" + filename + ".metadata", JSON));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "ab/", "packages/ab/cd/ef01/", "-/_x/+y/!z/", "a.b/c../" })
+    void ignoresDirectories(final String directories) {
+        assertEquals(Optional.of(new PypiFile.Distribution("demo", "demo-1.0.tar.gz")),
+                PypiFile.of("-/files/" + directories + "demo-1.0.tar.gz", PIP));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "-/files/./demo-1.0.tar.gz", "-/files/../demo-1.0.tar.gz", "-/files/ab/../demo-1.0.tar.gz",
+            "-/files//demo-1.0.tar.gz", "-/files/ab//demo-1.0.tar.gz", "-/files/.ab/demo-1.0.tar.gz",
+            "-/files/a%2fb/demo-1.0.tar.gz", "-/files/a b/demo-1.0.tar.gz", "-/files/demo-1.0.tar.gz/", "-", "-/",
+            "-/files", "-/files/", "-/files/ab/", "-/file/demo-1.0.tar.gz", "-/Files/demo-1.0.tar.gz",
+            "-/demo-1.0.tar.gz", "-/files-demo-1.0.tar.gz" })
+    void noneBelowTheHyphen(final String path) {
+        assertEquals(Optional.empty(), PypiFile.of(path, JSON));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { JSON, PIP, "APPLICATION/VND.PYPI.SIMPLE.V1+JSON", JSON + "; q=0", "text/html," + JSON })
     void jsonIfAccepted(final String accept) {

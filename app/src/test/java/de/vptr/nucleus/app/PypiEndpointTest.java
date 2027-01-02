@@ -79,12 +79,14 @@ class PypiEndpointTest extends RepositoryTests {
         assertEquals(List.of(pagePath(name)), this.upstream.paths());
     }
 
-    @Test
-    void servesFileAndItsMetadata() throws IOException, SQLException {
+    /** In both spellings, without a request for the page before. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void servesFileAndItsMetadata(final boolean proxied) throws IOException, SQLException {
         final var name = packageName();
         final var file = wheel(name);
         this.upstream.publishProject(name, file, CONTENT, METADATA);
-        final var path = "/pypi/" + name + "/" + file;
+        final var path = proxied ? proxied(file) : "/pypi/" + name + "/" + file;
         this.assertRepresentation(path, "Accept: */*", CONTENT, headers(CONTENT, "application/x-wheel"));
         assertEquals(List.of(pagePath(name), "/files/" + file), this.upstream.paths());
         this.upstream.forgetRequests();
@@ -93,6 +95,29 @@ class PypiEndpointTest extends RepositoryTests {
         // The page that was read for the file serves its metadata.
         assertEquals(List.of("/files/" + file + ".metadata"), this.upstream.paths());
         assertEquals(List.of(name + "/" + file, name + "/" + file + "/metadata"), this.cached());
+    }
+
+    @Test
+    void keepsOneEntryForBothSpellings() throws IOException, SQLException {
+        final var name = packageName();
+        final var wheel = wheel(name);
+        final var archive = name + "-1.0.tar.gz";
+        final var other = randomBytes(768);
+        this.upstream.publishPage(name, entry(this.upstream.pypiFiles(), wheel, CONTENT, Optional.empty()),
+                entry(this.upstream.pypiFiles(), archive, other, Optional.empty()));
+        this.upstream.publish("/files/" + wheel, CONTENT);
+        this.upstream.publish("/files/" + archive, other);
+        final var client = this.connect();
+        for (final var path : List.of("/pypi/" + name + "/" + wheel, proxied(wheel))) {
+            client.request("GET", path);
+            assertBody(CONTENT, client.response());
+        }
+        for (final var path : List.of(proxied(archive), "/pypi/" + name + "/" + archive)) {
+            client.request("GET", path);
+            assertBody(other, client.response());
+        }
+        assertEquals(List.of(pagePath(name), "/files/" + wheel, "/files/" + archive), this.upstream.paths());
+        assertEquals(List.of(name + "/" + wheel, name + "/" + archive), this.cached());
     }
 
     @ParameterizedTest
@@ -138,7 +163,9 @@ class PypiEndpointTest extends RepositoryTests {
     @ParameterizedTest
     @ValueSource(strings = { "/pypi/", "/pypi/-/", "/pypi/-a/", "/pypi/a-/", "/pypi/_a", "/pypi/a~b/", "/pypi/a,b/",
             "/pypi/a/-/json", "/pypi/a/-/html", "/pypi/a/x.tar.gz/", "/pypi/a/x.tar.gz/metadata", "/pypi/a/-x.tar.gz",
-            "/pypi/a/.x", "/pypi/a/x,y.whl", "/pypi/a/.metadata", "/pypi/a/x.metadata.metadata", "/pypi/simple/a/" })
+            "/pypi/a/.x", "/pypi/a/x,y.whl", "/pypi/a/.metadata", "/pypi/a/x.metadata.metadata", "/pypi/simple/a/",
+            "/pypi/-/files/", "/pypi/-/files/ab/", "/pypi/-/files/ab/demo.tar.gz",
+            "/pypi/-/files/ab/demo-latest.zip.metadata", "/pypi/-/files/ab/-1.0.tar.gz", "/pypi/-/files/ab/demo.whl" })
     void asksNoUpstreamOutsideTheGrammar(final String path) throws IOException {
         this.assertRefused("HTTP/1.1 404 Not Found", path);
         assertEquals(List.of(), this.upstream.paths());
@@ -172,7 +199,12 @@ class PypiEndpointTest extends RepositoryTests {
             "/pypi/One_File/one_file-1.0%2Blocal-py3-none-any.whl",
             "/pypi/one.file/one_file-1.0+local-py3-none-any.whl?a=b",
             "/pypi/one-file/one_file-1.0+local-py3-none-any.whl.metadata",
-            "/pypi/ONE__FILE/one_file-1.0%2blocal-py3-none-any.whl%2Emetadata" })
+            "/pypi/ONE__FILE/one_file-1.0%2blocal-py3-none-any.whl%2Emetadata",
+            "/pypi/-/files/denied_project-1.0.tar.gz", "/pypi/-/files/ab/cd/Denied.Project-1.0.tar.gz.metadata",
+            "/pypi/-/files/ab/cd/one_file-1.0+local-py3-none-any.whl",
+            "/pypi/-/files/other/one_file-1.0%2Blocal-py3-none-any.whl.metadata",
+            "/pypi/-/files/one_file-1%2E0+local-py3-none-any%2Ewhl",
+            "/pypi/-/files/ab/one_file-1.0+local-py3-none-any%2Ewhl%2Emetadata" })
     void refusesDeniedPathAndAsksNoUpstream(final String path) throws IOException {
         this.assertDenied(path);
     }
@@ -283,6 +315,11 @@ class PypiEndpointTest extends RepositoryTests {
 
     private static String wheel(final String project) {
         return project + "-1.0-py3-none-any.whl";
+    }
+
+    /** The second spelling of a file, as uv asks a proxy index for it. */
+    private static String proxied(final String file) {
+        return "/pypi/-/files/ab/cd/ef01/" + file;
     }
 
     /** The path of a project's page at the upstream. */
